@@ -18,11 +18,10 @@ import { CSS } from '@dnd-kit/utilities';
 import { ticketsApi } from '../api';
 import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/core-organization-departments/api';
 import { useAuthStore } from '@apex/core-identity';
-import { PRIORITY_COLORS, PRIORITY_LABELS } from '@apex/shared-configuration';
-import { DEPT_COLORS } from '../../shared/ticket-vocabulary';
+import { PRIORITY_LABELS } from '@apex/shared-configuration';
+import { Select, TicketPriority, TicketTag, TicketStatusBadge, TicketsHero } from '@apex/shared-ui';
 import { cn, getInitials, formatDate } from '@apex/shared-utilities';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
-import { getTicketVisibility } from '../../shared/ticket-visibility';
 import {
   canMoveFromKanbanLane,
   isKanbanCardOpenKey,
@@ -32,7 +31,7 @@ import {
 } from '../../shared/kanban-card-interaction';
 import { TimingTicker } from '@apex/operations-tickets-sla/components/OverdueTicker';
 import { SkeletonKanbanColumn } from '@apex/shared-ui/components/skeleton';
-import { Plus, Clock, AlertTriangle, Loader2, Search, X, RefreshCw } from 'lucide-react';
+import { Plus, Clock, AlertTriangle, Loader2, Search, X, RefreshCw, Ban, Lock, Check, Info } from 'lucide-react';
 import Link from 'next/link';
 import { CreateTicketLink } from '../components/ticket-creation-gate';
 import {
@@ -48,133 +47,111 @@ import type { KanbanNav, Scroll } from '../../shared/ticket-nav-state';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
 
+// Lane keys and labels are fixed (tests and nav state rely on them); `title` is what the
+// lane shows (sentence case, DESIGN.md) and `dot` is the status colour (DESIGN.md 1.3).
 export const KANBAN_COLUMNS = [
-  { key: 'OPEN',        label: 'Open',        color: 'bg-amber-50/60 border-amber-200/80 dark:bg-amber-950/20 dark:border-amber-900/70',       accentColor: '#F59E0B' },
-  { key: 'IN_PROGRESS', label: 'In Progress', color: 'bg-blue-50/60 border-blue-200/80 dark:bg-blue-950/20 dark:border-blue-900/70',          accentColor: '#2563EB' },
-  { key: 'REVIEW',      label: 'Under Review', color: 'bg-purple-50/60 border-purple-200/80 dark:bg-purple-950/20 dark:border-purple-900/70', accentColor: '#7C3AED' },
-  { key: 'DONE',        label: 'Done',        color: 'bg-emerald-50/60 border-emerald-200/80 dark:bg-emerald-950/20 dark:border-emerald-900/70', accentColor: '#10B981' },
+  { key: 'OPEN',        label: 'Open',         title: 'Open',         dot: '#9AAAC0' },
+  { key: 'IN_PROGRESS', label: 'In Progress',  title: 'In progress',  dot: '#18468B' },
+  { key: 'REVIEW',      label: 'Under Review', title: 'Under review', dot: '#E6C35C' },
+  { key: 'DONE',        label: 'Done',         title: 'Done',         dot: '#6CC08B' },
 ] as const;
 
+const OVERDUE_RED = '#C25555';
+const DONE_TINT = 'rgba(108,192,139,.08)';
+const DONE_LINE = 'rgba(108,192,139,.45)';
+const TAG = 'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-semibold';
+const MOVE_BTN = 'flex-1 inline-flex h-8 items-center justify-center rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)]';
+const timeOf = (value: string) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 // ─── Static card UI (also used for DragOverlay) ───────────────────────────────
+// Redesign (canvas page 12, 2026-11-25): one thin border for every card; Overdue, Blocked
+// and Read only are said in words; Done cards look completed; no emoji, no SLA bar.
 function CardContent({ ticket, isPending, canMove = true, canDrag = canMove }: { ticket: any; isPending?: boolean; canMove?: boolean; canDrag?: boolean }) {
-  const deptColor = ticket.department?.color || DEPT_COLORS[ticket.department?.name] || '#e2e8f0';
-  const vis = getTicketVisibility({
-    status: ticket.status,
-    isOverdue: ticket.isOverdue,
-    overdueSeverity: ticket.overdueSeverity,
-  });
   const isDone = ticket.status === 'DONE' || ticket.status === 'CLOSED';
+  // Due date is plain text in the text colour (owner, 2026-11-25); lateness shows in the timing line.
   return (
     <div
-      className={cn(
-        'relative rounded-2xl p-3 transition-all',
-        vis.borderClass,
-        vis.bgClass,
-        isPending && 'opacity-70',
-        isDone && 'opacity-50 grayscale-[30%] bg-slate-50 dark:bg-slate-900/30'
-      )}
+      className="relative grid gap-2 rounded-[14px] border p-3 transition-shadow hover:shadow-[0_8px_20px_rgba(0,11,43,.10)]"
       style={{
-        backgroundColor: isDone ? 'var(--bg-secondary)' : 'var(--surface-card)',
-        border: ticket.isBlocked && !isDone
-          ? '2px solid #F59E0B'
-          : ticket.isOverdue && !isDone
-          ? '2px solid var(--color-danger)'
-          : '1px solid var(--border-primary)',
-        boxShadow: 'var(--shadow-sm)',
-        borderLeft: isDone ? '1px solid var(--border-primary)' :
-                    ticket.isBlocked ? '3px solid #F59E0B' :
-                    ticket.priority === 'URGENT' ? '3px solid #EF4444' :
-                    ticket.priority === 'HIGH' ? '3px solid #F97316' :
-                    ticket.priority === 'MEDIUM' ? '3px solid #2563EB' :
-                    '1px solid var(--border-primary)',
+        backgroundColor: isDone ? DONE_TINT : 'var(--surface-card)',
+        borderColor: isDone ? DONE_LINE : 'var(--border-primary)',
+        boxShadow: '0 1px 2px rgba(0,11,43,.04)',
+        opacity: isPending ? 0.7 : 1,
         cursor: canDrag ? 'grab' : 'pointer',
       }}
     >
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-mono" style={{ color: 'var(--text-tertiary)' }}>{ticket.ticketId}</span>
-          {!canMove && !isDone && (
-            <span className="flex items-center gap-0.5 text-[9px] font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 dark:text-slate-400 px-1 py-0.5 rounded" title="Read-only context">
-              🔒 READ-ONLY
-            </span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="text-[12px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>{ticket.ticketId}</span>
+          {ticket.isBlocked && !isDone && (
+            <span className={TAG} style={{ background: '#FEF6F6', color: '#8F2F2F' }}><Ban size={12} strokeWidth={1.8} aria-hidden="true" />Blocked</span>
           )}
-          {ticket.isOverdue && !isDone && (
-            <span className="flex items-center gap-0.5 text-[9px] font-bold text-red-600 bg-red-50 dark:bg-red-950/40 dark:text-red-400 px-1 py-0.5 rounded">
-              ⚠️ OVERDUE
+          {!canMove && !isDone && (
+            <span className={cn(TAG, 'border')} style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }} title="Read-only context">
+              <Lock size={12} strokeWidth={1.8} aria-hidden="true" />Read only
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          {isPending && <Loader2 size={12} className="animate-spin text-indigo-500" />}
-          {ticket.priority === 'URGENT' && !isDone && <AlertTriangle size={13} className="text-red-500 flex-shrink-0" />}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isPending && <Loader2 size={14} strokeWidth={1.8} className="animate-spin text-[var(--accent)]" aria-label="Saving" />}
+          {isDone && (
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: '#2E7D4F' }}>
+              <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full" style={{ background: '#6CC08B' }}>
+                <Check size={12} strokeWidth={2.2} className="text-white" aria-hidden="true" />
+              </span>
+              Completed
+            </span>
+          )}
         </div>
       </div>
 
       <Link href={`/tickets/${ticket.id}`} onClick={(e) => e.stopPropagation()}>
-        <p className="text-sm font-medium leading-snug hover:text-indigo-600 transition-colors line-clamp-2 mb-1" style={{ color: 'var(--text-primary)' }}>
+        <p className="m-0 line-clamp-2 text-[14px] font-semibold leading-5 transition-colors hover:text-[var(--accent)]" style={{ color: isDone ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
           {ticket.title}
         </p>
       </Link>
 
-      <TimingTicker ticket={ticket} className="mt-1 mb-1.5" />
-
-      {ticket.scheduledStartAt && (
-        <p className="text-[11px] mt-0.5 mb-1.5" style={{ color: 'var(--text-tertiary)' }}>
-          🕑 {new Date(ticket.scheduledStartAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          {ticket.scheduledEndAt && ` → ${new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-        </p>
-      )}
-
-      <div className="flex items-center gap-1.5 flex-wrap mb-3">
-        {/* Request Type + Task Type replace the old internal Category badge */}
-        <span className="text-xs px-1.5 py-0.5 rounded font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-          {ticket.type === 'QUERY' ? 'Query' : ticket.type === 'HELP' ? 'Help' : 'Task'}
-        </span>
-        {ticket.taskType?.name && (
-          <span className="text-xs px-1.5 py-0.5 rounded font-medium" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}>
-            {ticket.taskType.name}
-          </span>
-        )}
-        <span className={cn('text-xs px-1.5 py-0.5 rounded font-medium', PRIORITY_COLORS[ticket.priority])}>
-          {PRIORITY_LABELS[ticket.priority] ?? ticket.priority}
-        </span>
-      </div>
-
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {(ticket.estimatedMinutes || ticket.estimatedTime) && (
-            <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
-              <Clock size={11} />
-              {ticket.estimatedMinutes ? `${ticket.estimatedMinutes}m` : `${ticket.estimatedTime}h`}
+      {(!isDone || ticket.scheduledStartAt) && (
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 empty:hidden">
+          {!isDone && <TimingTicker ticket={ticket} />}
+          {ticket.scheduledStartAt && (
+            <span className="inline-flex items-center gap-1 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+              <Clock size={14} strokeWidth={1.8} aria-hidden="true" />
+              {timeOf(ticket.scheduledStartAt)}
+              {ticket.scheduledEndAt && ` → ${timeOf(ticket.scheduledEndAt)}`}
             </span>
           )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {/* Request Type + Task Type replace the old internal Category badge */}
+        <TicketTag>{ticket.type === 'QUERY' ? 'Query' : ticket.type === 'HELP' ? 'Help' : 'Task'}</TicketTag>
+        {ticket.taskType?.name && <TicketTag>{ticket.taskType.name}</TicketTag>}
+        <span title={PRIORITY_LABELS[ticket.priority] ?? ticket.priority}><TicketPriority priority={ticket.priority} /></span>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t pt-2" style={{ borderColor: isDone ? DONE_LINE : 'var(--border-primary)' }}>
+        <div className="flex flex-wrap items-center gap-x-2.5 text-[12px]">
           {ticket.dueDate && (
-            <span className={cn('text-xs', new Date(ticket.dueDate) < new Date() ? 'text-red-500' : '')} style={new Date(ticket.dueDate) >= new Date() ? { color: 'var(--text-tertiary)' } : undefined}>
+            <span className="font-normal" style={{ color: 'var(--text-primary)' }}>
               {formatDate(ticket.dueDate)}
+            </span>
+          )}
+          {(ticket.estimatedMinutes || ticket.estimatedTime) && (
+            <span style={{ color: 'var(--text-secondary)' }} title="Estimate">
+              {ticket.estimatedMinutes ? `${ticket.estimatedMinutes}m` : `${ticket.estimatedTime}h`}
             </span>
           )}
         </div>
         {ticket.assignedTo ? (
-          <div className="w-6 h-6 bg-indigo-600 rounded-full flex items-center justify-center" title={ticket.assignedTo.name}>
-            <span className="text-white text-[10px] font-bold">{getInitials(ticket.assignedTo.name)}</span>
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]" title={ticket.assignedTo.name}>
+            <span className="text-[10px] font-bold text-white">{getInitials(ticket.assignedTo.name)}</span>
           </div>
         ) : (
-          <div className="w-6 h-6 rounded-full" style={{ backgroundColor: 'var(--bg-tertiary)' }} title="Unassigned" />
+          <div className="h-6 w-6 shrink-0 rounded-full" style={{ backgroundColor: 'var(--bg-tertiary)' }} title="Unassigned" />
         )}
       </div>
-
-      {/* SLA bar */}
-      {typeof ticket.slaPercent === 'number' && !['DONE', 'CLOSED'].includes(ticket.status) && (
-        <div className="mt-2 w-full h-1 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-          <div
-            className={cn(
-              'h-full rounded-full',
-              ticket.isOverdue || ticket.slaPercent >= 100 ? 'bg-red-500' : ticket.slaPercent >= 80 ? 'bg-orange-400' : 'bg-emerald-400',
-            )}
-            style={{ width: `${Math.min(ticket.slaPercent, 100)}%` }}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -250,33 +227,29 @@ function DroppableColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        'apex-section-border rounded-2xl border p-3 min-h-[400px] min-w-[17rem] transition-all overflow-hidden flex flex-col',
-        col.color,
-        isOver && 'ring-2 ring-offset-1',
+        'flex min-h-[400px] min-w-[15rem] flex-col overflow-hidden rounded-[20px] border bg-[var(--surface-card)] px-3 py-4 transition-all',
+        isOver && 'shadow-[0_0_0_4px_var(--apex-brand-soft,rgba(24,70,139,.12))]',
       )}
-      style={isOver ? { outlineColor: col.accentColor } : {}}
+      style={{
+        borderColor: isOver ? 'var(--accent)' : 'var(--border-primary)',
+        borderWidth: isOver ? 2 : 1,
+        boxShadow: isOver ? undefined : '0 1px 2px rgba(0,11,43,.04), 0 8px 24px rgba(0,11,43,.05)',
+      }}
     >
-      {/* Column header — dark navy */}
-      <div
-        className="flex items-center justify-between mb-3 px-3 py-2.5 rounded-xl"
-        style={{ backgroundColor: '#0B1220' }}
-      >
-        <div className="flex items-center gap-2">
-          <span
-            className="w-2 h-2 rounded-full flex-shrink-0"
-            style={{ backgroundColor: col.accentColor }}
-          />
-          <span className="text-xs font-semibold text-white">{col.label}</span>
-        </div>
+      {/* Lane title as a status badge (owner, 2026-11-25): Open grey, In progress blue,
+          Under review yellow, Done green — tinted fill, light border; count in a white pill */}
+      <div className="mb-3 flex items-center justify-between gap-2 px-1">
+        <h2 className="m-0 flex items-center"><TicketStatusBadge status={col.key} /></h2>
         <span
-          className="text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center font-mono"
-          style={{ backgroundColor: `${col.accentColor}20`, color: col.accentColor }}
+          className="inline-flex h-6 min-w-6 items-center justify-center rounded-full border px-2 text-[12px] font-bold tabular-nums"
+          style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-card)', color: 'var(--accent)' }}
+          aria-label={`${tickets.length} tickets`}
         >
           {tickets.length}
         </span>
       </div>
 
-      <div className="space-y-2.5 overflow-y-auto pr-1 max-h-[calc(100vh-18rem)]" role="list" aria-label={`${col.label} tickets`} data-kanban-lane={col.key}>
+      <div className="space-y-2.5 overflow-y-auto p-0.5 pr-1 max-h-[calc(100vh-18rem)]" role="list" aria-label={`${col.title} tickets`} data-kanban-lane={col.key}>
         {tickets.map((ticket) => (
           <div key={ticket.id} className="group relative" role="listitem">
             <DraggableCard
@@ -289,12 +262,12 @@ function DroppableColumn({
                 card wrapper, so pressing one never opens the ticket. REVIEW cards
                 have none: review is decided on the ticket page. */}
             {!pendingIds.has(ticket.id) && canMoveFromKanbanLane(col.key, canMoveCard(ticket)) && (
-              <div className="flex gap-1 mt-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+              <div className="flex max-h-0 gap-1.5 overflow-hidden opacity-0 transition-all group-hover:mt-1.5 group-hover:max-h-10 group-hover:opacity-100 group-focus-within:mt-1.5 group-focus-within:max-h-10 group-focus-within:opacity-100">
                 {getPrevStatus(col.key) && (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMovePrev(ticket.id); }}
-                    className="flex-1 text-xs py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-600 transition-colors"
+                    className={MOVE_BTN}
                     aria-label={`Move ${ticket.ticketId} to ${getPrevStatus(col.key)}`}
                   >
                     ← Back
@@ -304,7 +277,7 @@ function DroppableColumn({
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMoveNext(ticket.id); }}
-                    className="flex-1 text-xs py-1 bg-indigo-100 hover:bg-indigo-200 rounded text-indigo-700 transition-colors"
+                    className={MOVE_BTN}
                     aria-label={`Move ${ticket.ticketId} to ${getNextStatus(col.key)}`}
                   >
                     Move →
@@ -317,17 +290,19 @@ function DroppableColumn({
 
         {tickets.length === 0 && (
           <div
-            className="flex flex-col items-center justify-center h-32 rounded-lg border-2 border-dashed transition-colors p-4 text-center"
+            className="flex h-32 flex-col items-center justify-center gap-1 rounded-[14px] border border-dashed p-4 text-center transition-colors"
             style={{
-              borderColor: isOver ? 'var(--accent-border)' : 'var(--section-border-subtle)',
+              borderColor: isOver ? 'var(--accent)' : 'var(--border-primary)',
+              borderWidth: isOver ? 2 : 1,
               backgroundColor: isOver ? 'var(--accent-subtle)' : 'transparent',
             }}
           >
-            <span className="text-2xl mb-1" style={{ color: 'var(--text-tertiary)' }}>+</span>
-            <p className="text-xs font-medium" style={{ color: 'var(--text-tertiary)' }}>No tickets here</p>
-            <CreateTicketLink className="text-xs hover:underline mt-0.5" style={{ color: 'var(--accent)' }} onClick={(e) => e.stopPropagation()}>
-              Create a new ticket
-            </CreateTicketLink>
+            <p className="m-0 text-[14px]" style={{ color: 'var(--text-secondary)' }}>{isOver ? 'Drop here' : 'No tickets here'}</p>
+            {!isOver && (
+              <CreateTicketLink className="inline-flex items-center gap-1 text-[14px] font-semibold hover:underline" style={{ color: 'var(--accent)' }} onClick={(e) => e.stopPropagation()}>
+                <Plus size={16} strokeWidth={1.8} aria-hidden="true" /> New ticket
+              </CreateTicketLink>
+            )}
           </div>
         )}
       </div>
@@ -532,89 +507,146 @@ export default function KanbanScreen() {
   useRecordTicketOpen(screenRef, user?.id, '/kanban');
 
   const roleDisplay = (user?.role as any)?.name ?? user?.role ?? '';
+
+  // Lane chips (phone and tablet, canvas board 3): tapping one slides the board to that
+  // lane; swiping moves the outline. They only move the view — no ticket is filtered.
+  const [activeLane, setActiveLane] = useState<string>(KANBAN_COLUMNS[0].key);
+  const laneSection = (key: string) => boardRef.current?.querySelector<HTMLElement>(`[data-lane-section="${key}"]`) ?? null;
+  const goToLane = (key: string) => {
+    const board = boardRef.current;
+    const section = laneSection(key);
+    if (!board || !section) return;
+    setActiveLane(key);
+    board.scrollTo({ left: section.offsetLeft, behavior: 'smooth' }); // the board is position:relative, so offsetLeft is measured from it
+  };
+  // Swiping the board moves the chip outline (attached on the board element itself).
+  const onBoardScroll = () => {
+    const board = boardRef.current;
+    if (!board) return;
+    let best: string = KANBAN_COLUMNS[0].key;
+    let bestGap = Infinity;
+    for (const col of KANBAN_COLUMNS) {
+      const section = laneSection(col.key);
+      if (!section) continue;
+      const gap = Math.abs(section.offsetLeft - board.scrollLeft);
+      if (gap < bestGap) { bestGap = gap; best = col.key; }
+    }
+    if (best !== activeLane) setActiveLane(best);
+  };
+  // The outline on a lane KPI only means something when lanes do not all fit (below 1280px).
+  const [narrowBoard, setNarrowBoard] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1279px)');
+    const update = () => setNarrowBoard(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
   return (
-    <div ref={screenRef} className="space-y-5 h-full min-w-0">
-      {/* Header */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Kanban Board</h2>
+    <div ref={screenRef} className="apex-tickets apex-green-section space-y-6 h-full min-w-0">
+      {/* Hero (owner, 2026-11-25): title + Refresh / New ticket, search and department, then the
+          lane KPIs. On phone and tablet a KPI tile slides the board to its lane (it replaces the
+          lane chips); it never filters a ticket. */}
+      <TicketsHero
+        title={<span className="flex items-center gap-2">
+          Kanban board
           {roleDisplay === 'INTERN' && (
-            <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-              You can move only tickets where you are the reporter or assignee.
-            </p>
+            <span className="apex-tip-host inline-flex" tabIndex={0} aria-label="You can move only tickets where you are the reporter or assignee.">
+              <Info size={16} strokeWidth={1.8} style={{ color: 'var(--text-secondary)' }} aria-hidden="true" />
+              <span className="apex-tip" role="tooltip">You can move only tickets where you are the reporter or assignee.</span>
+            </span>
           )}
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
-          <label className="relative flex-1 lg:w-64">
-            <span className="sr-only">Search Kanban tickets</span>
-            <Search size={15} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-tertiary)' }} />
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search tickets…"
-              className="apex-input apex-search-input w-full pr-9"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label="Clear Kanban search"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </label>
-          <label>
-            <span className="sr-only">Filter Kanban by department</span>
-            <select
-              value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-              disabled={Boolean(topBarDepartment)}
-              title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
-              className="apex-select w-full sm:w-auto"
-            >
-              <option value="">All Departments</option>
-              {Array.isArray(departments) && departments.map((d: any) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </label>
+        </span>}
+        actions={<>
           <button
             type="button"
             onClick={() => refetch()}
-            className="apex-btn apex-btn-secondary px-3"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
             aria-label="Refresh Kanban board"
             title="Refresh Kanban board"
           >
-            <RefreshCw size={15} className={cn(isFetching && 'animate-spin')} />
+            <RefreshCw size={16} strokeWidth={1.8} className={cn(isFetching && 'animate-spin')} />
           </button>
           <CreateTicketLink className="apex-btn-new-ticket">
-            <Plus size={16} /> New Ticket
+            <Plus size={16} /> <span className="max-sm:sr-only">New ticket</span>
           </CreateTicketLink>
-        </div>
-      </div>
+        </>}
+        filters={<>
+        <label className="relative w-full sm:w-[260px]">
+          <span className="sr-only">Search Kanban tickets</span>
+          <Search size={16} strokeWidth={1.8} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2" style={{ color: 'var(--text-secondary)' }} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search tickets…"
+            className="h-8 w-full rounded-[12px] border bg-[var(--surface-card)] pl-9 pr-9 text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)] focus:border-[var(--accent)]"
+            style={{ borderColor: 'var(--border-primary)' }}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-[8px] p-1 hover:bg-[var(--bg-tertiary)]"
+              aria-label="Clear Kanban search"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </label>
+        <label className="relative w-full sm:w-[170px]">
+          <span className="sr-only">Filter Kanban by department</span>
+          <Select
+            value={departmentId}
+            onChange={(e) => setDepartmentId(e.target.value)}
+            disabled={Boolean(topBarDepartment)}
+            title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
+            className="w-full"
+            triggerClassName="h-8 w-full cursor-pointer rounded-[12px] border !border-[#C9D6EA] !shadow-[0_1px_2px_rgba(0,11,43,.22),0_4px_12px_rgba(0,11,43,.16)] bg-[var(--surface-card)] pl-3 pr-2.5 text-[14px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">All departments</option>
+            {Array.isArray(departments) && departments.map((d: any) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </Select>
+        </label>
+        </>}
+        kpiLabel="Jump to a lane"
+        kpis={[
+          { key: 'ALL', count: KANBAN_COLUMNS.reduce((sum, col) => sum + (localKanban[col.key] ?? []).length, 0), onClick: () => goToLane(KANBAN_COLUMNS[0].key) },
+          ...KANBAN_COLUMNS.map((col) => ({
+            key: col.key,
+            count: (localKanban[col.key] ?? []).length,
+            active: narrowBoard && activeLane === col.key,
+            onClick: () => goToLane(col.key),
+          })),
+          // Overdue count across the open lanes (Done excluded). Display only: the board has no overdue filter.
+          { key: 'OVERDUE', count: KANBAN_COLUMNS.filter((col) => col.key !== 'DONE').reduce((sum, col) => sum + (localKanban[col.key] ?? []).filter((t: any) => t.isOverdue).length, 0) },
+        ]}
+      />
 
       {isLoading ? (
         <div className="overflow-x-auto pb-3" aria-label="Loading Kanban board">
-          <div className="grid grid-cols-4 gap-4 min-w-[70rem]">
+          <div className="grid grid-cols-4 gap-4 min-w-[64rem]">
             {KANBAN_COLUMNS.map((col) => <SkeletonKanbanColumn key={col.key} cards={3} />)}
           </div>
         </div>
       ) : isError ? (
-        <div className="apex-section-border rounded-2xl border p-8 text-center" style={{ backgroundColor: 'var(--surface-card)' }} role="alert">
-          <AlertTriangle className="mx-auto mb-3 text-amber-500" size={28} />
-          <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Kanban board could not be loaded</h3>
-          <p className="text-sm mt-1 mb-4" style={{ color: 'var(--text-secondary)' }}>Refresh and try again. No ticket was changed.</p>
-          <button type="button" className="apex-btn apex-btn-secondary" onClick={() => refetch()}>Try again</button>
+        <div className="rounded-[20px] border p-8 text-center" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }} role="alert">
+          <AlertTriangle className="mx-auto mb-3" size={20} strokeWidth={1.8} style={{ color: OVERDUE_RED }} />
+          <h3 className="m-0 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Kanban board could not be loaded</h3>
+          <p className="mb-4 mt-1 text-[14px]" style={{ color: 'var(--text-secondary)' }}>No ticket was changed.</p>
+          <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[var(--accent)] px-3 text-[14px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]" onClick={() => refetch()}>
+            <RefreshCw size={16} strokeWidth={1.8} /> Try again
+          </button>
         </div>
       ) : (
         <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveTicket(null)}>
-          <div ref={boardRef} className="relative overflow-x-auto pb-3 snap-x snap-mandatory" aria-label="Ticket Kanban board">
-            <div className="grid grid-cols-4 gap-4 min-w-[70rem] items-start">
+          <div ref={boardRef} onScroll={onBoardScroll} className="relative overflow-x-auto pb-3 snap-x snap-mandatory" aria-label="Ticket Kanban board">
+            <div className="grid grid-cols-4 gap-4 min-w-[64rem] items-start">
               {KANBAN_COLUMNS.map((col) => (
-                <section key={col.key} className="snap-start" aria-label={`${col.label} lane`}>
+                <section key={col.key} className="snap-start" data-lane-section={col.key} aria-label={`${col.title} lane`}>
                   <DroppableColumn
                     col={col}
                     tickets={localKanban[col.key] ?? []}

@@ -12,7 +12,7 @@ describe("opaque identifiers", () => {
   });
 
   it("never hides a legitimate business identifier, name, phone, date or sentence", () => {
-    for (const code of ["TE-2", "TE-1043", "OWN0019", "REQ-2026-0042", "LEAD-00042", "PO-88121", "INV-1001", "Acme Corp", "Subrat SuperAdmin", "+91 98765 43210", "2026-11-23", "abc", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "A sentence that is longer than twenty characters", "acme-training-solutions-pune"]) {
+    for (const code of ["TE-2", "TE-1043", "OWN0019", "REQ-2026-0042", "LEAD-00042", "PO-88121", "INV-1001", "Acme Corp", "Sudhir SuperAdmin", "+91 98765 43210", "2026-11-23", "abc", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "A sentence that is longer than twenty characters", "acme-training-solutions-pune"]) {
       expect({ code, opaque: isOpaqueId(code) }).toEqual({ code, opaque: false });
     }
     expect([null, undefined, 42, {}, []].map(isOpaqueId)).toEqual([false, false, false, false, false]);

@@ -14,7 +14,7 @@
 }
 
 .settings-confirm-message {
-  font-size: 0.9rem;
+  font-size: var(--crm-fs-r14, 0.9rem);
   color: var(--color-text-secondary);
   line-height: 1.6;
 }
@@ -24,7 +24,7 @@
 }
 
 .settings-confirm-type-label {
-  font-size: 0.85rem;
+  font-size: var(--crm-fs-r14, 0.85rem);
   color: var(--color-text-secondary);
   margin-bottom: 8px;
 }

@@ -13,6 +13,10 @@ export interface LeaveRequest {
   employee:   { id: string; name: string; avatar?: string; department?: { name: string } };
   approver?:  { id: string; name: string };
   reviewNote?: string;
+  /** The approver's optional reason on a rejected request, shown to the employee. */
+  rejectionReason?: string | null;
+  /** Name of the person who rejected it (rejectedBy resolved by the server). */
+  rejectedByName?: string | null;
 }
 
 export interface LeaveStats {

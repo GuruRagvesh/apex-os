@@ -89,7 +89,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
         <Card
           label="Attendance"
           bad={att != null && att < target}
-          tip={tipText('Attendance', <>Share of working days people came in. A half day counts as half. Holidays and weekly offs are not working days.<br /><b>Target {target}%</b> (tick on the ring), to confirm.</>)}
+          tip={tipText('Attendance', <>Share of days people came in, counted as the monthly attendance report does. A half day counts as half. Approved leave, holidays, weekly offs and days still to check are not counted.<br /><b>Target {target}%</b> (tick on the ring), to confirm.</>)}
           value={<Count value={att} format={PC} />}
           viz={
             <svg className={cx('ring')} viewBox="0 0 40 40" aria-hidden="true">
@@ -98,7 +98,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
               <line x1="12" y1="20" x2="25" y2="20" className={cx('rt')} transform={`rotate(${target * 3.6} 20 20) translate(10 0)`} />
             </svg>
           }
-          sub={ok ? <><b>{IN(a.inDays + a.halfDays / 2)}</b> of <b>{IN(a.expected)}</b> working days</> : none}
+          sub={ok ? <><b>{IN(a.inDays + a.halfDays / 2)}</b> of <b>{IN(a.eligible)}</b> days counted</> : none}
         />
         <Card
           label="On time"
@@ -167,8 +167,8 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
           sub={dw.waiting ? <>oldest <b>{old} days</b> · avg <b>{dw.avgDaysToDecide == null ? DASH : dw.avgDaysToDecide.toFixed(1)}</b> to decide</> : 'Nothing waiting'}
         />
         <Card
-          label="Ready for salary"
-          tip={tipText('Ready for salary', 'Share of this month’s working days that are final. Accounts can close the month at 100%.')}
+          label="Days final this month"
+          tip={tipText('Days final this month', 'Share of this month’s working days that are final.')}
           value={<Count value={rd} format={(v) => `${Math.floor(v)}%`} />}
           viz={<div className={cx('pbar')}><i style={{ width: rd == null ? 0 : `${rd}%` }} /></div>}
           sub={rd == null ? NOT_PROCESSED : <>{k.ready.monthLabel.split(' ')[0]} · <b>{k.ready.toCheck}</b> days to resolve</>}

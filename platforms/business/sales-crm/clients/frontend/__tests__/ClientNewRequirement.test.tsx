@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ClientDetail from "../screens/ClientDetail";
 import { SALES_ACTIONS, clientApi, makeDetail, renderWithQuery, serverError } from "./test-utils";
+import { getSelect, selectedLabel } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi = clientApi();
 const mockRequirementsApi = { createDirect: jest.fn() };
@@ -61,7 +62,7 @@ describe("Client page: New requirement", () => {
     const client = within(dialog).getByLabelText(/^Client \(required\)/) as HTMLInputElement;
     expect(client).toHaveValue("Acme Corp");
     expect(client).toHaveAttribute("readonly");
-    await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
+    await waitFor(() => expect(selectedLabel(getSelect(/Client contact/, dialog))).toBe("Asha Rao")); // k1, the primary contact
     expect(mockApi.contacts).toHaveBeenCalledWith("c1", expect.anything());
     expect(mockApi.options).not.toHaveBeenCalled(); // no client list is needed
   });
@@ -70,7 +71,7 @@ describe("Client page: New requirement", () => {
     const user = userEvent.setup();
     renderWithQuery(<ClientDetail />);
     const dialog = await openDialog(user);
-    await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
+    await waitFor(() => expect(selectedLabel(getSelect(/Client contact/, dialog))).toBe("Asha Rao")); // k1, the primary contact
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
     await fillRequiredDetails(user, dialog);
     const getsBefore = mockApi.get.mock.calls.length;
@@ -92,7 +93,7 @@ describe("Client page: New requirement", () => {
     mockRequirementsApi.createDirect.mockRejectedValueOnce(serverError(500, "boom")).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     renderWithQuery(<ClientDetail />);
     const dialog = await openDialog(user);
-    await waitFor(() => expect((within(dialog).getByRole("combobox", { name: /Client contact/ }) as HTMLSelectElement).value).toBe("k1"));
+    await waitFor(() => expect(selectedLabel(getSelect(/Client contact/, dialog))).toBe("Asha Rao")); // k1, the primary contact
     await user.type(within(dialog).getByLabelText(/^Title/), "Kafka basics");
     await fillRequiredDetails(user, dialog);
     const submit = () => within(dialog).getByRole("button", { name: /Create requirement|Saving…/ });
@@ -141,14 +142,17 @@ describe("Client page: New requirement", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("focus enters the dialog, Escape closes it, and focus returns to the button", async () => {
+  it("focus enters the dialog, Escape keeps it open, × closes it, and focus returns to the button", async () => {
     const user = userEvent.setup();
     renderWithQuery(<ClientDetail />);
     const opener = await screen.findByRole("button", { name: /New requirement/ });
     await user.click(opener);
     const dialog = screen.getByRole("dialog", { name: "New requirement" });
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

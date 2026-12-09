@@ -22,6 +22,9 @@ import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-acce
 import { HrAttendanceService } from '../../src/modules/platform/hr-analytics/attendance/hr-attendance.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+import { TVAService } from '../../src/common/services/tva.service';
+import { BusinessCalendarService } from '../../src/modules/platform/attendance/calendar/business-calendar.service';
+import { MonthlyAttendanceReportService } from '../../src/modules/platform/attendance/console/export/monthly-attendance-report.service';
 
 const TODAY = '2026-12-04';
 const DA = 'd-hr3-alpha';
@@ -135,14 +138,18 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       companyBusinessDate: (at: Date) => formatInTimeZone(at, 'Asia/Kolkata', 'yyyy-MM-dd'),
       now: () => new Date(`${TODAY}T06:00:00Z`),
     };
-    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy);
+    // The monthly register reads the monthly attendance report (the real one, on the real clock;
+    // November is a past month either way). Its viewer checks are HR's own, so the console is not needed.
+    const realTva = new TVAService({ get: () => undefined } as any);
+    const reports = new MonthlyAttendanceReportService(prisma, realTva, {} as any, new BusinessCalendarService(prisma, realTva), {} as any, {} as any);
+    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports);
   });
 
   afterAll(async () => {
     await prisma?.$disconnect();
   });
 
-  it('HR and admin: November no-shows, paid and unpaid leave equal the stored rows counted with SQL; nothing is written', async () => {
+  it('HR and admin: November no-shows, paid and unpaid leave equal the stored rows counted with SQL, to check equals the report; nothing is written', async () => {
     const before = await rowCounts();
     for (const id of [P('hr'), P('adm')]) {
       const data = await att.analytics(viewer(id), { from: '2026-11', to: '2026-11' });
@@ -153,8 +160,12 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       expect(t.paidLeave).toBe(await sqlCount(`status = 'LEAVE' AND "leaveDeducted" > 0`));
       expect(t.unpaidLeave).toBe(await sqlCount(`status = 'LWP' AND "calculationReason" = 'APPROVED_UNPAID_LEAVE'`));
       expect(t.late).toBe(await sqlCount(`"lateMinutes" > 0 AND "punchInAt" IS NOT NULL`));
-      expect(t.toCheck).toBe(await sqlCount(`status = 'MISSING_PUNCH'`));
-      expect([t.noShow, t.paidLeave, t.unpaidLeave, t.late, t.toCheck]).toEqual([1, 1, 1, 1, 1]);
+      // To check follows the monthly report (7 Dec 2026): a stored MISSING_PUNCH, and
+      // every working day with no stored row, is unresolved. The register reads the same report.
+      const register = await att.monthly(viewer(id), { month: '2026-11' });
+      expect(t.toCheck).toBe(register.rows.reduce((n, r) => n + r.unresolved, 0));
+      expect(t.toCheck).toBeGreaterThanOrEqual(await sqlCount(`status = 'MISSING_PUNCH'`));
+      expect([t.noShow, t.paidLeave, t.unpaidLeave, t.late]).toEqual([1, 1, 1, 1]);
     }
     expect(await rowCounts()).toEqual(before);
   });
@@ -168,6 +179,19 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     expect(data.rows.find((r) => r.personId === P('e1'))?.shift).toBe('09:30–18:30');
     expect(data.rows.find((r) => r.personId === P('e2'))?.shift).toBeNull();
     expect(data.canExport).toBe(true);
+    // Needs attention: the Console card's lines, in HR scope.
+    expect(data.attention.title).toBe('Needs attention');
+    expect(data.attention.lines.find((l) => l.key === 'corrections')!.count).toBe(
+      Number((await prisma.$queryRawUnsafe<any[]>(`SELECT count(*)::int AS n FROM attendance_regularizations WHERE status IN ('PENDING','STALE_REVIEW_REQUIRED','MANAGER_APPROVED')`))[0].n),
+    );
+    expect(data.attention.lines.find((l) => l.key === 'setup')!.count).toBeNull(); // no processing run in this suite
+    // The panel's counts match the table on screen.
+    const rowIds = new Set(data.rows.map((r) => r.personId));
+    expect(data.attention.lines.find((l) => l.key === 'notRecorded')!.count).toBe(data.notRecorded);
+    for (const l of data.attention.lines.filter((x) => x.personIds.length && x.key !== 'notRecorded')) {
+      expect(l.personIds.every((id) => rowIds.has(id))).toBe(true);
+      expect(l.count).toBe(l.personIds.length);
+    }
   });
 
   it('monthly register: E1 reads P P A L LWP for 2–6 Nov', async () => {
@@ -211,6 +235,12 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     await expect(att.dailyXlsx(viewer(P('mgr')), { date: '2026-11-04' })).rejects.toBeInstanceOf(ForbiddenException);
     const rq = await att.requests(viewer(P('mgr')), { state: 'p' });
     expect(rq.rows.map((r) => r.id)).toEqual(['rg-hr3-e1']);
+  });
+
+  it('analytics refuses a range longer than 12 months (owner cap, 7 Dec 2026); 12 months is fine', async () => {
+    await expect(att.analytics(viewer(P('hr')), { from: '2025-11', to: '2026-11' })).rejects.toMatchObject({ status: 400 });
+    const ok = await att.analytics(viewer(P('hr')), { from: '2025-12', to: '2026-11' });
+    expect(ok.trend.buckets).toHaveLength(12);
   });
 
   it('an employee is refused, and the tab is not found when its switch is off', async () => {

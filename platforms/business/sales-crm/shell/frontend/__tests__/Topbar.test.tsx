@@ -44,7 +44,8 @@ jest.mock("../../../shared/frontend/components/ImportWorkflowDialog", () => ({
   __esModule: true,
   default: (props: any) => { dialogProps.push(props); return <div role="dialog" aria-label={props.title} data-testid="lead-import-dialog" />; },
 }));
-jest.mock("../lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme }) }));
+let mockPalette: "default" | "green" = "default";
+jest.mock("../lib/theme", () => ({ useTheme: () => ({ theme: "light", palette: mockPalette, setTheme }) }));
 
 const entitle = (actions: string[], functions: string[] = ["SALES"], hasWorkspaceAccess = true) => { mockEntitlement = { hasWorkspaceAccess, actions: ["crm.workspace.open", ...actions], functions }; };
 const renderTopbar = (props: Record<string, unknown> = {}) => render(<Topbar onToggleMobile={jest.fn()} {...props} />);
@@ -58,6 +59,7 @@ beforeEach(() => {
   mockSearchParams = new URLSearchParams();
   mockUser = { id: "u1", name: "Asha Rao", email: "asha@example.test", role: "ADMIN", designation: "Account Manager", position: "Account Manager" };
   mockEntitlement = null;
+  mockPalette = "default";
   localStorage.clear();
   Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition } });
 });
@@ -367,11 +369,11 @@ describe("the injected bell slot and the account label", () => {
   it("shows the CRM display name together with the business position, and neither the Apex name nor the access role", () => {
     entitle([], ["SALES"]);
     // useAuth already resolves the CRM name server-side projection (see crm-display-name.test.tsx); the topbar just renders it.
-    mockUser = { ...mockUser, name: "Subrat Admin", role: "SUPER_ADMIN", designation: "Founder", position: "Founder" };
+    mockUser = { ...mockUser, name: "Sudhir Admin", role: "SUPER_ADMIN", designation: "Founder", position: "Founder" };
     renderTopbar();
-    expect(screen.getAllByText("Subrat Admin").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sudhir Admin").length).toBeGreaterThan(0);
     expect(screen.getByText("Founder")).toBeInTheDocument();
-    expect(screen.queryByText(/Subrat SuperAdmin/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sudhir SuperAdmin/)).not.toBeInTheDocument();
     expect(screen.queryByText(/SUPER ADMIN|Super Admin/)).not.toBeInTheDocument();
   });
 
@@ -654,7 +656,7 @@ describe("Quick Add in the top bar (moved from the Dashboard header, 2026-11-30)
     expect(quickAdd()).toBeNull();
   });
 
-  it("opens the existing Quick Add popup; Escape closes it and focus returns to the button", async () => {
+  it("opens the existing Quick Add popup; Escape keeps it, × closes it and focus returns to the button", async () => {
     mockPath = "/sales-crm/dashboard";
     entitle(["leads.create"]);
     renderWithQueries();
@@ -663,7 +665,10 @@ describe("Quick Add in the top bar (moved from the Dashboard header, 2026-11-30)
     fireEvent.click(button);
     const dialog = await screen.findByRole("dialog", { name: /Quick Add/ });
     expect(within(dialog).getByRole("button", { name: /Continue to Add Lead/ })).toBeEnabled();
+    // Quick Add holds a choice and a lead pick (a small form): Escape keeps it, × closes it.
     fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: /Quick Add/ })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close dialog" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Quick Add/ })).toBeNull());
     expect(document.activeElement).toBe(button);
   });
@@ -677,5 +682,38 @@ describe("Quick Add in the top bar (moved from the Dashboard header, 2026-11-30)
   it("keeps a 44px touch target below 1024px", () => {
     const css = readSource("styles", "shell.module.css").replace(/\s+/g, " ");
     expect(css).toMatch(/\.topbar-quick-add \{ min-width: 44px; min-height: 44px; \}/);
+  });
+});
+
+describe("TechnoEdge Green (chosen in Apex Settings) has no dark version", () => {
+  const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+
+  it("Night Blue: the toggle and the account-menu Dark button work as before", () => {
+    renderTopbar();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(setTheme).toHaveBeenCalledWith("dark");
+    openMenu();
+    const dark = screen.getByRole("button", { name: "Dark" });
+    expect(dark).toBeEnabled();
+    expect(screen.queryByText(/Green is set in Apex Settings/)).not.toBeInTheDocument();
+  });
+
+  it("Green: the toggle does nothing and says why; the menu's Dark is disabled with a visible reason and a link to settings", () => {
+    mockPalette = "green";
+    renderTopbar();
+    const toggle = screen.getByRole("button", { name: "Switch to dark theme" });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("Green is set in Apex Settings and has no dark version");
+    fireEvent.click(toggle);
+    expect(setTheme).not.toHaveBeenCalled();
+    openMenu();
+    const dark = screen.getByRole("button", { name: "Dark" });
+    expect(dark).toBeDisabled();
+    expect(dark).toHaveAccessibleDescription(/Green is set in Apex Settings and has no dark version/);
+    expect(screen.getByRole("button", { name: "Light" })).toBeEnabled();
+    const link = screen.getByRole("link", { name: "Open Display & theme" });
+    expect(link).toHaveAttribute("href", "/settings?tab=appearance");
+    fireEvent.click(link);
+    expect(push).toHaveBeenCalledWith("/settings?tab=appearance");
   });
 });

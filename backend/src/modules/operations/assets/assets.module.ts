@@ -11,6 +11,9 @@ import { AssetFormReminderScheduler } from './asset-form-reminder.scheduler';
 import { AssetMailService } from './asset-mail.service';
 import { AssetTicketsController } from './asset-tickets.controller';
 import { AssetTicketsService } from './asset-tickets.service';
+import { AssetRequestPhotosService, AssetRequestPhotoStorage } from './asset-request-photos.service';
+import { AssetFormFilesService } from './asset-form-files.service';
+import { AssetFormFileStorage } from './asset-form-file.storage';
 import { EmailModule } from '../../platform/email/email.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { TicketsModule } from '../tickets/tickets.module';
@@ -18,7 +21,7 @@ import { TicketsModule } from '../tickets/tickets.module';
 @Module({
   imports: [ConfigModule, EmailModule, NotificationsModule, TicketsModule],
   controllers: [AssetsController, AssetRegistryController, AssetFormsController, AssetTicketsController],
-  providers: [AssetsService, AssetWorkbookService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService],
+  providers: [AssetsService, AssetWorkbookService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService, AssetRequestPhotosService, AssetRequestPhotoStorage, AssetFormFilesService, AssetFormFileStorage],
   exports: [AssetsService],
 })
 export class AssetsModule {}

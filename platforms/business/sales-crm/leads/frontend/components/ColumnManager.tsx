@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState, useEffect } from "react";
 import { ColumnConfig } from "@apex/sales-crm-shared";
 import { X, ArrowUp, ArrowDown, Plus, Trash2 } from "lucide-react";
@@ -116,18 +117,20 @@ export default function ColumnManager({
   };
 
   return (
-    <div className={ui["ui-modal-overlay"]} onClick={onClose}>
+    <div className={ui["ui-modal-overlay"]}>
       <div
         className={`${ui["ui-modal"]} ${styles["lead-colmgr-modal"]}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className={ui["ui-modal-header"]}>
-          <h2 className={ui["ui-modal-title"]}>Manage Columns</h2>
+          <h2 className={ui["ui-modal-title"]}>Leads Settings</h2>
           <button
             className={ui["ui-modal-close"]}
             onClick={onClose}
             title="Close"
+            aria-label="Close Leads Settings"
+            type="button"
           >
             <X size={18} />
           </button>
@@ -139,7 +142,7 @@ export default function ColumnManager({
           <section className={styles["lead-colmgr-section"]}>
             <h3 className={styles["lead-colmgr-section-title"]}>Active Columns</h3>
             <p className={`${styles["lead-text-sm"]} ${styles["lead-text-muted"]} ${styles["lead-mb-3"]}`}>
-              Reorder columns or toggle their visibility.
+              Reorder columns or toggle their visibility. You can also drag a column's heading in the table.
             </p>
 
             <div className={styles["lead-colmgr-list"]}>
@@ -221,8 +224,9 @@ export default function ColumnManager({
               </div>
               <div className="lead-field">
                 <label className={styles["lead-field-label"]}>Data Type</label>
-                <select
-                  className={ui["ui-select"]}
+                <Select
+                  className="w-full"
+                  triggerClassName={ui["ui-select"]}
                   value={newColType}
                   onChange={(e) =>
                     setNewColType(
@@ -238,7 +242,7 @@ export default function ColumnManager({
                   <option value="number">Number</option>
                   <option value="date">Date</option>
                   <option value="select">Dropdown / Select</option>
-                </select>
+                </Select>
               </div>
             </div>
 

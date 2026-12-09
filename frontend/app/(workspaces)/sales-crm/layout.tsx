@@ -1,17 +1,28 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { BackButton } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
 import { SALES_CRM_FORBIDDEN_EVENT } from '@apex/shared-auth';
 import { Clock, Lock, ShieldAlert } from 'lucide-react';
-import { SalesCrmShell, canOpenRoute, firstOpenRoute, isRouteLive, routeForPath, seesUnmigratedPreview, useSalesCrmSessionGuard } from '@apex/sales-crm-shell';
+import { SalesCrmShell, canOpenRoute, firstOpenRoute, getPaletteSnapshot, getServerPaletteSnapshot, isRouteLive, routeForPath, seesUnmigratedPreview, subscribeToPalette, useSalesCrmSessionGuard } from '@apex/sales-crm-shell';
 import { SALES_CRM_WORKSPACE_CODES, createSalesCrmRealtime, describeNoAccess, useSalesCrmAccess, type SalesCrmRealtime } from '@apex/sales-crm-shared/api';
 import { useSocket } from '@/hooks/useSocket';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
+
+/**
+ * The access-check and no-access screens render before the CRM shell (and its tokens) exist, so they carry their own colours: Night Blue
+ * (navy) by default, and TechnoEdge Green's light values while Apex has html[data-palette="green"].
+ */
+const GATE_COLORS = {
+  default: { page: '#0A1228', card: '#141F42', edge: '#1B2F6E', title: '#FFFFFF', body: '#D8DEEE', icon: '#A9C1F8', iconBg: 'rgba(127,163,240,0.16)', spinner: '#7FA3F0', primary: '#2447B8', secondaryText: '#FFFFFF', secondaryEdge: 'rgba(255,255,255,0.30)' },
+  green: { page: '#F8FCFA', card: '#FFFFFF', edge: '#E4EAE6', title: '#0C0F0E', body: '#565E5A', icon: '#0B7A58', iconBg: 'rgba(11,122,88,.08)', spinner: '#0B7A58', primary: '#0B7A58', secondaryText: '#0B7A58', secondaryEdge: '#0B7A58' },
+} as const;
+type GateColors = (typeof GATE_COLORS)[keyof typeof GATE_COLORS];
 
 // Shared shell + access gate for the whole /sales-crm route tree (Phase 0E).
 //
@@ -38,6 +49,8 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
   const hadAccess = useRef(false);
   const lastForbiddenRefresh = useRef(0);
   const queryClient = useQueryClient();
+  const palette = useSyncExternalStore(subscribeToPalette, getPaletteSnapshot, getServerPaletteSnapshot);
+  const gate: GateColors = GATE_COLORS[palette];
   const { leaveWorkspace } = useSalesCrmSessionGuard({
     notify: (message) => toast(message, { icon: '🔒', duration: 6000, id: 'sales-crm-access-ended' }),
   });
@@ -139,8 +152,8 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#0A1228' }} role="status" aria-live="polite">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#7FA3F0' }} />
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: gate.page }} role="status" aria-live="polite">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: gate.spinner }} />
         <span className="sr-only">Checking your Sales CRM access…</span>
       </div>
     );
@@ -152,7 +165,8 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
       : describeNoAccess(entitlement);
     return (
       <GateCard
-        icon={entitlement?.status === 'SCHEDULED' ? <Clock size={24} style={{ color: '#A9C1F8' }} /> : <ShieldAlert size={24} style={{ color: '#A9C1F8' }} />}
+        colors={gate}
+        icon={entitlement?.status === 'SCHEDULED' ? <Clock size={24} style={{ color: gate.icon }} /> : <ShieldAlert size={24} style={{ color: gate.icon }} />}
         title={copy.title}
         body={copy.body}
         action={state === 'error' ? { label: 'Try again', onClick: () => void refresh(user!.id) } : undefined}
@@ -206,26 +220,24 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
   return <SalesCrmShell entitlement={entitlement} notificationBell={<NotificationBell variant="crm" />}>{content}</SalesCrmShell>;
 }
 
-function GateCard({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: { label: string; onClick: () => void } }) {
+function GateCard({ colors, icon, title, body, action }: { colors: GateColors; icon: React.ReactNode; title: string; body: string; action?: { label: string; onClick: () => void } }) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: '#0A1228' }}>
-      <div role="alert" className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: '#141F42', border: '1px solid #1B2F6E' }}>
-        <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(127,163,240,0.16)' }}>
+    <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: colors.page }}>
+      <div role="alert" className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: colors.card, border: `1px solid ${colors.edge}` }}>
+        <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: colors.iconBg }}>
           {icon}
         </div>
         <div>
-          <h1 className="text-lg font-semibold text-white">{title}</h1>
-          <p className="text-sm mt-2" style={{ color: '#D8DEEE' }}>{body}</p>
+          <h1 className="text-lg font-semibold" style={{ color: colors.title }}>{title}</h1>
+          <p className="text-sm mt-2" style={{ color: colors.body }}>{body}</p>
         </div>
         <div className="flex flex-wrap justify-center gap-3">
           {action && (
-            <button type="button" onClick={action.onClick} className="px-4 py-2 rounded-lg text-sm font-semibold text-white" style={{ border: '1px solid rgba(255,255,255,0.30)' }}>
+            <button type="button" onClick={action.onClick} className="px-4 py-2 rounded-lg text-sm font-semibold" style={{ color: colors.secondaryText, border: `1px solid ${colors.secondaryEdge}` }}>
               {action.label}
             </button>
           )}
-          <Link href="/dashboard" className="inline-flex justify-center px-4 py-2 rounded-lg text-sm font-semibold text-white transition-colors" style={{ backgroundColor: '#2447B8' }}>
-            Back to Apex OS Home
-          </Link>
+          <BackButton to="Home" href="/dashboard" />
         </div>
       </div>
     </div>

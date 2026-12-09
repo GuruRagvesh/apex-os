@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@apex/shared-ui";
 import { useEffect, useState } from "react";
 import type { SourcingOwnerOption } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi } from "@apex/sales-crm-shared/api";
@@ -11,6 +12,8 @@ const PAGE_LIMIT = 25;
 const SEARCH_DELAY_MS = 250;
 
 interface Props {
+  /** Span both columns of the stage form grid (default). */
+  fullWidth?: boolean;
   id: string;
   label: string;
   /** The chosen user id, or "" for nobody. */
@@ -27,7 +30,7 @@ type Load = { state: "loading" } | { state: "ready"; options: SourcingOwnerOptio
  * (never from role or department names), and the server checks the choice again when the stage is saved. Choosing nobody is fine:
  * the requirement is then open to anyone doing sourcing work.
  */
-export default function FulfillmentOwnerPicker({ id, label, value, onChange, error }: Props) {
+export default function FulfillmentOwnerPicker({ id, label, value, onChange, error, fullWidth = true }: Props) {
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -62,7 +65,7 @@ export default function FulfillmentOwnerPicker({ id, label, value, onChange, err
   else if (load.state === "ready" && options.length >= PAGE_LIMIT) status = `Showing the first ${PAGE_LIMIT}. Type a name to narrow the list.`;
 
   return (
-    <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginBottom: 0 }}>
+    <div className={`${ui["ui-form-group"]} ${fullWidth ? styles["lead-activity-full-span"] : ""}`} style={{ marginBottom: 0 }}>
       <label className={ui["ui-label"]} htmlFor={id}>{label}</label>
       <input
         id={searchId}
@@ -76,13 +79,13 @@ export default function FulfillmentOwnerPicker({ id, label, value, onChange, err
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      <select
+      <div aria-busy={load.state === "loading"}>
+      <SearchableSelect
         id={id}
         className={`${ui["ui-select"]} ${error ? styles["lead-field-error-input"] : ""}`}
-        style={{ marginTop: 8 }}
+        style={{ marginTop: 6 }}
         value={value}
         aria-describedby={status || load.state === "error" ? statusId : undefined}
-        aria-busy={load.state === "loading"}
         disabled={load.state === "loading" && !value}
         onChange={(event) => {
           const picked = options.find((option) => option.id === event.target.value) ?? null;
@@ -95,7 +98,8 @@ export default function FulfillmentOwnerPicker({ id, label, value, onChange, err
         {options.map((option) => (
           <option key={option.id} value={option.id}>{option.department ? `${option.name} · ${option.department}` : option.name}</option>
         ))}
-      </select>
+      </SearchableSelect>
+      </div>
       <div id={statusId} aria-live="polite">
         {load.state === "error" ? (
           <div role="alert" className={styles["lead-field-error-text"]}>

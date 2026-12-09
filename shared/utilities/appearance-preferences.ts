@@ -1,11 +1,61 @@
-export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
+export type AppearanceKey = 'theme' | 'accent' | 'palette' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
   | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
 
-export function resolveTheme(preference: string | null): 'technoedge-light' | 'john-wick-dark' {
-  if (preference === 'system' && typeof window !== 'undefined') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'technoedge-light';
+/**
+ * The theme for anyone who has not picked one themselves. TechnoEdge Light for everyone
+ * (owner, 2026-11-29): the dark theme is not finished, so the company-wide theme setting
+ * is kept but not applied until it is. A person's own choice in Settings still wins.
+ */
+export const DEFAULT_THEME = 'technoedge-light' as const;
+
+/**
+ * TechnoEdge Green (owner, 2026-12-04): a separate selectable theme. It is the light theme with
+ * a green and black colour set (DESIGN.md font, sizes and spacing stay), so it keeps
+ * data-theme="technoedge-light" and adds data-palette="green" for the colour overrides.
+ */
+export const GREEN_THEME = 'technoedge-green' as const;
+
+/**
+ * Only two themes (owner, 8 Dec 2026): TechnoEdge Green (the default) and TechnoEdge Blue (id
+ * 'technoedge-light', kept so saved choices still work). Dark and Follow device were removed, so
+ * anything other than a saved Blue choice — nothing saved, an old Dark or Follow device — is Green.
+ */
+export function normalizeThemeChoice(preference: string | null | undefined): 'technoedge-light' | typeof GREEN_THEME {
+  return preference === 'technoedge-light' ? 'technoedge-light' : GREEN_THEME;
+}
+
+export function applyPalette(preference: string | null): void {
+  if (typeof document === 'undefined') return;
+  if (preference === GREEN_THEME) document.documentElement.setAttribute('data-palette', 'green');
+  else document.documentElement.removeAttribute('data-palette');
+}
+
+// Both remaining themes sit on the light base (Green adds data-palette="green"); the dark base is no
+// longer offered (owner, 8 Dec 2026), so this is always technoedge-light.
+export function resolveTheme(_preference: string | null): 'technoedge-light' | 'john-wick-dark' {
+  return 'technoedge-light';
+}
+
+/**
+ * The colour palette on top of the theme (from staging). 'green' is TechnoEdge Green: a light-only palette that sets
+ * html[data-palette="green"] and forces the light theme while it is on. 'default' removes the attribute.
+ */
+export type PaletteId = 'default' | 'green';
+
+export function resolvePalette(preference: string | null | undefined): PaletteId {
+  return preference === 'green' ? 'green' : 'default';
+}
+
+/** Sets or removes html[data-palette]. Green is light-only, so it also forces the light theme. */
+export function applyPaletteAttribute(palette: PaletteId): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (palette === 'green') {
+    root.setAttribute('data-palette', 'green');
+    root.setAttribute('data-theme', 'technoedge-light');
+  } else {
+    root.removeAttribute('data-palette');
   }
-  return preference === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
 }
 
 export function appearancePreferenceKey(userId: string | null | undefined, key: AppearanceKey): string | null {
@@ -44,9 +94,10 @@ export function applyDisplayPreferences(userId: string | null | undefined): void
 
 export function applyAppearanceForUser(userId: string | null | undefined): void {
   if (typeof document === 'undefined' || typeof localStorage === 'undefined') return;
-  const theme = readAppearancePreference(userId, 'theme') || localStorage.getItem('apex-company-theme');
+  const theme = normalizeThemeChoice(readAppearancePreference(userId, 'theme'));
   const accent = readAppearancePreference(userId, 'accent') || localStorage.getItem('apex-company-accent');
   document.documentElement.setAttribute('data-theme', resolveTheme(theme));
+  applyPalette(theme);
   document.documentElement.setAttribute('data-accent',
     ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(accent || '') ? accent! : 'royal-blue');
   applyDisplayPreferences(userId);

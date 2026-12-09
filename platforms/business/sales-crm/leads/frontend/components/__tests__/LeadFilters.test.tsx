@@ -1,5 +1,14 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import LeadFilters from "../LeadFilters";
+import { chooseOption, optionLabels } from "../../__tests__/select-helpers";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const base = { filters: { owner: "", stage: "", source: "", alert: "" } };
 
@@ -14,9 +23,10 @@ describe("LeadFilters", () => {
     setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }] });
     const owner = screen.getByLabelText("Owner") as HTMLSelectElement;
     expect([...owner.options].map((o) => o.textContent)).toEqual(["All Owners", "Omar Owner", "Olivia Other"]);
-    const stage = screen.getByLabelText("Stage") as HTMLSelectElement;
-    expect(stage.options).toHaveLength(18); // "All Stages" + 17
-    expect([...stage.options].map((o) => o.value)).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(B)", "Hold"]));
+    // Stage uses the shared Select (not mocked above); its option labels are the stage values.
+    const stage = screen.getByLabelText("Stage");
+    expect(optionLabels(stage)).toHaveLength(18); // "All Stages" + 17
+    expect(optionLabels(stage)).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(B)", "Hold"]));
   });
 
   it("keeps a selected owner that is not (or no longer) offered visible and selected, without naming anyone", () => {
@@ -45,7 +55,7 @@ describe("LeadFilters", () => {
 
   it("reports filter changes", () => {
     const props = setup();
-    fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "Level 3" } });
+    chooseOption(screen.getByLabelText("Stage"), "Level 3");
     expect(props.setFilters).toHaveBeenCalledWith(expect.objectContaining({ stage: "Level 3" }));
   });
 
@@ -77,5 +87,42 @@ describe("LeadFilters", () => {
   it("hides Clear Filters when nothing is filtered", () => {
     setup();
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
+  });
+
+  it("places sort order after the date and Leads Settings after Overdue follow-ups only, and toggles the order", () => {
+    const onSortDirectionChange = jest.fn();
+    const onOpenSettings = jest.fn();
+    const { container } = render(
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+        sortDirection="desc" onSortDirectionChange={onSortDirectionChange} onOpenSettings={onOpenSettings} />,
+    );
+    const order = Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
+    expect(order).toEqual(["owner", "stage", "source", "date", "sort", "overdue", "settings"]);
+    expect(screen.queryByRole("button", { name: /refresh/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sort order: descending/ }));
+    expect(onSortDirectionChange).toHaveBeenCalledWith("asc");
+    fireEvent.click(screen.getByRole("button", { name: "Leads Settings" }));
+    expect(onOpenSettings).toHaveBeenCalled();
+  });
+
+  it("moves a filter box when its grip is dragged onto another, and with Alt+Arrow keys, and remembers the order", () => {
+    window.localStorage.clear();
+    const { container } = render(
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+        onSortDirectionChange={jest.fn()} onOpenSettings={jest.fn()} />,
+    );
+    const keys = () => Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
+    const dataTransfer = { setData: jest.fn(), setDragImage: jest.fn(), effectAllowed: "" };
+    fireEvent.dragStart(screen.getByRole("button", { name: /Move Leads Settings/ }), { dataTransfer });
+    const ownerBox = container.querySelector('[data-filter-key="owner"]')!;
+    fireEvent.dragOver(ownerBox, { dataTransfer });
+    fireEvent.drop(ownerBox, { dataTransfer });
+    expect(keys()).toEqual(["settings", "owner", "stage", "source", "date", "sort", "overdue"]);
+    expect(JSON.parse(window.localStorage.getItem("sales-crm.leads.filterOrder")!)).toEqual(keys());
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /Move Leads Settings/ }), { key: "ArrowRight", altKey: true });
+    expect(keys()).toEqual(["owner", "settings", "stage", "source", "date", "sort", "overdue"]);
+    window.localStorage.clear();
   });
 });

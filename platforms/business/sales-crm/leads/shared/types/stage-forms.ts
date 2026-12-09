@@ -57,6 +57,12 @@ export interface StageFormConfig {
   description?: string;
   fields: StageFieldConfig[];
   scheduledAction?: ScheduledActionConfig;
+  /**
+   * The stage field that already is the stage's reason / remark / note. When set, the form shows no separate
+   * "Stage Comment": this field's text is sent as the stage change's comment (the one stored on the activity),
+   * and it is not repeated in stageDetails, so the timeline shows it once.
+   */
+  commentField?: string;
 }
 
 // Ensure every single LeadStage + "Custom" is supported
@@ -117,7 +123,8 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackReason", label: "Callback Reason", type: "text", required: true, fullWidth: true }
     ],
-    scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackReason" }
+    scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackReason" },
+    commentField: "callbackReason"
   },
   "Level 1(A)": {
     stage: "Level 1(A)",
@@ -128,7 +135,8 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackNote", label: "Callback Note", type: "textarea", required: true, fullWidth: true }
     ],
-    scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackNote" }
+    scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackNote" },
+    commentField: "callbackNote"
   },
   "Level 2": {
     stage: "Level 2",
@@ -152,6 +160,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "meetingLinkOrLocation", label: "Meeting Link/Location", type: "text", required: true },
       { key: "meetingAgenda", label: "Meeting Agenda", type: "textarea", required: true, fullWidth: true }
     ],
+    commentField: "meetingAgenda",
     scheduledAction: { dateField: "meetingDate", timeField: "meetingTime", followupType: "Meeting", noteField: "meetingAgenda" }
   },
   "Level 3(A)": {
@@ -180,7 +189,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
       { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
       { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" },
-      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "sourcing-owner", required: false, fullWidth: true, captures: "requirement" }
+      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "sourcing-owner", required: false, captures: "requirement" }
     ]
   },
   "Level 4(B)": {
@@ -188,9 +197,10 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     title: "Level 4(B) - Training Confirmed",
     fields: [
       { key: "confirmedDate", label: "Confirmed Date", type: "date", datePolicy: "today-or-past", required: true },
-      { key: "confirmationNote", label: "Confirmation Note", type: "textarea", required: true, fullWidth: true },
-      { key: "confirmedBy", label: "Confirmed By", type: "text", required: true }
-    ]
+      { key: "confirmedBy", label: "Confirmed By", type: "text", required: true },
+      { key: "confirmationNote", label: "Confirmation Note", type: "textarea", required: true, fullWidth: true }
+    ],
+    commentField: "confirmationNote"
   },
   "Level 5": {
     stage: "Level 5",
@@ -199,8 +209,9 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "paymentReceivedDate", label: "Payment Received Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "amountReceived", label: "Amount Received", type: "number", min: 0.01, required: true },
       { key: "paymentMode", label: "Payment Mode", type: "select", options: [{value: "Bank transfer", label: "Bank transfer"}, {value: "UPI", label: "UPI"}, {value: "Cheque", label: "Cheque"}, {value: "Card", label: "Card"}, {value: "Cash", label: "Cash"}, {value: "Other", label: "Other"}], required: true },
-      { key: "invoiceOrStatusNote", label: "Invoice/Status Note", type: "text", required: false, fullWidth: true }
-    ]
+      { key: "invoiceOrStatusNote", label: "Invoice/Status Note", type: "textarea", required: true, fullWidth: true }
+    ],
+    commentField: "invoiceOrStatusNote"
   },
   "Level 6": {
     stage: "Level 6",
@@ -222,7 +233,8 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "recontactDate", label: "Re-contact Date", type: "date", datePolicy: "strict-future", required: true, visibleWhen: { field: "canRecontact", equals: "Yes" } },
       { key: "finalRemark", label: "Final Remark", type: "textarea", required: true, fullWidth: true }
     ],
-    scheduledAction: { dateField: "recontactDate", timeField: "", followupType: "Follow-up", noteField: "finalRemark" }
+    scheduledAction: { dateField: "recontactDate", timeField: "", followupType: "Follow-up", noteField: "finalRemark" },
+    commentField: "finalRemark",
     // Time won't be required when scheduling recontact unless we add recontactTime, we'll set default time 09:00 if absent.
   },
   "Invalid": {
@@ -243,7 +255,8 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "revisitTime", label: "Revisit Time", type: "time", required: true },
       { key: "futureRequirementNote", label: "Future Requirement Note", type: "textarea", required: true, fullWidth: true }
     ],
-    scheduledAction: { dateField: "revisitDate", timeField: "revisitTime", followupType: "Follow-up", noteField: "futureRequirementNote" }
+    scheduledAction: { dateField: "revisitDate", timeField: "revisitTime", followupType: "Follow-up", noteField: "futureRequirementNote" },
+    commentField: "holdReason"
   },
   "Custom": {
     stage: "Custom",
@@ -251,6 +264,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "customActivityName", label: "Custom Activity Name", type: "text", required: true },
       { key: "customDescription", label: "Custom Description", type: "textarea", required: true, fullWidth: true }
-    ]
+    ],
+    commentField: "customDescription"
   }
 };

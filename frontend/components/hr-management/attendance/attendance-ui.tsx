@@ -42,15 +42,19 @@ export function addDays(d: string, n: number): string {
 }
 
 /** Minutes -> "8h 05m". */
-export const hm = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}m`;
+// Round the total first: 539.6 min is 9h 00m, never 8h 60m.
+export const hm = (m: number) => {
+  const t = Math.round(m);
+  return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`;
+};
 /** Indian grouping, as the design's IN(). */
 export const IN = (v: number) => Math.round(v).toLocaleString('en-IN');
 export const pct1 = (v: number) => `${v.toFixed(1)}%`;
 /** 2 -> "2", 1.5 -> "1.5". */
 export const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
-/** Attendance %: (days in + half days ÷ 2) ÷ working days. */
-export const attP = (x: Pick<Agg, 'expected' | 'inDays' | 'halfDays'>) => (x.expected ? ((x.inDays + x.halfDays / 2) / x.expected) * 100 : 0);
+/** Attendance %, the monthly report's: (days in + half days ÷ 2) ÷ eligible days (present, absent or half day). */
+export const attP = (x: Pick<Agg, 'eligible' | 'inDays' | 'halfDays'>) => (x.eligible ? ((x.inDays + x.halfDays / 2) / x.eligible) * 100 : 0);
 export const leaveDays = (x: Pick<Agg, 'paidLeave' | 'unpaidLeave' | 'unsettledLeave'>) => x.paidLeave + x.unpaidLeave + x.unsettledLeave;
 
 /** Initials for the avatar circle. */

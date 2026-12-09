@@ -46,9 +46,9 @@ export default function SalesCrmShell({ children, entitlement = null, notificati
 }
 
 function SalesCrmShellInner({ children, entitlement, notificationBell }: { children: React.ReactNode; entitlement: CrmEntitlementLike | null; notificationBell: React.ReactNode }) {
-  const { theme } = useTheme();
+  const { theme, palette } = useTheme();
   // The page behind the CRM follows the CRM theme while this shell is mounted, and is released when it unmounts.
-  useCrmCanvas(theme);
+  useCrmCanvas(theme, palette);
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem(COLLAPSE_KEY) === 'true';

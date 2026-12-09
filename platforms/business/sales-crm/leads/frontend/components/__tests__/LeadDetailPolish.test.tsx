@@ -41,8 +41,9 @@ beforeEach(() => { jest.clearAllMocks(); mockActions = OWNER_ACTIONS; mockTab = 
 describe("Lead profile card: label/value rows", () => {
   it("renders every profile field as one row of a label and a value, in the same order", () => {
     renderWithQuery(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
-    const labels = ["Stage", "POC", "Role", "Phone", "Email", "Location", "Next follow-up", "Lead Score", "Lead Age", "Owner"];
-    for (const label of labels) {
+    const labels = ["POC", "Role", "Phone", "Email", "Location"];
+    const metrics = ["Lead Score", "Next follow-up"];
+    for (const label of [...labels, ...metrics]) {
       const row = rowOf(label);
       expect(row.className).toContain("lead-field-row");
       expect(row.children).toHaveLength(2);
@@ -50,6 +51,13 @@ describe("Lead profile card: label/value rows", () => {
     }
     const rows = labels.map((label) => rowOf(label));
     expect(new Set(rows.map((row) => row.parentElement)).size).toBe(1);
+    // Reference layout: score and next follow-up are separate tiles in their own block.
+    const tiles = metrics.map((label) => rowOf(label));
+    expect(tiles[0].parentElement).toBe(tiles[1].parentElement);
+    expect(tiles[0].parentElement).not.toBe(rows[0].parentElement);
+    expect(screen.getByLabelText("Lead stage")).toBeInTheDocument();
+    expect(rowOf("Owner").parentElement).not.toBe(rows[0].parentElement);
+    expect(rowOf("Lead Age").parentElement).toBe(rowOf("Owner").parentElement);
   });
 
   it("uses one predictable label column and a shrinkable value column, aligned on the first baseline", () => {

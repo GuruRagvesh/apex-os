@@ -12,8 +12,8 @@ describe('WP-13 shared normalisation (ported from the standalone CRM)', () => {
 
   it('splits a full POC name without losing middle or surname parts', () => {
     expect(splitFullName('Asha')).toEqual({ firstName: 'Asha', lastName: '' });
-    expect(splitFullName('  Asha  Rao  ')).toEqual({ firstName: 'Asha', lastName: 'Rao' });
-    expect(splitFullName('Asha Kumari Rao')).toEqual({ firstName: 'Asha', lastName: 'Kumari Rao' });
+    expect(splitFullName('  Asha  Rix  ')).toEqual({ firstName: 'Asha', lastName: 'Rix' });
+    expect(splitFullName('Asha Kumari Rix')).toEqual({ firstName: 'Asha', lastName: 'Kumari Rix' });
   });
 
   it('normalizes optional phone values to digits only', () => {

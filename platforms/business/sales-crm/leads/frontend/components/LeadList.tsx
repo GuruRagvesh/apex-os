@@ -4,11 +4,12 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react
 import { createPortal } from "react-dom";
 import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
+import { GripVertical, MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
 import CallActionModal, { CallData } from "./CallActionModal";
 import MessageComposer from "./MessageComposer";
 import ArchiveLeadDialog from "./ArchiveLeadDialog";
 import { buildCallLogBody } from "../api/lead-actions";
+import { moveByKey } from "../api/reorder";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import ProtectedValue from "./ProtectedValue";
@@ -31,6 +32,8 @@ interface LeadListProps {
    * "Archive Lead" only when the person has leads.delete and this is supplied; the server decides again.
    */
   onArchiveLead?: (leadId: string) => void | Promise<void>;
+  /** Saves a new column order after a header is dragged onto another (the same preference Leads Settings saves). */
+  onReorderColumns?: (columns: ColumnConfig[]) => void;
 }
 
 /**
@@ -55,6 +58,7 @@ export default function LeadList({
   onQuickAddActivity,
   assignableUsers,
   onArchiveLead,
+  onReorderColumns,
 }: LeadListProps) {
   const { user } = useAuth();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
@@ -99,6 +103,17 @@ export default function LeadList({
 
   const isAllSelected = leads.length > 0 && selectedIds.length === leads.length;
   const visibleColumns = columns.filter((c) => c.visible);
+  // Dragging a header onto another moves that column there. Leads Settings offers the same move with buttons (keyboard).
+  const draggedColumn = useRef<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const endColumnDrag = () => { draggedColumn.current = null; setDropTarget(null); };
+  const dropColumnOn = (targetId: string) => {
+    const fromId = draggedColumn.current;
+    endColumnDrag();
+    if (!fromId || !onReorderColumns) return;
+    const next = moveByKey(columns, (c) => c.id, fromId, targetId);
+    if (next !== columns) onReorderColumns(next);
+  };
 
   // What the server says the person may do with this lead (lead.access); the server checks again on every request.
   const canWriteLead = (lead: Lead) => Boolean(lead.access?.canEdit);
@@ -432,9 +447,12 @@ export default function LeadList({
 
     return createPortal(
       <div className={styles["lead-action-popover"]} ref={menuRef} role="group" aria-label="Lead actions" onKeyDown={handleMenuKeys}>
+        {/* Why Email and Call are unavailable, as visible text (a title alone is not shown to touch or keyboard users). */}
+        {!hasContact && <p id={`lead-${lead.id}-contact-hidden`} className={styles["lead-action-reason"]}>Contact details are hidden for you</p>}
         <button
           className={styles["lead-action-item"]}
           disabled={!hasContact}
+          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
           onClick={(e) => {
             e.stopPropagation();
             if (hasContact) handleEmail(lead);
@@ -447,6 +465,7 @@ export default function LeadList({
         <button
           className={styles["lead-action-item"]}
           disabled={!hasContact}
+          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
           onClick={(e) => {
             e.stopPropagation();
             if (hasContact) handleCall(lead);
@@ -555,8 +574,24 @@ export default function LeadList({
             {visibleColumns.map((col) => (
               <th
                 key={col.id}
-                className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""}`}
+                className={`${styles[`lead-col-${col.id}`] ?? ""} ${col.id === "action" ? styles["lead-actions-col"] : ""} ${onReorderColumns ? styles["lead-col-draggable"] : ""} ${dropTarget === col.id ? styles["lead-col-drop-target"] : ""}`}
+                data-column-id={col.id}
+                draggable={Boolean(onReorderColumns)}
+                title={onReorderColumns ? "Drag to move this column" : undefined}
+                onDragStart={onReorderColumns ? (e) => {
+                  draggedColumn.current = col.id;
+                  try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", col.id); } catch { /* some browsers refuse setData here */ }
+                } : undefined}
+                onDragOver={onReorderColumns ? (e) => {
+                  if (!draggedColumn.current) return;
+                  e.preventDefault();
+                  if (dropTarget !== col.id) setDropTarget(col.id);
+                } : undefined}
+                onDragLeave={onReorderColumns ? () => { if (dropTarget === col.id) setDropTarget(null); } : undefined}
+                onDrop={onReorderColumns ? (e) => { e.preventDefault(); dropColumnOn(col.id); } : undefined}
+                onDragEnd={onReorderColumns ? endColumnDrag : undefined}
               >
+                {onReorderColumns && <GripVertical size={12} aria-hidden="true" className={styles["lead-col-grip"]} />}
                 {col.label}
               </th>
             ))}

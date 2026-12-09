@@ -110,9 +110,20 @@ export const workdayApi = {
   getToday: () => r(api.get('/workday/today')),
   getTeam: (date?: string) => r(api.get('/workday/team', { params: date ? { date } : undefined })),
   getHistory: (userId: string) => r(api.get(`/workday/history/${userId}`)),
-  getProductivityTimelinePeople: () => r(api.get('/workday/productivity-timeline/people')),
-  getProductivityTimeline: (userId: string, month: string) =>
-    r(api.get('/workday/productivity-timeline', { params: { userId, month } })),
+  getProductivityTimelinePeople: (signal?: AbortSignal) =>
+    r(api.get('/workday/productivity-timeline/people', { signal, timeout: 10_000 })),
+  getProductivityTimeline: (userId: string, month: string, signal?: AbortSignal) =>
+    r(api.get('/workday/productivity-timeline', {
+      params: { userId, month },
+      signal,
+      timeout: 15_000,
+    })),
+  getProductivityTimelineV2: (userId: string, month: string, signal?: AbortSignal) =>
+    r(api.get('/workday/productivity-timeline/v2', {
+      params: { userId, month },
+      signal,
+      timeout: 20_000,
+    })),
   getMeetingOptions: () => r(api.get('/workday/meetings/options')),
   getMeetings: () => r(api.get('/workday/meetings')),
   getPendingMeetingClassification: () => r(api.get('/workday/meetings/pending-classification')),
@@ -155,4 +166,12 @@ export const notificationsApi = {
   getPushConfiguration: () => r(api.get('/notifications/push/configuration')),
   subscribePush: (subscription: PushSubscriptionJSON) => r(api.post('/notifications/push/subscriptions', subscription)),
   unsubscribePush: (endpoint: string) => r(api.delete('/notifications/push/subscriptions', { data: { endpoint } })),
+};
+
+// Celebrations — birth years and ages are intentionally never returned.
+export const celebrationsApi = {
+  getBirthdaysToday: () => r(api.get('/celebrations/birthdays/today')),
+  getBirthdaysForMonth: (month: string) => r(api.get('/celebrations/birthdays/month', { params: { month } })),
+  acknowledgeBirthdays: (celebrantIds: string[]) => r(api.post('/celebrations/birthdays/acknowledge', { celebrantIds })),
+  sendBirthdayWish: (celebrantId: string) => r(api.post(`/celebrations/birthdays/${encodeURIComponent(celebrantId)}/wish`, {})),
 };

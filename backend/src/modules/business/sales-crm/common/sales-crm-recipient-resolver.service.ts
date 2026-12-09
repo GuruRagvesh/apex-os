@@ -24,6 +24,41 @@ export class SalesCrmRecipientResolverService {
     private readonly access: SalesAccessService,
   ) {}
 
+  /**
+   * Dashboard observers receive only a refresh hint, never a bell notification or popup. Called after commit
+   * with the plain client (SalesCrmEventsService.deliverAfterCommit), never inside a write transaction.
+   */
+  async dashboardObservers(tx: Prisma.TransactionClient, input: SalesCrmRecipientInput): Promise<string[]> {
+    const candidates = await tx.user.findMany({
+      where: { isActive: true, isSystemAccount: false,
+        salesCrmMember: { is: { state: 'ACTIVE' } } },
+      select: { id: true },
+    });
+    const result: string[] = [];
+    for (const { id } of candidates) {
+      const entitlement = await this.authorization.snapshot(id, undefined, tx);
+      if (!entitlement?.hasWorkspaceAccess || !entitlement.actions.includes('dashboard.analytics.view')) continue;
+      let leadId = input.leadId;
+      if (!leadId && input.followupId) leadId = (await tx.followUp.findUnique({ where: { id: input.followupId }, select: { leadId: true } }))?.leadId;
+      // Both the previous and receiving teams must discard their cached counts after a transfer.
+      // A data-free hint is safe for dashboard viewers; the subsequent read rechecks their scope.
+      if (input.eventType === 'lead.owner_changed' || input.eventType === 'lead.transferred') {
+        result.push(id);
+        continue;
+      }
+      if (leadId) {
+        const where = await this.access.buildLeadWhereForUser({}, { id, salesCrmEntitlement: entitlement }, { includeGrants: false, db: tx });
+        // Archiving must also invalidate a lead that was previously visible. Keep all authority predicates.
+        const includeArchived = (value: any): any => Array.isArray(value) ? value.map(includeArchived)
+          : value && typeof value === 'object' && !(value instanceof Date)
+            ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'deletedAt').map(([key, item]) => [key, includeArchived(item)])) : value;
+        if (!(await tx.lead.count({ where: { AND: [{ id: leadId }, includeArchived(where)] } }))) continue;
+      } else if (input.eventType !== 'import.completed') continue;
+      result.push(id);
+    }
+    return result;
+  }
+
   async resolve(tx: Prisma.TransactionClient, input: SalesCrmRecipientInput): Promise<string[]> {
     const config = SALES_CRM_LIFECYCLE_EVENTS[input.eventType];
     const direct = new Set<string>((input.explicitTargetUserIds ?? []).filter(Boolean));

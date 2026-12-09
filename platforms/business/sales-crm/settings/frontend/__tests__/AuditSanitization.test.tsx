@@ -16,7 +16,7 @@ jest.mock("@apex/sales-crm-shared/api", () => ({
 }));
 jest.mock("@apex/sales-crm-shared", () => ({
   ...jest.requireActual("@apex/sales-crm-shared"),
-  useAuth: () => ({ user: { id: "u1", name: "Subrat Admin", role: "SUPER_ADMIN" } }),
+  useAuth: () => ({ user: { id: "u1", name: "Sudhir Admin", role: "SUPER_ADMIN" } }),
 }));
 
 const CUID_ENTITY = "cmwqdl9740006hzwvyis195ve";
@@ -24,7 +24,7 @@ const CUID_OWNER = "cmp6ux3a8002q13yg2xixkjkl";
 const CUID_FK = "cmwt422jj0004yhw6uosl05c4";
 const row = (n: number, over: Record<string, unknown> = {}) => ({
   recordId: `apex.${CUID_ENTITY.slice(0, 20)}${n}`, source: "apex", occurredAt: "2026-11-21T12:25:00.000Z", action: "crm.followup.created", actionLabel: `Follow-up created ${n}`,
-  entityType: "followup", entityId: CUID_ENTITY, status: null, actor: { kind: "apex", id: CUID_OWNER, name: "Subrat Admin" }, ...over,
+  entityType: "followup", entityId: CUID_ENTITY, status: null, actor: { kind: "apex", id: CUID_OWNER, name: "Sudhir Admin" }, ...over,
 });
 const OPTIONS = { actors: [], sources: [{ key: "all", label: "All" }], actions: [], entityTypes: [] };
 

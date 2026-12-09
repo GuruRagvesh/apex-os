@@ -8,6 +8,14 @@ import ui from "../styles/primitives.module.css";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/**
+ * How the dialog may be dismissed (spec: Pop-ups).
+ *  - info:    a press outside the dialog, Escape or × closes it (it holds nothing to lose).
+ *  - form:    only × or Cancel close it; Escape and outside presses do nothing, so typed input is never thrown away by accident.
+ *  - confirm: Escape is the safe Cancel; a press outside does nothing.
+ */
+export type CrmDialogKind = "info" | "form" | "confirm";
+
 interface CrmDialogProps {
   /** Used for aria-labelledby; must be unique on the page. */
   id: string;
@@ -18,6 +26,8 @@ interface CrmDialogProps {
   busy?: boolean;
   /** If the person loses this Sales CRM function while the dialog is open (mid-session revocation), it closes itself. */
   requiredAction?: string;
+  /** How it may be dismissed; see CrmDialogKind. Default "form". */
+  kind?: CrmDialogKind;
   /** Extra class for the dialog frame (e.g. a narrower width). */
   className?: string;
   children: ReactNode;
@@ -26,10 +36,10 @@ interface CrmDialogProps {
 
 /**
  * The accessible shell every Sales CRM dialog uses (Leads follow-ups and ownership, Clients, Trainers): role="dialog"
- * + aria-modal, focus moves in on open, Tab stays inside, Escape closes (unless a save is running), and focus returns
- * to the control that opened it. Below 640 px the dialog fills the screen (see `.crm-dialog` in crm-dialog.module.css).
+ * + aria-modal, focus moves in on open, Tab stays inside, and focus returns to the control that opened it. Escape and outside
+ * presses follow the dialog's kind (see CrmDialogKind); nothing closes it while a save is running. Below 640 px the dialog fills the screen (see `.crm-dialog` in crm-dialog.module.css).
  */
-export default function CrmDialog({ id, title, subtitle, onClose, busy = false, requiredAction, className, children, footer }: CrmDialogProps) {
+export default function CrmDialog({ id, title, subtitle, onClose, busy = false, requiredAction, kind = "form", className, children, footer }: CrmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = `${id}-title`;
@@ -54,7 +64,8 @@ export default function CrmDialog({ id, title, subtitle, onClose, busy = false, 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
       event.stopPropagation();
-      if (!busy) onClose();
+      // A form keeps its input: only × or Cancel close it.
+      if (!busy && kind !== "form") onClose();
       return;
     }
     if (event.key !== "Tab") return;
@@ -67,7 +78,16 @@ export default function CrmDialog({ id, title, subtitle, onClose, busy = false, 
   };
 
   return (
-    <div className={ui["ui-modal-overlay"]}>
+    <div
+      className={ui["ui-modal-overlay"]}
+      data-dialog-kind={kind}
+      // A press on the scrim never pulls focus out of the dialog (so Escape keeps working); only an information dialog closes on it.
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (kind === "info" && !busy) onClose();
+      }}
+    >
       <div
         ref={dialogRef}
         role="dialog"

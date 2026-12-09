@@ -843,6 +843,8 @@ describe('AR-1 correction lifecycle', () => {
     // evidence, so the rule this test protects still holds.
     // Supporting screenshots expose a read-only GET; they never edit raw punch evidence.
     expect(Reflect.getMetadata('method', RegularizationController.prototype.screenshot)).toBe(0);
+    // Monthly usage for the correction pop-up is a read-only GET of a count.
+    expect(Reflect.getMetadata('method', RegularizationController.prototype.myUsage)).toBe(0);
     const surface = Object.getOwnPropertyNames(RegularizationController.prototype).sort();
     // Phase 3 adds the single decision, its held-application retry and the
     // queue counts. None of them writes punch evidence either; apply() and
@@ -858,6 +860,7 @@ describe('AR-1 correction lifecycle', () => {
       'listMine',
       'managerApprove',
       'manualRecovery',
+      'myUsage',
       'pending',
       'pendingCounts',
       'reject',

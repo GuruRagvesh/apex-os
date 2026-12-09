@@ -127,6 +127,7 @@ describe('HR access: what the sidebar may show', () => {
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: false },
         retireOldPages: false,
+        retireInventory: false,
       });
     }
   });
@@ -134,6 +135,15 @@ describe('HR access: what the sidebar may show', () => {
   it('the old pages retire only with the main switch, for everyone', async () => {
     expect((await access({ ...ALL_ON, 'analytics.hrManagement': false }).access(SUPER)).retireOldPages).toBe(false);
     for (const viewer of [SUPER, MANAGER, EMPLOYEE]) expect((await access({ ...ALL_OFF, 'analytics.hrManagement': true }).access(viewer)).retireOldPages).toBe(true);
+  });
+
+  it('Inventory Management retires only when the main switch AND the Assets switch are on', async () => {
+    const main = { ...ALL_OFF, 'analytics.hrManagement': true };
+    for (const viewer of [SUPER, HR_EMPLOYEE, MANAGER, EMPLOYEE]) {
+      expect(await access(main).access(viewer)).toMatchObject({ retireOldPages: true, retireInventory: false });
+      expect(await access({ ...main, 'analytics.hrManagement.assets': true }).access(viewer)).toMatchObject({ retireOldPages: true, retireInventory: true });
+      expect(await access({ ...ALL_ON, 'analytics.hrManagement': false }).access(viewer)).toMatchObject({ retireOldPages: false, retireInventory: false });
+    }
   });
 
   it('tab switches without the main switch show nothing', async () => {
@@ -156,19 +166,29 @@ describe('HR access: what the sidebar may show', () => {
         tabs: { people: false, attendance: false, assets: false },
         selfService: { myAssets: true },
         retireOldPages: true,
+        retireInventory: true,
       });
     }
   });
 
-  it('all on: company and team viewers see all three tabs', async () => {
+  it('all on: company viewers see all three tabs; team viewers see People and Attendance, not Assets (manager step not approved)', async () => {
     for (const [viewer, kind] of [[SUPER, 'COMPANY'], [ADMIN, 'COMPANY'], [HR_EMPLOYEE, 'COMPANY'], [MANAGER, 'TEAM'], [TEAM_LEAD, 'TEAM']] as const) {
       expect(await access(ALL_ON).access(viewer)).toEqual({
         visible: true,
         scope: kind,
-        tabs: { people: true, attendance: true, assets: true },
+        tabs: { people: true, attendance: true, assets: kind === 'COMPANY' },
         selfService: { myAssets: true },
         retireOldPages: true,
+        retireInventory: true,
       });
+    }
+  });
+
+  it('the Assets endpoint refuses managers and team leads (403) until the manager step is approved', async () => {
+    const service = new HrAccessService(flags(ALL_ON) as any, new HrScopeService(hierarchy() as any), counting() as any);
+    for (const viewer of [MANAGER, TEAM_LEAD]) {
+      await expect(service.assertTab(viewer, 'assets')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.assertTab(viewer, 'people')).resolves.toMatchObject({ kind: 'TEAM' });
     }
   });
 });

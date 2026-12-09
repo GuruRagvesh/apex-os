@@ -8,7 +8,7 @@ const manager = crmUser('mgr', { actions: ['clients.view', 'clients.manage'] });
 const viewer = crmUser('viewer', { actions: ['clients.view'] });
 const EXPECTED = T0.toISOString();
 const code = (error: any) => error.getResponse().code;
-const body = (over: Record<string, any> = {}) => ({ companyName: 'Beta Labs', industry: 'IT', classification: 'SMB', status: 'Active', pocFullName: 'Ravi Kumar Singh', pocDesignation: 'CTO', pocEmail: 'Ravi@Beta.test', pocPhone: '+91 90000 00002', ...over }) as any;
+const body = (over: Record<string, any> = {}) => ({ companyName: 'Beta Labs', industry: 'IT', classification: 'SMB', status: 'Active', pocFullName: 'Ravi Kestrel Sample', pocDesignation: 'CTO', pocEmail: 'Ravi@Beta.test', pocPhone: '+91 90000 00002', ...over }) as any;
 
 describe('WP-13 clients: list, options, contacts, requirements', () => {
   it('lists active clients with paging, filters and a stable order, and no commercial fields', async () => {
@@ -45,10 +45,10 @@ describe('WP-13 clients: list, options, contacts, requirements', () => {
 
   it('options are light: id, name, status and the primary contact only', async () => {
     const ctx = buildClients();
-    ctx.clientDelegate.findMany.mockResolvedValue([{ id: 'c1', companyName: 'Acme Corp', status: 'Active', contacts: [{ id: 'k1', firstName: 'Asha', lastName: 'Rao' }] }, { id: 'c2', companyName: 'Zed', status: 'Active', contacts: [] }]);
+    ctx.clientDelegate.findMany.mockResolvedValue([{ id: 'c1', companyName: 'Acme Corp', status: 'Active', contacts: [{ id: 'k1', firstName: 'Asha', lastName: 'Rix' }] }, { id: 'c2', companyName: 'Zed', status: 'Active', contacts: [] }]);
     const rows = await ctx.service.options({ search: ' ac ', limit: 10 } as any);
     expect(ctx.clientDelegate.findMany.mock.calls[0][0]).toMatchObject({ where: { archivedAt: null, companyName: { contains: 'ac', mode: 'insensitive' } }, take: 10 });
-    expect(rows).toEqual([{ id: 'c1', companyName: 'Acme Corp', status: 'Active', primaryContact: { id: 'k1', name: 'Asha Rao' } }, { id: 'c2', companyName: 'Zed', status: 'Active', primaryContact: null }]);
+    expect(rows).toEqual([{ id: 'c1', companyName: 'Acme Corp', status: 'Active', primaryContact: { id: 'k1', name: 'Asha Rix' } }, { id: 'c2', companyName: 'Zed', status: 'Active', primaryContact: null }]);
   });
 
   it('contacts and requirements are 404 for a missing or archived client, and requirements go through the read port', async () => {
@@ -141,7 +141,7 @@ describe('WP-13 clients: create', () => {
     const created: any = await ctx.service.create(body(), manager);
     const data = ctx.clientDelegate.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ companyName: 'Beta Labs', normalizedCompanyName: 'beta labs', ownerId: 'mgr', operatingLocations: [] });
-    expect(data.contacts.create).toMatchObject({ firstName: 'Ravi', lastName: 'Kumar Singh', email: 'ravi@beta.test', normalizedPhone: '919000000002', isPrimary: true, isDecisionMaker: true });
+    expect(data.contacts.create).toMatchObject({ firstName: 'Ravi', lastName: 'Kestrel Sample', email: 'ravi@beta.test', normalizedPhone: '919000000002', isPrimary: true, isDecisionMaker: true });
     expect(ctx.access.buildMasterMutationCheck).toHaveBeenCalledWith(manager, { ownerId: 'mgr' });
     expect(ctx.calls).toEqual(['client.create', 'event:client.created']);
     expect(ctx.events.record.mock.calls[0][1]).toMatchObject({ eventType: 'client.created', aggregateId: 'new1', actorId: 'mgr' });
@@ -263,13 +263,13 @@ describe('WP-13 clients: update and the stale-edit guard (D13-16)', () => {
     await ctx.service.update('c1', patch({ pocEmail: 'New@Acme.test', pocPhone: '+91 91111 11111', pocDesignation: 'CEO' }), manager);
     expect(ctx.calls).toEqual(['lock', 'client.update', 'contact.update', 'event:client.updated']);
     expect(ctx.clientDelegate.update.mock.calls[0][0].data).toEqual({ updatedAt: expect.any(Date) }); // nothing but the bump
-    expect(ctx.contactDelegate.update.mock.calls[0][0]).toMatchObject({ where: { id: 'k1' }, data: { email: 'new@acme.test', normalizedPhone: '919111111111', designation: 'CEO', firstName: 'Asha', lastName: 'Rao' } });
+    expect(ctx.contactDelegate.update.mock.calls[0][0]).toMatchObject({ where: { id: 'k1' }, data: { email: 'new@acme.test', normalizedPhone: '919111111111', designation: 'CEO', firstName: 'Asha', lastName: 'Rix' } });
   });
 
   it('renaming the POC splits the name; the company key is recomputed with the name', async () => {
     const ctx = buildClients();
-    await ctx.service.update('c1', patch({ pocFullName: 'Meera Kumari Das', companyName: 'Acme   Holdings' }), manager);
-    expect(ctx.contactDelegate.update.mock.calls[0][0].data).toMatchObject({ firstName: 'Meera', lastName: 'Kumari Das' });
+    await ctx.service.update('c1', patch({ pocFullName: 'Meera Kumari Sample', companyName: 'Acme   Holdings' }), manager);
+    expect(ctx.contactDelegate.update.mock.calls[0][0].data).toMatchObject({ firstName: 'Meera', lastName: 'Kumari Sample' });
     expect(ctx.clientDelegate.update.mock.calls[0][0].data).toMatchObject({ companyName: 'Acme   Holdings', normalizedCompanyName: 'acme holdings' });
   });
 
@@ -299,8 +299,8 @@ describe('WP-13 clients: update and the stale-edit guard (D13-16)', () => {
     await expect(without.service.update('c1', patch({ pocPhone: '12345' }), manager)).rejects.toBeInstanceOf(BadRequestException);
     expect(without.calls).toEqual(['lock']);
     const ok = buildClients({ primary: null });
-    await ok.service.update('c1', patch({ pocFullName: 'Nina Roy', pocEmail: 'nina@acme.test' }), manager);
-    expect(ok.contactDelegate.create.mock.calls[0][0].data).toMatchObject({ clientId: 'c1', isPrimary: true, firstName: 'Nina', lastName: 'Roy', email: 'nina@acme.test' });
+    await ok.service.update('c1', patch({ pocFullName: 'Nina Rox', pocEmail: 'nina@acme.test' }), manager);
+    expect(ok.contactDelegate.create.mock.calls[0][0].data).toMatchObject({ clientId: 'c1', isPrimary: true, firstName: 'Nina', lastName: 'Rox', email: 'nina@acme.test' });
   });
 
   it('is 404 when the client was archived between the read and the lock', async () => {

@@ -2,6 +2,7 @@
 
 // SalesCRM - CRM Configuration editor
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { useAuth } from "@apex/sales-crm-shared";
 import { useSettingsStore } from "../lib/settings-store";
@@ -200,8 +201,9 @@ export default function CRMConfiguration() {
                     </div>
                     <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
                       <label className="ui-label-sm">Priority</label>
-                      <select
-                        className={`${ui["ui-select"]} ui-select-sm`}
+                      <Select
+                        className="w-full"
+                        triggerClassName={`${ui["ui-select"]} ui-select-sm`}
                         value={rule.priority}
                         onChange={(e) => {
                           const rules = [...draft.sla_rules];
@@ -212,7 +214,7 @@ export default function CRMConfiguration() {
                         <option value="High">High</option>
                         <option value="Medium">Medium</option>
                         <option value="Low">Low</option>
-                      </select>
+                      </Select>
                     </div>
                     <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
                       <label className="ui-label-sm">Response Time</label>
@@ -410,8 +412,9 @@ export default function CRMConfiguration() {
                     </div>
                     <div className={`${ui["ui-form-group"]} ui-form-group-sm`}>
                       <label className="ui-label-sm">Action</label>
-                      <select
-                        className={`${ui["ui-select"]} ui-select-sm`}
+                      <Select
+                        className="w-full"
+                        triggerClassName={`${ui["ui-select"]} ui-select-sm`}
                         value={rule.action}
                         onChange={(e) => {
                           const rules = [...draft.duplicate_rules];
@@ -422,7 +425,7 @@ export default function CRMConfiguration() {
                         <option value="reject">Reject</option>
                         <option value="flag">Flag</option>
                         <option value="merge">Merge</option>
-                      </select>
+                      </Select>
                     </div>
                     <button
                       className="ui-btn-icon ui-btn-icon-danger"

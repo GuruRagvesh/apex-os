@@ -78,6 +78,7 @@ export default function AuditDetailDialog({ userId, recordId, onClose }: { userI
   return (
     <CrmDialog
       id="wp18-audit-detail"
+      kind="info"
       title={detail ? detail.actionLabel : "Activity detail"}
       subtitle={detail ? `${formatWhen(detail.occurredAt)} · ${safePersonName(detail.actor.name)}` : undefined}
       onClose={onClose}

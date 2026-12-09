@@ -1,38 +1,25 @@
 'use client';
 
-// Self-service -> My assets (PR 1 placeholder). Shown only when the
-// `selfService.myAssets` switch is on; the page itself arrives in PR 7.
+// Self-service -> My assets. Shown only when the `selfService.myAssets` switch
+// is on; each person sees only their own records. The page is the owner's
+// employee design (components/hr-management/assets/my-assets.tsx).
 import styles from '@/components/hr-management/hr-management.module.css';
 import { HrNotAvailable } from '@/components/hr-management/hr-shell';
+import { hrFont } from '@/components/hr-management/hr-font';
 import { useHrAccess } from '@/components/hr-management/use-hr-access';
+import { MyAssets } from '@/components/hr-management/assets/my-assets';
 
 export default function MyAssetsPage() {
   const access = useHrAccess();
   const on = access.data?.selfService?.myAssets === true;
-
-  return (
-    <div className={styles.root} data-hr="my-assets">
-      <header className={styles.header}>
-        <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
-          <span>Self-service</span>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">My assets</span>
-        </nav>
-        <h1 className={styles.title}>My assets</h1>
-      </header>
-      {access.isLoading ? null : on ? (
-        <section className={styles.card} aria-labelledby="my-assets-coming">
-          <h2 id="my-assets-coming" className={styles.cardTitle}>Coming soon</h2>
-          <p className={styles.muted}>This page will let you:</p>
-          <ul className={styles.list}>
-            <li>Raise a request for a new item, a replacement, a repair or a return</li>
-            <li>See what you have</li>
-            <li>Follow your requests</li>
-          </ul>
-        </section>
-      ) : (
-        <HrNotAvailable />
-      )}
+  if (access.isLoading) return null;
+  return on ? (
+    <div className={`${hrFont.variable} apex-green-section`} data-hr="my-assets">
+      <MyAssets />
+    </div>
+  ) : (
+    <div className={`${styles.root} apex-green-section`} data-hr="my-assets">
+      <HrNotAvailable />
     </div>
   );
 }

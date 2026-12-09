@@ -13,3 +13,6 @@ export type { CrmRoute, CrmEntitlementLike } from './lib/crm-routes';
 // WP-20 S5: the session guard the workspace layout mounts once.
 export { useSalesCrmSessionGuard, purgeSalesCrmQueries, SALES_CRM_EXIT_HREF } from './lib/use-session-guard';
 export type { SalesCrmSessionGuardOptions } from './lib/use-session-guard';
+// TechnoEdge Green: the read-only palette store (html[data-palette], set by Apex Settings), for the workspace layout's access screens.
+export { getPaletteSnapshot, getServerPaletteSnapshot, subscribeToPalette } from './lib/theme';
+export type { CrmPalette } from './lib/theme';

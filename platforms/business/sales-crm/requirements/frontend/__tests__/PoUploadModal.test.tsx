@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import RequirementDetail from "../screens/RequirementDetail";
 import PoUploadModal from "../components/PoUploadModal";
 import { MANAGER_ACTIONS, SOURCER_ACTIONS, VIEWER_ACTIONS, makeDetail, renderWithQuery, requirementsApi, serverError } from "./test-utils";
+import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
 
 const mockApi: any = { ...requirementsApi(), uploadDocument: jest.fn(), downloadDocument: jest.fn(), listDocuments: jest.fn() };
 const mockTrainersApi = { options: jest.fn(async () => []) };
@@ -89,7 +90,7 @@ describe("PoUploadModal: progress, success and retry", () => {
     let finish: (value: unknown) => void = () => undefined;
     mockApi.uploadDocument.mockImplementation((_id: string, _input: unknown, options: { onProgress: (n: number) => void }) => { progress = options.onProgress; return new Promise((resolve) => { finish = resolve; }); });
     const { onSaved, onClose } = renderModal();
-    await user.selectOptions(screen.getByLabelText(/^Category/), "TRAINER_PO");
+    chooseOption(screen.getByLabelText(/^Category/), "Trainer PO");
     const file = pdf("trainer-po.pdf");
     await user.upload(chooser(), file);
     await user.click(screen.getByRole("button", { name: "Upload" }));
@@ -133,7 +134,7 @@ describe("PoUploadModal: progress, success and retry", () => {
     await user.upload(chooser(), pdf("two.pdf"));
     await user.click(screen.getByRole("button", { name: /Upload|Try again/ }));
     await waitFor(() => expect(mockApi.uploadDocument).toHaveBeenCalledTimes(2));
-    await user.selectOptions(screen.getByLabelText(/^Category/), "OTHER");
+    chooseOption(screen.getByLabelText(/^Category/), "Other");
     await user.click(screen.getByRole("button", { name: /Upload|Try again/ }));
     await waitFor(() => expect(mockApi.uploadDocument).toHaveBeenCalledTimes(3));
     const keys = mockApi.uploadDocument.mock.calls.map((call: any[]) => call[1].uploadRequestId);
@@ -152,7 +153,7 @@ describe("PoUploadModal: progress, success and retry", () => {
 });
 
 describe("PoUploadModal: dialog behaviour, revocation and account switch", () => {
-  it("focus moves into the dialog, Escape closes it when idle, and focus returns to the opener", async () => {
+  it("focus moves into the dialog, Escape keeps it open, × closes it when idle, and focus returns to the opener", async () => {
     mockApi.get.mockResolvedValue(makeDetail());
     const user = userEvent.setup();
     renderWithQuery(<RequirementDetail requirementId="r1" />);
@@ -161,7 +162,10 @@ describe("PoUploadModal: dialog behaviour, revocation and account switch", () =>
     const dialog = screen.getByRole("dialog", { name: "Upload a file" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

@@ -9,10 +9,14 @@
 // cards sit in the green header, as on People.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
 import p from '../people/people.module.css';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
 import { DatePicker, type Preset } from '../people/people-tab';
+
+/** Longest analytics range (owner decision 7 Dec 2026: memory stays bounded). The server refuses longer. */
+export const ATTENDANCE_MAX_MONTHS = 12;
 import { addMonths, pickOf } from '../people/people-range';
 import type { EmploymentBucket } from '../people/people-types';
 import { IconSearch, TipProvider } from '../people/people-ui';
@@ -187,7 +191,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     setNote('');
     try {
       if (which === 'daily') await attendanceApi.downloadDaily(filters, date);
-      else await attendanceApi.downloadMonthlyReport(mon, format);
+      else await attendanceApi.downloadMonthlyReport(filters, mon, format);
     } catch {
       setNote('The download did not work. Try again.');
     } finally {
@@ -219,18 +223,18 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     <TipProvider>
       <HrHero>
         <div className={p.fr} role="search" aria-label="Attendance filters">
-          <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
+          <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} maxMonths={ATTENDANCE_MAX_MONTHS} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
           <div className={p.sel}>
-            <select aria-label="Department" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
+            <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
               <option value="">All departments</option>
               {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            </select>
+            </SearchableSelect>
           </div>
           <div className={p.sel}>
-            <select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
+            <Select aria-label="Employment type" value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value as EmploymentBucket | '' })}>
               <option value="">All employment types</option>
               {data.filters.types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={p.search}>
             <IconSearch />
@@ -266,6 +270,10 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 onNext={() => date < today && setDay(addDays(date, 1))}
                 onDownload={() => download('daily')}
                 downloading={busy === 'daily'}
+                onCorrections={() => {
+                  setRq({ ...rq, kind: 'cor', state: 'p' });
+                  show('requests');
+                }}
               />
             ) : daily.isError ? failed(daily.error, 'the daily register') : loading('the daily register'))}
 

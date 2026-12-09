@@ -8,14 +8,14 @@ import { settingsApi, taskTypesApi } from '@/lib/api';
 import { authApi } from '@apex/core-identity/api';
 import { usersApi } from '@apex/core-users/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
-import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
+import { UserAvatar, avatarBackground, isDefaultAvatarColor } from '@apex/shared-ui/components/user-avatar';
 import toast from 'react-hot-toast';
 import {
   User, Shield, Palette, Building2,
   Eye, EyeOff, Lock, Tags, Bell, UsersRound, Clock3,
   ExternalLink, Globe2, IndianRupee, Mail, MapPin,
-  ArrowLeft, Network,
-  BookOpenCheck, ToggleRight,
+  Network,
+  BookOpenCheck, PencilLine, Check, Activity, ChevronDown, ChevronUp, Trash2, Plus, ToggleRight,
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
@@ -26,17 +26,22 @@ import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
 import { OrganizationHierarchySection } from './OrganizationHierarchySection';
 import { ComplianceSettings } from '@/components/transitions/ComplianceSettings';
 import { WidgetAppearanceSetting } from '@/components/workday/widget/WidgetAppearanceSetting';
+import { FeatureSwitchesSettings } from '@/components/hr-management/FeatureSwitchesSettings';
 import { BreakSoundPicker, DEFAULT_BREAK_SOUND, isBreakSoundId } from '@/components/notifications/BreakSoundPicker';
 import { MyPoliciesSection } from './MyPoliciesSection';
 import { PolicyAdministrationSection } from './PolicyAdministrationSection';
-import { FeatureSwitchesSettings } from '@/components/hr-management/FeatureSwitchesSettings';
+import { InfoTip, SettingsBox, Segmented, UnsavedPopup, btnPrimary, btnOutline, btnDanger, btnSmall, btnText } from './settings-ui';
+import { BackButton, Select, useConfirmDialog } from '@apex/shared-ui';
+import { ActivityLogScreen } from '@apex/system-audit';
 
 // ── Shared CSS-variable-aware styles ──────────────────────────────────────────
 const inputCls  = 'apex-input';
 const labelCls  = 'apex-label';
 const cardCls   = 'apex-card p-6 space-y-4';
 
-const AVATAR_COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#14b8a6'];
+// DESIGN.md colours (owner, 2026-11-26); a colour picked earlier still shows as it was.
+const AVATAR_COLORS = ['#18468B', '#2E7FC4', '#0D8A62', '#C45C0A', '#B54848', '#646C7C'];
+const AVATAR_COLOR_NAMES: Record<string, string> = { '#18468B': 'Blue', '#2E7FC4': 'Sky', '#0D8A62': 'Green', '#C45C0A': 'Orange', '#B54848': 'Red', '#646C7C': 'Grey' };
 
 // ── Toggle ────────────────────────────────────────────────────────────────────
 function Toggle({ checked, onChange, disabled = false, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
@@ -64,21 +69,21 @@ function ToggleRow({ label, desc, checked, onChange }: {
       className="flex items-center justify-between py-3 border-b last:border-0"
       style={{ borderColor: 'var(--border-subtle)' }}
     >
-      <div className="mr-4">
-        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{label}</p>
-        <p className="text-xs mt-0.5" style={{ color: 'var(--text-tertiary)' }}>{desc}</p>
+      <div className="mr-4 flex min-w-0 items-center gap-1.5">
+        <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>{label}</p>
+        {desc && <InfoTip text={desc} />}
       </div>
       <Toggle checked={checked} onChange={onChange} label={label} />
     </div>
   );
 }
 
-function SaveBtn({ loading, label = 'Save Changes' }: { loading: boolean; label?: string }) {
+function SaveBtn({ loading, label = 'Save changes' }: { loading: boolean; label?: string }) {
   return (
     <button
       type="submit"
       disabled={loading}
-      className="apex-btn-primary px-6 py-2 text-sm font-medium"
+      className={btnPrimary}
     >
       {loading ? 'Saving…' : label}
     </button>
@@ -103,6 +108,13 @@ function ReferenceValue({ label, value, hint }: { label: string; value: React.Re
   </div>;
 }
 
+function ProfileFact({ label, value, muted = false, pre = false }: { label: string; value: React.ReactNode; muted?: boolean; pre?: boolean }) {
+  return <div className="min-w-0">
+    <p className="text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>{label}</p>
+    <div className={cn('mt-1 break-words text-[14px]', pre && 'whitespace-pre-wrap')} style={{ color: muted ? 'var(--text-tertiary)' : 'var(--text-primary)' }}>{value}</div>
+  </div>;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: Profile
 // ─────────────────────────────────────────────────────────────────────────────
@@ -117,8 +129,12 @@ function ProfileSection({ user }: { user: any }) {
   const [cropX, setCropX] = useState(50);
   const [cropY, setCropY] = useState(50);
   const updateUser = useAuthStore((s) => s.updateUser);
+  // One box (owner, 2026-11-26): view mode by default, Edit profile turns it into the form.
+  const [editing, setEditing] = useState(false);
+  const { confirm, dialog } = useConfirmDialog();
 
   const roleName = (user?.role as any)?.name ?? user?.role ?? '';
+  const roleLabel = String(roleName).replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter: string) => letter.toUpperCase());
   const deptName = (user?.department as any)?.name ?? '';
   const title = typeof user?.designation === 'string' && user.designation.trim()
     ? user.designation.trim() : roleName.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter: string) => letter.toUpperCase());
@@ -146,6 +162,7 @@ function ProfileSection({ user }: { user: any }) {
       updateUser({ name: name.trim(), avatar: color, bio });
       useAuthStore.setState((s: any) => ({ user: { ...s.user, avatar: color, bio } }));
       toast.success('Profile updated');
+      setEditing(false);
     } catch (err: any) {
       toast.error(err?.message ?? 'Failed to save profile');
     } finally {
@@ -195,6 +212,8 @@ function ProfileSection({ user }: { user: any }) {
   };
 
   const handleRemovePhoto = async () => {
+    // Asks first (owner, 2026-11-26) — removing the photo cannot be undone.
+    if (!(await confirm({ title: 'Remove your photo?', message: 'Your initials will show instead until you add a new photo.', confirmLabel: 'Remove photo' }))) return;
     try {
       await (usersApi as any).removePhoto();
       useAuthStore.setState((s: any) => ({ user: { ...s.user, photoUrl: null } }));
@@ -204,74 +223,82 @@ function ProfileSection({ user }: { user: any }) {
 
   return (
     <form onSubmit={handleSave}>
-      <div className="apex-card overflow-visible p-5 sm:p-7">
-        <div className="mb-6">
-          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Your profile</h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Introduce yourself to your team and manage how you appear across APEX OS.</p>
+      {dialog}
+      <section aria-label="Your profile" className="overflow-visible rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]">
+        {/* Header row, like Organization › Profile: photo or initials, name, title · department, actions. */}
+        <div className="flex flex-wrap items-center gap-4 px-5 pt-5">
+          <UserAvatar name={name} avatar={color} photoUrl={user?.photoUrl} size="lg" className="!h-12 !w-12" />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>
+              Your profile<InfoTip text="Introduce yourself to your team and manage how you appear across APEX OS." align="left" />
+            </p>
+            <h2 className="break-words text-[20px] font-bold leading-7" style={{ color: 'var(--text-primary)' }}>{name.trim() || 'Your name'}</h2>
+            <p className="text-[14px]" style={{ color: 'var(--text-secondary)' }}>{title || 'Team member'}{deptName ? ` · ${deptName}` : ''}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {editing ? <>
+              <label className={cn(btnOutline, btnSmall, 'cursor-pointer', photoSaving && 'pointer-events-none opacity-50')}>
+                <input type="file" accept="image/jpeg,image/png" className="sr-only" onChange={handlePhotoUpload} disabled={photoSaving} aria-label="Upload profile photo" />
+                {photoSaving ? 'Uploading…' : 'Change photo'}
+              </label>
+              {user?.photoUrl && <button type="button" onClick={handleRemovePhoto} className={cn(btnDanger, btnSmall)}>Remove photo</button>}
+              <InfoTip text="JPG or PNG, up to 2 MB. Your photo appears throughout APEX OS." align="right" />
+            </> : <>
+              <AvailabilityControl align="right" />
+              <button type="button" onClick={() => setEditing(true)} className={cn(btnPrimary, btnSmall)}><PencilLine size={16} aria-hidden="true" />Edit profile</button>
+            </>}
+          </div>
         </div>
-        <div className="grid gap-6 xl:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)] xl:gap-8">
-          <section aria-label="Profile preview" className="min-w-0 overflow-visible rounded-2xl border" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-card)' }}>
-            <div className="relative h-28 overflow-hidden rounded-t-2xl" style={{ background: `linear-gradient(125deg, ${color} 0%, #18345c 62%, #10182d 100%)` }}>
-              <div className="absolute -right-8 -top-12 h-40 w-40 rounded-full border border-white/20" />
-              <div className="absolute right-16 top-8 h-24 w-24 rounded-full border border-white/15" />
-            </div>
-            <div className="relative px-5 pb-6">
-              <div className="-mt-10 mb-3 flex items-end justify-between gap-2">
-                <UserAvatar name={name} avatar={color} photoUrl={user?.photoUrl} size="lg" className="!h-20 !w-20 !text-2xl ring-4 ring-[var(--surface-card)]" />
-                <span className="pb-1 text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>Live preview</span>
-              </div>
-              <h3 className="break-words text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{name.trim() || 'Your name'}</h3>
-              <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>{title || 'Team member'}{deptName ? ` · ${deptName}` : ''}</p>
-              <div className="mt-4"><AvailabilityControl align="left" /></div>
-              <div className="mt-5 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>About</p>
-                <p className="mt-2 min-h-10 whitespace-pre-wrap break-words text-sm" style={{ color: bio.trim() ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>{bio.trim() || 'Add a short introduction so teammates know what you work on.'}</p>
-              </div>
-              <div className="mt-4 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
-                <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>Work email</p>
-                <p className="mt-1 break-all text-sm" style={{ color: 'var(--text-secondary)' }}>{user?.email ?? '—'}</p>
-              </div>
-            </div>
-          </section>
 
-          <section aria-label="Edit profile" className="min-w-0 space-y-6">
-            <div>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Profile photo</h3>
-              <p className="mb-3 mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>JPG or PNG, up to 2 MB. Your photo appears throughout APEX OS.</p>
-              <div className="flex items-center gap-4">
-                <UserAvatar name={name} avatar={color} photoUrl={user?.photoUrl} size="lg" />
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="cursor-pointer rounded-xl border px-3 py-2 text-sm font-medium transition-colors hover:bg-[var(--bg-tertiary)]" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}>
-                    <input type="file" accept="image/jpeg,image/png" className="sr-only" onChange={handlePhotoUpload} disabled={photoSaving} aria-label="Upload profile photo" />
-                    {photoSaving ? 'Uploading…' : 'Change photo'}
-                  </label>
-                  {user?.photoUrl && <button type="button" onClick={handleRemovePhoto} className="px-2 py-2 text-sm" style={{ color: 'var(--color-danger)' }}>Remove</button>}
+        {editing ? (
+          <div className="mt-5 space-y-4 border-t p-5" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <label htmlFor="profile-display-name" className={cn(labelCls, 'flex items-center gap-1.5')}>Display name<InfoTip text="This is the name teammates see on tickets and messages." /></label>
+                <input id="profile-display-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} maxLength={100} required autoComplete="name" />
+              </div>
+              <div>
+                <p className={labelCls}>Fallback avatar colour</p>
+                <div className="flex h-10 flex-wrap items-center gap-2" role="group" aria-label="Fallback avatar colour">
+                  {AVATAR_COLORS.map((c) => <button key={c} type="button" onClick={() => setColor(c)} aria-label={`Use ${AVATAR_COLOR_NAMES[c] ?? c} as avatar colour`} aria-pressed={color === c}
+                    className="h-7 w-7 rounded-full transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={{ background: c, boxShadow: color === c ? `0 0 0 2px var(--surface-card), 0 0 0 4px ${c}` : undefined }} />)}
                 </div>
               </div>
-              <p className="mb-2 mt-4 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Fallback avatar colour</p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Fallback avatar colour">
-                {AVATAR_COLORS.map((c) => <button key={c} type="button" onClick={() => setColor(c)} aria-label={`Use ${c} as avatar colour`} aria-pressed={color === c}
-                  className="h-7 w-7 rounded-full border-2 transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                  style={{ background: c, borderColor: color === c ? 'var(--text-primary)' : 'transparent' }} />)}
-              </div>
-            </div>
-            <div>
-              <label htmlFor="profile-display-name" className={labelCls}>Display name</label>
-              <input id="profile-display-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} maxLength={100} required autoComplete="name" />
-              <p className="mt-1 text-xs" style={{ color: 'var(--text-tertiary)' }}>This is the name teammates see on tickets and messages.</p>
             </div>
             <div>
               <label htmlFor="profile-bio" className={labelCls}>About me <span className="font-normal" style={{ color: 'var(--text-tertiary)' }}>({bio.length}/200)</span></label>
               <textarea id="profile-bio" value={bio} onChange={(e) => setBio(e.target.value)} maxLength={200}
                 className={`${inputCls} resize-none`} rows={4} placeholder="What do you work on? What should teammates know?" />
             </div>
-            <div className="rounded-xl border p-3 text-xs" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <ProfileFact label="Work email" value={user?.email ?? '—'} />
+              <ProfileFact label="Role · Department" value={`${roleLabel || '—'}${deptName ? ` · ${deptName}` : ''}`} />
+            </div>
+            <div className="rounded-[14px] p-3 text-[12px]" style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
               Your role, department and work email are managed by the organization. Official personal information is handled separately with HR approval.
             </div>
-            <SaveBtn loading={saving} label="Save profile" />
-          </section>
-        </div>
-      </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={btnOutline} disabled={saving} onClick={() => {
+                setName(user?.name ?? ''); setBio(user?.bio ?? ''); setColor(user?.avatar ?? AVATAR_COLORS[0]); setEditing(false);
+              }}>Cancel</button>
+              <SaveBtn loading={saving} label="Save profile" />
+            </div>
+          </div>
+        ) : (
+          <div className="mt-5 grid gap-x-6 gap-y-4 border-t p-5 md:grid-cols-2" style={{ borderColor: 'var(--border-subtle)' }}>
+            <ProfileFact label="About" value={bio.trim() || 'Add a short introduction so teammates know what you work on.'} muted={!bio.trim()} pre />
+            <ProfileFact label="Work email" value={user?.email ?? '—'} />
+            <ProfileFact label="Display name" value={name.trim() || '—'} />
+            <ProfileFact label="Fallback avatar colour" value={<span className="inline-flex items-center gap-2"><span className="h-5 w-5 rounded-full" style={{ background: avatarBackground(color) }} />{isDefaultAvatarColor(color)
+              // Not picked yet: the theme's own colour (green theme → green, blue → stays as it was).
+              ? <><span className="apex-only-green">Green</span><span className="apex-only-blue">{color}</span></>
+              : (AVATAR_COLOR_NAMES[color] ?? color)}</span>} />
+            <ProfileFact label="Role" value={roleLabel || '—'} />
+            <ProfileFact label="Department" value={deptName || '—'} />
+          </div>
+        )}
+      </section>
       {crop && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" role="presentation">
         <div role="dialog" aria-modal="true" aria-labelledby="photo-crop-title" className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl" style={{ backgroundColor: 'var(--surface-elevated)', borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}>
           <h3 id="photo-crop-title" className="text-lg font-semibold">Adjust your photo</h3>
@@ -285,8 +312,8 @@ function ProfileSection({ user }: { user: any }) {
             <label className="block text-xs">Vertical position<input type="range" min="0" max="100" value={cropY} onChange={(event) => setCropY(Number(event.target.value))} className="mt-1 w-full" /></label>
           </div>
           <div className="mt-5 flex justify-end gap-2">
-            <button type="button" disabled={photoSaving} onClick={() => setCrop(null)} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--border-primary)' }}>Cancel</button>
-            <button type="button" disabled={photoSaving} onClick={saveCroppedPhoto} className="apex-btn-primary px-4 py-2 text-sm">{photoSaving ? 'Saving…' : 'Save photo'}</button>
+            <button type="button" disabled={photoSaving} onClick={() => setCrop(null)} className={btnOutline}>Cancel</button>
+            <button type="button" disabled={photoSaving} onClick={saveCroppedPhoto} className={btnPrimary}>{photoSaving ? 'Saving…' : 'Save photo'}</button>
           </div>
         </div>
       </div>}
@@ -306,8 +333,8 @@ function SecuritySection({ user }: { user: any }) {
 
   const strength = newP.length === 0 ? 0 : newP.length < 8 ? 1 : newP.length < 12 || !/[^a-zA-Z0-9]/.test(newP) ? 2 : 3;
   const strengthLabel = ['', 'Weak', 'Medium', 'Strong'];
-  const strengthColor = ['', 'bg-red-400', 'bg-amber-400', 'bg-green-500'];
-  const strengthText  = ['', 'text-red-500', 'text-amber-500', 'text-green-600'];
+  const strengthColor = ['', 'bg-[#B91C1C]', 'bg-[#E6C35C]', 'bg-[#0D8A62]'];
+  const strengthText  = ['', 'text-[#B91C1C]', 'text-[#977428]', 'text-[#0D8A62]'];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -324,15 +351,14 @@ function SecuritySection({ user }: { user: any }) {
   };
 
   const fields = [
-    { label: 'Current Password', val: cur, set: setCur, key: 'cur' as const },
-    { label: 'New Password',     val: newP, set: setNewP, key: 'new' as const },
-    { label: 'Confirm Password', val: conf, set: setConf, key: 'con' as const },
+    { label: 'Current password', val: cur, set: setCur, key: 'cur' as const },
+    { label: 'New password',     val: newP, set: setNewP, key: 'new' as const },
+    { label: 'Confirm password', val: conf, set: setConf, key: 'con' as const },
   ];
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      <div className={cardCls}>
-        <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Change Password</h3>
+    <form onSubmit={handleSubmit} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
+      <SettingsBox title="Change password"><div className="space-y-4">
         {fields.map(({ label, val, set, key }) => (
           <div key={key}>
             <label className={labelCls}>{label}</label>
@@ -366,11 +392,10 @@ function SecuritySection({ user }: { user: any }) {
             <p className={cn('text-xs font-medium', strengthText[strength])}>{strengthLabel[strength]}</p>
           </div>
         )}
-        <SaveBtn loading={saving} label="Change Password" />
-      </div>
+        <div className="flex justify-end"><SaveBtn loading={saving} label="Change password" /></div>
+      </div></SettingsBox>
 
-      <div className={cardCls}>
-        <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Session Information</h3>
+      <SettingsBox title="Session">
         <div className="space-y-3 text-sm">
           <div
             className="flex items-center justify-between py-2 border-b"
@@ -385,7 +410,7 @@ function SecuritySection({ user }: { user: any }) {
           </div>
           <div className="flex items-center justify-between py-2">
             <span style={{ color: 'var(--text-tertiary)' }}>Account status</span>
-            <span className={cn('text-xs px-2.5 py-1 rounded-full font-medium', user?.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600')}>
+            <span className={cn('text-xs px-2.5 py-1 rounded-full font-semibold border', user?.isActive ? 'border-[#CDEBD8] bg-[rgba(108,192,139,.12)] text-[#2E7D4F]' : 'border-[#F3C9C9] bg-[#FDF1F1] text-[#B91C1C]')}>
               {user?.isActive ? 'Active' : 'Inactive'}
             </span>
           </div>
@@ -394,7 +419,7 @@ function SecuritySection({ user }: { user: any }) {
             <span style={{ color: 'var(--text-secondary)' }}>Active in this browser</span>
           </div>
         </div>
-      </div>
+      </SettingsBox>
     </form>
   );
 }
@@ -596,101 +621,106 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
     }
   };
 
-  if (loadState === 'loading') return <div className="apex-card p-5 text-sm" role="status">Loading notification preferences…</div>;
+  if (loadState === 'loading') return <div className="rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5 text-sm" role="status">Loading notification preferences…</div>;
+
+  const saveButton = (small = false) => (
+    <button type="button" onClick={handleSave} disabled={saving || !dirty}
+      className={cn(btnPrimary, small && btnSmall)}>
+      {saving ? 'Saving…' : 'Save changes'}
+    </button>
+  );
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Notifications</h2>
-        <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }} data-testid="notification-center-note">
-          Choose which events interrupt you. The bell keeps the full notification history even when popup or push alerts are off.
-        </p>
-        {loadState === 'offline' && <p className="mt-2 text-xs" role="status" style={{ color: 'var(--color-warning)' }}>Server unavailable. Showing this account’s saved browser copy; changes cannot be saved until the connection returns.</p>}
+    <div className="space-y-4">
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-[20px] font-bold leading-7" style={{ color: 'var(--text-primary)' }}>Notifications</h2>
+        <InfoTip testId="notification-center-note" align="left" text="Choose which events interrupt you. The bell keeps the full notification history even when popup or push alerts are off." />
       </div>
-      {(['Tickets', 'Leave', 'Workday & attendance', 'Projects'] as const).map((group) => (
-        <div key={group} className="apex-card overflow-hidden p-0" data-testid={`notif-matrix-${group.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
-          <button type="button" aria-expanded={!!expandedGroups[group]} onClick={() => setExpandedGroups((current) => ({ ...current, [group]: !current[group] }))}
-            className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]">
-            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{group}</span>
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{NOTIF_EVENTS.filter((event) => event.group === group && (!event.managerOnly || isManager)).length} events {expandedGroups[group] ? '−' : '+'}</span>
-          </button>
-          {expandedGroups[group] && <div className="border-t px-5 pb-4" style={{ borderColor: 'var(--border-primary)' }}>
-            <div className="flex items-center gap-3 py-3">
-              <span className="flex-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Event</span>
-              <span className="w-12 text-center text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Popup</span>
-              <span className="w-12 text-center text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Push</span>
-            </div>
-          {NOTIF_EVENTS.filter((e) => e.group === group && (!e.managerOnly || isManager)).map((e) => (
-            <div key={e.key} className="flex items-center gap-3 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }} data-event={e.key}>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{e.label}</p>
-                <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{e.desc}</p>
-              </div>
-              <span className="w-12 flex justify-center"><ChannelSwitch label={`${e.label}: popup`} checked={channelOn(e.key, 'popup')} disabled={!prefs.inApp} onChange={() => toggleChannel(e.key, 'popup')} /></span>
-              <span className="w-12 flex justify-center"><ChannelSwitch label={`${e.label}: push`} checked={channelOn(e.key, 'push')} disabled={!prefs.pushEnabled} onChange={() => toggleChannel(e.key, 'push')} /></span>
+      {loadState === 'offline' && <p className="text-xs" role="status" style={{ color: 'var(--color-warning)' }}>Server unavailable. Showing this account’s saved browser copy; changes cannot be saved until the connection returns.</p>}
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
+        <div className="space-y-4">
+          {(['Tickets', 'Leave', 'Workday & attendance', 'Projects'] as const).map((group) => (
+            <div key={group} className="overflow-hidden rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]" data-testid={`notif-matrix-${group.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
+              <button type="button" aria-expanded={!!expandedGroups[group]} onClick={() => setExpandedGroups((current) => ({ ...current, [group]: !current[group] }))}
+                className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]">
+                <span className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>{group}</span>
+                <span className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-secondary)' }}>{NOTIF_EVENTS.filter((event) => event.group === group && (!event.managerOnly || isManager)).length} events {expandedGroups[group] ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</span>
+              </button>
+              {expandedGroups[group] && <div className="border-t px-5 pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex items-center gap-3 py-3">
+                  <span className="flex-1 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>Event</span>
+                  <span className="w-14 text-center text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>Popup</span>
+                  <span className="w-14 text-center text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>Push</span>
+                </div>
+                {NOTIF_EVENTS.filter((e) => e.group === group && (!e.managerOnly || isManager)).map((e) => (
+                  <div key={e.key} className="flex items-center gap-3 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }} data-event={e.key}>
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>{e.label}</p>
+                      <InfoTip text={e.desc} />
+                    </div>
+                    <span className="flex w-14 justify-center"><ChannelSwitch label={`${e.label}: popup`} checked={channelOn(e.key, 'popup')} disabled={!prefs.inApp} onChange={() => toggleChannel(e.key, 'popup')} /></span>
+                    <span className="flex w-14 justify-center"><ChannelSwitch label={`${e.label}: push`} checked={channelOn(e.key, 'push')} disabled={!prefs.pushEnabled} onChange={() => toggleChannel(e.key, 'push')} /></span>
+                  </div>
+                ))}
+              </div>}
             </div>
           ))}
-          </div>}
         </div>
-      ))}
 
-      <div className={cardCls}>
-        <div>
-          <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Break warning sound</h3>
-          <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Preview each sound, then choose the alarm Apex OS plays for break reminders while the app is open. Browser push uses your device’s system sound.</p>
+        <div className="space-y-4">
+          <SettingsBox title="Delivery">
+            <ToggleRow label="Popup alerts" desc="Show a brief on-screen alert for selected events. The bell history remains available." checked={prefs.inApp} onChange={() => toggle('inApp')} />
+            <ToggleRow label="System push alerts" desc="Send selected alerts to registered devices, including when Apex OS is in the background." checked={prefs.pushEnabled} onChange={() => toggle('pushEnabled')} />
+            {prefs.pushEnabled && (
+              <div className="mt-3 rounded-[14px] p-3" style={{ backgroundColor: 'var(--bg-secondary)' }}>
+                <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>This device</p>
+                <p className="mt-1 text-[12px]" role="status" style={{ color: 'var(--text-secondary)' }}>
+                  {deviceStatus === 'enabled' ? 'Registered for background system alerts on this device.' : deviceStatus === 'blocked' ? 'Notifications are blocked in this browser. Allow them in browser settings.' : deviceStatus === 'unsupported' ? 'Push alerts are not available in this browser. On iPhone or iPad, add Apex OS to the Home Screen first, then enable notifications from the installed web app.' : deviceStatus === 'checking' ? 'Checking browser permission…' : 'Not registered. Enable this device to receive break alarms even when the Apex tab is closed.'}
+                </p>
+                {deviceStatus === 'not-enabled' && <button type="button" onClick={enableThisDevice} disabled={enablingDevice || dirty}
+                  className={cn(btnPrimary, btnSmall, 'mt-2')}>
+                  {enablingDevice ? 'Enabling…' : 'Enable system notifications'}
+                </button>}
+                {deviceStatus === 'not-enabled' && dirty && <p className="mt-1 text-[12px]" style={{ color: 'var(--text-secondary)' }}>Save your changes first, then enable this device.</p>}
+              </div>
+            )}
+          </SettingsBox>
+
+
+          <SettingsBox title="Quiet hours" tip="Pause popup and push alerts during this time. Events still appear in the bell.">
+            <ToggleRow label="Use quiet hours" desc="Pause alerts between the times below." checked={prefs.quietHoursEnabled} onChange={() => toggle('quietHoursEnabled')} />
+            <div className="mt-3 flex items-center gap-3">
+              <div className="flex-1">
+                <label htmlFor="notification-quiet-from" className="mb-1 block text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>From</label>
+                <input id="notification-quiet-from" type="time" disabled={!prefs.quietHoursEnabled} value={prefs.quietFrom} onChange={(e) => setPrefs((p) => ({ ...p, quietFrom: e.target.value }))} className={inputCls} />
+              </div>
+              <div className="flex-1">
+                <label htmlFor="notification-quiet-to" className="mb-1 block text-[12px] font-semibold" style={{ color: 'var(--text-secondary)' }}>To</label>
+                <input id="notification-quiet-to" type="time" disabled={!prefs.quietHoursEnabled} value={prefs.quietTo} onChange={(e) => setPrefs((p) => ({ ...p, quietTo: e.target.value }))} className={inputCls} />
+              </div>
+            </div>
+            <p className="mt-2 text-[12px]" style={{ color: 'var(--text-tertiary)' }}>Timezone: {notificationTimezone}</p>
+          </SettingsBox>
         </div>
+      </div>
+
+      <SettingsBox title="Break warning sound" tip="Preview each sound, then choose the alarm Apex OS plays for break reminders while the app is open. Browser push uses your device’s system sound.">
         <BreakSoundPicker
           value={isBreakSoundId(prefs.breakWarningSound) ? prefs.breakWarningSound : DEFAULT_BREAK_SOUND}
           onChange={(breakWarningSound) => setPrefs((current) => ({ ...current, breakWarningSound }))}
-          constrained
+
         />
-      </div>
+      </SettingsBox>
 
-      <div className={cardCls}>
-        <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Delivery</h3>
-        <ToggleRow label="Popup alerts" desc="Show a brief on-screen alert for selected events. The bell history remains available." checked={prefs.inApp} onChange={() => toggle('inApp')} />
-        <ToggleRow label="System push alerts" desc="Send selected alerts to registered devices, including when Apex OS is in the background." checked={prefs.pushEnabled} onChange={() => toggle('pushEnabled')} />
-        {prefs.pushEnabled && (
-          <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-sunken)' }}>
-            <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>This device</p>
-            <p className="mt-1 text-xs" role="status" style={{ color: 'var(--text-secondary)' }}>
-              {deviceStatus === 'enabled' ? 'Registered for background system alerts on this device.' : deviceStatus === 'blocked' ? 'Notifications are blocked in this browser. Allow them in browser settings.' : deviceStatus === 'unsupported' ? 'Push alerts are not available in this browser. On iPhone or iPad, add Apex OS to the Home Screen first, then enable notifications from the installed web app.' : deviceStatus === 'checking' ? 'Checking browser permission…' : 'Not registered. Enable this device to receive break alarms even when the Apex tab is closed.'}
-            </p>
-            {deviceStatus === 'not-enabled' && <button type="button" onClick={enableThisDevice} disabled={enablingDevice || dirty}
-              className="apex-btn apex-btn-secondary mt-2 text-sm disabled:opacity-50">
-              {enablingDevice ? 'Enabling…' : 'Enable system notifications'}
-            </button>}
-            {deviceStatus === 'not-enabled' && dirty && <p className="mt-1 text-xs" style={{ color: 'var(--text-secondary)' }}>Save your changes first, then enable this device.</p>}
-          </div>
-        )}
-        <div className="pt-3">
-          <p className="text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Quiet hours</p>
-          <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>Pause popup and push alerts during this time. Events still appear in the bell. Timezone: {notificationTimezone}.</p>
-          <ToggleRow label="Use quiet hours" desc="Pause alerts between the times below." checked={prefs.quietHoursEnabled} onChange={() => toggle('quietHoursEnabled')} />
-          <div className="flex items-center gap-3">
-            <div className="flex-1">
-              <label htmlFor="notification-quiet-from" className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>From</label>
-              <input id="notification-quiet-from" type="time" disabled={!prefs.quietHoursEnabled} value={prefs.quietFrom} onChange={(e) => setPrefs((p) => ({ ...p, quietFrom: e.target.value }))} className={inputCls} />
-            </div>
-            <div className="flex-1">
-              <label htmlFor="notification-quiet-to" className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>To</label>
-              <input id="notification-quiet-to" type="time" disabled={!prefs.quietHoursEnabled} value={prefs.quietTo} onChange={(e) => setPrefs((p) => ({ ...p, quietTo: e.target.value }))} className={inputCls} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="sticky bottom-3 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 shadow-lg" style={{ backgroundColor: 'var(--surface-elevated)', borderColor: dirty ? 'var(--accent)' : 'var(--border-primary)' }}>
-        <div role="status" aria-live="polite"><p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{dirty ? 'Unsaved notification changes' : 'Notification settings saved'}</p>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{dirty ? 'Save to use these choices on your other devices.' : 'Your choices are up to date.'}</p></div>
-        <button type="button" onClick={handleSave} disabled={saving || !dirty}
-          className="apex-btn apex-btn-primary px-5 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">
-          {saving ? 'Saving…' : 'Save changes'}
-        </button>
-      </div>
+      {/* Save stays at the end of the page (owner, 2026-11-26): no status strip — the saved
+          toast confirms, and the 5-second pop-up reminds about unsaved changes. */}
+      <div className="flex justify-end">{saveButton()}</div>
+      <UnsavedPopup active={dirty} changeKey={JSON.stringify({ prefs, channels })} message="Unsaved notification changes · save to use them on your other devices" actions={saveButton(true)} />
     </div>
   );
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: Company (admin only)
@@ -744,99 +774,79 @@ function CompanySection() {
     ));
   };
 
-  if (isLoading) return <p className="apex-card p-5 text-sm" role="status">Loading organization profile…</p>;
+  if (isLoading) return <p className="rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5 text-sm" role="status">Loading organization profile…</p>;
   if (isError) return <div className="apex-card p-5 text-sm" role="alert">Organization profile could not be loaded. <button type="button" className="underline" onClick={() => refetch()}>Retry</button></div>;
 
   return (
-    <form onSubmit={handleSave} className="space-y-5">
-      <div className={cardCls}>
-        <div>
-          <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Organization profile</h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>The official identity, contact details and regional defaults used across APEX OS.</p>
+    <form onSubmit={handleSave} className="space-y-4">
+      {/* White identity box (owner, 2026-11-26): small logo, name at 28px, chips, Save on the same row. */}
+      <section className="flex flex-wrap items-center gap-4 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-5 py-4" aria-label="Organization identity preview">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border bg-white p-1.5" style={{ borderColor: 'var(--border-primary)' }}>
+          <NextImage src={form.logoUrl} alt="TechnoEdge organization logo" width={40} height={40} className="h-full w-full object-contain" priority />
         </div>
-
-        <section
-          className="overflow-hidden rounded-2xl border"
-          style={{ borderColor: '#2666C4', backgroundColor: 'var(--bg-secondary)' }}
-          aria-label="Organization identity preview"
-        >
-          <div className="h-2" style={{ background: 'linear-gradient(90deg, #01266A, #2666C4, #73C2FB)' }} />
-          <div className="grid gap-5 p-5 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center">
-            <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border bg-white p-3 shadow-sm" style={{ borderColor: '#D8E9FF' }}>
-              <NextImage src={form.logoUrl} alt="TechnoEdge organization logo" width={96} height={96} className="h-full w-full object-contain" priority />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: '#2666C4' }}>Organization identity</p>
-              <h3 className="mt-1 text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{form.companyName}</h3>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: '#F0F7FF', color: '#01266A' }}><MapPin size={13} />{form.country}</span>
-                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: '#F0F7FF', color: '#01266A' }}><IndianRupee size={13} />{form.currency}</span>
-                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5" style={{ backgroundColor: '#F0F7FF', color: '#01266A' }}><Clock3 size={13} />{form.timezone === 'Asia/Kolkata' ? 'IST' : form.timezone}</span>
-              </div>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>
+            Organization identity<InfoTip text="The official identity, contact details and regional defaults used across APEX OS." align="left" />
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="break-words text-[20px] font-bold leading-7" style={{ color: 'var(--text-primary)' }}>{form.companyName}</h2>
+            <div className="flex flex-wrap gap-1.5 text-[12px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}><MapPin size={13} />{form.country}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}><IndianRupee size={13} />{form.currency}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}><Clock3 size={13} />{form.timezone === 'Asia/Kolkata' ? 'IST' : form.timezone}</span>
             </div>
           </div>
-        </section>
+        </div>
+        <span className="flex items-center gap-1.5">
+          <InfoTip text="Changes apply to organization-wide records." align="right" />
+          <SaveBtn loading={save.isPending} label="Save organization profile" />
+        </span>
+      </section>
 
-        <section className="space-y-4" aria-labelledby="organization-contact-heading">
-          <div>
-            <h3 id="organization-contact-heading" className="font-semibold" style={{ color: 'var(--text-primary)' }}>Organization details</h3>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Information shown on official communication and company records.</p>
-          </div>
-          <div><label className={labelCls}>Organization name</label><input required autoComplete="organization" className={inputCls} value={form.companyName} onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))} /></div>
-          <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SettingsBox title="Organization details" tip="Information shown on official communication and company records.">
+          <div className="space-y-4">
+            <div><label className={labelCls}>Organization name</label><input required autoComplete="organization" className={inputCls} value={form.companyName} onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))} /></div>
             <div><label className={labelCls}><Mail size={14} />Contact email</label><input required type="email" autoComplete="email" className={inputCls} value={form.contactEmail} onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))} /></div>
             <div><label className={labelCls}><Globe2 size={14} />Website</label><input required type="url" autoComplete="url" className={inputCls} value={form.website} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} /></div>
+            <a href={form.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--accent)' }}>
+              Visit organization website <ExternalLink size={14} aria-hidden="true" />
+            </a>
           </div>
-          <a href={form.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--accent)' }}>
-            Visit organization website <ExternalLink size={14} aria-hidden="true" />
-          </a>
-        </section>
+        </SettingsBox>
 
-        <section className="space-y-4 border-t pt-5" style={{ borderColor: 'var(--border-subtle)' }} aria-labelledby="regional-defaults-heading">
-          <div>
-            <h3 id="regional-defaults-heading" className="font-semibold" style={{ color: 'var(--text-primary)' }}>Regional defaults</h3>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Used for dates, work schedules and financial values.</p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-3">
+        <SettingsBox title="Regional defaults" tip="Used for dates, work schedules and financial values.">
+          <div className="space-y-4">
             <div><label className={labelCls}>Country</label><input required autoComplete="country-name" className={inputCls} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} /></div>
             <div>
               <label className={labelCls}>Timezone</label>
-              <select className={inputCls} value={form.timezone} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}>
+              <Select triggerClassName={inputCls} value={form.timezone} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}>
                 <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
                 <option value="UTC">Coordinated Universal Time (UTC)</option>
                 <option value="America/New_York">America/New_York (EST/EDT)</option>
                 <option value="Europe/London">Europe/London (GMT/BST)</option>
                 <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className={labelCls}>Currency</label>
-              <select className={inputCls} value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
+              <Select triggerClassName={inputCls} value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
                 <option value="INR">Indian Rupee (INR ₹)</option>
                 <option value="USD">US Dollar (USD $)</option>
                 <option value="GBP">Pound Sterling (GBP £)</option>
                 <option value="EUR">Euro (EUR €)</option>
-              </select>
+              </Select>
             </div>
           </div>
-        </section>
-
-        <section className="space-y-4 border-t pt-5" style={{ borderColor: 'var(--border-subtle)' }} aria-labelledby="office-locations-heading">
-          <div>
-            <h3 id="office-locations-heading" className="font-semibold" style={{ color: 'var(--text-primary)' }}>Office locations</h3>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Official addresses used for statutory records and correspondence.</p>
-          </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div><label className={labelCls}>Registered office</label><textarea required rows={6} className={inputCls} value={form.registeredOffice} onChange={(e) => setForm((f) => ({ ...f, registeredOffice: e.target.value }))} /></div>
-            <div><label className={labelCls}>Head office</label><textarea required rows={6} className={inputCls} value={form.headOffice} onChange={(e) => setForm((f) => ({ ...f, headOffice: e.target.value }))} /></div>
-          </div>
-        </section>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5" style={{ borderColor: 'var(--border-subtle)' }}>
-          <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Changes apply to organization-wide records.</p>
-          <SaveBtn loading={save.isPending} label="Save organization profile" />
-        </div>
+        </SettingsBox>
       </div>
+
+      <SettingsBox title="Office locations" tip="Official addresses used for statutory records and correspondence.">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div><label className={labelCls}>Registered office</label><textarea required rows={6} className={inputCls} value={form.registeredOffice} onChange={(e) => setForm((f) => ({ ...f, registeredOffice: e.target.value }))} /></div>
+          <div><label className={labelCls}>Head office</label><textarea required rows={6} className={inputCls} value={form.headOffice} onChange={(e) => setForm((f) => ({ ...f, headOffice: e.target.value }))} /></div>
+        </div>
+      </SettingsBox>
     </form>
   );
 }
@@ -956,16 +966,16 @@ function LeavePolicySection({ canEdit = true }: { canEdit?: boolean }) {
         )}
         <div>
           <label className={labelCls}>Working Days</label>
-          <select
+          <Select
             value={workingDays}
             onChange={(e) => canEdit && setWorkingDays(e.target.value)}
             disabled={!canEdit}
-            className={`${inputCls} ${!canEdit ? 'opacity-60 cursor-not-allowed' : ''}`}
+            triggerClassName={`${inputCls} ${!canEdit ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             <option value="Mon–Fri">Mon–Fri (5 days)</option>
             <option value="Mon–Sat">Mon–Sat (6 days)</option>
             <option value="Mon–Sun">Mon–Sun (7 days)</option>
-          </select>
+          </Select>
         </div>
         {canEdit && <SaveBtn loading={save.isPending} />}
       </div>
@@ -1168,11 +1178,11 @@ function WorkdayPolicySection({ canEdit = true }: { canEdit?: boolean }) {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Company Timezone</label>
-            <select className={inputCls} value={form.timezone} onChange={(e) => canEdit && update('timezone', e.target.value)} disabled={!canEdit}>
+            <Select triggerClassName={inputCls} value={form.timezone} onChange={(e) => canEdit && update('timezone', e.target.value)} disabled={!canEdit}>
               <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
               <option value="UTC">Coordinated Universal Time (UTC)</option>
               <option value="America/New_York">America/New_York (EST/EDT)</option>
-            </select>
+            </Select>
           </div>
           <div>
             <label className={labelCls}>Minimum Workday (minutes)</label>
@@ -1281,6 +1291,7 @@ function TaskTypesSettings() {
   const [newTypeName, setNewTypeName] = useState('');
   const [addingSubtypeFor, setAddingSubtypeFor] = useState<string | null>(null);
   const [newSubtypeName, setNewSubtypeName] = useState('');
+  const { confirm, dialog } = useConfirmDialog();
 
   // Filter types for selected dept
   const deptTypes = allTypes.filter((t: any) =>
@@ -1324,7 +1335,10 @@ function TaskTypesSettings() {
   };
 
   const handleDeleteType = async (id: string) => {
-    if (!confirm('Delete this ticket type and all its subtypes?')) return;
+    // Apex pop-up instead of the browser box (owner, 2026-11-26); same question, same result.
+    const type = allTypes.find((t: any) => t.id === id);
+    const count = type?.subtypes?.length ?? 0;
+    if (!(await confirm({ title: 'Delete ticket type?', message: `${type?.name ?? 'This type'} and ${count === 1 ? 'its 1 subtype' : `all its ${count} subtypes`} will be deleted.`, confirmLabel: 'Delete' }))) return;
     try {
       await taskTypesApi.deleteType(id);
       refetch();
@@ -1335,6 +1349,10 @@ function TaskTypesSettings() {
   };
 
   const handleDeleteSubtype = async (typeId: string, subtypeId: string) => {
+    // Asks first (owner, 2026-11-26) — it used to remove at once.
+    const type = allTypes.find((t: any) => t.id === typeId);
+    const sub = type?.subtypes?.find((x: any) => x.id === subtypeId);
+    if (!(await confirm({ title: 'Remove subtype?', message: `"${sub?.name ?? 'This subtype'}" will be removed from ${type?.name ?? 'this type'}.`, confirmLabel: 'Remove' }))) return;
     try {
       await taskTypesApi.deleteSubtype(typeId, subtypeId);
       refetch();
@@ -1358,17 +1376,12 @@ function TaskTypesSettings() {
   if (isError) return <div className="apex-card p-5 text-sm" role="alert">Ticket types could not be loaded. <button type="button" className="underline" onClick={() => refetch()}>Retry</button></div>;
 
   return (
-    <div>
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Ticket classification</h2>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-          Define the live types and subtypes used to classify tickets by department. These choices appear in ticket creation for the selected department.
-        </p>
-        <input className="apex-input mt-4 w-full max-w-md" value={taxonomySearch} onChange={(event) => setTaxonomySearch(event.target.value)} placeholder="Search ticket types or subtypes" aria-label="Search ticket types and subtypes" />
-      </div>
-      <div className="flex flex-col gap-6 md:flex-row">
+    <SettingsBox title="Ticket classification" tip="Define the live types and subtypes used to classify tickets by department. These choices appear in ticket creation for the selected department."
+      right={<input className="apex-input w-full sm:w-[260px]" value={taxonomySearch} onChange={(event) => setTaxonomySearch(event.target.value)} placeholder="Search ticket types or subtypes" aria-label="Search ticket types and subtypes" />}>
+      {dialog}
+      <div className="flex flex-col gap-4 md:flex-row">
         {/* Department list sidebar */}
-        <div className="w-full flex-shrink-0 md:w-48">
+        <div className="w-full flex-shrink-0 rounded-[14px] border border-[var(--border-primary)] p-2 md:w-[200px]">
           <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--text-tertiary)' }}>Department</p>
           <ul className="space-y-0.5">
             {deptList.map((d: any) => {
@@ -1377,11 +1390,11 @@ function TaskTypesSettings() {
                 <li key={d.id ?? 'global'}>
                   <button
                     onClick={() => setSelectedDeptId(d.id)}
-                    className="w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors"
+                    className="w-full text-left px-3 py-2 rounded-[12px] text-[14px] transition-colors"
                     style={{
                       backgroundColor: isActive ? 'var(--accent-subtle)' : 'transparent',
                       color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
-                      fontWeight: isActive ? 500 : 400,
+                      fontWeight: isActive ? 700 : 400,
                     }}
                     onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'; }}
                     onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.backgroundColor = 'transparent'; }}
@@ -1397,14 +1410,11 @@ function TaskTypesSettings() {
         {/* Types list */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              {selectedDeptId === null ? 'Global' : deptList.find((d: any) => d.id === selectedDeptId)?.name} Types
+            <p className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>
+              {selectedDeptId === null ? 'Global' : deptList.find((d: any) => d.id === selectedDeptId)?.name} types
             </p>
-            <button
-              onClick={() => setAddTypeModal(true)}
-              className="flex items-center gap-1.5 text-xs font-medium apex-btn-primary px-3 py-1.5"
-            >
-              + Add Type
+            <button type="button" onClick={() => setAddTypeModal(true)} className={cn(btnPrimary, btnSmall)}>
+              <Plus size={16} aria-hidden="true" />Add type
             </button>
           </div>
 
@@ -1413,30 +1423,29 @@ function TaskTypesSettings() {
           ) : (
             <div className="space-y-3">
               {deptTypes.map((type: any) => (
-                <div key={type.id} className="apex-card p-3">
+                <div key={type.id} className="rounded-[14px] border border-[var(--border-primary)] p-3">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
                       {editing?.kind === 'type' && editing.id === type.id
                         ? <input className="apex-input max-w-48 text-sm" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') saveEdit(); if (event.key === 'Escape') setEditing(null); }} aria-label="Edit ticket type name" />
-                        : <span className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{type.name}</span>}
+                        : <span className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>{type.name}</span>}
                       <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{type.subtypes?.length ?? 0} subtypes</span>
                     </div>
                     <div className="flex items-center gap-2">
                       {editing?.kind === 'type' && editing.id === type.id
-                        ? <><button type="button" onClick={saveEdit} className="text-xs" style={{ color: 'var(--accent)' }}>Save</button><button type="button" onClick={() => setEditing(null)} className="text-xs">Cancel</button></>
-                        : <button type="button" onClick={() => setEditing({ kind: 'type', id: type.id, name: type.name })} className="text-xs" style={{ color: 'var(--accent)' }}>Edit</button>}
-                      <button
+                        ? <><button type="button" onClick={saveEdit} className={cn(btnPrimary, btnSmall)}>Save</button><button type="button" onClick={() => setEditing(null)} className={cn(btnOutline, btnSmall)}>Cancel</button></>
+                        : <button type="button" onClick={() => setEditing({ kind: 'type', id: type.id, name: type.name })} className={cn(btnOutline, btnSmall)}><PencilLine size={14} aria-hidden="true" />Edit</button>}
+                      <button type="button"
                         onClick={() => { setAddingSubtypeFor(type.id); setNewSubtypeName(''); }}
-                        className="text-xs hover:underline"
-                        style={{ color: 'var(--accent)' }}
+                        className={cn(btnOutline, btnSmall)}
                       >
-                        + Subtype
+                        <Plus size={14} aria-hidden="true" />Subtype
                       </button>
-                      <button
+                      <button type="button"
                         onClick={() => handleDeleteType(type.id)}
-                        className="text-xs text-red-500 hover:text-red-700"
+                        className={cn(btnDanger, btnSmall)}
                       >
-                        Delete
+                        <Trash2 size={14} aria-hidden="true" />Delete
                       </button>
                     </div>
                   </div>
@@ -1447,15 +1456,16 @@ function TaskTypesSettings() {
                       {type.subtypes.map((sub: any) => (
                         <span
                           key={sub.id}
-                          className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs"
+                          className="flex items-center gap-1.5 rounded-full border border-[var(--border-primary)] px-2.5 py-1 text-[12px] font-semibold"
                           style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)' }}
                         >
                           {editing?.kind === 'subtype' && editing.id === sub.id
                             ? <><input className="apex-input max-w-28 text-xs" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') saveEdit(); if (event.key === 'Escape') setEditing(null); }} aria-label="Edit subtype name" /><button type="button" onClick={saveEdit} aria-label="Save subtype">✓</button></>
                             : <><span>{sub.name}</span><button type="button" onClick={() => setEditing({ kind: 'subtype', id: sub.id, typeId: type.id, name: sub.name })} aria-label={`Edit ${sub.name}`} style={{ color: 'var(--accent)' }}>Edit</button></>}
-                          <button
+                          <button type="button"
                             onClick={() => handleDeleteSubtype(type.id, sub.id)}
-                            className="ml-0.5 hover:text-red-500"
+                            aria-label={`Remove ${sub.name}`}
+                            className="ml-0.5 hover:text-[#B91C1C]"
                             style={{ color: 'var(--text-tertiary)' }}
                           >
                             ×
@@ -1478,8 +1488,8 @@ function TaskTypesSettings() {
                         className="flex-1 px-2 py-1 text-xs rounded apex-input"
                         style={{ padding: '0.25rem 0.5rem' }}
                       />
-                      <button onClick={() => handleAddSubtype(type.id)} className="text-xs apex-btn-primary px-2 py-1">Add</button>
-                      <button onClick={() => setAddingSubtypeFor(null)} className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Cancel</button>
+                      <button type="button" onClick={() => handleAddSubtype(type.id)} className={cn(btnPrimary, btnSmall)}>Add</button>
+                      <button type="button" onClick={() => setAddingSubtypeFor(null)} className={cn(btnOutline, btnSmall)}>Cancel</button>
                     </div>
                   )}
                 </div>
@@ -1490,8 +1500,8 @@ function TaskTypesSettings() {
           {/* Add Type Modal */}
           {addTypeModal && (
             <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
-              <div className="apex-card p-6 w-96 shadow-xl">
-                <h3 className="font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>Add ticket type</h3>
+              <div className="w-96 max-w-[calc(100vw-32px)] rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5 shadow-xl">
+                <h3 className="mb-4 text-[20px] font-bold" style={{ color: 'var(--text-primary)' }}>Add ticket type</h3>
                 <input
                   autoFocus
                   type="text"
@@ -1502,27 +1512,15 @@ function TaskTypesSettings() {
                   className="apex-input mb-4"
                 />
                 <div className="flex gap-2 justify-end">
-                  <button
-                    onClick={() => setAddTypeModal(false)}
-                    className="px-4 py-2 text-sm rounded-lg border transition-colors"
-                    style={{
-                      borderColor: 'var(--border-primary)',
-                      color: 'var(--text-secondary)',
-                      backgroundColor: 'var(--surface-card)',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-card)')}
-                  >
-                    Cancel
-                  </button>
-                  <button onClick={handleAddType} className="px-4 py-2 text-sm apex-btn-primary">Add Type</button>
+                  <button type="button" onClick={() => setAddTypeModal(false)} className={btnOutline}>Cancel</button>
+                  <button type="button" onClick={handleAddType} className={btnPrimary}>Add type</button>
                 </div>
               </div>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </SettingsBox>
   );
 }
 
@@ -1611,279 +1609,115 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
   };
 
   const THEMES = [
-    { id: 'technoedge-light', name: 'TechnoEdge Light', desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
-    { id: 'john-wick-dark', name: 'TechnoEdge Dark', desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
+    // Two themes only (owner, 8 Dec 2026): Green is the default; Light is renamed TechnoEdge Blue
+    // (id kept so saved choices still work). Dark and Follow device were removed.
+    { id: 'technoedge-green', name: 'TechnoEdge Green', desc: 'Green and black', preview: { bg: '#F8FCFA', sidebar: '#000000', accent: '#0B7A58' }, active: true },
+    { id: 'technoedge-light', name: 'TechnoEdge Blue', desc: 'Clean professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
   ] as const;
 
   const ACCENTS = [
-    { id: 'royal-blue', color: '#2563eb', name: 'Royal Blue' },
+    { id: 'royal-blue', color: '#18468B', name: 'Blue' }, // the button blue (owner, 2026-11-26); id kept for saved choices
     { id: 'emerald',    color: '#047857', name: 'Emerald' },
-    { id: 'violet',     color: '#7c3aed', name: 'Violet' },
+    { id: 'violet',     color: '#2E7FC4', name: 'Sky' }, // id kept so saved choices still work
     { id: 'gold',       color: '#8a6900', name: 'Gold' },
     { id: 'crimson',    color: '#dc2626', name: 'Crimson' },
     { id: 'slate',      color: '#475569', name: 'Slate' },
   ] as const;
 
+  const accentName = ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Blue';
+  const discard = () => { setDraft(saved); applyAppearanceForUser(userId); };
+  const resetToDefaults = () => updateDraft({
+    theme: 'technoedge-green', // the default theme (owner, 8 Dec 2026)
+    accent: (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(localStorage.getItem('apex-company-accent') || '') ? localStorage.getItem('apex-company-accent') : 'royal-blue') as AccentId,
+    fontSize: 'medium', compact: false, contrast: false, reduceMotion: false, sidebarDensity: 'comfortable',
+  });
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {mode === 'personal' && <>
-      <div>
-        <h2 className="text-lg font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Display &amp; theme</h2>
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Choose a comfortable, readable workspace.</p>
-        <p className="text-xs mt-1 font-medium px-3 py-2 rounded" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-secondary)', display: 'inline-block' }}>
-          Preview changes here, then apply to save for your account on this browser.
-        </p>
-      </div>
-
-      {/* System Theme */}
-      <div>
-        <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Theme</h3>
-        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>Follow your device or choose a fixed theme.</p>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <button type="button" aria-pressed={draft?.theme === 'system'} disabled={!draft}
-            onClick={() => updateDraft({ theme: 'system' })}
-            className="rounded-xl border-2 p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{ borderColor: draft?.theme === 'system' ? 'var(--accent)' : 'var(--border-primary)', backgroundColor: 'var(--surface-card)' }}>
-            <div className="mb-2 flex h-12 overflow-hidden rounded-lg"><span className="w-1/2 bg-slate-100" /><span className="w-1/2 bg-slate-900" /></div>
-            <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Follow device</p>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Light or dark automatically</p>
-          </button>
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-pressed={draft?.theme === t.id}
-              disabled={!t.active}
-              onClick={() => updateDraft({ theme: t.id as ThemeId })}
-              className="relative text-left rounded-xl border-2 p-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                borderColor: draft?.theme === t.id ? 'var(--accent)' : 'var(--border-primary)',
-                backgroundColor: 'var(--surface-card)',
-                opacity: t.active ? 1 : 0.5,
-                cursor: t.active ? 'pointer' : 'not-allowed',
-              }}
-            >
-              {/* Mini preview */}
-              <div className="w-full h-12 rounded-lg mb-2 overflow-hidden flex" style={{ backgroundColor: t.preview.bg }}>
-                <div className="w-1/3 h-full" style={{ backgroundColor: t.preview.sidebar }} />
-                <div className="flex-1 p-1.5 flex flex-col gap-1">
-                  <div className="h-1.5 rounded-full w-3/4" style={{ backgroundColor: t.preview.accent, opacity: 0.7 }} />
-                  <div className="h-1 rounded-full w-1/2" style={{ backgroundColor: t.preview.accent, opacity: 0.3 }} />
-                </div>
-              </div>
-              <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t.name}</p>
-              <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{t.desc}</p>
-              {!t.active && (
-                <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}>Phase 2</span>
-              )}
-              {draft?.theme === t.id && (
-                <span className="absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs" style={{ backgroundColor: 'var(--accent)' }}>&#10003;</span>
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Accent Color */}
-      <div>
-        <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Accent Color</h3>
-        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>Used for highlights, active states, and your avatar ring</p>
-        <div className="flex items-center gap-3 flex-wrap mb-4">
-          {ACCENTS.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              aria-label={`${a.name} accent`}
-              aria-pressed={draft?.accent === a.id}
-              onClick={() => updateDraft({ accent: a.id as AccentId })}
-              title={a.name}
-              className="relative flex items-center justify-center transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                width: 36, height: 36,
-                borderRadius: '50%',
-                backgroundColor: a.color,
-                boxShadow: draft?.accent === a.id
-                  ? `0 0 0 3px var(--surface-card), 0 0 0 5px ${a.color}`
-                  : 'none',
-              }}
-            >
-              {draft?.accent === a.id && <span className="text-white text-sm font-bold">&#10003;</span>}
-            </button>
-          ))}
-        </div>
-
-        {/* Representative, non-interactive workspace preview. Semantic status colours stay independent of the accent. */}
-        <div className="overflow-hidden rounded-xl border" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-          <div className="flex items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-sunken)' }}>
-            <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Workspace preview</p>
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'technoedge-light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
-          </div>
-          <div role="img" aria-label={`Apex OS workspace preview with ${ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} accent`} className="flex min-h-[214px]">
-            <div className="w-20 flex-shrink-0 space-y-2 border-r p-2 sm:w-28" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--bg-secondary)' }}>
-              <div className="mb-4 flex items-center gap-1.5"><span className="h-5 w-5 rounded-md" style={{ backgroundColor: 'var(--accent)' }} /><span className="hidden text-[10px] font-bold sm:inline" style={{ color: 'var(--text-primary)' }}>APEX OS</span></div>
-              <div className="rounded-md px-2 py-1.5 text-[10px] font-semibold" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)', borderLeft: '3px solid var(--accent)' }}>Home</div>
-              <div className="px-2 py-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>Tickets</div>
-              <div className="px-2 py-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>My Team</div>
-            </div>
-            <div className="min-w-0 flex-1 p-3" style={{ backgroundColor: 'var(--bg-primary)' }}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div><p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Good morning, Alex</p><p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Your workspace</p></div>
-                <span className="rounded-md px-2 py-1 text-[10px] font-semibold text-white" style={{ backgroundColor: 'var(--accent)' }}>+ New ticket</span>
-              </div>
-              <div className="mb-3 flex gap-3 border-b text-[10px] font-semibold" style={{ borderColor: 'var(--border-primary)' }}>
-                <span className="border-b-2 pb-1" style={{ borderColor: 'var(--accent)', color: 'var(--accent-text)' }}>Overview</span>
-                <span style={{ color: 'var(--text-secondary)' }}>My work</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg border p-2" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-                  <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Open tickets</p>
-                  <p className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>12</p>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-tertiary)' }}><div className="h-full w-2/3 rounded-full" style={{ backgroundColor: 'var(--accent)' }} /></div>
-                </div>
-                <div className="rounded-lg border p-2" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-                  <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>Team status</p>
-                  <p className="mt-1 text-[10px] font-semibold" style={{ color: 'var(--text-primary)' }}><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--color-success)' }} />Available</p>
-                  <p className="mt-1 text-[10px]" style={{ color: 'var(--text-secondary)' }}>Status colour stays distinct</p>
-                </div>
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[10px]" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-                <span className="truncate" style={{ color: 'var(--text-primary)' }}>Website update</span>
-                <span className="whitespace-nowrap rounded-full px-2 py-0.5 font-semibold" style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent-text)' }}>In progress</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <WidgetAppearanceSetting userId={userId} toggle={(checked, onChange) => <Toggle checked={checked} onChange={onChange} label="Show workday widget" />} />
-
-      {/* Font Size */}
-      <div>
-        <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Font Size</h3>
-        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>Adjusts text and layout scale across the workspace</p>
-        <div className="flex gap-3">
-          {([
-            { id: 'small',  label: 'Small',  desc: 'Compact text' },
-            { id: 'medium', label: 'Medium', desc: 'Default' },
-            { id: 'large',  label: 'Large',  desc: 'Larger text' },
-          ] as const).map(({ id, label, desc }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={draft?.fontSize === id}
-              onClick={() => updateDraft({ fontSize: id })}
-              className="flex-1 py-2.5 rounded-lg text-sm font-medium border transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                borderColor: draft?.fontSize === id ? 'var(--accent)' : 'var(--border-primary)',
-                backgroundColor: draft?.fontSize === id ? 'var(--accent-subtle)' : 'var(--surface-card)',
-                color: draft?.fontSize === id ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
-            >
-              {label}
-              <span className="block text-xs mt-0.5" style={{ color: draft?.fontSize === id ? 'var(--accent-text)' : 'var(--text-tertiary)' }}>{desc}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Compact Mode */}
-      <div className="rounded-xl p-4 border" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-        <div className="flex items-center justify-between">
+      <SettingsBox title="Display & theme" tip="Choose a comfortable, readable workspace. Preview changes here, then apply to save for your account on this browser.">
+        <div className="space-y-6">
+          {/* Theme — each card carries its own workspace preview (owner, 2026-11-26). */}
           <div>
-            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Compact Mode</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>Reduces spacing for denser information display</p>
+            <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Theme<InfoTip text="Choose TechnoEdge Green or TechnoEdge Blue." /></h3>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {THEMES.map((t) => (
+                <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.id === 'technoedge-green' ? 'green' : 'light'} selected={draft?.theme === t.id} disabled={!t.active} onSelect={() => updateDraft({ theme: t.id as ThemeChoice })} accentName={accentName} />
+              ))}
+            </div>
           </div>
-          <Toggle checked={draft?.compact ?? false} onChange={(compact) => updateDraft({ compact })} disabled={!draft} label="Compact mode" />
-        </div>
-      </div>
 
-      <div className="space-y-3">
-        <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Readability</h3>
-        <div className="rounded-xl border p-4 flex items-center justify-between gap-4" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-          <div><p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Higher contrast</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>Stronger text and borders throughout the workspace.</p></div>
-          <Toggle checked={draft?.contrast ?? false} onChange={(contrast) => updateDraft({ contrast })} disabled={!draft} label="Higher contrast" />
-        </div>
-      </div>
+          {/* Accent colour */}
+          <div>
+            <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Accent colour<InfoTip text="Used for highlights, active states, and your avatar ring" /></h3>
+            <div className="flex flex-wrap items-center gap-3">
+              {ACCENTS.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-label={`${a.name} accent`}
+                  aria-pressed={draft?.accent === a.id}
+                  onClick={() => updateDraft({ accent: a.id as AccentId })}
+                  title={a.name}
+                  className="relative flex items-center justify-center transition-transform hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  style={{ width: 36, height: 36, borderRadius: '50%', backgroundColor: a.color, boxShadow: draft?.accent === a.id ? `0 0 0 3px var(--surface-card), 0 0 0 5px ${a.color}` : 'none' }}
+                >
+                  {draft?.accent === a.id && <Check size={16} strokeWidth={2.4} className="text-white" aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      <div className="space-y-3">
-        <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Motion &amp; navigation</h3>
-        <div className="rounded-xl border p-4 flex items-center justify-between gap-4" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-          <div><p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Reduce motion</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>Minimise sliding and decorative animation. Your device preference is also respected.</p></div>
-          <Toggle checked={draft?.reduceMotion ?? false} onChange={(reduceMotion) => updateDraft({ reduceMotion })} disabled={!draft} label="Reduce motion" />
-        </div>
-        <div className="rounded-xl border p-4" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
-          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Sidebar spacing</p>
-          <p className="text-xs mt-0.5 mb-3" style={{ color: 'var(--text-secondary)' }}>Adjust navigation independently of content density.</p>
-          <div className="flex gap-2" role="group" aria-label="Sidebar spacing">
-            {(['comfortable', 'compact'] as const).map((density) => (
-              <button key={density} type="button" aria-pressed={draft?.sidebarDensity === density}
-                onClick={() => updateDraft({ sidebarDensity: density })}
-                className="rounded-lg border px-4 py-2 text-sm capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                style={{ borderColor: draft?.sidebarDensity === density ? 'var(--accent)' : 'var(--border-primary)', backgroundColor: draft?.sidebarDensity === density ? 'var(--accent-subtle)' : 'var(--surface-card)', color: 'var(--text-primary)' }}>
-                {density}
-              </button>
-            ))}
+          <WidgetAppearanceSetting userId={userId} toggle={(checked, onChange) => <Toggle checked={checked} onChange={onChange} label="Show workday widget" />} />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Font size<InfoTip text="Adjusts text and layout scale across the workspace" /></h3>
+            <Segmented label="Font size" value={draft?.fontSize} onChange={(fontSize) => updateDraft({ fontSize })}
+              options={[{ id: 'small', label: 'Small', title: 'Compact text' }, { id: 'medium', label: 'Medium', title: 'Default' }, { id: 'large', label: 'Large', title: 'Larger text' }]} />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-4 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Compact mode<InfoTip text="Reduces spacing for denser information display" /></span>
+              <Toggle checked={draft?.compact ?? false} onChange={(compact) => updateDraft({ compact })} disabled={!draft} label="Compact mode" />
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Higher contrast<InfoTip text="Readability: stronger text and borders throughout the workspace." /></span>
+              <Toggle checked={draft?.contrast ?? false} onChange={(contrast) => updateDraft({ contrast })} disabled={!draft} label="Higher contrast" />
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Reduce motion<InfoTip text="Minimise sliding and decorative animation. Your device preference is also respected." /></span>
+              <Toggle checked={draft?.reduceMotion ?? false} onChange={(reduceMotion) => updateDraft({ reduceMotion })} disabled={!draft} label="Reduce motion" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="flex items-center gap-1.5 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Sidebar spacing<InfoTip text="Adjust navigation independently of content density." /></span>
+              <Segmented label="Sidebar spacing" value={draft?.sidebarDensity} onChange={(sidebarDensity) => updateDraft({ sidebarDensity })}
+                options={[{ id: 'comfortable', label: 'Comfortable' }, { id: 'compact', label: 'Compact' }]} />
+            </div>
+          </div>
+
+          {/* Buttons always stay here; the bottom pop-up only reminds for 5 seconds. */}
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={resetToDefaults} className={btnText}>Reset to defaults</button>
+              <button type="button" disabled={!dirty} onClick={discard} className={btnOutline}>Cancel</button>
+              <button type="button" onClick={applyDraft} disabled={!dirty} className={btnPrimary}>Apply changes</button>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div className="sticky bottom-3 z-30 flex flex-col gap-3 rounded-xl border p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between"
-        style={{ backgroundColor: 'var(--surface-elevated)', borderColor: dirty ? 'var(--accent)' : 'var(--border-primary)' }}>
-        <div className="min-w-0" role="status" aria-live="polite">
-          <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{dirty ? 'Unsaved display changes' : 'Display settings saved'}</p>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{dirty ? 'Apply to keep this preview.' : 'Make a change to preview it.'}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={applyDraft} disabled={!dirty} className="apex-btn apex-btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Apply changes</button>
-          <button type="button" disabled={!dirty} onClick={() => { setDraft(saved); applyAppearanceForUser(userId); }} className="apex-btn apex-btn-secondary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Cancel</button>
-          <button type="button" onClick={() => updateDraft({
-            theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light'),
-            accent: (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(localStorage.getItem('apex-company-accent') || '') ? localStorage.getItem('apex-company-accent') : 'royal-blue') as AccentId,
-            fontSize: 'medium', compact: false, contrast: false, reduceMotion: false, sidebarDensity: 'comfortable',
-          })} className="px-2 py-2 text-sm underline" style={{ color: 'var(--accent-text)' }}>Reset to defaults</button>
-        </div>
-      </div>
+      </SettingsBox>
+      <UnsavedPopup active={dirty} changeKey={JSON.stringify(draft)} message="Unsaved display changes"
+        actions={<>
+          <button type="button" onClick={discard} className={cn(btnOutline, btnSmall, '!border-white !bg-transparent !text-white hover:!bg-white/10')}>Cancel</button>
+          <button type="button" onClick={applyDraft} className={cn(btnPrimary, btnSmall, '!bg-white !text-[var(--apex-ink,#0A1B42)] hover:!bg-[var(--apex-wash,#F0F7FF)]')}>Apply changes</button>
+        </>} />
       </>}
 
       {/* Admin: Company Defaults */}
       {mode === 'company' && isAdmin && (
-        <div className="border-t pt-6" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h3 className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Organization theme</h3>
-          <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>Set the starting theme for new accounts. Existing people keep their personal choice.</p>
-
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
-            {THEMES.filter(t => t.active).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                aria-pressed={companyTheme === t.id}
-                onClick={() => setCompanyThemeState(t.id as ThemeId)}
-                className="relative text-left rounded-xl border-2 p-3 transition-all"
-                style={{
-                  borderColor: companyTheme === t.id ? 'var(--accent)' : 'var(--border-primary)',
-                  backgroundColor: 'var(--surface-card)',
-                }}
-              >
-                <div className="w-full h-10 rounded-lg mb-2 overflow-hidden flex" style={{ backgroundColor: t.preview.bg }}>
-                  <div className="w-1/3 h-full" style={{ backgroundColor: t.preview.sidebar }} />
-                </div>
-                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t.name}</p>
-                {companyTheme === t.id && <span className="absolute top-2 right-2 w-4 h-4 rounded-full text-white text-[10px] flex items-center justify-center" style={{ backgroundColor: 'var(--accent)' }}>&#10003;</span>}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 mb-4">
-            {ACCENTS.map((a) => (
-              <button key={a.id} type="button" aria-label={`${a.name} organization accent`} aria-pressed={companyAccent === a.id} onClick={() => setCompanyAccentState(a.id as AccentId)} title={a.name}
-                className="transition-transform hover:scale-110" style={{ width:32, height:32, borderRadius:'50%', backgroundColor:a.color,
-                  boxShadow: companyAccent === a.id ? `0 0 0 2px var(--surface-card), 0 0 0 4px ${a.color}` : 'none' }} />
-            ))}
-          </div>
-
-          <button
+        <SettingsBox title="Organization theme" tip="Set the starting theme for new accounts. Existing people keep their personal choice."
+          right={<button
+            type="button"
             disabled={savingDefaults}
             onClick={async () => {
               setSavingDefaults(true);
@@ -1897,22 +1731,86 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
                 setSavingDefaults(false);
               }
             }}
-            className="px-4 py-2 text-sm font-medium text-white rounded-xl disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className={cn(btnPrimary, btnSmall)}
           >
             {savingDefaults ? 'Saving…' : 'Save organization theme'}
-          </button>
-        </div>
+          </button>}>
+          <div className="space-y-4">
+            {/* No theme cards here any more (owner, 8 Dec 2026): Dark is gone and everyone starts on
+                TechnoEdge Green, so only the organization accent is set here. */}
+            <div>
+              <p className="mb-2 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>Organization accent</p>
+              <div className="flex flex-wrap items-center gap-3">
+                {ACCENTS.map((a) => (
+                  <button key={a.id} type="button" aria-label={`${a.name} organization accent`} aria-pressed={companyAccent === a.id} onClick={() => setCompanyAccentState(a.id as AccentId)} title={a.name}
+                    className="transition-transform hover:scale-110" style={{ width: 32, height: 32, borderRadius: '50%', backgroundColor: a.color,
+                      boxShadow: companyAccent === a.id ? `0 0 0 2px var(--surface-card), 0 0 0 4px ${a.color}` : 'none' }} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </SettingsBox>
       )}
     </div>
   );
 }
 
+/**
+ * Theme choice card with its own small workspace preview (side menu, greeting,
+ * two tiles, a ticket row and a button). The selected card's button uses the
+ * accent being previewed.
+ */
+function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName }: {
+  name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
+}) {
+  const pane = (dark: boolean, green = false) => {
+    const c = dark
+      ? { bg: '#050505', side: '#0d0d0f', card: '#141416', line: '#26262b', text: '#fafafa', sub: '#a1a1aa', accent: 'var(--accent)' }
+      : green
+      ? { bg: '#F8FCFA', side: '#000000', card: '#FFFFFF', line: '#E4EAE6', text: '#0C0F0E', sub: '#565E5A', accent: '#0B7A58' }
+      : { bg: '#F0F7FF', side: '#0A1B42', card: '#FFFFFF', line: '#E3E7EE', text: '#0A1B42', sub: '#646C7C', accent: 'var(--accent)' };
+    return (
+      <div className="flex min-w-0 flex-1" style={{ backgroundColor: c.bg }}>
+        <div className="flex w-8 shrink-0 flex-col gap-1.5 px-1.5 py-2" style={{ backgroundColor: c.side }}>
+          <span className="h-1.5 rounded-full bg-white" /><span className="h-1.5 rounded-full bg-white/35" /><span className="h-1.5 rounded-full bg-white/35" /><span className="h-1.5 rounded-full bg-white/35" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1.5 p-2">
+          <p className="truncate text-[10px] font-bold" style={{ color: c.text }}>Good morning, Alex</p>
+          <div className="flex gap-1.5">
+            <span className="flex-1 truncate rounded-[6px] border px-1.5 py-1 text-[10px] font-bold" style={{ backgroundColor: c.card, borderColor: c.line, color: c.text }}>12</span>
+            <span className="flex-1 truncate rounded-[6px] border px-1.5 py-1 text-[10px] font-semibold" style={{ backgroundColor: c.card, borderColor: c.line, color: c.sub }}>Available</span>
+          </div>
+          <span className="flex items-center justify-between gap-1 rounded-[6px] border px-1.5 py-1 text-[10px]" style={{ backgroundColor: c.card, borderColor: c.line, color: c.text }}>
+            <span className="truncate">Website update</span><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.accent }} />
+          </span>
+          <span className="block h-4 w-14 rounded-[5px]" style={{ backgroundColor: c.accent }} />
+        </div>
+      </div>
+    );
+  };
+  return (
+    <button type="button" aria-pressed={selected} disabled={disabled} onClick={onSelect}
+      aria-label={`${name} theme${selected && accentName ? `, ${accentName} accent` : ''}`}
+      className="relative rounded-[14px] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+      style={{ borderColor: selected ? 'var(--accent)' : 'var(--border-primary)', boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined, backgroundColor: 'var(--surface-card)' }}>
+      <div className="flex h-[132px] overflow-hidden rounded-[12px] border" style={{ borderColor: 'var(--border-primary)' }}>
+        {kind === 'split' ? <>{pane(false)}{pane(true)}</> : pane(kind === 'dark', kind === 'green')}
+      </div>
+      <span className="mt-3 flex items-center justify-between gap-2">
+        <span className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>{name}</span>
+        {selected && <Check size={18} strokeWidth={2.2} style={{ color: 'var(--accent)' }} aria-hidden="true" />}
+      </span>
+      <span className="mt-0.5 block text-[12px]" style={{ color: 'var(--text-secondary)' }}>{desc}</span>
+    </button>
+  );
+}
+
+
 // ROOT — left sidebar layout
 // ─────────────────────────────────────────────────────────────────────────────
 type SectionId =
   | 'profile' | 'appearance' | 'notifications' | 'security' | 'team'
-  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance' | 'feature-switches';
+  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance' | 'activity-log' | 'feature-switches';
 
 type SettingsNavItem = { id: SectionId; label: string; icon: React.ReactNode; keywords: string };
 type SettingsNavGroup = { label: string; items: SettingsNavItem[] };
@@ -1923,6 +1821,10 @@ export function SettingsCenter() {
   const isAdmin     = ['ADMIN', 'SUPER_ADMIN'].includes(roleName);
   const isPolicyEditor = isAdmin || (user as any)?.isHR === true;
   const isLead = ['MANAGER', 'TEAM_LEAD', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);
+  // Activity log moved here from the side menu (owner, 2026-11-26) — same people as before:
+  // Admin / Super Admin and Manager under Organization, Team Lead under Team.
+  const canSeeActivity = isLead;
+  const activityItem: SettingsNavItem = { id: 'activity-log', label: 'Activity log', icon: <Activity size={16} />, keywords: 'activity audit log events history export record' };
   const [active, setActive] = useState<SectionId>('profile');
   const accountItems: SettingsNavItem[] = [
     { id: 'profile', label: 'Profile', icon: <User size={16} />, keywords: 'photo avatar display name email bio department' },
@@ -1932,15 +1834,17 @@ export function SettingsCenter() {
     { id: 'my-policies', label: 'My policies', icon: <BookOpenCheck size={16} />, keywords: 'policy handbook leave attendance conduct security acknowledgement' },
   ];
   const teamItems: SettingsNavItem[] = isLead ? [
-    { id: 'team', label: 'Team operations', icon: <UsersRound size={16} />, keywords: 'assignment approvals capacity escalation delivery rules' },
+    { id: 'team', label: 'Operations', icon: <UsersRound size={16} />, keywords: 'assignment approvals capacity escalation delivery rules' },
+    ...(roleName === 'TEAM_LEAD' ? [activityItem] : []),
   ] : [];
   const organizationItems: SettingsNavItem[] = isAdmin ? [
-    { id: 'company', label: 'Organization profile', icon: <Building2 size={16} />, keywords: 'company organization name email timezone branding theme accent' },
+    { id: 'company', label: 'Profile', icon: <Building2 size={16} />, keywords: 'company organization name email timezone branding theme accent' },
     { id: 'ticket-classification', label: 'Ticket classification', icon: <Tags size={16} />, keywords: 'ticket types subtypes departments request categories taxonomy' },
-    { id: 'hierarchy', label: 'Organization hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
+    { id: 'hierarchy', label: 'Hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
     { id: 'compliance', label: 'Compliance', icon: <Shield size={16} />, keywords: 'retention record legal hold delete rollout switch transfer resignation payroll acknowledgement' },
+    activityItem,
     ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
-  ] : [];
+  ] : roleName === 'MANAGER' ? [activityItem] : [];
   const groups: SettingsNavGroup[] = [
     { label: 'My account', items: accountItems },
     ...(teamItems.length ? [{ label: 'Team', items: teamItems }] : []),
@@ -1962,34 +1866,30 @@ export function SettingsCenter() {
   };
 
   if (active === 'hierarchy' && isAdmin) {
-    return <div className="w-full max-w-none px-2 pb-8 sm:px-4">
-      <div className="sticky top-2 z-30 mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 py-2.5 shadow-sm sm:px-4">
-        <button type="button" onClick={leaveHierarchy} className="apex-btn apex-btn-secondary inline-flex items-center gap-2 text-sm">
-          <ArrowLeft size={16} /> Back to settings
-        </button>
-        <p className="hidden text-sm font-semibold text-[var(--text-primary)] sm:block">Organization hierarchy workspace</p>
-      </div>
+    // Full-width workspace, as today; the page title and Edit structure live in the section.
+    return <div className="w-full max-w-none space-y-3 px-2 pb-8 sm:px-4">
+      <BackButton to="Settings" onClick={leaveHierarchy} />
       <OrganizationHierarchySection />
     </div>;
   }
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="apex-page-title">Settings</h1>
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Manage your account, preferences and authorized organization settings.</p>
+    <div className="space-y-6">
+      <header className="flex items-center gap-2">
+        <h1 className="apex-page-title !text-[28px] !normal-case !tracking-normal">Settings</h1>
+        <InfoTip text="Manage your account, preferences and authorized organization settings." align="left" />
       </header>
-      <div className="flex flex-col gap-5 lg:flex-row lg:gap-7">
-        <nav aria-label="Settings" className="apex-card h-fit w-full space-y-1 p-3 lg:sticky lg:top-6 lg:w-60 lg:flex-shrink-0">
+      <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
+        <nav aria-label="Settings" className="h-fit w-full space-y-1 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 lg:sticky lg:top-6 lg:w-[200px] lg:flex-shrink-0">
           {groups.map((group, groupIndex) => <div key={group.label} className={cn(groupIndex > 0 && 'mt-3 border-t pt-3')} style={{ borderColor: 'var(--border-subtle)' }}>
-            <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-tertiary)' }}>{group.label}</p>
+            <p className="px-3 py-1 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>{group.label}</p>
             <div className="space-y-1">
               {group.items.map((item) => <button key={item.id} type="button" onClick={() => {
                 setActive(item.id);
                 window.history.replaceState(null, '', `/settings?tab=${item.id}`);
               }} aria-current={active === item.id ? 'page' : undefined}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors"
-                style={{ backgroundColor: active === item.id ? 'var(--accent-subtle)' : 'transparent', color: active === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: active === item.id ? 600 : 400 }}>
+                className="flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[12px] px-3 text-left text-[14px] transition-colors hover:bg-[var(--bg-tertiary)]"
+                style={{ backgroundColor: active === item.id ? 'var(--accent-subtle)' : undefined, color: active === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: active === item.id ? 700 : 400 }}>
                 {item.icon}<span>{item.label}</span>
               </button>)}
             </div>
@@ -2003,9 +1903,10 @@ export function SettingsCenter() {
           {active === 'my-policies' && <MyPoliciesSection canManagePolicies={isPolicyEditor} onManagePolicies={() => { setActive('policy-admin'); window.history.replaceState(null, '', '/settings?tab=policy-admin'); }} />}
           {active === 'policy-admin' && isPolicyEditor && <PolicyAdministrationSection onBack={() => { setActive('my-policies'); window.history.replaceState(null, '', '/settings?tab=my-policies'); }} />}
           {active === 'team' && isLead && <TeamLeadershipSection />}
-          {active === 'company' && isAdmin && <div className="space-y-7"><CompanySection /><AppearanceSettings mode="company" /></div>}
+          {active === 'company' && isAdmin && <div className="space-y-4"><CompanySection /><AppearanceSettings mode="company" /></div>}
           {active === 'ticket-classification' && isAdmin && <TaskTypesSettings />}
           {active === 'hierarchy' && isAdmin && <OrganizationHierarchySection />}
+          {active === 'activity-log' && canSeeActivity && <ActivityLogScreen />}
           {active === 'feature-switches' && roleName === 'SUPER_ADMIN' && <FeatureSwitchesSettings />}
           {active === 'compliance' && isAdmin && <ComplianceSettings me={user ? { id: user.id } : undefined} isSuperAdmin={roleName === 'SUPER_ADMIN'} />}
         </main>

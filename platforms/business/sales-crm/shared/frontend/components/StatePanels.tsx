@@ -1,5 +1,6 @@
 "use client";
 
+import { BackButton } from "@apex/shared-ui";
 import type { ReactNode } from "react";
 import { AlertTriangle, Lock, SearchX } from "lucide-react";
 
@@ -8,8 +9,8 @@ import { AlertTriangle, Lock, SearchX } from "lucide-react";
 // every screen shows the same wording and layout.
 
 const panel: React.CSSProperties = {
-  background: "var(--color-surface, #0F172A)",
-  border: "1px solid var(--color-border, #1E293B)",
+  background: "var(--color-surface, #FFFFFF)",
+  border: "1px solid var(--color-border, #E6E8EC)",
   borderRadius: 12,
   padding: 24,
   display: "flex",
@@ -24,7 +25,7 @@ export function LoadingSkeleton({ rows = 6, label = "Loading" }: { rows?: number
     <div role="status" aria-live="polite" aria-busy="true" style={{ ...panel, alignItems: "stretch" }}>
       <span className="sr-only">{label}…</span>
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} aria-hidden="true" style={{ height: 18, borderRadius: 6, background: "var(--color-border, #1E293B)", opacity: 0.6 - i * 0.04, width: `${92 - (i % 3) * 12}%` }} />
+        <div key={i} aria-hidden="true" style={{ height: 18, borderRadius: 6, background: "var(--color-border, #E6E8EC)", opacity: 0.6 - i * 0.04, width: `${92 - (i % 3) * 12}%` }} />
       ))}
     </div>
   );
@@ -40,14 +41,14 @@ function Panel({ icon, title, message, role, children }: PanelProps & { icon: Re
   return (
     <div role={role} style={panel}>
       {icon}
-      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--color-text-primary, #fff)" }}>{title}</h3>
-      {message && <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-secondary, #94a3b8)", maxWidth: 480 }}>{message}</p>}
+      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--color-text-primary, #0C0F0E)" }}>{title}</h3>
+      {message && <p style={{ margin: 0, fontSize: "var(--crm-fs-14, 13px)", color: "var(--color-text-secondary, #5B625E)", maxWidth: 480 }}>{message}</p>}
       {children}
     </div>
   );
 }
 
-const actionButton: React.CSSProperties = { padding: "10px 16px", minHeight: 44, borderRadius: 8, border: "1px solid var(--color-border, #334155)", background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 600 };
+const actionButton: React.CSSProperties = { padding: "10px 16px", minHeight: 44, borderRadius: "var(--crm-r-ctl, 8px)", border: "1px solid var(--color-border, #E6E8EC)", background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 600 };
 
 export function ErrorPanel({ title = "Something went wrong", message, onRetry }: { title?: string; message?: string; onRetry?: () => void }) {
   return (
@@ -60,7 +61,7 @@ export function ErrorPanel({ title = "Something went wrong", message, onRetry }:
 export function ForbiddenPanel({ title = "You don't have access to this", message, onBack }: { title?: string; message?: string; onBack?: () => void }) {
   return (
     <Panel role="alert" icon={<Lock size={22} aria-hidden="true" />} title={title} message={message ?? "Your Sales CRM permissions don't include this."}>
-      {onBack && <button type="button" style={actionButton} onClick={onBack}>Back to leads</button>}
+      {onBack && <BackButton to="leads" onClick={onBack} />}
     </Panel>
   );
 }
@@ -68,7 +69,7 @@ export function ForbiddenPanel({ title = "You don't have access to this", messag
 export function NotFoundPanel({ title = "Lead not found", message = "This lead doesn't exist or you can't see it.", onBack }: { title?: string; message?: string; onBack?: () => void }) {
   return (
     <Panel role="status" icon={<SearchX size={22} aria-hidden="true" />} title={title} message={message}>
-      {onBack && <button type="button" style={actionButton} onClick={onBack}>Back to leads</button>}
+      {onBack && <BackButton to="leads" onClick={onBack} />}
     </Panel>
   );
 }

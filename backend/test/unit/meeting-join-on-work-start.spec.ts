@@ -29,11 +29,11 @@ describe('joining an accepted meeting when work starts', () => {
       waiting: [{ id: 'p-1', meetingId: 'm-1' }],
       session: { id: 's-1', status: 'WORKING', breakLogs: [] },
     });
-    await expect(service.joinAcceptedMeetings('rajashree')).resolves.toBe(1);
+    await expect(service.joinAcceptedMeetings('rekha')).resolves.toBe(1);
     expect(prisma.meetingParticipant.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: 'rajashree', status: 'ACCEPTED', joinedAt: null, meeting: { status: 'IN_PROGRESS' } },
+      where: { userId: 'rekha', status: 'ACCEPTED', joinedAt: null, meeting: { status: 'IN_PROGRESS' } },
     }));
-    expect(workday.startBreak).toHaveBeenCalledWith('rajashree', { breakType: 'MEETING' });
+    expect(workday.startBreak).toHaveBeenCalledWith('rekha', { breakType: 'MEETING' });
     expect(prisma.breakLog.update).toHaveBeenCalledWith({ where: { id: 'b-1' }, data: expect.objectContaining({ meetingId: 'm-1' }) });
     expect(updates[0].where).toEqual({ id: 'p-1' });
     expect(updates[0].data.joinedAt).toBeInstanceOf(Date);
@@ -41,7 +41,7 @@ describe('joining an accepted meeting when work starts', () => {
 
   it('does nothing when no running meeting is waiting (an ended meeting is never re-opened)', async () => {
     const { service, workday } = build({ waiting: [], session: { id: 's-1', status: 'WORKING', breakLogs: [] } });
-    await expect(service.joinAcceptedMeetings('shubham')).resolves.toBe(0);
+    await expect(service.joinAcceptedMeetings('hema')).resolves.toBe(0);
     expect(workday.startBreak).not.toHaveBeenCalled();
   });
 

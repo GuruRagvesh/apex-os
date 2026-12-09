@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { classifyCrmError, type DealPaymentStatus, type DealRecord, type DealStage, type DealStatus, type UpdateDealInput } from "@apex/sales-crm-shared";
 import { salesCrmDealsApi } from "@apex/sales-crm-shared/api";
@@ -84,23 +85,23 @@ export default function DealEditDialog({ deal, onClose, onSaved, onStale }: Prop
       <div className={styles["deal-form"]}>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="deal-stage">Stage</label>
-          <select id="deal-stage" data-autofocus className={ui["ui-select"]} value={stage} onChange={(e) => setStage(e.target.value as DealStage)}>
+          <Select id="deal-stage" data-autofocus className="w-full" triggerClassName={ui["ui-select"]} value={stage} onChange={(e) => setStage(e.target.value as DealStage)}>
             {DEAL_STAGES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </Select>
           {(stage === "Won" && base.stage !== "Won") && <div className={styles["deal-hint"]}>You will be recorded as the person who won this deal.</div>}
           {(stage !== base.stage && base.stage === "Won") && <div className={styles["deal-hint"]}>Moving a won deal to another stage clears who won it.</div>}
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="deal-payment">Payment status</label>
-          <select id="deal-payment" className={ui["ui-select"]} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as DealPaymentStatus)}>
+          <Select id="deal-payment" className="w-full" triggerClassName={ui["ui-select"]} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as DealPaymentStatus)}>
             {DEAL_PAYMENT_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </Select>
         </div>
         <div className={ui["ui-form-group"]}>
           <label className={ui["ui-label"]} htmlFor="deal-status">Status</label>
-          <select id="deal-status" className={ui["ui-select"]} value={status} onChange={(e) => setStatus(e.target.value as DealStatus)}>
+          <Select id="deal-status" className="w-full" triggerClassName={ui["ui-select"]} value={status} onChange={(e) => setStatus(e.target.value as DealStatus)}>
             {DEAL_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          </Select>
         </div>
         {canMoney ? (
           <div className={ui["ui-form-group"]}>

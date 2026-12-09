@@ -4,12 +4,14 @@
   --an-text: var(--color-text-primary);
   --an-muted: var(--color-text-secondary);
   --an-border: var(--color-border);
-  --an-blue: var(--color-primary);
+  /* Data colours are pinned (Night Blue values in every palette); --an-brand is the UI brand and follows the palette. */
+  --an-blue: var(--crm-data-primary);
+  --an-brand: var(--color-primary);
   --an-green: var(--color-success);
   --an-orange: var(--color-warning);
   --an-red: var(--color-danger);
-  --an-violet: var(--color-primary-light);
-  --an-teal: var(--color-accent);
+  --an-violet: var(--crm-data-primary-light);
+  --an-teal: var(--crm-data-accent);
 
   --an-surface-hover: var(--color-surface-hover);
   --an-text-inverse: var(--color-text-inverse);
@@ -90,15 +92,15 @@
   gap: 8px;
   min-height: 36px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--crm-fs-14, 13px);
   cursor: pointer;
 }
 .primaryButton {
   color: var(--an-panel);
-  background: var(--an-blue);
-  border: 1px solid var(--an-blue);
+  background: var(--an-brand);
+  border: 1px solid var(--an-brand);
 }
 .secondaryButton {
   color: var(--an-text);
@@ -143,13 +145,13 @@
   min-width: 0;
   padding: 6px 9px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--crm-r-ctl, 7px);
   background: transparent;
   color: var(--an-text);
   cursor: pointer;
 }
 .viewTabs button strong {
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   white-space: nowrap;
 }
 /* Selected report tab: solid brand, white text (kit page tab). */
@@ -183,7 +185,7 @@
   color: rgba(255, 255, 255, 0.82) !important;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  font-size: 10.5px !important;
+  font-size: var(--crm-fs-12, 10.5px) !important;
 }
 .filters :focus-visible {
   outline-color: #FFFFFF !important;
@@ -203,7 +205,7 @@
   display: grid;
   gap: 3px;
   color: var(--an-text);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 700;
 }
 .filters select,
@@ -214,7 +216,7 @@
   min-height: 34px;
   padding: 0 8px;
   border: 1px solid var(--an-border);
-  border-radius: 7px;
+  border-radius: var(--crm-r-ctl, 7px);
   background: var(--an-panel);
   color: var(--an-text);
   font: inherit;
@@ -252,7 +254,7 @@
 .datePair input {
   min-width: 0;
   padding-inline: 6px;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .filterActions {
   display: grid;
@@ -296,13 +298,13 @@
 .kpiCard strong {
   display: block;
   margin: 9px 0 6px;
-  font-size: 26px;
+  font-size: var(--crm-fs-28, 26px);
   line-height: 1;
 }
 .kpiCard p {
   margin: 0;
   color: var(--an-muted);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .chartCard {
   margin-bottom: 16px;
@@ -317,7 +319,7 @@
   margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid var(--an-border);
-  border-radius: 14px;
+  border-radius: var(--crm-r-in, 14px);
   background: var(--an-panel);
 }
 .analyticsModeBar > div:first-child {
@@ -325,12 +327,12 @@
   gap: 3px;
 }
 .analyticsModeBar strong {
-  font-size: 13px;
+  font-size: var(--crm-fs-14, 13px);
 }
 .analyticsModeBar span {
   margin: 0;
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .analyticsModeToggle {
   display: grid;
@@ -338,18 +340,18 @@
   min-width: 230px;
   padding: 4px;
   border: 1px solid var(--an-border);
-  border-radius: 11px;
+  border-radius: var(--crm-r-in, 11px);
   background: var(--an-surface-hover);
 }
 .analyticsModeToggle button {
   padding: 9px 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: transparent;
   color: var(--an-muted);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 800;
 }
 .analyticsModeToggle button[aria-pressed="true"] {
@@ -373,12 +375,12 @@
 .numericCardGrid small {
   display: block;
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .numericCardGrid strong {
   display: block;
   margin: 9px 0 4px;
-  font-size: 23px;
+  font-size: var(--crm-fs-20, 23px);
   line-height: 1;
 }
 .lifecycleSummaryGrid {
@@ -394,7 +396,7 @@
   display: grid;
   gap: 4px;
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   font-weight: 700;
 }
 .tableControls select,
@@ -402,16 +404,16 @@
   min-height: 34px;
   padding: 7px 10px;
   border: 1px solid var(--an-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--an-panel);
   color: var(--an-text);
   font: inherit;
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 700;
 }
 .tableControls button {
   border-color: var(--an-blue-light);
-  color: var(--an-blue);
+  color: var(--an-brand);
   cursor: pointer;
 }
 .numberTable {
@@ -423,7 +425,7 @@
 .numberTable th {
   background: var(--an-surface-hover);
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
@@ -435,7 +437,7 @@
   white-space: nowrap;
 }
 .numberTable td {
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .numberTable tbody tr:hover {
   background: var(--an-surface-hover);
@@ -445,20 +447,20 @@
   display: inline-flex;
   padding: 4px 8px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   font-weight: 800;
 }
 /* Kit pills: blue for forward, alert for backward. Both carry their words. Numbers are never red: the sign says it. */
 .forwardBadge {
-  background: var(--nb-brand-soft);
-  color: var(--color-primary);
+  background: var(--crm-data-soft);
+  color: var(--crm-data-primary);
 }
 .backwardBadge {
   background: var(--nb-alert-soft);
   color: var(--nb-alert-ink);
 }
 .positiveNumber {
-  color: var(--color-primary);
+  color: var(--crm-positive);
   font-weight: 800;
 }
 .negativeNumber {
@@ -479,8 +481,8 @@
   padding: 7px 10px;
   border-radius: 999px;
   background: var(--an-blue-soft);
-  color: var(--an-blue);
-  font-size: 11px;
+  color: var(--an-brand);
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 800;
 }
 .legend {
@@ -490,7 +492,7 @@
   gap: 14px;
   margin: 10px 0 14px;
   color: var(--an-muted);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .legendTitle {
   color: var(--an-text);
@@ -528,12 +530,12 @@
 }
 .valueLabel {
   fill: var(--an-text);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 700;
 }
 .axisLabel {
   fill: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .cardState {
   display: grid;
@@ -551,10 +553,10 @@
   margin-bottom: 16px;
   padding: 13px 15px;
   border: 1px solid var(--an-red-light);
-  border-radius: 12px;
+  border-radius: var(--crm-r-in, 12px);
   background: var(--an-red-soft);
   color: var(--an-red);
-  font-size: 13px;
+  font-size: var(--crm-fs-14, 13px);
 }
 .errorState button {
   border: 0;
@@ -570,7 +572,7 @@
 }
 .skeleton,
 .skeletonLarge {
-  border-radius: 16px;
+  border-radius: var(--crm-r-in, 16px);
   /* Loading placeholder: a solid quiet surface (Night Blue allows no decorative gradient). */
   background: var(--an-surface-hover);
   background-size: 200% 100%;
@@ -593,7 +595,7 @@
   align-items: center;
   gap: 12px;
   color: var(--an-muted);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .inlineControls label {
   display: flex;
@@ -605,7 +607,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--an-blue);
+  color: var(--an-brand);
   font-weight: 800;
   cursor: pointer;
 }
@@ -624,7 +626,7 @@
   min-width: 255px;
   padding: 8px 10px;
   border: 1px solid var(--an-border);
-  border-radius: 11px;
+  border-radius: var(--crm-r-in, 11px);
   background: var(--an-surface-hover);
   color: var(--an-text) !important;
   cursor: pointer;
@@ -660,8 +662,8 @@
     background 160ms ease;
 }
 .zeroValueSwitch input:checked + .switchTrack {
-  border-color: var(--an-blue);
-  background: var(--an-blue);
+  border-color: var(--an-brand);
+  background: var(--an-brand);
 }
 .zeroValueSwitch input:checked + .switchTrack i {
   transform: translateX(18px);
@@ -677,11 +679,11 @@
 }
 .switchCopy strong {
   color: var(--an-text);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .switchCopy small {
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   white-space: nowrap;
 }
 .businessChart {
@@ -735,17 +737,17 @@
   border-radius: 50%;
   background: var(--nb-series-4);
   color: var(--an-panel);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .businessColumn > strong {
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .businessColumn > small {
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
 }
 .richTooltip {
   position: absolute;
@@ -756,10 +758,10 @@
   width: 210px;
   padding: 10px;
   transform: translateX(-50%);
-  border-radius: 9px;
+  border-radius: var(--crm-r-ctl, 9px);
   background: var(--nb-panel);
   color: #FFFFFF;
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   line-height: 1.6;
   text-align: left;
   box-shadow: var(--shadow-lg);
@@ -772,7 +774,7 @@
   display: grid;
   gap: 4px;
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   font-weight: 700;
 }
 .companyBiSort select {
@@ -780,11 +782,11 @@
   min-height: 35px;
   padding: 0 9px;
   border: 1px solid var(--an-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--an-panel);
   color: var(--an-text);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .companyBiLegend {
   display: flex;
@@ -792,7 +794,7 @@
   gap: 16px;
   margin-bottom: 8px;
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .companyBiLegend span {
   display: flex;
@@ -831,7 +833,7 @@
   bottom: 4px;
   transform: translateX(-50%);
   color: var(--an-muted);
-  font-size: 8px;
+  font-size: var(--crm-fs-12, 8px);
   font-style: normal;
 }
 .companyBiRows {
@@ -846,7 +848,7 @@
   min-height: 82px;
   padding: 10px 12px;
   border: 1px solid var(--an-border);
-  border-radius: 11px;
+  border-radius: var(--crm-r-in, 11px);
   background: var(--an-panel);
   color: var(--an-text);
   cursor: pointer;
@@ -867,10 +869,10 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
+  border-radius: var(--crm-r-in, 10px);
   background: var(--an-blue-soft);
   color: var(--an-blue);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .companyBiIdentity > span {
   display: grid;
@@ -884,7 +886,7 @@
 }
 .companyBiIdentity small {
   color: var(--an-muted);
-  font-size: 8px;
+  font-size: var(--crm-fs-12, 8px);
 }
 .companyBiSeries {
   display: grid;
@@ -898,7 +900,7 @@
 }
 .companyBiSeries small {
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
 }
 .companyBiSeries i {
   position: relative;
@@ -926,7 +928,7 @@
   content: "";
 }
 .companyBiSeries strong {
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   text-align: right;
 }
 .companyBiFooter {
@@ -938,7 +940,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--an-border);
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .companyBiFooter > div {
   display: flex;
@@ -949,7 +951,7 @@
   min-height: 32px;
   padding: 0 11px;
   border: 1px solid var(--an-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--an-panel);
   color: var(--an-text);
   cursor: pointer;
@@ -999,7 +1001,7 @@
   height: 28px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 50%;
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 /* Selected company on the navy panel: white surface, navy text (kit selected hero tab). */
 .companySwitcher .switchActive {
@@ -1029,7 +1031,7 @@
   max-width: 620px;
   margin: 5px 0 0;
   color: var(--an-muted);
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   line-height: 1.45;
 }
 .companyTableControls {
@@ -1043,7 +1045,7 @@
   display: grid;
   gap: 4px;
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 700;
 }
 .companyViewControl {
@@ -1052,7 +1054,7 @@
 }
 .companyViewControl > span {
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 700;
 }
 .companyViewToggle {
@@ -1060,18 +1062,18 @@
   grid-template-columns: 1fr 1fr;
   padding: 3px;
   border: 1px solid var(--an-border);
-  border-radius: 10px;
+  border-radius: var(--crm-r-in, 10px);
   background: var(--an-surface-hover);
 }
 .companyViewToggle button {
   min-height: 30px;
   padding: 0 11px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--crm-r-ctl, 7px);
   background: transparent;
   color: var(--an-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -1088,7 +1090,7 @@
   min-height: 36px;
   padding: 0 34px 0 10px;
   border: 1px solid var(--an-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--an-panel);
   color: var(--an-text);
   font: inherit;
@@ -1098,7 +1100,7 @@
 .companyTableCard .tableScroll {
   max-height: 620px;
   border: 1px solid var(--an-border);
-  border-radius: 12px;
+  border-radius: var(--crm-r-in, 12px);
 }
 .companyTableCard .tableScroll table {
   min-width: 1040px;
@@ -1130,7 +1132,7 @@
   width: 100%;
   min-width: 820px;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .tableScroll th,
 .tableScroll td {
@@ -1141,7 +1143,7 @@
 }
 .tableScroll th {
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -1155,16 +1157,16 @@
   gap: 6px;
   padding: 15px;
   border: 1px solid var(--an-border);
-  border-radius: 13px;
+  border-radius: var(--crm-r-in, 13px);
   background: var(--an-panel);
   cursor: pointer;
   text-align: left;
 }
 .attentionGrid strong {
-  font-size: 24px;
+  font-size: var(--crm-fs-20, 24px);
 }
 .attentionGrid span {
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   font-weight: 700;
 }
 .attentionGrid .danger {
@@ -1206,7 +1208,7 @@
 .managerMetricAction strong {
   display: block;
   margin: 8px 0 6px;
-  font-size: 24px;
+  font-size: var(--crm-fs-20, 24px);
   line-height: 1;
 }
 .managerMetricAction {
@@ -1222,7 +1224,7 @@
 }
 .managerMetricAction small {
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 /* Needs attention: alert border and glow around the whole box; the number stays text colour (kit). */
 .managerMetricAction.danger {
@@ -1235,7 +1237,7 @@
   color: var(--nb-alert-ink);
 }
 .managerMetricAction.blue {
-  color: var(--color-primary);
+  color: var(--crm-data-primary);
 }
 .managerMetricAction.orange,
 .managerMetricAction.violet,
@@ -1276,10 +1278,10 @@
 }
 .followupSummary span {
   padding: 7px 9px;
-  border-radius: 9px;
+  border-radius: var(--crm-r-ctl, 9px);
   background: var(--an-surface-hover);
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .followupSummary b {
   color: var(--an-text);
@@ -1319,7 +1321,7 @@
   top: -15px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   font-style: normal;
 }
 /* Follow-up outcome series: Night Blue series in order; "Missed" is the one genuine attention state, so it is alert red. */
@@ -1340,7 +1342,7 @@
 }
 .group > span {
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
 }
 .leaderStrip {
   display: grid;
@@ -1357,21 +1359,21 @@
   gap: 4px;
   padding: 12px;
   border: 1px solid var(--an-border);
-  border-radius: 13px;
+  border-radius: var(--crm-r-in, 13px);
   background: var(--an-panel);
 }
 .leaderStrip span {
   grid-column: 1/-1;
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   text-transform: capitalize;
 }
 .leaderStrip strong {
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
 }
 .leaderStrip b {
   color: var(--an-blue);
-  font-size: 15px;
+  font-size: var(--crm-fs-16, 15px);
 }
 .managerChart {
   display: flex;
@@ -1390,7 +1392,7 @@
   width: 126px;
   padding: 0 5px 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--crm-r-in, 10px);
   background: transparent;
   color: var(--an-text);
   cursor: pointer;
@@ -1425,7 +1427,7 @@
 }
 .managerVerticalStack em {
   color: var(--an-panel);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   font-style: normal;
   font-weight: 800;
 }
@@ -1456,18 +1458,18 @@
 }
 .managerTotal {
   color: var(--an-text);
-  font-size: 13px;
+  font-size: var(--crm-fs-14, 13px);
   text-align: center;
 }
 .managerColumn > strong {
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--crm-fs-12, 11px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .managerColumn > small {
   color: var(--an-muted);
-  font-size: 8px;
+  font-size: var(--crm-fs-12, 8px);
 }
 .employeeMetricsTable {
   min-width: 1680px !important;
@@ -1490,16 +1492,16 @@
   margin-bottom: 6px;
   padding: 7px 9px;
   border: 1px solid var(--an-border);
-  border-radius: 8px;
+  border-radius: var(--crm-r-ctl, 8px);
   background: var(--an-surface-hover);
 }
 .gridGuide span {
   color: var(--an-muted);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
 }
 .gridGuide strong {
   color: var(--an-text);
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 800;
 }
 .heatmapScroll {
@@ -1535,7 +1537,7 @@
   box-sizing: border-box;
   overflow: hidden;
   color: var(--an-muted);
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   text-align: center;
 }
 .heatmap thead th:not(:first-child) {
@@ -1563,7 +1565,7 @@
   height: 44px;
   border: 1px solid var(--an-border);
   border-radius: 6px;
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 800;
   cursor: pointer;
 }
@@ -1606,17 +1608,17 @@
   min-height: 32px;
   padding: 6px 10px;
   border: 1px solid var(--an-border);
-  border-radius: 9px;
+  border-radius: var(--crm-r-ctl, 9px);
   background: var(--an-surface-hover);
   color: var(--an-text);
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 700;
 }
 .hideZeroToggle input {
   width: 15px;
   height: 15px;
-  accent-color: var(--an-blue);
+  accent-color: var(--an-brand);
 }
 .numericHeatmap {
   border-spacing: 3px;
@@ -1640,7 +1642,7 @@
 .heatmapTotalCell small {
   display: block;
   color: currentColor;
-  font-size: 8px;
+  font-size: var(--crm-fs-12, 8px);
   font-weight: 700;
   line-height: 1;
   opacity: 0.76;
@@ -1682,9 +1684,9 @@
   color: var(--an-blue);
 }
 .grandTotalCell {
-  border-color: var(--nb-brand);
-  background: var(--nb-brand);
-  color: var(--nb-on-brand);
+  border-color: var(--crm-data-fill);
+  background: var(--crm-data-fill);
+  color: var(--crm-data-on-fill);
 }
 .drawerBackdrop {
   position: fixed;
@@ -1712,8 +1714,8 @@
   background: var(--an-panel);
 }
 .drawer header span {
-  color: var(--an-blue);
-  font-size: 10px;
+  color: var(--an-brand);
+  font-size: var(--crm-fs-12, 10px);
   font-weight: 800;
   text-transform: uppercase;
 }
@@ -1727,7 +1729,7 @@
   width: 38px;
   height: 38px;
   border: 1px solid var(--an-border);
-  border-radius: 10px;
+  border-radius: var(--crm-r-in, 10px);
   background: var(--an-panel);
   cursor: pointer;
 }
@@ -1741,7 +1743,7 @@
   gap: 4px;
   padding: 14px;
   border: 1px solid var(--an-border);
-  border-radius: 12px;
+  border-radius: var(--crm-r-in, 12px);
   background: var(--an-panel);
   color: var(--an-text);
   cursor: pointer;
@@ -1756,7 +1758,7 @@
   color: var(--an-muted);
 }
 .drawerList small {
-  font-size: 9px;
+  font-size: var(--crm-fs-12, 9px);
   line-height: 1.5;
 }
 @media (max-width: 1180px) {
@@ -1783,7 +1785,7 @@
   }
   .companySwitcher {
     grid-template-columns: 1fr 1fr;
-    border-radius: 22px;
+    border-radius: var(--crm-r-box, 22px);
   }
 }
 @media (max-width: 980px) {
@@ -1955,4 +1957,12 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+/* TechnoEdge Green: the hover tooltip is near-black with white 12px text and the spec's tooltip shadow. */
+:global(html[data-palette="green"]) .richTooltip {
+  background: #0C0F0E;
+  font-size: 12px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(12, 15, 14, 0.2);
 }

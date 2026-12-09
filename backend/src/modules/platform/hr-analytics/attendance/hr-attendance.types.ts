@@ -12,9 +12,11 @@ import type { DepartmentRef, EmploymentBucket } from '../people/hr-people.types'
 export interface Agg {
   /** Distinct people with at least one stored working day. */
   people: number;
-  /** Working days: stored days that are not a holiday or a weekly off. */
+  /** Working days, as the monthly report counts them (to today in the current month). */
   expected: number;
-  /** Days in (present, late or late excused). */
+  /** Days attendance % is measured on: present + absent + half days (the report's Eligible Working Days). */
+  eligible: number;
+  /** Days in: the report's Present column (present, late or short hours). */
   inDays: number;
   /** Half days (worked or half-day leave), counted on their own. */
   halfDays: number;
@@ -145,6 +147,28 @@ export interface DailyTile {
   vsYesterday: number | null;
 }
 
+/**
+ * "Needs attention" (HR and admins) / "Your actions" (managers, team leads):
+ * the Attendance Console's card, on the daily register, in HR scope.
+ */
+export type AttentionKey = 'notRecorded' | 'needsReview' | 'missingOut' | 'missingPunch' | 'outsideGeofence' | 'corrections' | 'setup';
+
+export interface AttentionLine {
+  key: AttentionKey;
+  label: string;
+  /** null = not worked out yet (Setup incomplete before any processing run), never "none". */
+  count: number | null;
+  /** The people the line is about, to filter the table (empty for corrections and setup). */
+  personIds: string[];
+  /** Names for "No record yet", who have no row in the table. */
+  names: string[];
+}
+
+export interface DailyAttention {
+  title: 'Needs attention' | 'Your actions';
+  lines: AttentionLine[];
+}
+
 export interface DailyRegisterData {
   scope: 'COMPANY' | 'TEAM';
   date: string;
@@ -159,6 +183,7 @@ export interface DailyRegisterData {
   rows: DailyRow[];
   /** People in scope (and filters) with no stored record for the day. */
   notRecorded: number;
+  attention: DailyAttention;
   shifts: string[];
   canExport: boolean;
   generatedAt: string;

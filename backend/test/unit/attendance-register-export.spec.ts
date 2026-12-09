@@ -41,7 +41,7 @@ const RESULT: RegisterResult = {
   employees: [
     {
       userId: 'u1',
-      name: 'Ajay Singh',
+      name: 'Anil Sampleson',
       daysPresent: 21,
       daysAbsent: 1,
       halfDays: 1,
@@ -52,7 +52,7 @@ const RESULT: RegisterResult = {
     {
       userId: 'u2',
       // Every CSV hazard in one name.
-      name: 'Suryawanshi, "Shubham"\nJr',
+      name: 'Testname, "Hema"\nJr',
       daysPresent: 0,
       daysAbsent: 0,
       halfDays: 0,
@@ -105,7 +105,7 @@ describe('CSV escaping', () => {
     const csv = registerCsv(RESULT).replace(/^﻿/, '');
 
     // RFC 4180: the whole field is quoted and inner quotes are doubled.
-    expect(csv).toContain('"Suryawanshi, ""Shubham""\nJr"');
+    expect(csv).toContain('"Testname, ""Hema""\nJr"');
 
     // And the row still carries its six figures after the name. An unescaped
     // comma would shift every one of them a column to the left.

@@ -1,11 +1,13 @@
 "use client";
 
+import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS } from "../../shared/types/stage-forms";
+import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
 import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
+import { X } from "lucide-react";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -115,12 +117,15 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
   // Stage change save
   const handleStageSave = () => {
-    if (!comment.trim()) {
+    // Add Note is one note field only: no stage form fields, no second comment box.
+    const formConfig = noteOnlyMode ? { ...STAGE_FORMS[activityType], fields: [], commentField: undefined } : STAGE_FORMS[activityType];
+    // A stage whose form already has its own reason / remark / note uses that text as the stage comment (one field, stored once).
+    const commentField = formConfig.commentField;
+    if (!commentField && !comment.trim()) {
       setErrors({ _comment: "Comment is required" });
       return;
     }
 
-    const formConfig = STAGE_FORMS[activityType];
     const newErrors: Record<string, string> = {};
 
     let hasErrors = false;
@@ -184,10 +189,11 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       id: "a-temp-modal-id",
       dateTime: new Date().toISOString(),
       activityType: activityType === "Custom" ? (initialStage || "Created") : activityType,
-      comment: comment.trim(),
+      comment: commentField ? (stageDetails[commentField] || "").trim() : comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
       createdBy: "Current User",
-      stageDetails: canCapture ? stageDetails : Object.fromEntries(Object.entries(stageDetails).filter(([key]) => !(REQUIREMENT_CAPTURE_FIELD_KEYS as readonly string[]).includes(key))),
+      stageDetails: Object.fromEntries(Object.entries(stageDetails).filter(([key]) =>
+        key !== commentField && (canCapture || !(REQUIREMENT_CAPTURE_FIELD_KEYS as readonly string[]).includes(key)))),
       followupDate: fDate,
       followupTime: fTime,
       followupNote: fNote
@@ -205,13 +211,13 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   if (isNormalActivity) {
     return (
       <div className={ui["ui-modal-overlay"]}>
-        <div className={`${ui["ui-modal"]} ${styles["lead-modal-lg"]}`}>
+        <div className={`${ui["ui-modal"]} ${styles["lead-modal-lg"]}`} role="dialog" aria-modal="true" aria-labelledby="add-activity-title">
           <div className={ui["ui-modal-header"]}>
             <div>
-              <h3 className={ui["ui-modal-title"]}>Add Activity</h3>
+              <h3 id="add-activity-title" className={ui["ui-modal-title"]}>Add Activity</h3>
               <p className={styles["lead-modal-subtitle"]}>Activity will be saved under the lead&apos;s current stage.</p>
             </div>
-            <button className={ui["ui-modal-close"]} onClick={onClose}>X</button>
+            <button type="button" className={ui["ui-modal-close"]} onClick={onClose} aria-label="Close"><X size={16} aria-hidden="true" /></button>
           </div>
           <div className={ui["ui-modal-body"]}>
             <div className={styles["lead-activity-create-grid"]}>
@@ -227,9 +233,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="activityType">Type of activity</label>
-                <select
+                <Select
                   id="activityType"
-                  className={ui["ui-select"]}
+                  className="w-full"
+                  triggerClassName={ui["ui-select"]}
                   value={normalActivityType}
                   onChange={e => {
                     setNormalActivityType(e.target.value);
@@ -243,7 +250,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       ))}
                     </optgroup>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {normalActivityType === CUSTOM_ACTIVITY_TYPE && (
@@ -352,29 +359,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   }
 
   // Stage change logic rendering
-  const activeConfig = STAGE_FORMS[activityType];
-
-  return (
-    <div className={ui["ui-modal-overlay"]}>
-      <div className={`${ui["ui-modal"]} ${styles["lead-modal-lg"]}`}>
-        <div className={ui["ui-modal-header"]}>
-          <h3 className={ui["ui-modal-title"]}>{noteOnlyMode ? "Add Note" : "Update Stage & Activity"}</h3>
-          <button className={ui["ui-modal-close"]} onClick={onClose}>X</button>
-        </div>
-        <div className={ui["ui-modal-body"]}>
-          <div className={styles["lead-activity-modal-grid"]}>
-            {!noteOnlyMode && (
-              <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
-                <label className={ui["ui-label"]} htmlFor="new-stage-select">New Stage</label>
-                <select id="new-stage-select" className={ui["ui-select"]} value={activityType} onChange={e => handleStageChange(e.target.value as LeadStage | "Custom")}>
-                  {Object.values(STAGE_FORMS).map(conf => (
-                    <option key={conf.stage} value={conf.stage}>{conf.title}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {activeConfig.fields.map(field => {
+  const activeConfig = noteOnlyMode ? { ...STAGE_FORMS[activityType], fields: [], commentField: undefined } : STAGE_FORMS[activityType];
+  const captureFields = activeConfig.fields.filter(field => field.captures);
+  const renderStageField = (field: StageFieldConfig) => {
               if (field.captures && !canCapture) return null; // requirement capture needs requirements.manage
               if (field.visibleWhen) {
                 if (stageDetails[field.visibleWhen.field] !== field.visibleWhen.equals) return null;
@@ -389,16 +376,17 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
 
               if (field.type === "sourcing-owner") {
-                return <FulfillmentOwnerPicker key={field.key} id={field.key} label={field.label} value={value} error={err} onChange={(userId) => handleFieldChange(field.key, userId)} />;
+                return <FulfillmentOwnerPicker key={field.key} id={field.key} label={field.label} value={value} error={err} fullWidth={Boolean(field.fullWidth)} onChange={(userId) => handleFieldChange(field.key, userId)} />;
               }
 
               return (
                 <div key={field.key} className={`${ui["ui-form-group"]} ${spanClass}`} style={{ marginBottom: 0 }}>
                   <label className={ui["ui-label"]} htmlFor={field.key}>{field.label} {field.required && "*"}</label>
                   {field.type === "select" ? (
-                    <select
+                    <Select
                       id={field.key}
-                      className={`${ui["ui-select"]} ${err ? styles["lead-field-error-input"] : ''}`}
+                      className="w-full"
+                      triggerClassName={`${ui["ui-select"]} ${err ? styles["lead-field-error-input"] : ''}`}
                       value={value}
                       onChange={e => handleFieldChange(field.key, e.target.value)}
                     >
@@ -406,7 +394,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       {field.options?.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
-                    </select>
+                    </Select>
                   ) : field.type === "textarea" ? (
                     <textarea
                       id={field.key}
@@ -431,22 +419,50 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                   {err && <div className={styles["lead-field-error-text"]}>{err}</div>}
                 </div>
               );
-            })}
+  };
 
-            {activeConfig.fields.some(field => field.captures) && (
-              <div role="note" className={`${styles["lead-activity-full-span"]} ${styles["lead-gated-note"]}`}>
-                {canCapture
-                  ? "Add a requirement title to create the requirement together with this stage change. Leave it blank to change the stage only."
-                  : "Your access does not include creating requirements, so the stage will change without one."}
+  return (
+    <div className={ui["ui-modal-overlay"]}>
+      <div className={`${ui["ui-modal"]} ${styles["lead-modal-lg"]}`} role="dialog" aria-modal="true" aria-labelledby="stage-activity-title">
+        <div className={ui["ui-modal-header"]}>
+          <h3 id="stage-activity-title" className={ui["ui-modal-title"]}>{noteOnlyMode ? "Add Note" : "Update Stage & Activity"}</h3>
+          <button type="button" className={ui["ui-modal-close"]} onClick={onClose} aria-label="Close"><X size={16} aria-hidden="true" /></button>
+        </div>
+        <div className={ui["ui-modal-body"]}>
+          <div className={styles["lead-activity-modal-grid"]}>
+            {!noteOnlyMode && (
+              <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
+                <label className={ui["ui-label"]} htmlFor="new-stage-select">New Stage</label>
+                <select id="new-stage-select" className={ui["ui-select"]} value={activityType} onChange={e => handleStageChange(e.target.value as LeadStage | "Custom")}>
+                  {Object.values(STAGE_FORMS).map(conf => (
+                    <option key={conf.stage} value={conf.stage}>{conf.title}</option>
+                  ))}
+                </select>
               </div>
             )}
 
+            {activeConfig.fields.filter(field => !field.captures).map(renderStageField)}
+
+            {captureFields.length > 0 && (
+              <fieldset className={`${styles["lead-activity-full-span"]} ${styles["lead-capture-panel"]}`}>
+                <legend className={styles["lead-capture-legend"]}>Requirement (optional)</legend>
+                <p role="note" className={styles["lead-capture-hint"]}>
+                  {canCapture
+                    ? "Add a requirement title to create the requirement together with this stage change. Leave it blank to change the stage only."
+                    : "Your access does not include creating requirements, so the stage will change without one."}
+                </p>
+                {canCapture && <div className={styles["lead-capture-grid"]}>{captureFields.map(renderStageField)}</div>}
+              </fieldset>
+            )}
+
+
+            {!activeConfig.commentField && (
             <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginTop: '16px', marginBottom: 0 }}>
-              <label className={ui["ui-label"]} htmlFor="stage-comment">Stage Comment *</label>
+              <label className={ui["ui-label"]} htmlFor="stage-comment">{noteOnlyMode ? "Note *" : "Stage Comment *"}</label>
               <textarea
                 id="stage-comment"
                 className={`${ui["ui-textarea"]} ${styles["lead-stage-comment-textarea"]} ${errors._comment ? styles["lead-field-error-input"] : ''}`}
-                placeholder="Stage Comment *"
+                placeholder={noteOnlyMode ? "Note *" : "Stage Comment *"}
                 rows={3}
                 value={comment}
                 onChange={e => {
@@ -456,6 +472,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               />
               {errors._comment && <div className={styles["lead-field-error-text"]}>{errors._comment}</div>}
             </div>
+            )}
           </div>
         </div>
         {submitError && <div role="alert" className={styles["lead-field-error-text"]}>{submitError}</div>}

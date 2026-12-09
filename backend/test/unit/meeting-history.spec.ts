@@ -8,16 +8,16 @@ describe('MeetingService meeting-history identity snapshots', () => {
           {
             id: 'meeting-1',
             organizerId: 'deleted-account',
-            organizerNameSnapshot: 'Asha Rao',
+            organizerNameSnapshot: 'Asha Rix',
             counterpartyId: 'deleted-account',
-            counterpartyNameSnapshot: 'Vikram Sen',
+            counterpartyNameSnapshot: 'Vikram Example',
             organizer: { id: 'deleted-account', name: 'Deleted account' },
             counterparty: { id: 'deleted-account', name: 'Deleted account' },
             participants: [
               {
                 id: 'participant-1',
                 userId: null,
-                displayNameSnapshot: 'Neha Shah',
+                displayNameSnapshot: 'Neha Example',
                 user: null,
               },
             ],
@@ -28,21 +28,21 @@ describe('MeetingService meeting-history identity snapshots', () => {
 
     const result = await new MeetingService(prisma).list('viewer-1');
 
-    expect(result[0].organizer.name).toBe('Asha Rao');
-    expect(result[0].counterparty.name).toBe('Vikram Sen');
-    expect(result[0].participants[0].user.name).toBe('Neha Shah');
+    expect(result[0].organizer.name).toBe('Asha Rix');
+    expect(result[0].counterparty.name).toBe('Vikram Example');
+    expect(result[0].participants[0].user.name).toBe('Neha Example');
   });
 
   it('captures organizer, counterparty and attendee names when a meeting is recorded', async () => {
     const actor = {
       id: 'organizer-1',
-      name: 'Asha Rao',
+      name: 'Asha Rix',
       isActive: true,
       departmentId: 'department-1',
       department: { id: 'department-1', name: 'Retail' },
       role: { name: 'TEAM_LEAD' },
     };
-    const counterparty = { id: 'counterparty-1', name: 'Vikram Sen', isActive: true };
+    const counterparty = { id: 'counterparty-1', name: 'Vikram Example', isActive: true };
     const startAt = new Date('2026-10-14T08:00:00.000Z');
     const endAt = new Date('2026-10-14T08:30:00.000Z');
     const meetingCreate = jest.fn().mockResolvedValue({ id: 'meeting-1' });

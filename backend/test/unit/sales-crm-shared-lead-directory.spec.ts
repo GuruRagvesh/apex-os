@@ -20,29 +20,29 @@ const SECRET_LINKEDIN = 'https://linkedin.com/in/secret-buyer';
 const D = new Date('2026-11-01T00:00:00Z');
 function lead(over: Record<string, any> = {}) {
   return {
-    id: 'abcd', ownerId: 'subrat', departmentId: 'd1', company: 'ABCD Ltd', poc: 'Ravi', email: SECRET_EMAIL, phone: SECRET_PHONE, alternatePhone: SECRET_ALT,
+    id: 'abcd', ownerId: 'sudhir', departmentId: 'd1', company: 'ABCD Ltd', poc: 'Ravi', email: SECRET_EMAIL, phone: SECRET_PHONE, alternatePhone: SECRET_ALT,
     linkedin: SECRET_LINKEDIN, location: 'Pune', leadStage: 'Level 2', leadSource: 'Referral', priority: 'High', score: 42, tags: null, tagsNext: ['vip-secret'],
     initialNotes: `call ${SECRET_PHONE}`, customFields: { mobile: SECRET_PHONE }, deletedAt: null, createdAt: D, lastActivityDate: D,
     legacyId: 'L-9', legacyOwnerId: 'x', legacyCreatedById: 'y', migrationBatchId: 'mb1', accessGrants: [] as any[],
-    owner: { id: 'subrat', name: 'Subrat' },
+    owner: { id: 'sudhir', name: 'Sudhir' },
     phones: [{ type: 'PRIMARY', normalizedPhone: '919800011122' }],
     activities: [
       { id: 'a1', activityType: 'Call', comment: `Reached him on ${SECRET_PHONE}`, containsSensitiveData: true, stageDetails: { phone: SECRET_PHONE }, message: null },
       { id: 'a2', activityType: 'Note', comment: 'Plain follow up', containsSensitiveData: false },
     ],
     followups: [
-      { id: 'f1', note: `Mail ${SECRET_EMAIL}`, nextAction: `Call ${SECRET_PHONE}`, status: 'Pending', dueAt: null, createdById: 'subrat', voiceNoteDurationSec: 9, voiceNoteFile: { id: 'v1', fileName: 'v.webm', mimeType: 'audio/webm', sizeBytes: 5 } },
+      { id: 'f1', note: `Mail ${SECRET_EMAIL}`, nextAction: `Call ${SECRET_PHONE}`, status: 'Pending', dueAt: null, createdById: 'sudhir', voiceNoteDurationSec: 9, voiceNoteFile: { id: 'v1', fileName: 'v.webm', mimeType: 'audio/webm', sizeBytes: 5 } },
     ],
     notes: [{ id: 'n1', body: `Private ${SECRET_EMAIL}` }],
     requirements: [{ id: 'r1', title: 'Java batch', budget: 987654, trainerBudget: 123456 }],
-    deals: [{ id: 'dl1', amount: 555000, amountNext: 555000, currency: 'INR', stage: 'Won', ownerId: 'subrat' }],
+    deals: [{ id: 'dl1', amount: 555000, amountNext: 555000, currency: 'INR', stage: 'Won', ownerId: 'sudhir' }],
     ...over,
   };
 }
 
 const ROWS = () => [
   lead(),
-  lead({ id: 'snehal-own', ownerId: 'snehal', owner: { id: 'snehal', name: 'Snehal' }, company: 'Own Co', email: 'own@own.test', phone: '+919700000001', alternatePhone: null, linkedin: null, customFields: null, initialNotes: null, leadStage: 'Created', leadSource: 'Web', createdAt: new Date('2026-10-01T00:00:00Z') }),
+  lead({ id: 'smita-own', ownerId: 'smita', owner: { id: 'smita', name: 'Smita' }, company: 'Own Co', email: 'own@own.test', phone: '+919700000001', alternatePhone: null, linkedin: null, customFields: null, initialNotes: null, leadStage: 'Created', leadSource: 'Web', createdAt: new Date('2026-10-01T00:00:00Z') }),
   lead({ id: 'archived', deletedAt: new Date(), company: 'Gone Co' }),
 ];
 
@@ -95,8 +95,8 @@ function build() {
   return { service, access, prisma, creation, deals };
 }
 
-const snehal = () => crmUser('snehal', { actions: ['leads.view'], scope: { level: 'OWN', departmentIds: [], teamIds: [] } });
-const subrat = () => ({ ...crmUser('subrat', { role: 'SUPER_ADMIN', actions: ['leads.view', 'leads.update'], scope: { level: 'COMPANY', departmentIds: [], teamIds: [] } }) });
+const smita = () => crmUser('smita', { actions: ['leads.view'], scope: { level: 'OWN', departmentIds: [], teamIds: [] } });
+const sudhir = () => ({ ...crmUser('sudhir', { role: 'SUPER_ADMIN', actions: ['leads.view', 'leads.update'], scope: { level: 'COMPANY', departmentIds: [], teamIds: [] } }) });
 const noContactLeak = (value: unknown) => {
   const text = JSON.stringify(value);
   for (const secret of [SECRET_EMAIL, SECRET_PHONE, SECRET_ALT, SECRET_LINKEDIN, '919800011122', 'vip-secret']) expect(text).not.toContain(secret);
@@ -106,15 +106,15 @@ describe('shared lead directory', () => {
   describe('list', () => {
     it('shows an OWN-scope leads.view holder every active lead, with safe directory fields', async () => {
       const { service } = build();
-      const items: any[] = (await service.findAll({}, snehal())) as any;
-      expect(items.map((i) => i.id).sort()).toEqual(['abcd', 'snehal-own']);
+      const items: any[] = (await service.findAll({}, smita())) as any;
+      expect(items.map((i) => i.id).sort()).toEqual(['abcd', 'smita-own']);
       const shared = items.find((i) => i.id === 'abcd');
-      expect(shared).toMatchObject({ company: 'ABCD Ltd', poc: 'Ravi', leadStage: 'Level 2', score: 42, lastActivityDate: D, owner: { id: 'subrat', name: 'Subrat' } });
+      expect(shared).toMatchObject({ company: 'ABCD Ltd', poc: 'Ravi', leadStage: 'Level 2', score: 42, lastActivityDate: D, owner: { id: 'sudhir', name: 'Sudhir' } });
     });
 
     it('returns no email, phones, LinkedIn, protected tags, phone rows or migration ids for a shared lead', async () => {
       const { service } = build();
-      const items: any[] = (await service.findAll({}, snehal())) as any;
+      const items: any[] = (await service.findAll({}, smita())) as any;
       const shared = items.find((i) => i.id === 'abcd');
       expect(shared).toMatchObject({ email: null, phone: null, alternatePhone: null, linkedin: null, tags: [], customFields: null, initialNotes: '******', poc: 'Ravi', designation: null });
       expect(shared.phones).toBeUndefined();
@@ -125,13 +125,13 @@ describe('shared lead directory', () => {
 
     it('is read-only: access flags deny edit and contact', async () => {
       const { service } = build();
-      const shared: any = ((await service.findAll({}, snehal())) as any[]).find((i) => i.id === 'abcd');
+      const shared: any = ((await service.findAll({}, smita())) as any[]).find((i) => i.id === 'abcd');
       expect(shared.access).toMatchObject({ canViewContact: false, canEdit: false, isReadOnly: true, isSharedOnly: true });
     });
 
     it('keeps the owner\'s full contact details and edit rights on her own lead', async () => {
       const { service } = build();
-      const own: any = ((await service.findAll({}, snehal())) as any[]).find((i) => i.id === 'snehal-own');
+      const own: any = ((await service.findAll({}, smita())) as any[]).find((i) => i.id === 'smita-own');
       expect(own).toMatchObject({ email: 'own@own.test', phone: '+919700000001' });
       expect(own.access).toMatchObject({ canViewContact: true });
       expect(own.access.isSharedOnly).toBeUndefined();
@@ -139,11 +139,11 @@ describe('shared lead directory', () => {
 
     it('keeps Super Admin\'s company-wide contact visibility and edit rights', async () => {
       const { service } = build();
-      const items: any[] = (await service.findAll({}, subrat())) as any[];
+      const items: any[] = (await service.findAll({}, sudhir())) as any[];
       const shared = items.find((i) => i.id === 'abcd');
       expect(shared).toMatchObject({ email: SECRET_EMAIL, phone: SECRET_PHONE });
       expect(shared.access).toMatchObject({ canViewContact: true, canEdit: true });
-      expect(items.find((i) => i.id === 'snehal-own').access.canViewContact).toBe(true);
+      expect(items.find((i) => i.id === 'smita-own').access.canViewContact).toBe(true);
     });
 
     it('keeps Admin company-wide contact visibility', async () => {
@@ -155,50 +155,50 @@ describe('shared lead directory', () => {
 
     it('excludes archived leads from the shared directory', async () => {
       const { service } = build();
-      const ids = ((await service.findAll({}, snehal())) as any[]).map((i) => i.id);
+      const ids = ((await service.findAll({}, smita())) as any[]).map((i) => i.id);
       expect(ids).not.toContain('archived');
     });
 
     it('refuses the directory without an ACTIVE workspace entitlement or without leads.view', async () => {
       const { service, access } = build();
-      const noMembership: any = crmUser('snehal', { actions: ['leads.view'] });
+      const noMembership: any = crmUser('smita', { actions: ['leads.view'] });
       noMembership.salesCrmEntitlement.hasWorkspaceAccess = false;
       expect(await service.findAll({}, noMembership)).toEqual([]);
-      expect(await service.findAll({}, crmUser('snehal', { actions: ['leads.create'] }))).toEqual([]);
-      expect(await service.findAll({}, { id: 'snehal', role: { name: 'EMPLOYEE' } })).toEqual([]);
+      expect(await service.findAll({}, crmUser('smita', { actions: ['leads.create'] }))).toEqual([]);
+      expect(await service.findAll({}, { id: 'smita', role: { name: 'EMPLOYEE' } })).toEqual([]);
       await expect(access.findDirectoryLead('abcd', noMembership)).rejects.toBeInstanceOf(NotFoundException);
-      await expect(access.findDirectoryLead('abcd', crmUser('snehal', { actions: ['leads.create'] }))).rejects.toBeInstanceOf(NotFoundException);
+      await expect(access.findDirectoryLead('abcd', crmUser('smita', { actions: ['leads.create'] }))).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('does not let a non-owner infer a hidden email or phone through search', async () => {
       const { service } = build();
-      expect(await service.findAll({ search: SECRET_EMAIL } as any, snehal())).toEqual([]);
-      expect(await service.findAll({ search: '9800011122' } as any, snehal())).toEqual([]);
-      expect(await service.findAll({ search: SECRET_ALT } as any, snehal())).toEqual([]);
+      expect(await service.findAll({ search: SECRET_EMAIL } as any, smita())).toEqual([]);
+      expect(await service.findAll({ search: '9800011122' } as any, smita())).toEqual([]);
+      expect(await service.findAll({ search: SECRET_ALT } as any, smita())).toEqual([]);
       // Safe fields still match, and an owner / admin may search their contact fields.
-      expect(((await service.findAll({ search: 'abcd' } as any, snehal())) as any[]).map((i) => i.id)).toEqual(['abcd']);
-      expect(((await service.findAll({ search: 'own@own.test' } as any, snehal())) as any[]).map((i) => i.id)).toEqual(['snehal-own']);
-      expect(((await service.findAll({ search: SECRET_EMAIL } as any, subrat())) as any[]).map((i) => i.id)).toEqual(['abcd']);
+      expect(((await service.findAll({ search: 'abcd' } as any, smita())) as any[]).map((i) => i.id)).toEqual(['abcd']);
+      expect(((await service.findAll({ search: 'own@own.test' } as any, smita())) as any[]).map((i) => i.id)).toEqual(['smita-own']);
+      expect(((await service.findAll({ search: SECRET_EMAIL } as any, sudhir())) as any[]).map((i) => i.id)).toEqual(['abcd']);
     });
 
     it('composes owner, stage, source and date filters without resetting one another', async () => {
       const { service } = build();
-      const ids = async (q: any) => ((await service.findAll(q, snehal())) as any[]).map((i) => i.id).sort();
-      expect(await ids({ ownerId: 'subrat' })).toEqual(['abcd']);
-      expect(await ids({ ownerId: 'snehal' })).toEqual(['snehal-own']);
-      expect(await ids({ ownerId: 'subrat', leadStage: 'Level 2' })).toEqual(['abcd']);
-      expect(await ids({ ownerId: 'subrat', leadStage: 'Created' })).toEqual([]);
-      expect(await ids({ leadSource: 'Web' })).toEqual(['snehal-own']);
-      expect(await ids({ ownerId: 'subrat', leadSource: 'Referral', leadStage: 'Level 2', dateFrom: '2026-10-15' })).toEqual(['abcd']);
+      const ids = async (q: any) => ((await service.findAll(q, smita())) as any[]).map((i) => i.id).sort();
+      expect(await ids({ ownerId: 'sudhir' })).toEqual(['abcd']);
+      expect(await ids({ ownerId: 'smita' })).toEqual(['smita-own']);
+      expect(await ids({ ownerId: 'sudhir', leadStage: 'Level 2' })).toEqual(['abcd']);
+      expect(await ids({ ownerId: 'sudhir', leadStage: 'Created' })).toEqual([]);
+      expect(await ids({ leadSource: 'Web' })).toEqual(['smita-own']);
+      expect(await ids({ ownerId: 'sudhir', leadSource: 'Referral', leadStage: 'Level 2', dateFrom: '2026-10-15' })).toEqual(['abcd']);
       expect(await ids({ leadSource: 'Referral', dateTo: '2026-10-15' })).toEqual([]);
-      expect(await ids({ scope: 'personal' })).toEqual(['snehal-own']);
+      expect(await ids({ scope: 'personal' })).toEqual(['smita-own']);
     });
   });
 
   describe('detail', () => {
     it('opens a shared lead read-only with contact, money and sensitive text redacted', async () => {
       const { service } = build();
-      const view: any = await service.findOne('abcd', snehal());
+      const view: any = await service.findOne('abcd', smita());
       expect(view.access).toMatchObject({ canViewContact: false, canEdit: false, isReadOnly: true });
       expect(view.phones).toBeUndefined();
       expect(view.requirements).toBeUndefined();
@@ -216,7 +216,7 @@ describe('shared lead directory', () => {
 
     it('still shows the owner and Super Admin the full detail, including requirements, deals and contact', async () => {
       const { service } = build();
-      const view: any = await service.findOne('abcd', subrat());
+      const view: any = await service.findOne('abcd', sudhir());
       expect(view).toMatchObject({ email: SECRET_EMAIL, phone: SECRET_PHONE });
       expect(view.requirements).toHaveLength(1);
       expect(view.deals).toHaveLength(1);
@@ -226,12 +226,12 @@ describe('shared lead directory', () => {
 
     it('answers 404 for an archived lead', async () => {
       const { service } = build();
-      await expect(service.findOne('archived', snehal())).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.findOne('archived', smita())).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('does not hand a leads.contact.view shortcut to a viewer outside their operational scope', async () => {
       const { service } = build();
-      const viewer: any = crmUser('snehal', { actions: ['leads.view', 'leads.contact.view'] });
+      const viewer: any = crmUser('smita', { actions: ['leads.view', 'leads.contact.view'] });
       const shared: any = ((await service.findAll({}, viewer)) as any[]).find((i) => i.id === 'abcd');
       expect(shared.email).toBeNull();
       expect(shared.access.canViewContact).toBe(false);
@@ -248,7 +248,7 @@ describe('shared lead directory', () => {
   describe('writes keep the operational scope', () => {
     it('refuses every core mutation helper on a lead another user owns', async () => {
       const { access, service, deals } = build();
-      const user = snehal();
+      const user = smita();
       await expect(access.findAccessibleLead('abcd', user, undefined, 'write')).rejects.toBeInstanceOf(ForbiddenException);
       await expect(access.findAccessibleLead('abcd', user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(access.assertCanEditLead(user, lead())).rejects.toBeInstanceOf(ForbiddenException);
@@ -262,19 +262,19 @@ describe('shared lead directory', () => {
 
     it('keeps child-resource reads on the scoped lookup: the shared directory does not widen them', async () => {
       const { access } = build();
-      await expect(access.findAccessibleLead('abcd', snehal(), undefined, 'read')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(access.findAccessibleLead('abcd', smita(), undefined, 'read')).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('lets the owner and Super Admin still work the lead', async () => {
       const { access } = build();
-      await expect(access.findAccessibleLead('abcd', subrat(), undefined, 'write')).resolves.toMatchObject({ id: 'abcd' });
-      await expect(access.findAccessibleLead('snehal-own', snehal(), undefined, 'write')).resolves.toMatchObject({ id: 'snehal-own' });
+      await expect(access.findAccessibleLead('abcd', sudhir(), undefined, 'write')).resolves.toMatchObject({ id: 'abcd' });
+      await expect(access.findAccessibleLead('smita-own', smita(), undefined, 'write')).resolves.toMatchObject({ id: 'smita-own' });
     });
 
     it('keeps the scoped builder unchanged: an OWN-scope user still reaches only their own leads', async () => {
       const { access, prisma } = build();
-      const where = await access.buildLeadWhereForUser({}, snehal());
-      expect((await prisma.lead.findMany({ where })).map((r: any) => r.id)).toEqual(['snehal-own']);
+      const where = await access.buildLeadWhereForUser({}, smita());
+      expect((await prisma.lead.findMany({ where })).map((r: any) => r.id)).toEqual(['smita-own']);
     });
   });
 });

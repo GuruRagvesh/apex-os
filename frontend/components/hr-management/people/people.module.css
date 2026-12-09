@@ -75,7 +75,8 @@
   position: relative;
 }
 
-.sel select {
+.sel select,
+.sel button[aria-haspopup='listbox'] {
   appearance: none;
   height: 36px;
   padding: 0 30px 0 12px;
@@ -90,6 +91,16 @@
 
 .sel select option {
   color: var(--text);
+}
+
+/* The shared drop-down (Select / SearchableSelect) draws its own chevron at the right edge, so the
+   design's CSS chevron (.sel::after) is hidden for it and the right padding matches the left. */
+.sel button[aria-haspopup='listbox'] {
+  padding: 0 12px;
+}
+
+.sel:has(button[aria-haspopup='listbox'])::after {
+  display: none;
 }
 
 .sel::after {
@@ -160,6 +171,7 @@
 
 .ctl:focus-visible,
 .sel select:focus-visible,
+.sel button[aria-haspopup='listbox']:focus-visible,
 .reset:focus-visible,
 .chip:focus-visible,
 .tg button:focus-visible,
@@ -690,6 +702,7 @@
 }
 
 .card {
+  position: relative; /* keeps the hidden chart labels (.srOnly) inside the card */
   background: #fff;
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -1292,7 +1305,8 @@ svg.c {
 }
 
 @media (max-width: 1024px) {
-  .sel select {
+  .sel select,
+  .sel button[aria-haspopup='listbox'] {
     max-width: 150px;
     text-overflow: ellipsis;
   }
@@ -1323,7 +1337,8 @@ svg.c {
     flex-basis: 100%;
   }
 
-  .sel select {
+  .sel select,
+  .sel button[aria-haspopup='listbox'] {
     width: 100%;
     max-width: none;
   }

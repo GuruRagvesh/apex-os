@@ -29,7 +29,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('assigns an active MANAGER as a department manager', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.user.findUnique.mockResolvedValue({
-        id: 'user-1', name: 'Subrat', email: 'subrat@x.com', avatar: null, isActive: true,
+        id: 'user-1', name: 'Sudhir', email: 'sudhir@integration.invalid', avatar: null, isActive: true,
         role: { id: 'role-mgr', name: 'MANAGER' },
       });
       prisma.managerDeptAccess.findUnique.mockResolvedValue(null);
@@ -40,13 +40,13 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
       expect(prisma.managerDeptAccess.create).toHaveBeenCalledWith({
         data: { managerId: 'user-1', departmentId: 'dept-1', accessLevel: 'FULL' },
       });
-      expect(result).toMatchObject({ id: 'user-1', name: 'Subrat', accessLevel: 'FULL' });
+      expect(result).toMatchObject({ id: 'user-1', name: 'Sudhir', accessLevel: 'FULL' });
     });
 
     it('replaces the existing department head when a different user is assigned, leaving exactly one row', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.user.findUnique.mockResolvedValue({
-        id: 'user-2', name: 'New Head', email: 'newhead@x.com', avatar: null, isActive: true,
+        id: 'user-2', name: 'New Head', email: 'newhead@integration.invalid', avatar: null, isActive: true,
         role: { id: 'role-mgr', name: 'MANAGER' },
       });
       // user-2 is not currently the head themselves — a different user (e.g. user-1) holds the row.
@@ -89,7 +89,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('returns the existing assignment instead of erroring on duplicate add', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.user.findUnique.mockResolvedValue({
-        id: 'user-1', name: 'Subrat', isActive: true, role: { name: 'MANAGER' },
+        id: 'user-1', name: 'Sudhir', isActive: true, role: { name: 'MANAGER' },
       });
       prisma.managerDeptAccess.findUnique.mockResolvedValue({ id: 'mda-1', accessLevel: 'FULL' });
 
@@ -137,7 +137,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('returns the active, role-eligible department head mapped with accessLevel, as a single-entry array', async () => {
       prisma.department.findUnique.mockResolvedValue({ id: 'dept-1' });
       prisma.managerDeptAccess.findMany.mockResolvedValue([
-        { accessLevel: 'FULL', manager: { id: 'user-1', name: 'Subrat', isActive: true, role: { name: 'MANAGER' } } },
+        { accessLevel: 'FULL', manager: { id: 'user-1', name: 'Sudhir', isActive: true, role: { name: 'MANAGER' } } },
       ]);
 
       const result = await service.getManagers('dept-1', ADMIN_ACTOR);
@@ -150,7 +150,7 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
           },
         }),
       );
-      expect(result).toEqual([{ id: 'user-1', name: 'Subrat', isActive: true, role: { name: 'MANAGER' }, accessLevel: 'FULL' }]);
+      expect(result).toEqual([{ id: 'user-1', name: 'Sudhir', isActive: true, role: { name: 'MANAGER' }, accessLevel: 'FULL' }]);
     });
 
     it('returns an empty array when no department head is assigned', async () => {
@@ -175,12 +175,12 @@ describe('DepartmentsService — DMM-2B single Department Head enforcement (Mana
     it('returns a singular departmentHead field derived from ManagerDeptAccess, plus a compatibility managers array', async () => {
       prisma.department.findUnique.mockResolvedValue(baseDept);
       prisma.managerDeptAccess.findMany.mockResolvedValue([
-        { accessLevel: 'FULL', manager: { id: 'user-1', name: 'Subrat', isActive: true, role: { name: 'MANAGER' } } },
+        { accessLevel: 'FULL', manager: { id: 'user-1', name: 'Sudhir', isActive: true, role: { name: 'MANAGER' } } },
       ]);
 
       const result = await service.findOne('dept-1', ADMIN_ACTOR);
 
-      expect(result.departmentHead).toEqual({ id: 'user-1', name: 'Subrat', isActive: true, role: { name: 'MANAGER' }, accessLevel: 'FULL' });
+      expect(result.departmentHead).toEqual({ id: 'user-1', name: 'Sudhir', isActive: true, role: { name: 'MANAGER' }, accessLevel: 'FULL' });
       expect(result.managers).toEqual([result.departmentHead]);
     });
 

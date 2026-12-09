@@ -1,0 +1,198 @@
+<div class="viz-carousel viz-dotted-background" aria-label="Productivity timeline redesign options">
+  <section data-variant="Focused day" aria-label="Focused day productivity timeline">
+    <div class="ptm-shell ptm-focused" id="ptm-focused">
+      <header class="ptm-head">
+        <div>
+          <p class="ptm-eyebrow">HOME · TEAM INSIGHTS</p>
+          <h2>Productivity Timeline</h2>
+          <p class="ptm-subtitle">A clean daily story, with the month still one click away.</p>
+        </div>
+        <div class="ptm-actions">
+          <button type="button"><span class="ptm-avatar">AS</span> Aarav Sharma <i data-lucide="chevron-down" aria-hidden="true"></i></button>
+          <button type="button"><i data-lucide="calendar-days" aria-hidden="true"></i> November 2026 <i data-lucide="chevron-down" aria-hidden="true"></i></button>
+        </div>
+      </header>
+
+      <div class="ptm-metrics" aria-label="Monthly totals">
+        <article><span class="ptm-metric-icon is-blue"><i data-lucide="ticket-check" aria-hidden="true"></i></span><div><small>Ticket work</small><strong>126h 42m</strong><em>32 tickets · 18 completed</em></div></article>
+        <article><span class="ptm-metric-icon is-purple"><i data-lucide="users" aria-hidden="true"></i></span><div><small>Meeting time</small><strong>18h 20m</strong><em>14% of recorded time</em></div></article>
+        <article><span class="ptm-metric-icon is-orange"><i data-lucide="coffee" aria-hidden="true"></i></span><div><small>Break time</small><strong>11h 08m</strong><em>34m daily average</em></div></article>
+        <article><span class="ptm-metric-icon is-slate"><i data-lucide="timer-reset" aria-hidden="true"></i></span><div><small>Untracked</small><strong>4h 16m</strong><em>2.7% needs context</em></div></article>
+      </div>
+
+      <nav class="ptm-days" aria-label="Choose day">
+        <button type="button" data-day="24"><span>Tue</span><strong>24</strong><small>7h 44m</small></button>
+        <button type="button" data-day="25"><span>Wed</span><strong>25</strong><small>8h 20m</small></button>
+        <button type="button" data-day="26" class="is-selected" aria-pressed="true"><span>Thu</span><strong>26</strong><small>8h 32m</small></button>
+        <button type="button" data-day="27"><span>Fri</span><strong>27</strong><small>6h 48m</small></button>
+        <button type="button" class="is-off"><span>Sat</span><strong>28</strong><small>Weekly off</small></button>
+        <button type="button" class="is-off"><span>Sun</span><strong>29</strong><small>Weekly off</small></button>
+        <button type="button" data-day="30"><span>Mon</span><strong>30</strong><small>In progress</small></button>
+      </nav>
+
+      <div class="ptm-focus-grid">
+        <main class="ptm-timeline-panel">
+          <div class="ptm-panel-head">
+            <div><small>THURSDAY, 26 NOVEMBER</small><h3>Recorded day</h3></div>
+            <div class="ptm-day-total"><span class="ptm-status">Present</span><strong>8h 32m</strong><small>of 9h required</small></div>
+          </div>
+          <div class="ptm-filter-row" aria-label="Filter activity">
+            <button type="button" class="is-active" data-filter="all">All activity</button>
+            <button type="button" data-filter="ticket"><i class="dot blue"></i>Ticket work</button>
+            <button type="button" data-filter="meeting"><i class="dot purple"></i>Meetings</button>
+            <button type="button" data-filter="break"><i class="dot orange"></i>Breaks</button>
+            <button type="button" data-filter="untracked"><i class="dot slate"></i>Untracked</button>
+          </div>
+          <div class="ptm-ruler"><span>9 AM</span><span>11 AM</span><span>1 PM</span><span>3 PM</span><span>5 PM</span><span>7 PM</span></div>
+          <div class="ptm-lanes" role="img" aria-label="Thursday activity from 9 AM to 7 PM">
+            <div class="ptm-lane"><span>Tickets</span><div class="ptm-track"><button class="ptm-seg ticket" style="left:2%;width:19%" data-kind="ticket">APX-241 · In progress</button><button class="ptm-seg ticket green" style="left:27%;width:25%" data-kind="ticket">APX-248 · Review</button><button class="ptm-seg ticket" style="left:60%;width:30%" data-kind="ticket">APX-251 · In progress</button></div></div>
+            <div class="ptm-lane"><span>Meetings</span><div class="ptm-track"><button class="ptm-seg meeting" style="left:21%;width:6%" data-kind="meeting" aria-label="Daily stand-up, 11:05 to 11:35">Stand-up</button><button class="ptm-seg meeting" style="left:52%;width:8%" data-kind="meeting">Review sync</button></div></div>
+            <div class="ptm-lane"><span>Breaks</span><div class="ptm-track"><button class="ptm-seg break" style="left:38%;width:7%" data-kind="break">Lunch</button><button class="ptm-seg break" style="left:82%;width:4%" data-kind="break" aria-label="Tea break">Tea</button></div></div>
+            <div class="ptm-lane"><span>Untracked</span><div class="ptm-track"><button class="ptm-seg untracked" style="left:56%;width:4%" data-kind="untracked" aria-label="Untracked, 18 minutes"></button></div></div>
+          </div>
+          <div class="ptm-presence"><span>Punch in · 9:08 AM</span><div><i style="width:86%"></i></div><span>Punch out · 6:42 PM</span></div>
+        </main>
+        <aside class="ptm-side">
+          <div class="ptm-side-head"><div><small>DAY SUMMARY</small><h3>What shaped the day</h3></div><button type="button" aria-label="More options"><i data-lucide="more-horizontal" aria-hidden="true"></i></button></div>
+          <div class="ptm-allocation"><div class="a-ticket" style="width:73%"></div><div class="a-meeting" style="width:15%"></div><div class="a-break" style="width:9%"></div><div class="a-untracked" style="width:3%"></div></div>
+          <dl><div><dt>Productive work</dt><dd>6h 14m</dd></div><div><dt>Meetings</dt><dd>1h 16m</dd></div><div><dt>Breaks</dt><dd>44m</dd></div><div><dt>Untracked</dt><dd>18m</dd></div></dl>
+          <hr>
+          <div class="ptm-note good"><i data-lucide="circle-check" aria-hidden="true"></i><span><strong>No double counting</strong><small>Overlapping events are merged before totals are calculated.</small></span></div>
+          <div class="ptm-note"><i data-lucide="info" aria-hidden="true"></i><span><strong>18 minutes need context</strong><small>Click the untracked gap to review that period.</small></span></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section data-variant="Month rhythm" aria-label="Month rhythm productivity timeline" hidden>
+    <div class="ptm-shell ptm-month" id="ptm-month">
+      <header class="ptm-head">
+        <div><p class="ptm-eyebrow">HOME · TEAM INSIGHTS</p><h2>Productivity Timeline</h2><p class="ptm-subtitle">Scan the whole month first, then open only the day that needs attention.</p></div>
+        <div class="ptm-actions"><button type="button"><span class="ptm-avatar">AS</span>Aarav Sharma<i data-lucide="chevron-down"></i></button><button type="button"><i data-lucide="calendar-days"></i>November 2026<i data-lucide="chevron-down"></i></button></div>
+      </header>
+      <div class="ptm-month-summary">
+        <div><small>Recorded</small><strong>160h 26m</strong><span>19 working days</span></div>
+        <div><small>Focused work</small><strong>79%</strong><span>126h 42m</span></div>
+        <div><small>Needs context</small><strong>4h 16m</strong><span>Across 6 days</span></div>
+        <div class="ptm-month-legend"><span><i class="dot blue"></i>Ticket</span><span><i class="dot purple"></i>Meeting</span><span><i class="dot orange"></i>Break</span><span><i class="dot slate"></i>Untracked</span></div>
+      </div>
+      <div class="ptm-month-toolbar"><div class="ptm-segmented"><button class="is-active">1–10</button><button>11–20</button><button>21–30</button></div><label><i data-lucide="filter"></i><select aria-label="Show days"><option>All working days</option><option>Needs review</option><option>Overdue only</option></select></label></div>
+      <div class="ptm-month-table" role="table" aria-label="Monthly productivity overview">
+        <div class="ptm-month-row is-head" role="row"><span>Date</span><span>Activity composition</span><span>Recorded</span><span>Status</span></div>
+        <button class="ptm-month-row" data-date="3" role="row"><span><strong>03</strong><small>Tuesday</small></span><span class="ptm-stack"><i class="a-ticket" style="width:72%"></i><i class="a-meeting" style="width:14%"></i><i class="a-break" style="width:10%"></i><i class="a-untracked" style="width:4%"></i></span><span><strong>8h 44m</strong><small>5 tickets</small></span><span class="ptm-pill good">Present</span></button>
+        <button class="ptm-month-row" data-date="4" role="row"><span><strong>04</strong><small>Wednesday</small></span><span class="ptm-stack"><i class="a-ticket" style="width:62%"></i><i class="a-meeting" style="width:21%"></i><i class="a-break" style="width:12%"></i><i class="a-untracked" style="width:5%"></i></span><span><strong>7h 56m</strong><small>4 tickets</small></span><span class="ptm-pill warn">Short hours</span></button>
+        <button class="ptm-month-row is-selected" data-date="5" role="row"><span><strong>05</strong><small>Thursday</small></span><span class="ptm-stack"><i class="a-ticket" style="width:75%"></i><i class="a-meeting" style="width:13%"></i><i class="a-break" style="width:10%"></i><i class="a-untracked" style="width:2%"></i></span><span><strong>9h 12m</strong><small>6 tickets</small></span><span class="ptm-pill good">Present</span></button>
+        <button class="ptm-month-row" data-date="6" role="row"><span><strong>06</strong><small>Friday</small></span><span class="ptm-stack"><i class="a-ticket" style="width:58%"></i><i class="a-meeting" style="width:17%"></i><i class="a-break" style="width:13%"></i><i class="a-untracked" style="width:12%"></i></span><span><strong>8h 03m</strong><small>3 tickets</small></span><span class="ptm-pill review">Needs review</span></button>
+        <div class="ptm-month-row is-off" role="row"><span><strong>07</strong><small>Saturday</small></span><span>Weekly off</span><span>—</span><span class="ptm-pill off">Off</span></div>
+      </div>
+      <section class="ptm-drawer" aria-live="polite">
+        <div class="ptm-drawer-title"><span class="ptm-date-box"><strong>05</strong><small>THU</small></span><div><small>SELECTED DAY</small><h3>Thursday, 5 November</h3></div><button type="button">Open full record <i data-lucide="arrow-up-right"></i></button></div>
+        <div class="ptm-mini-time"><span>9 AM</span><div><i class="ticket" style="left:1%;width:25%"></i><i class="meeting" style="left:27%;width:8%"></i><i class="ticket green" style="left:36%;width:28%"></i><i class="break" style="left:65%;width:8%"></i><i class="ticket" style="left:74%;width:22%"></i></div><span>7 PM</span></div>
+      </section>
+    </div>
+  </section>
+
+  <section data-variant="Evidence lanes" aria-label="Evidence lanes productivity timeline" hidden>
+    <div class="ptm-shell ptm-evidence" id="ptm-evidence">
+      <header class="ptm-head"><div><p class="ptm-eyebrow">HOME · TEAM INSIGHTS</p><h2>Productivity Timeline</h2><p class="ptm-subtitle">Every total is traceable to a ticket, meeting, break, or unexplained gap.</p></div><div class="ptm-actions"><button type="button"><span class="ptm-avatar">AS</span>Aarav Sharma<i data-lucide="chevron-down"></i></button><button type="button"><i data-lucide="calendar-days"></i>26 Nov 2026<i data-lucide="chevron-down"></i></button></div></header>
+      <div class="ptm-evidence-summary"><div><span class="ptm-status">Present</span><h3>Thursday, 26 November</h3><small>Punch in 9:08 AM · Punch out 6:42 PM</small></div><div><small>Presence</small><strong>9h 34m</strong></div><div><small>Recorded activity</small><strong>8h 32m</strong></div><div><small>Unexplained</small><strong class="is-warn">18m</strong></div></div>
+      <div class="ptm-evidence-grid">
+        <main>
+          <div class="ptm-evidence-axis"><span>9 AM</span><span>11 AM</span><span>1 PM</span><span>3 PM</span><span>5 PM</span><span>7 PM</span></div>
+          <div class="ptm-evidence-lane" data-kind="ticket"><div class="ptm-lane-label"><i class="dot blue"></i><span><strong>Ticket work</strong><small>6h 14m · 5 tickets</small></span></div><div class="ptm-track"><button class="ptm-seg ticket" style="left:2%;width:19%">APX-241</button><button class="ptm-seg ticket green" style="left:28%;width:24%">APX-248</button><button class="ptm-seg ticket" style="left:60%;width:30%">APX-251</button></div></div>
+          <div class="ptm-evidence-lane" data-kind="meeting"><div class="ptm-lane-label"><i class="dot purple"></i><span><strong>Meetings</strong><small>1h 16m · 2 events</small></span></div><div class="ptm-track"><button class="ptm-seg meeting" style="left:21%;width:6%">Stand-up</button><button class="ptm-seg meeting" style="left:52%;width:8%">Review</button></div></div>
+          <div class="ptm-evidence-lane" data-kind="break"><div class="ptm-lane-label"><i class="dot orange"></i><span><strong>Breaks</strong><small>44m · 2 breaks</small></span></div><div class="ptm-track"><button class="ptm-seg break" style="left:38%;width:7%">Lunch</button><button class="ptm-seg break" style="left:82%;width:4%"></button></div></div>
+          <div class="ptm-evidence-lane is-alert" data-kind="untracked"><div class="ptm-lane-label"><i class="dot slate"></i><span><strong>Untracked</strong><small>18m · needs context</small></span></div><div class="ptm-track"><button class="ptm-seg untracked" style="left:56%;width:4%"></button></div></div>
+          <div class="ptm-audit-rule"><i data-lucide="shield-check"></i><span><strong>Calculation rule</strong><small>Time totals use the union of intervals. If a meeting overlaps a ticket, those minutes appear once—not in both totals.</small></span><button type="button">View rule</button></div>
+        </main>
+        <aside>
+          <div class="ptm-side-head"><div><small>ACTIVITY EVIDENCE</small><h3>Selected period</h3></div><span class="ptm-pill review">3:14–3:32 PM</span></div>
+          <div class="ptm-empty-evidence"><span><i data-lucide="circle-help"></i></span><strong>No linked evidence</strong><p>The employee was punched in, but no ticket, meeting, or approved break covers these 18 minutes.</p></div>
+          <button class="ptm-primary" type="button"><i data-lucide="message-square-text"></i>Request context</button>
+          <button class="ptm-secondary" type="button"><i data-lucide="check"></i>Mark as reviewed</button>
+          <hr>
+          <div class="ptm-evidence-item"><i class="dot blue"></i><span><strong>APX-248 · API cleanup</strong><small>1:46 PM–3:14 PM · 1h 28m</small></span><i data-lucide="arrow-up-right"></i></div>
+          <div class="ptm-evidence-item"><i class="dot blue"></i><span><strong>APX-251 · Attendance rule</strong><small>3:32 PM–6:20 PM · 2h 48m</small></span><i data-lucide="arrow-up-right"></i></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+</div>
+
+<style>
+  .viz-carousel > section { min-height: 800px; }
+  .ptm-shell { --ink:#0a1b42; --muted:#646c7c; --line:#e3e7ee; --blue:#18468b; --blue2:#2878cf; --soft:#f0f7ff; --purple:#7656d8; --orange:#e78622; --slate:#9099aa; --green:#198b5a; box-sizing:border-box; width:100%; overflow:hidden; border:1px solid light-dark(#dfe5ee,#34415b); border-radius:22px; background:light-dark(#ffffff,#101a2d); box-shadow:0 18px 55px rgba(17,35,69,.10); color:light-dark(var(--ink),#e9eef9); font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .ptm-shell * { box-sizing:border-box; }
+  .ptm-shell button,.ptm-shell select { font:inherit; }
+  .ptm-shell button { cursor:pointer; }
+  .ptm-head { display:flex; justify-content:space-between; gap:24px; align-items:flex-start; padding:24px 26px 18px; border-bottom:1px solid light-dark(var(--line),#2b3850); }
+  .ptm-head h2,.ptm-shell h3,.ptm-shell p { margin:0; }
+  .ptm-head h2 { font-size:22px; line-height:1.3; font-weight:700; letter-spacing:-.02em; }
+  .ptm-eyebrow { margin-bottom:5px!important; color:light-dark(var(--blue),#79b6ff); font-size:11px; font-weight:800; letter-spacing:.1em; }
+  .ptm-subtitle { margin-top:4px!important; color:light-dark(var(--muted),#aeb9cc); font-size:13px; }
+  .ptm-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .ptm-actions button { height:38px; display:flex; align-items:center; gap:8px; padding:0 11px; border:1px solid light-dark(var(--line),#34415b); border-radius:11px; background:light-dark(#fff,#17233a); color:inherit; font-size:13px; font-weight:650; }
+  .ptm-actions svg { width:15px; height:15px; color:light-dark(var(--muted),#aeb9cc); }
+  .ptm-avatar { width:24px; height:24px; display:grid; place-items:center; border-radius:50%; background:var(--blue); color:#fff; font-size:10px; }
+  .ptm-metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; padding:16px 26px; }
+  .ptm-metrics article { min-width:0; display:flex; align-items:center; gap:11px; padding:13px; border:1px solid light-dark(var(--line),#34415b); border-radius:15px; background:light-dark(#f9fbfe,#162238); }
+  .ptm-metrics article>div { min-width:0; }
+  .ptm-metrics small,.ptm-metrics strong,.ptm-metrics em { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ptm-metrics small { color:light-dark(var(--muted),#aeb9cc); font-size:11px; font-weight:700; }
+  .ptm-metrics strong { margin-top:2px; font-size:17px; }
+  .ptm-metrics em { margin-top:2px; color:light-dark(var(--muted),#8f9db3); font-size:10px; font-style:normal; }
+  .ptm-metric-icon { width:34px; height:34px; display:grid; flex:0 0 auto; place-items:center; border-radius:10px; }
+  .ptm-metric-icon svg { width:17px; height:17px; }.ptm-metric-icon.is-blue{background:#e8f2ff;color:#2878cf}.ptm-metric-icon.is-purple{background:#f0ebff;color:#7656d8}.ptm-metric-icon.is-orange{background:#fff1e2;color:#d87515}.ptm-metric-icon.is-slate{background:#edf0f4;color:#70798a}
+  .ptm-days { display:grid; grid-template-columns:repeat(7,1fr); gap:7px; padding:0 26px 16px; }
+  .ptm-days button { min-width:0; display:grid; grid-template-columns:auto 1fr; grid-template-areas:"day date" "meta meta"; align-items:center; gap:2px 7px; padding:9px 10px; border:1px solid light-dark(var(--line),#34415b); border-radius:12px; background:light-dark(#fff,#162238); color:inherit; text-align:left; }
+  .ptm-days span{grid-area:day;color:light-dark(var(--muted),#aeb9cc);font-size:11px}.ptm-days strong{grid-area:date;font-size:14px}.ptm-days small{grid-area:meta;color:light-dark(var(--muted),#8f9db3);font-size:10px}.ptm-days button.is-selected{border-color:var(--blue);background:light-dark(#edf5ff,#1a3151);box-shadow:0 0 0 2px rgba(24,70,139,.08)}.ptm-days .is-off{opacity:.62;background:light-dark(#f6f7f9,#131e31)}
+  .ptm-focus-grid { display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:12px; padding:0 26px 26px; }
+  .ptm-timeline-panel,.ptm-side { border:1px solid light-dark(var(--line),#34415b); border-radius:16px; background:light-dark(#fff,#162238); }
+  .ptm-timeline-panel { padding:16px; overflow:hidden; }
+  .ptm-panel-head,.ptm-side-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .ptm-panel-head small,.ptm-side-head small,.ptm-drawer-title small,.ptm-evidence-summary small { color:light-dark(var(--muted),#9aa8bd); font-size:10px; font-weight:750; letter-spacing:.06em; }
+  .ptm-panel-head h3,.ptm-side-head h3 { margin-top:3px; font-size:16px; }
+  .ptm-day-total { display:grid; grid-template-columns:auto auto; gap:1px 8px; text-align:right; }.ptm-day-total strong{font-size:17px}.ptm-day-total small{grid-column:2;color:light-dark(var(--muted),#9aa8bd);font-size:10px}.ptm-status{display:inline-flex; align-items:center; align-self:center; padding:4px 7px; border-radius:999px; background:#e8f7ef; color:#147047; font-size:10px; font-weight:750}
+  .ptm-filter-row { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 18px; }.ptm-filter-row button{display:flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid light-dark(var(--line),#34415b);border-radius:999px;background:transparent;color:light-dark(var(--muted),#aeb9cc);font-size:10px}.ptm-filter-row button.is-active{border-color:var(--blue);background:light-dark(#edf5ff,#1a3151);color:light-dark(var(--ink),#eef4ff)}
+  .dot{width:7px;height:7px;display:inline-block;flex:0 0 auto;border-radius:50%}.dot.blue{background:var(--blue2)}.dot.purple{background:var(--purple)}.dot.orange{background:var(--orange)}.dot.slate{background:var(--slate)}
+  .ptm-ruler,.ptm-evidence-axis { display:grid; grid-template-columns:repeat(6,1fr); margin-left:80px; color:light-dark(var(--muted),#94a2b8); font-size:9px; }.ptm-ruler span:last-child,.ptm-evidence-axis span:last-child{text-align:right}
+  .ptm-lanes { margin-top:7px; }.ptm-lane{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:8px;margin:8px 0}.ptm-lane>span{color:light-dark(var(--muted),#aeb9cc);font-size:10px;font-weight:650}.ptm-track{position:relative;height:32px;border-radius:8px;background:repeating-linear-gradient(90deg,light-dark(#f2f5f9,#1d2a40) 0,light-dark(#f2f5f9,#1d2a40) calc(20% - 1px),light-dark(#e1e7ef,#2c3a51) 20%)}
+  .ptm-seg { position:absolute; top:4px; height:24px; overflow:hidden; padding:0 7px; border:0; border-radius:6px; color:#fff; font-size:9px; font-weight:700; line-height:24px; text-overflow:ellipsis; white-space:nowrap; }.ptm-seg.ticket{background:var(--blue2)}.ptm-seg.ticket.green{background:#13947b}.ptm-seg.meeting{background:var(--purple)}.ptm-seg.break{background:var(--orange)}.ptm-seg.untracked{background:repeating-linear-gradient(135deg,#9099aa 0,#9099aa 5px,#b9c0cb 5px,#b9c0cb 8px)}.ptm-seg.is-dim{opacity:.12}
+  .ptm-presence{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:9px;margin:14px 0 0 80px;color:light-dark(var(--muted),#9aa8bd);font-size:9px}.ptm-presence>div{height:5px;border-radius:9px;background:light-dark(#e7ebf1,#28364d);overflow:hidden}.ptm-presence i{display:block;height:100%;border-radius:inherit;background:var(--blue)}
+  .ptm-side { padding:15px; }.ptm-side-head button{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:8px;background:light-dark(#f1f4f8,#202e45);color:inherit}.ptm-side-head svg{width:15px}.ptm-allocation,.ptm-stack{display:flex;overflow:hidden;border-radius:999px;background:light-dark(#edf0f4,#26344a)}.ptm-allocation{height:9px;margin:18px 0 13px}.a-ticket{background:var(--blue2)}.a-meeting{background:var(--purple)}.a-break{background:var(--orange)}.a-untracked{background:var(--slate)}
+  .ptm-side dl{margin:0}.ptm-side dl div{display:flex;justify-content:space-between;padding:5px 0;font-size:11px}.ptm-side dt{color:light-dark(var(--muted),#9aa8bd)}.ptm-side dd{margin:0;font-weight:700}.ptm-side hr,.ptm-evidence aside hr{border:0;border-top:1px solid light-dark(var(--line),#34415b);margin:12px 0}.ptm-note{display:flex;gap:8px;margin-top:11px}.ptm-note>svg{width:16px;height:16px;flex:0 0 auto;color:#e78622}.ptm-note.good>svg{color:#198b5a}.ptm-note span,.ptm-note strong,.ptm-note small{display:block}.ptm-note strong{font-size:10px}.ptm-note small{margin-top:2px;color:light-dark(var(--muted),#9aa8bd);font-size:9px;line-height:1.45}
+  .ptm-month-summary { display:grid;grid-template-columns:repeat(3,150px) 1fr;gap:10px;padding:17px 26px;align-items:stretch}.ptm-month-summary>div{padding:12px 14px;border:1px solid light-dark(var(--line),#34415b);border-radius:14px;background:light-dark(#f9fbfe,#162238)}.ptm-month-summary small,.ptm-month-summary strong,.ptm-month-summary span{display:block}.ptm-month-summary small{color:light-dark(var(--muted),#aeb9cc);font-size:10px;font-weight:700}.ptm-month-summary strong{margin-top:3px;font-size:18px}.ptm-month-summary span{margin-top:2px;color:light-dark(var(--muted),#8f9db3);font-size:9px}.ptm-month-legend{display:flex;align-items:center;justify-content:flex-end;gap:16px!important}.ptm-month-legend span{display:flex!important;align-items:center;gap:5px;margin:0!important;font-size:10px!important}
+  .ptm-month-toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:0 26px 12px}.ptm-segmented{display:flex;padding:3px;border-radius:10px;background:light-dark(var(--soft),#1d2a40)}.ptm-segmented button{padding:6px 13px;border:0;border-radius:8px;background:transparent;color:inherit;font-size:11px}.ptm-segmented button.is-active{background:light-dark(#fff,#2b3951);box-shadow:0 1px 3px rgba(10,27,66,.12);font-weight:700}.ptm-month-toolbar label{height:34px;display:flex;align-items:center;gap:7px;padding:0 9px;border:1px solid light-dark(var(--line),#34415b);border-radius:10px}.ptm-month-toolbar label svg{width:13px}.ptm-month-toolbar select{border:0;background:transparent;color:inherit;font-size:11px;outline:0}
+  .ptm-month-table{margin:0 26px;border:1px solid light-dark(var(--line),#34415b);border-radius:15px;overflow:hidden}.ptm-month-row{width:100%;display:grid;grid-template-columns:100px minmax(280px,1fr) 120px 110px;gap:16px;align-items:center;min-height:57px;padding:8px 14px;border:0;border-top:1px solid light-dark(var(--line),#34415b);background:light-dark(#fff,#162238);color:inherit;text-align:left}.ptm-month-row:first-child{border-top:0}.ptm-month-row.is-head{min-height:34px;background:light-dark(var(--soft),#1d2a40);color:light-dark(var(--muted),#9aa8bd);font-size:10px;font-weight:700}.ptm-month-row>span:first-child strong,.ptm-month-row>span:first-child small,.ptm-month-row>span:nth-child(3) strong,.ptm-month-row>span:nth-child(3) small{display:block}.ptm-month-row strong{font-size:12px}.ptm-month-row small{margin-top:2px;color:light-dark(var(--muted),#9aa8bd);font-size:9px}.ptm-stack{height:10px}.ptm-stack i{display:block;height:100%}.ptm-month-row.is-selected{background:light-dark(#f2f7ff,#1a2b46);box-shadow:inset 3px 0 var(--blue)}.ptm-month-row.is-off{background:light-dark(#f8f9fb,#131e31);color:light-dark(var(--muted),#9aa8bd)}.ptm-pill{justify-self:start;padding:4px 8px;border-radius:999px;font-size:9px;font-weight:750;white-space:nowrap}.ptm-pill.good{background:#e8f7ef;color:#147047}.ptm-pill.warn{background:#fff2df;color:#9b5a08}.ptm-pill.review{background:#fff0f2;color:#a52b40}.ptm-pill.off{background:light-dark(#edf0f4,#27354a);color:light-dark(#667080,#aeb9cc)}
+  .ptm-drawer{margin:12px 26px 25px;padding:14px;border:1px solid light-dark(var(--line),#34415b);border-radius:15px;background:light-dark(#fbfdff,#162238)}.ptm-drawer-title{display:flex;align-items:center;gap:10px}.ptm-date-box{width:40px;height:42px;display:grid;place-items:center;border-radius:10px;background:var(--blue);color:#fff}.ptm-date-box strong{font-size:16px;line-height:14px}.ptm-date-box small{color:#dbeaff!important;font-size:8px}.ptm-drawer-title h3{font-size:14px}.ptm-drawer-title>button{margin-left:auto;display:flex;align-items:center;gap:5px;padding:7px 9px;border:0;border-radius:8px;background:light-dark(var(--soft),#213049);color:light-dark(var(--blue),#8fc2ff);font-size:10px;font-weight:700}.ptm-drawer-title>button svg{width:13px}.ptm-mini-time{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;gap:7px;margin-top:12px;color:light-dark(var(--muted),#9aa8bd);font-size:9px}.ptm-mini-time>div{position:relative;height:27px;border-radius:7px;background:light-dark(#eef2f7,#202d43)}.ptm-mini-time i{position:absolute;top:4px;height:19px;border-radius:5px}.ptm-mini-time .ticket{background:var(--blue2)}.ptm-mini-time .ticket.green{background:#13947b}.ptm-mini-time .meeting{background:var(--purple)}.ptm-mini-time .break{background:var(--orange)}
+  .ptm-evidence-summary{display:grid;grid-template-columns:minmax(250px,1fr) repeat(3,140px);gap:10px;padding:17px 26px}.ptm-evidence-summary>div{padding:11px 13px;border:1px solid light-dark(var(--line),#34415b);border-radius:13px;background:light-dark(#f9fbfe,#162238)}.ptm-evidence-summary>div:first-child{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 9px}.ptm-evidence-summary>div:first-child h3{font-size:15px}.ptm-evidence-summary>div:first-child small{grid-column:2}.ptm-evidence-summary>div:not(:first-child) small,.ptm-evidence-summary>div:not(:first-child) strong{display:block}.ptm-evidence-summary>div:not(:first-child) strong{margin-top:4px;font-size:17px}.ptm-evidence-summary .is-warn{color:#b2670e}
+  .ptm-evidence-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px;padding:0 26px 26px}.ptm-evidence-grid>main,.ptm-evidence-grid>aside{border:1px solid light-dark(var(--line),#34415b);border-radius:16px;background:light-dark(#fff,#162238)}.ptm-evidence-grid>main{padding:17px}.ptm-evidence-grid>aside{padding:15px}.ptm-evidence-axis{margin-left:142px}.ptm-evidence-lane{display:grid;grid-template-columns:134px 1fr;align-items:center;gap:9px;padding:12px 0;border-bottom:1px solid light-dark(var(--line),#34415b)}.ptm-lane-label{display:flex;align-items:flex-start;gap:7px}.ptm-lane-label .dot{margin-top:4px}.ptm-lane-label span,.ptm-lane-label strong,.ptm-lane-label small{display:block}.ptm-lane-label strong{font-size:11px}.ptm-lane-label small{margin-top:2px;color:light-dark(var(--muted),#9aa8bd);font-size:9px}.ptm-evidence-lane.is-alert{background:linear-gradient(90deg,transparent,light-dark(#fff9ed,#2a251b),transparent)}
+  .ptm-audit-rule{display:flex;align-items:center;gap:9px;margin-top:15px;padding:11px;border-radius:11px;background:light-dark(var(--soft),#1d2a40)}.ptm-audit-rule>svg{width:20px;color:light-dark(var(--blue),#8fc2ff)}.ptm-audit-rule span,.ptm-audit-rule strong,.ptm-audit-rule small{display:block}.ptm-audit-rule strong{font-size:10px}.ptm-audit-rule small{margin-top:2px;color:light-dark(var(--muted),#9aa8bd);font-size:9px;line-height:1.4}.ptm-audit-rule button{margin-left:auto;padding:6px 8px;border:0;background:transparent;color:light-dark(var(--blue),#8fc2ff);font-size:10px;font-weight:700;white-space:nowrap}
+  .ptm-empty-evidence{text-align:center;padding:24px 8px 16px}.ptm-empty-evidence>span{width:42px;height:42px;display:grid;place-items:center;margin:0 auto 10px;border-radius:50%;background:light-dark(#fff1df,#36291b);color:#d57b16}.ptm-empty-evidence svg{width:20px}.ptm-empty-evidence strong{font-size:12px}.ptm-empty-evidence p{margin-top:5px!important;color:light-dark(var(--muted),#9aa8bd);font-size:10px;line-height:1.5}.ptm-primary,.ptm-secondary{width:100%;height:34px;display:flex;justify-content:center;align-items:center;gap:7px;border-radius:9px;font-size:10px;font-weight:700}.ptm-primary{border:0;background:var(--blue);color:#fff}.ptm-secondary{margin-top:7px;border:1px solid light-dark(var(--line),#34415b);background:transparent;color:inherit}.ptm-primary svg,.ptm-secondary svg{width:14px}.ptm-evidence-item{display:grid;grid-template-columns:7px 1fr 14px;gap:8px;align-items:start;padding:8px 0}.ptm-evidence-item span,.ptm-evidence-item strong,.ptm-evidence-item small{display:block}.ptm-evidence-item strong{font-size:10px}.ptm-evidence-item small{margin-top:2px;color:light-dark(var(--muted),#9aa8bd);font-size:9px}.ptm-evidence-item>svg{width:13px;color:light-dark(var(--muted),#9aa8bd)}
+  @media (max-width:760px){.viz-carousel>section{min-height:1200px}.ptm-head{flex-direction:column}.ptm-actions{justify-content:flex-start}.ptm-metrics{grid-template-columns:repeat(2,1fr)}.ptm-days{grid-template-columns:repeat(4,1fr)}.ptm-focus-grid,.ptm-evidence-grid{grid-template-columns:1fr}.ptm-month-summary{grid-template-columns:repeat(2,1fr)}.ptm-month-legend{justify-content:flex-start}.ptm-month-row{grid-template-columns:70px minmax(180px,1fr) 85px}.ptm-month-row>span:last-child{display:none}.ptm-evidence-summary{grid-template-columns:repeat(3,1fr)}.ptm-evidence-summary>div:first-child{grid-column:1/-1}}
+  @media (max-width:520px){.viz-carousel>section{min-height:1500px}.ptm-head,.ptm-metrics,.ptm-days,.ptm-focus-grid,.ptm-month-summary,.ptm-month-toolbar,.ptm-evidence-summary,.ptm-evidence-grid{padding-left:14px;padding-right:14px}.ptm-metrics{grid-template-columns:1fr}.ptm-days{grid-template-columns:repeat(2,1fr)}.ptm-ruler{margin-left:0}.ptm-lane{grid-template-columns:1fr}.ptm-presence{margin-left:0}.ptm-month-summary{grid-template-columns:1fr}.ptm-month-table,.ptm-drawer{margin-left:14px;margin-right:14px}.ptm-month-row{grid-template-columns:62px 1fr 72px;gap:8px}.ptm-evidence-summary{grid-template-columns:1fr}.ptm-evidence-summary>div:first-child{grid-column:auto}.ptm-evidence-axis{margin-left:0}.ptm-evidence-lane{grid-template-columns:1fr}}
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('ptm-focused');
+    if (!root) return;
+    const filterButtons = [...root.querySelectorAll('[data-filter]')];
+    const segments = [...root.querySelectorAll('[data-kind]')];
+    filterButtons.forEach((button) => button.addEventListener('click', () => {
+      const kind = button.dataset.filter;
+      filterButtons.forEach((item) => item.classList.toggle('is-active', item === button));
+      segments.forEach((segment) => segment.classList.toggle('is-dim', kind !== 'all' && segment.dataset.kind !== kind));
+    }));
+    root.querySelectorAll('[data-day]').forEach((button) => button.addEventListener('click', () => {
+      root.querySelectorAll('[data-day]').forEach((item) => { item.classList.remove('is-selected'); item.setAttribute('aria-pressed','false'); });
+      button.classList.add('is-selected');
+      button.setAttribute('aria-pressed','true');
+    }));
+    const month = document.getElementById('ptm-month');
+    month?.querySelectorAll('[data-date]').forEach((row) => row.addEventListener('click', () => {
+      month.querySelectorAll('[data-date]').forEach((item) => item.classList.remove('is-selected'));
+      row.classList.add('is-selected');
+    }));
+  })();
+</script>

@@ -231,15 +231,15 @@ model User {
 /// This is deliberately separate from operational policy configuration: reading
 /// or acknowledging a policy can never activate attendance, leave or payroll rules.
 model PolicyAcknowledgement {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   userId         String
   policyKey      String
   policyVersion  Int
-  viewedAt       DateTime @default(now())
+  viewedAt       DateTime  @default(now())
   acknowledgedAt DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, policyKey, policyVersion])
   @@index([userId, acknowledgedAt])
@@ -249,22 +249,22 @@ model PolicyAcknowledgement {
 /// Editable policy copy. Published rows are immutable; acknowledgements retain
 /// the exact version even after a later revision becomes effective.
 model PolicyDocumentRevision {
-  id             String    @id @default(cuid())
-  policyKey      String
-  domain         String
-  version        Int
-  status         String    @default("DRAFT")
-  title          String
-  summary        String
-  guidance       String
-  owner          String
-  content        Json
-  effectiveFrom  DateTime? @db.Date
-  createdById    String
-  publishedById  String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  publishedAt    DateTime?
+  id            String    @id @default(cuid())
+  policyKey     String
+  domain        String
+  version       Int
+  status        String    @default("DRAFT")
+  title         String
+  summary       String
+  guidance      String
+  owner         String
+  content       Json
+  effectiveFrom DateTime? @db.Date
+  createdById   String
+  publishedById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  publishedAt   DateTime?
 
   @@unique([policyKey, version])
   @@index([domain, status, effectiveFrom])
@@ -309,8 +309,11 @@ model Department {
   id                         String                              @id @default(cuid())
   name                       String                              @unique
   description                String?
-  color                      String                              @default("#6366f1")
-  createdAt                  DateTime                            @default(now())
+  /// Legacy card colour; no longer shown or required (Departments redesign).
+  color                      String                      @default("#6366f1")
+  /// Department profile photo as a data URL (same storage as User.photoUrl); initials when null.
+  photoUrl                   String?
+  createdAt                  DateTime                    @default(now())
   managerAccess              ManagerDeptAccess[]
   salesCrmMembers            SalesCrmMember[]                    @relation("SalesCrmMemberDepartment")
   projects                   Project[]
@@ -652,6 +655,9 @@ model LeaveRequest {
   approvedAt     DateTime?
   rejectedBy     String?
   rejectedAt     DateTime?
+  /// The approver's optional reason, shown to the employee. Null when none was
+  /// given, and on every rejection made before the reason was stored.
+  rejectionReason String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   isHalfDay      Boolean         @default(false)
@@ -4451,14 +4457,18 @@ model LeaveEvidence {
 // Asset Management is intentionally empty after migration. Records enter the
 // system through admin forms or the confidential master-workbook importer.
 model AssetType {
-  id        String         @id @default(cuid())
-  name      String         @unique
+  id         String         @id @default(cuid())
+  name       String         @unique
   /// Asset ID prefix for this type (LAPTOP → L, MONITOR → S, DESKTOP → CPU). New assets get <prefix>-<next number>.
   codePrefix String?
-  isActive  Boolean        @default(true)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  assets    CompanyAsset[]
+  /// Register filter and analytics split (Computers, Phones, Accessories...). Free text.
+  category   String?
+  /// The Add form asks CPU / RAM / storage only for these types.
+  hasSpecs   Boolean        @default(false)
+  isActive   Boolean        @default(true)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  assets     CompanyAsset[]
 
   @@map("asset_types")
 }
@@ -4479,6 +4489,24 @@ model CompanyAsset {
   status           String               @default("AVAILABLE")
   chargerIncluded  Boolean              @default(false)
   notes            String?
+  /// HR Management Assets (one additive migration). brandModel stays and is still filled.
+  brand            String?
+  model            String?
+  serialNumber     String?
+  /// {cpu, ramGb, storageGb, other} for types with hasSpecs. specification (text) stays.
+  specs            Json?
+  warrantyEndsOn   DateTime?            @db.Date
+  rentStartsOn     DateTime?            @db.Date
+  rentRenewsOn     DateTime?            @db.Date
+  /// WORKING | DAMAGED
+  condition        String?
+  /// Set only when HR confirms a lost-or-stolen report; never automatic.
+  missingSince     DateTime?            @db.Date
+  lastSeenNote     String?
+  entityName       String?
+  retiredAt        DateTime?
+  retiredById      String?
+  retiredReason    String?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   assetType        AssetType?           @relation(fields: [assetTypeId], references: [id], onDelete: SetNull)
@@ -4512,10 +4540,16 @@ model AssetAllocation {
   acknowledgedAt    DateTime?
   returnRequestedAt DateTime?
   remarks           String?
+  /// Reliable soft link to the user (employeeId may hold an employee code). Filled by the separate backfill only.
+  userId            String?
+  createdById       String?
+  closedById        String?
+  closedAt          DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   asset             CompanyAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
 
+  @@index([userId])
   @@index([assetId, returned])
   @@index([employeeId])
   @@index([employeeName])
@@ -4539,6 +4573,8 @@ model AssetRepair {
   outcome                String?
   responsibility         String?
   remarks                String?
+  problemCategory        String?
+  reportedById           String?
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
   asset                  CompanyAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
@@ -4610,8 +4646,8 @@ model AssetMobileRecharge {
 }
 
 model AssetRequest {
-  id                 String    @id @default(cuid())
-  requestCode        String    @unique
+  id                 String                   @id @default(cuid())
+  requestCode        String                   @unique
   requestType        String
   employeeId         String?
   employeeName       String
@@ -4622,19 +4658,19 @@ model AssetRequest {
   requestedItems     Json?
   linkedAssetId      String?
   reason             String
-  priority           String    @default("MEDIUM")
-  requiredByDate     DateTime? @db.Date
-  status             String    @default("SUBMITTED")
+  priority           String                   @default("MEDIUM")
+  requiredByDate     DateTime?                @db.Date
+  status             String                   @default("SUBMITTED")
   adminOwner         String?
   employeeRemark     String?
   managerRemark      String?
   adminRemark        String?
   /// The Help ticket this request was raised as (asset tickets go to HR).
-  ticketId           String?   @unique
+  ticketId           String?                  @unique
   /// Return only: LEAVING | VENDOR | NOT_NEEDED.
   returnReason       String?
   /// Return because of leaving: the person's last working day, HR's deadline to collect everything.
-  lastWorkingDay     DateTime? @db.Date
+  lastWorkingDay     DateTime?                @db.Date
   /// HR's decision: ACCEPTED | PARTIAL | REJECTED. Per-item decisions live in requestedItems.
   decision           String?
   decisionNote       String?
@@ -4642,13 +4678,32 @@ model AssetRequest {
   decidedByName      String?
   decidedAt          DateTime?
   /// Reminder emails to HR while the ticket waits for a decision (at most 3).
-  hrReminderCount    Int       @default(0)
+  hrReminderCount    Int                      @default(0)
   hrLastReminderAt   DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  /// Manager step (New item, Replacement, Give to a colleague): manager first, then HR.
+  managerId          String?
+  /// APPROVED | REJECTED
+  managerDecision    String?
+  managerDecidedAt   DateTime?
+  managerNote        String?
+  /// Mark ready / handed over. Approving never moves stock; handover uses the allocation flow.
+  readyAt            DateTime?
+  readyById          String?
+  handedOverAt       DateTime?
+  handedOverById     String?
+  cancelledAt        DateTime?
+  cancelledById      String?
+  cancelReason       String?
+  transferToUserId   String?
+  lostOn             DateTime?                @db.Date
+  lostPlace          String?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  attachments        AssetRequestAttachment[]
 
   @@index([status])
   @@index([employeeId])
+  @@index([managerId])
   @@map("asset_requests")
 }
 
@@ -4942,23 +4997,23 @@ enum SalesCrmMembershipState {
 /// included; a missing, REMOVED or unresolvable row is "not a member" (fail closed). The CRM-only presentation fields
 /// (display name, department, role label) never change the person's global Apex identity.
 model SalesCrmMember {
-  id           String                  @id @default(cuid())
-  userId       String                  @unique
-  state        SalesCrmMembershipState @default(ACTIVE)
-  displayName  String?
-  departmentId String?
-  roleLabel    String?
+  id            String                  @id @default(cuid())
+  userId        String                  @unique
+  state         SalesCrmMembershipState @default(ACTIVE)
+  displayName   String?
+  departmentId  String?
+  roleLabel     String?
   /// Why the person was added or last re-activated. Full history lives in the Sales CRM audit log, not here.
   reason        String?
   activatedAt   DateTime                @default(now())
   removedAt     DateTime?
   removalReason String?
-  createdById  String?
-  updatedById  String?
-  createdAt    DateTime                @default(now())
-  updatedAt    DateTime                @updatedAt
-  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  department   Department?             @relation("SalesCrmMemberDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department    Department?             @relation("SalesCrmMemberDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@index([state])
   @@index([departmentId])
@@ -5663,7 +5718,9 @@ model AssetForm {
   purpose               String
   /// SINGLE | MULTIPLE
   scope                 String
-  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED
+  /// SENT -> SUBMITTED (handover awaiting HR check) -> COMPLETED, or CANCELLED.
+  /// Paper: SENT -> PRINTED (HR printed it) -> SIGNED_COPY_RECEIVED (signed copy uploaded, HR checks it) -> COMPLETED.
+  /// Online submit stays open until SUBMITTED/COMPLETED. List in code: asset-form-statuses.ts.
   status                String          @default("SENT")
   recipientId           String
   recipientName         String
@@ -5706,10 +5763,19 @@ model AssetForm {
   updatedAt             DateTime        @updatedAt
   items                 AssetFormItem[]
 
+  /// One print run for many people.
+  batchId         String?
+  /// DRAWN | TYPED | UPLOADED_COPY | TICK_BOX
+  signatureMethod String?
+  signedAt        DateTime?
+  signatures      AssetSignature[]
+  documents       AssetFormDocument[]
+
   @@index([recipientId, status])
   @@index([status])
   @@index([sentAt])
   @@index([assetRequestId])
+  @@index([batchId])
   @@map("asset_forms")
 }
 
@@ -5717,51 +5783,111 @@ model AssetForm {
 /// `active` is true while the form is open; a partial unique index on assetId
 /// WHERE active keeps an asset on at most one open form (the Reserved hold).
 model AssetFormItem {
-  id                String       @id @default(cuid())
-  formId            String
+  id                   String        @id @default(cuid())
+  formId               String
   /// Null while the employee's asset is not in Apex yet (unregistered); set when HR links or registers it.
-  assetId           String?
-  position          Int
-  active            Boolean      @default(true)
-  assetTypeName     String?
-  assetCode         String?
+  assetId              String?
+  position             Int
+  active               Boolean       @default(true)
+  assetTypeName        String?
+  assetCode            String?
   /// The employee said the asset is not in the Apex list and typed its details instead.
-  unregistered      Boolean      @default(false)
+  unregistered         Boolean       @default(false)
   /// Asset ID the employee read off the sticker (unregistered items only).
-  enteredAssetCode  String?
+  enteredAssetCode     String?
   /// A registry asset with the same serial number, shown to HR as a likely match.
-  suggestedAssetId  String?
-  suggestedAssetCode String?
-  brandModel        String
-  specification     String?
-  serialNumber      String?
-  ownership         String
-  entityName        String?
-  issueDate         DateTime?    @db.Date
-  conditionAtIssue  String?
-  chargerIncluded   Boolean?
+  suggestedAssetId     String?
+  suggestedAssetCode   String?
+  brandModel           String
+  specification        String?
+  serialNumber         String?
+  ownership            String
+  entityName           String?
+  issueDate            DateTime?     @db.Date
+  conditionAtIssue     String?
+  chargerIncluded      Boolean?
   /// Asset status before the form touched it; restored on cancel or not-received.
-  priorAssetStatus  String
+  priorAssetStatus     String
   /// HANDOVER: the open allocation being returned. ASSIGN: the allocation created on receipt.
-  allocationId      String?
+  allocationId         String?
   /// Employee answer. ASSIGN: RECEIVED | NOT_RECEIVED. HANDOVER: HANDED_OVER.
-  response          String?
-  employeeCondition String?
-  employeeRemark    String?
-  returnDate        DateTime?    @db.Date
+  response             String?
+  employeeCondition    String?
+  employeeRemark       String?
+  returnDate           DateTime?     @db.Date
   /// HR check of a handover: condition seen on receipt.
-  verifiedCondition String?
+  verifiedCondition    String?
   /// Set when Apex showed the asset as held by someone else at submit; HR decides.
-  heldByName        String?
+  heldByName           String?
   conflictAllocationId String?
   /// ASSIGNED | PENDING_REVIEW | REJECTED | RETURNED | SENT_TO_REPAIR | RELEASED | CANCELLED
-  outcome           String?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  form              AssetForm    @relation(fields: [formId], references: [id], onDelete: Cascade)
-  asset             CompanyAsset? @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  outcome              String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  form                 AssetForm     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  asset                CompanyAsset? @relation(fields: [assetId], references: [id], onDelete: Restrict)
 
   @@unique([formId, position])
   @@index([assetId])
   @@map("asset_form_items")
+}
+
+/// Signatures stored on the server (never in the browser). EMPLOYEE_FORM for a
+/// signed form; ADMIN_SAVED for an admin's own saved signature (one live per
+/// admin; replacing revokes the old one, history kept).
+model AssetSignature {
+  id          String     @id @default(cuid())
+  ownerUserId String
+  /// EMPLOYEE_FORM | ADMIN_SAVED
+  kind        String
+  formId      String?
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  sha256      String
+  /// Opaque private storage reference. Never returned to clients.
+  storageKey  String
+  createdAt   DateTime   @default(now())
+  revokedAt   DateTime?
+  form        AssetForm? @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId])
+  @@index([formId])
+  @@map("asset_signatures")
+}
+
+/// Signed copies of asset forms (PDF or image), uploaded by the employee or HR.
+model AssetFormDocument {
+  id           String    @id @default(cuid())
+  formId       String
+  uploadedById String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  /// Opaque private storage reference. Never returned to clients.
+  storageKey   String
+  createdAt    DateTime  @default(now())
+  form         AssetForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, sha256])
+  @@map("asset_form_documents")
+}
+
+/// Photos on asset requests (damage, the item). Image only.
+model AssetRequestAttachment {
+  id           String       @id @default(cuid())
+  requestId    String
+  uploadedById String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  /// Opaque private storage reference. Never returned to clients.
+  storageKey   String
+  createdAt    DateTime     @default(now())
+  request      AssetRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, sha256])
+  @@map("asset_request_attachments")
 }

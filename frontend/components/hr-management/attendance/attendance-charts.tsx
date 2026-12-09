@@ -27,7 +27,7 @@ function awayTip(title: string, a: Agg, per = 1, unit = 'days') {
       label={title}
       rows={[
         [`${attP(a).toFixed(1)}%`, 'attendance'],
-        [`${Math.round(a.inDays + a.halfDays / 2)} of ${a.expected}`, 'days in'],
+        [`${Math.round(a.inDays + a.halfDays / 2)} of ${a.eligible}`, 'days in'],
         ...AWAY.map(([n, k, c]) => [`${(away(a, k) / per).toFixed(per === 1 ? 0 : 1)} ${unit}`, n, c] as [string, string, string]),
       ]}
     />
@@ -67,7 +67,7 @@ function TrendChart({ buckets, target }: { buckets: TrendBucket[]; target: numbe
               const tip = (
                 <TipBody
                   label={b.label}
-                  rows={[[`${at.toFixed(1)}%`, 'attendance'], [`${Math.round(b.agg.inDays + b.agg.halfDays / 2)} of ${b.agg.expected}`, 'days in'], ...(b.provisional ? [['Provisional', 'month not closed'] as [string, string]] : [])]}
+                  rows={[[`${at.toFixed(1)}%`, 'attendance'], [`${Math.round(b.agg.inDays + b.agg.halfDays / 2)} of ${b.agg.eligible}`, 'days in'], ...(b.provisional ? [['Provisional', 'month not closed'] as [string, string]] : [])]}
                 />
               );
               return (
@@ -386,7 +386,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         <ChartCard title="Attendance by month" info={`Days in ÷ working days each month. Axis from 80%. Red point = under ${target}%; hollow point = month not closed yet.`} right={<span className={cx('sub')}>Red line: {target}%</span>}>
           {ok && B.length ? <TrendChart buckets={B} target={target} /> : empty(230)}
           {ok && B.length > 0 && (
-            <HiddenTable caption="Attendance by month" head={['Month', 'Attendance %', 'Days in', 'Working days', 'Closed']} rows={B.map((b) => [b.label, pct1(attP(b.agg)), n1(b.agg.inDays + b.agg.halfDays / 2), b.agg.expected, b.provisional ? 'No' : 'Yes'])} />
+            <HiddenTable caption="Attendance by month" head={['Month', 'Attendance %', 'Days in', 'Days counted', 'Closed']} rows={B.map((b) => [b.label, pct1(attP(b.agg)), n1(b.agg.inDays + b.agg.halfDays / 2), b.agg.eligible, b.provisional ? 'No' : 'Yes'])} />
           )}
         </ChartCard>
         <ChartCard title="Leave and no-shows by month" info="Working days lost each month: paid leave, unpaid leave and no-shows. Dashed end = month not closed yet." right={<span className={cx('sub')}>Days</span>}>

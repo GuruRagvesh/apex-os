@@ -1,6 +1,14 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import LeadInfoPanel from "../LeadInfoPanel";
 import { api, makeLead, renderWithQuery, REQUESTER_ACTIONS } from "../../__tests__/test-utils";
+// The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
+// it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
+jest.mock("@apex/shared-ui", () => {
+  const { createElement } = jest.requireActual("react");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const SearchableSelect = ({ className, triggerClassName, searchPlaceholder, value, ...props }: Record<string, unknown>) => createElement("select", { ...props, value: value ?? "" });
+  return { ...jest.requireActual("@apex/shared-ui"), SearchableSelect };
+});
 
 const mockApi = api();
 let mockActions: string[] = REQUESTER_ACTIONS;
@@ -27,9 +35,9 @@ describe("LeadInfoPanel direct ownership transfer", () => {
     const onUpdate = jest.fn();
     renderWithQuery(<LeadInfoPanel lead={lead} onUpdate={onUpdate} assignableUsers={owners} />);
 
-    fireEvent.doubleClick(document.querySelector('[class*="lead-profile-card"]')!);
+    fireEvent.click(screen.getByRole("button", { name: "Edit lead properties" }));
     fireEvent.change(screen.getByLabelText("Lead owner"), { target: { value: "u2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Primary Details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Properties" }));
 
     await waitFor(() => expect(mockApi.reassignOwner).toHaveBeenCalledWith("l1", "u2"));
     expect(onUpdate).toHaveBeenCalledWith(lead);

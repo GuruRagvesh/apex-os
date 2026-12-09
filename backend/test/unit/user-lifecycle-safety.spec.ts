@@ -535,7 +535,7 @@ describe('lifecycle is the latest transition, not the first one ever', () => {
       { log: jest.fn(async (e: any) => void audit.push(e)) } as any, {} as any, {} as any,
     );
 
-    await service.update('u-1', { name: 'Shubham' }, 'admin-1');
+    await service.update('u-1', { name: 'Hema' }, 'admin-1');
     expect(audit[0].action).toBe('USER_UPDATED');
   });
 });

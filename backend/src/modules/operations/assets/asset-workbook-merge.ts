@@ -38,7 +38,7 @@ export type MergeReport = {
 const day = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 const HELD_BY_APEX = ['RESERVED', 'RETURN_PENDING'];
 /** Statuses only a person sets in Apex; a workbook never brings an asset back from them. */
-const LEFT_FOR_GOOD = ['SCRAPPED'];
+const LEFT_FOR_GOOD = ['SCRAPPED', 'SOLD', 'LOST'];
 
 export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { apply: boolean; actor: { id: string; name: string } }): Promise<MergeReport> {
   const report: MergeReport = { created: 0, updated: 0, closed: 0, unchanged: 0, statusChanged: 0, newAssets: [], checkWithHr: [], keptApexChanges: [], skippedAssets: [], namesNotInApex: {}, ambiguousNames: {}, employeeIdsNotInApex: {}, datesToCheck: [], changes: [], notes: [] };

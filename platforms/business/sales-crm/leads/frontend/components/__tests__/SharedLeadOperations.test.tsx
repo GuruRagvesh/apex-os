@@ -6,6 +6,7 @@ import LeadTabs from "../LeadTabs";
 import FollowupTab from "../FollowupTab";
 import RequirementTab from "../RequirementTab";
 import { mapBackendLead } from "../../api/lead-adapter";
+import { getSelect } from "../../__tests__/select-helpers";
 import { leadSummaryFilters } from "../../api/lead-calculations";
 import { OWNER_ACTIONS, api, followupRow, followupsApi, makeLead, renderWithQuery as render } from "../../__tests__/test-utils";
 
@@ -50,10 +51,12 @@ describe("shared lead: lead panel", () => {
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add Note/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Message/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message \(logged only\)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Message$/ })).toBeDisabled(); // hand-off only, contacts hidden
     expect(screen.queryByRole("button", { name: /Log Call/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Change Stage/ })).not.toBeInTheDocument();
-    expect((screen.getByDisplayValue("Cold") as HTMLSelectElement).disabled).toBe(true);
+    // The stage drop-down has no label of its own; its trigger is named by the stage it shows.
+    expect(getSelect("Cold").disabled).toBe(true);
     expect(screen.queryByLabelText("Lead owner")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("only its owner or an admin can change its stage or details");
   });
@@ -84,7 +87,7 @@ describe("shared lead: lead panel", () => {
     render(<LeadInfoPanel lead={colleagueLead({ canAddActivity: true })} onUpdate={jest.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /More/ }));
     expect(screen.getByRole("button", { name: /Add Activity/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Message|Log Call|Add Note/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Message \(logged only\)|Log Call|Add Note/ })).not.toBeInTheDocument();
   });
 });
 

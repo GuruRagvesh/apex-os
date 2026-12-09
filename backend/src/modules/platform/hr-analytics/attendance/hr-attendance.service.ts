@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -6,14 +6,17 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { OperationalHierarchyScopeService } from '../../../../common/services/operational-hierarchy-scope.service';
 import { OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly } from '../../insights/insights-period';
+import { MonthlyAttendanceReportService } from '../../attendance/console/export/monthly-attendance-report.service';
+import { AttendanceProcessingService } from '../../attendance/processing/attendance-processing.service';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths, monthEnd, monthsFromTo } from '../people/hr-people.compute';
-import { MAX_MONTHS } from './hr-attendance.constants';
+import { ANALYTICS_MAX_MONTHS, MAX_MONTHS, REPORT_MONTHS_AT_ONCE } from './hr-attendance.constants';
 import {
   computeAttendanceTab,
   computeDailyRegister,
   computeMonthlyRegister,
+  monthlyPopulation,
   computeRequests,
   DAILY_EXPORT_HEADER,
   dailyExportRows,
@@ -26,7 +29,7 @@ import {
   type Filters,
   type LeaveInput,
 } from './hr-attendance.compute';
-import type { AttendanceFilterDto, AttendanceQueryDto, DailyQueryDto, MonthlyQueryDto, RequestsQueryDto } from './hr-attendance.dto';
+import type { AttendanceFilterDto, AttendanceQueryDto, DailyQueryDto, MonthlyExportQueryDto, MonthlyQueryDto, RequestsQueryDto } from './hr-attendance.dto';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './hr-attendance.types';
 
 type Scope = Exclude<HrScope, { kind: 'NONE' }>;
@@ -120,25 +123,30 @@ export class HrAttendanceService {
     private readonly access: HrAccessService,
     private readonly scopes: HrScopeService,
     private readonly hierarchy: OperationalHierarchyScopeService,
+    private readonly monthlyReport: MonthlyAttendanceReportService,
+    // Optional so tests can leave it out; "Setup incomplete" then reads "not worked out yet".
+    @Optional() private readonly processing?: AttendanceProcessingService,
   ) {}
 
   async analytics(viewer: any, query: AttendanceQueryDto = {}): Promise<AttendanceTabData> {
     const scope = await this.access.assertTab(viewer, 'attendance');
     const today = this.tva.companyToday();
     const thisMonth = today.slice(0, 7);
-    const fromMonth = query.from ?? this.tva.financialYearBounds().start.toISOString().slice(0, 7);
+    // Default: this financial year, never longer than ANALYTICS_MAX_MONTHS.
+    const fyStart = this.tva.financialYearBounds().start.toISOString().slice(0, 7);
+    const fromMonth = query.from ?? (fyStart < addMonths(query.to ?? thisMonth, -(ANALYTICS_MAX_MONTHS - 1)) ? addMonths(query.to ?? thisMonth, -(ANALYTICS_MAX_MONTHS - 1)) : fyStart);
     const toMonth = query.to ?? thisMonth;
     if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
     if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
-    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
+    if (fromMonth < addMonths(toMonth, -(ANALYTICS_MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${ANALYTICS_MAX_MONTHS} months`);
     const from = `${fromMonth}-01`;
     const until = monthEnd(toMonth) < today ? monthEnd(toMonth) : today;
-    // Ready for salary always reads this month, whatever the range.
+    // Days final this month always reads this month, whatever the range.
     const loadFrom = from < `${thisMonth}-01` ? from : `${thisMonth}-01`;
     const loadTo = until > today ? until : today;
 
     const where = this.scopes.userWhere(scope);
-    const [people, exits, { days, shifts }, rangeCorrections, corrections, leaves, closes] = await Promise.all([
+    const [people, exits, { days }, rangeCorrections, corrections, leaves, closes] = await Promise.all([
       this.people(where),
       this.exits(where),
       this.days(where, loadFrom, loadTo),
@@ -170,6 +178,11 @@ export class HrAttendanceService {
       }),
     ]);
     const names = await this.names([...corrections.map((c: any) => c.decidedById), ...leaves.map((l: any) => l.approvedBy ?? l.rejectedBy)]);
+    const reportDays = await this.reportDays(
+      monthsFromTo(loadFrom.slice(0, 7), loadTo.slice(0, 7)),
+      people.map((p: any) => p.id),
+      scope.kind,
+    );
 
     return computeAttendanceTab({
       scope: scope.kind,
@@ -181,7 +194,7 @@ export class HrAttendanceService {
       people,
       exits,
       days,
-      shifts,
+      reportDays,
       rangeCorrections: rangeCorrections.map((c: any) => ({ userId: c.userId, date: businessDateOf(c.date), requestType: c.requestType })),
       corrections: corrections.map((c: any) => this.correction(c, names)),
       leaves: leaves.map((l: any) => this.leave(l, names)),
@@ -189,6 +202,23 @@ export class HrAttendanceService {
       dateOf: (at) => this.dateOf(at),
       generatedAt: this.tva.now().toISOString(),
     });
+  }
+
+  /**
+   * The monthly attendance report's daily rows for the people in scope, one
+   * report per month (owner decision of 7 Dec 2026: the tiles and trend use
+   * the report's day rules). A few months at a time to keep the load bounded.
+   */
+  private async reportDays(months: string[], userIds: string[], scope: 'COMPANY' | 'TEAM') {
+    const rows: Array<{ userId: string; businessDate: string; values: Record<string, string | number | null> }> = [];
+    if (userIds.length === 0) return rows;
+    for (let i = 0; i < months.length; i += REPORT_MONTHS_AT_ONCE) {
+      const reports = await Promise.all(
+        months.slice(i, i + REPORT_MONTHS_AT_ONCE).map((m) => this.monthlyReport.buildForPopulation(m, userIds, scope)),
+      );
+      for (const r of reports) for (const d of r.dailyRows) rows.push({ userId: d.userId, businessDate: d.businessDate, values: d.values });
+    }
+    return rows;
   }
 
   async daily(viewer: any, query: DailyQueryDto = {}): Promise<DailyRegisterData> {
@@ -215,12 +245,32 @@ export class HrAttendanceService {
     return { filename: `daily-register-${data.date}.xlsx`, buffer };
   }
 
-  async monthly(viewer: any, query: MonthlyQueryDto = {}): Promise<MonthlyRegisterData> {
-    const scope = await this.access.assertTab(viewer, 'attendance');
-    const today = this.tva.companyToday();
+  private monthOf(query: MonthlyQueryDto, today: string): string {
     const month = query.month ?? today.slice(0, 7);
     if (month > today.slice(0, 7)) throw new BadRequestException('month cannot be after this month');
     if (month < addMonths(today.slice(0, 7), -(MAX_MONTHS - 1))) throw new BadRequestException('month is too far back');
+    return month;
+  }
+
+  /**
+   * The monthly report file for exactly the people the monthly register lists
+   * (HR scope and filters), owner decision of 7 Dec 2026. Same workbook / CSV
+   * package as the Attendance Console download; the Console endpoint is unchanged.
+   */
+  async monthlyExport(viewer: any, query: MonthlyExportQueryDto = {}) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const month = this.monthOf(query, today);
+    const where = this.scopes.userWhere(scope);
+    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
+    const population = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) });
+    return this.monthlyReport.exportForPopulation(viewer, month, population, scope.kind, query.format ?? 'xlsx');
+  }
+
+  async monthly(viewer: any, query: MonthlyQueryDto = {}): Promise<MonthlyRegisterData> {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const month = this.monthOf(query, today);
     const where = this.scopes.userWhere(scope);
     const [people, exits, { days, shifts }, close] = await Promise.all([
       this.people(where),
@@ -228,18 +278,24 @@ export class HrAttendanceService {
       this.days(where, `${month}-01`, monthEnd(month)),
       this.prisma.attendanceMonthClose.findUnique({ where: { month }, select: { status: true } }),
     ]);
+    const filters = this.filters(query);
+    // The figures are the monthly attendance report's, for exactly the people this viewer's
+    // HR scope and filters list (owner decision of 7 Dec 2026: HR matches the report).
+    const population = monthlyPopulation({ month, today, people, exits, filters });
+    const report = await this.monthlyReport.buildForPopulation(month, population, scope.kind);
     return computeMonthlyRegister({
       scope: scope.kind,
       month,
       today,
-      filters: this.filters(query),
+      filters,
       people,
       exits,
       days,
+      report,
       shifts,
       closeStatus: (close as any)?.status ?? null,
-      // The download is the Attendance Console's register export, which applies the Console's own
-      // scope on the server: HR and admins get everyone, managers and team leads their team.
+      // The download is GET /hr-analytics/attendance/monthly/export: the same file as the
+      // Console's, for exactly these people.
       canDownloadReport: true,
       generatedAt: this.tva.now().toISOString(),
     });
@@ -290,7 +346,14 @@ export class HrAttendanceService {
     if (date > today) throw new BadRequestException('date cannot be after today');
     const where = this.scopes.userWhere(scope);
     const previous = addDays(date, -1);
-    const [people, exits, { days, shifts }] = await Promise.all([this.people(where), this.exits(where), this.days(where, previous, date)]);
+    const [people, exits, { days, shifts }, pendingCorrections, blocked] = await Promise.all([
+      this.people(where),
+      this.exits(where),
+      this.days(where, previous, date),
+      // "Corrections waiting" and "Setup incomplete": the Console card's own sources, in HR scope.
+      this.prisma.attendanceRegularization.count({ where: { user: where, status: { in: [...OPEN_FIX_REQUEST_STATUSES] as any } } }),
+      scope.kind === 'COMPANY' && this.processing ? this.processing.blockedFromLastRun(date) : Promise.resolve(null),
+    ]);
     const ids = [...new Set(days.filter((d) => d.date === date).map((d) => d.userId))];
     const sessions = ids.length
       ? await this.prisma.workSession.findMany({
@@ -313,6 +376,8 @@ export class HrAttendanceService {
       clock: (at) => this.clock(at),
       canExport: scope.kind === 'COMPANY',
       generatedAt: this.tva.now().toISOString(),
+      pendingCorrections,
+      blockedIds: blocked === null ? null : blocked.map((b: any) => b.userId),
     });
   }
 

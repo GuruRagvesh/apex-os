@@ -27,7 +27,7 @@ const distance = (left: string, right: string) => {
   }
   return previous[right.length];
 };
-const nameScore = (allocationName: string, userName: string) => {
+export const allocationNameScore = (allocationName: string, userName: string) => {
   const allocation = tokens(allocationName);
   const user = tokens(userName);
   if (!allocation.length || !user.length) return 0;
@@ -71,7 +71,7 @@ export const matchAllocationUser = <T extends UserIdentity>(allocation: Allocati
   }
 
   const ranked = users
-    .map(user => ({ user, score: nameScore(allocation.employeeName, user.name) }))
+    .map(user => ({ user, score: allocationNameScore(allocation.employeeName, user.name) }))
     .filter(candidate => candidate.score >= 75)
     .sort((left, right) => right.score - left.score);
 

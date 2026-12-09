@@ -18,6 +18,7 @@ import styles from '../styles/shell.module.css';
 import { CRM_ROUTES, canOpenRoute, isRouteLive, seesUnmigratedPreview, type CrmEntitlementLike } from '../lib/crm-routes';
 import {
   LayoutDashboard,
+  BarChart3,
   Target,
   ClipboardList,
   Handshake,
@@ -34,6 +35,7 @@ import {
 
 const ICONS: Record<string, typeof LayoutDashboard> = {
   '/sales-crm/dashboard': LayoutDashboard,
+  '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,

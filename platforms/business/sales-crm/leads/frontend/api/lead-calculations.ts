@@ -63,6 +63,13 @@ export interface LeadFilterState {
   dateFrom?: string;
   overdueOnly?: boolean;
   kpi?: LeadKpiFilter;
+  /** Team Dashboard drill-through (2026-12-07): only leads in the viewer's own scope (decided by the server). */
+  inScope?: boolean;
+  /** Team Dashboard New Leads: inclusive Asia/Kolkata created days. */
+  createdFrom?: string;
+  createdTo?: string;
+  /** Team Dashboard Overdue Follow-ups: leads with an overdue incomplete follow-up (decided by the server). */
+  overdueFollowups?: boolean;
 }
 
 export interface LeadSortState {
@@ -119,6 +126,10 @@ export const filterLeadsByDropdowns = (
       const localDateString = getLocalDateString(lead.createdDate);
       if (!localDateString) return false;
       if (localDateString !== filters.dateFrom) return false;
+    }
+    if (filters.createdFrom && filters.createdTo) {
+      const localDateString = lead.createdDate ? getLocalDateString(lead.createdDate) : "";
+      if (!localDateString || localDateString < filters.createdFrom || localDateString > filters.createdTo) return false;
     }
 
     return true;
@@ -230,6 +241,9 @@ export const leadSummaryFilters = (filters: LeadFilterState, overdueOnly: boolea
   if (filters.alert) next.leadId = filters.alert;
   if (filters.dateFrom) next.createdOn = filters.dateFrom;
   if (overdueOnly) next.overdueOnly = true;
+  if (filters.inScope) next.inScope = true;
+  if (filters.createdFrom && filters.createdTo) { next.createdFrom = filters.createdFrom; next.createdTo = filters.createdTo; }
+  if (filters.overdueFollowups) next.overdueFollowups = true;
   return next;
 };
 

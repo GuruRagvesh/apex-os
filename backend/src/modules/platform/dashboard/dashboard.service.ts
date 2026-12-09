@@ -10,7 +10,7 @@ import { calculateWorkdayRuntime } from '../workday/workday.calculation';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
-import { addDays } from '../analytics/analytics-period';
+import { addDays } from './analytics-period';
 
 @Injectable()
 export class DashboardService {
@@ -249,10 +249,8 @@ export class DashboardService {
     const activeTicketScope = this.andWhere(ticketScope, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.DONE, TicketStatus.CLOSED] } });
     const users = await this.prisma.user.findMany({
       where: { isActive: true, ...(visibleUserIds ? { id: { in: visibleUserIds } } : {}) },
-      include: {
-        role: true,
-        department: true,
-      },
+      // Only what the rows below return (whole rows carried the base64 photo).
+      select: { id: true, name: true, role: { select: { name: true } }, department: { select: { name: true } } },
       take: 100,
       orderBy: { name: 'asc' },
     });

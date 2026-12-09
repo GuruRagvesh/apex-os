@@ -6,147 +6,121 @@ import { projectsApi } from '../api';
 import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/core-organization-departments/api';
 import { teamsApi } from '@apex/workforce-teams/api';
 import { useAuthStore } from '@apex/core-identity';
-import { PROJECT_STATUS_COLORS } from '../lib/project-status';
-import { PRIORITY_COLORS } from '@apex/shared-configuration';
-import { cn, formatDate, getInitials } from '@apex/shared-utilities';
-import { Plus, Ticket, Calendar, Search, ChevronLeft, ChevronRight } from 'lucide-react';
-import { EmptyState } from '@apex/shared-ui/components/empty-state';
+import {
+  PROJECT_HEALTH_TONE, PROJECT_STATUS_LABELS, PROJECT_STATUS_TONE,
+  projectHealthKey, projectStatusTone, projectTicketCounts,
+} from '../lib/project-status';
+import { SearchableSelect, Select, TicketPriority, TicketsHero } from '@apex/shared-ui';
+import { cn, formatDate } from '@apex/shared-utilities';
+import { Plus, Ticket, Search, ChevronLeft, ChevronRight, RefreshCw, Building2, Clock, FolderOpen, Info } from 'lucide-react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import {
+  Avatar, BTN_MD, BTN_OUTLINE, BTN_PRIMARY, BTN_SM, Box, FIELD_LABEL, FilterSelect, INPUT,
+  OVERDUE_RED, Popup, ProgressBar, SELECT, Spinner, TEXTAREA, ToneBadge,
+} from './project-ui';
 
 const PAGE_SIZE = 24;
 const STATUS_OPTIONS = ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'ARCHIVED'];
+/** Hero tiles that filter by status (At risk is a count only). */
+const KPI_STATUSES = ['ACTIVE', 'ON_HOLD', 'COMPLETED'] as const;
 
 function ProjectCard({ project }: { project: any }) {
-  const statusColor = PROJECT_STATUS_COLORS[project.status] || 'bg-gray-100 text-gray-700';
   const members = project.members?.slice(0, 4) || [];
   const tickets = project.tickets || [];
 
-  const totalTickets = tickets.length;
-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length;
-  const progress = totalTickets > 0 ? Math.round((doneTickets / totalTickets) * 100) : 0;
-
-  const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
-  const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;
-  const overdueCount = tickets.filter((t: any) => {
-    if (t.status === 'DONE' || t.status === 'CLOSED') return false;
-    const deadline = t.executionDueAt || t.dueDate;
-    return deadline && new Date(deadline) < new Date();
-  }).length;
-
-  let healthLabel = "Healthy";
-  let healthColor = "bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800";
-  if (overdueCount > 0) {
-    healthLabel = "At Risk";
-    healthColor = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800";
-  } else if (reviewCount > 0) {
-    healthLabel = "Needs Review";
-    healthColor = "bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800";
-  } else if (totalTickets === 0) {
-    healthLabel = "No Work";
-    healthColor = "bg-slate-50 text-slate-650 border-slate-200 dark:bg-slate-800/40 dark:text-slate-400 dark:border-slate-800";
-  } else if (progress === 100) {
-    healthLabel = "Completed";
-    healthColor = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800";
-  }
+  const counts = projectTicketCounts(tickets);
+  const progress = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : 0;
+  const health = PROJECT_HEALTH_TONE[projectHealthKey(counts, progress)];
+  const pastDue = project.endDate && new Date(project.endDate) < new Date();
+  const extraMembers = (project._count?.members || 0) - 4;
 
   return (
     <Link
       href={`/projects/${project.id}`}
-      className="apex-card-clickable block p-5"
+      className="flex min-w-0 flex-col gap-3 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-5 text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] transition-shadow hover:shadow-[0_8px_20px_rgba(0,11,43,.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
     >
-      <div className="flex items-start justify-between mb-3">
-        <div>
-          <span className="text-xs font-mono font-medium" style={{ color: 'var(--text-tertiary)' }}>{project.projectId}</span>
-          <h3 className="font-semibold mt-0.5" style={{ color: 'var(--text-primary)' }}>{project.name}</h3>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="block text-[12px] leading-4 text-[var(--text-secondary)]">{project.projectId}</span>
+          <h3 className="m-0 mt-0.5 text-[16px] font-bold leading-6 text-[var(--text-primary)] [overflow-wrap:anywhere]">{project.name}</h3>
         </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', statusColor)}>{project.status}</span>
-          <div className="flex gap-1 items-center">
-            <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium border', healthColor)}>{healthLabel}</span>
-            <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium', PRIORITY_COLORS[project.priority])}>{project.priority}</span>
-          </div>
-        </div>
+        <ToneBadge tone={projectStatusTone(project.status)} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <ToneBadge tone={health} title={health.hint} />
+        <TicketPriority priority={project.priority} />
       </div>
 
       {project.description && (
-        <p className="text-sm mb-4 line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{project.description}</p>
+        <p className="m-0 line-clamp-2 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{project.description}</p>
       )}
 
-      {/* Ticket Status Breakdown */}
-      <div className="flex items-center gap-2 mb-4 mt-2 flex-wrap">
-        <span className="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-350 font-medium">
-          {activeCount} active
-        </span>
-        {reviewCount > 0 && (
-          <span className="text-xs px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/20 text-purple-755 dark:text-purple-300 font-semibold animate-pulse">
-            {reviewCount} review
-          </span>
+      {/* Ticket status breakdown */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-semibold leading-4">
+        <span className="text-[var(--text-secondary)]">{counts.active} active</span>
+        {counts.review > 0 && (
+          <>
+            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
+            <span style={{ color: '#977428' }}>{counts.review} in review</span>
+          </>
         )}
-        {overdueCount > 0 && (
-          <span className="text-xs px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/20 text-red-650 dark:text-red-400 font-bold">
-            ⚠️ {overdueCount} overdue
-          </span>
+        {counts.overdue > 0 && (
+          <>
+            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
+            <span className="inline-flex items-center gap-1" style={{ color: OVERDUE_RED }}>
+              <Clock size={12} strokeWidth={1.8} aria-hidden="true" />{counts.overdue} overdue
+            </span>
+          </>
         )}
       </div>
 
-      {/* Progress bar */}
-      <div className="space-y-1 mb-4">
-        <div className="flex justify-between text-xs font-semibold text-slate-500">
-          <span>Completion Progress</span>
-          <span>{progress}%</span>
+      {/* Progress */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[12px] leading-4">
+          <span className="min-w-0 text-[var(--text-secondary)]">
+            Progress
+            {project.endDate && (
+              <>
+                {' · '}
+                <span style={pastDue ? { color: OVERDUE_RED, fontWeight: 600 } : undefined}>Due {formatDate(project.endDate)}</span>
+              </>
+            )}
+          </span>
+          <span className="font-bold tabular-nums text-[var(--text-primary)]">{progress}%</span>
         </div>
-        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-          <div className="bg-blue-600 h-full rounded-full transition-all" style={{ width: `${progress}%` }} />
-        </div>
+        <ProgressBar value={progress} />
       </div>
 
-      <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-tertiary)' }}>
-        <div className="flex items-center gap-3">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-primary)] pt-3 text-[12px] leading-4 text-[var(--text-secondary)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {project.department && (
-            <span className="flex items-center gap-1">
-              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: project.department.color }} />
-              {project.department.name}
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <Building2 size={14} strokeWidth={1.8} aria-hidden="true" className="flex-none" />
+              <span className="truncate">{project.department.name}</span>
             </span>
           )}
-          <span className="flex items-center gap-1">
-            <Ticket size={12} />
+          <span className="inline-flex items-center gap-1">
+            <Ticket size={14} strokeWidth={1.8} aria-hidden="true" />
             {project._count?.tickets || 0} tickets
           </span>
         </div>
         <div className="flex -space-x-1.5">
           {members.map((m: any) => (
-            <div
-              key={m.id}
-              className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
-              style={{ backgroundColor: 'var(--accent)', borderColor: 'var(--surface-card)' }}
-              title={m.user?.name}
-            >
-              <span className="text-white text-[9px] font-bold">{getInitials(m.user?.name || '')}</span>
-            </div>
+            <span key={m.id} className="rounded-full ring-2 ring-[var(--surface-card)]">
+              <Avatar name={m.user?.name} title={m.user?.name} />
+            </span>
           ))}
-          {(project._count?.members || 0) > 4 && (
-            <div
-              className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
-              style={{ backgroundColor: 'var(--bg-tertiary)', borderColor: 'var(--surface-card)' }}
-            >
-              <span className="text-[9px]" style={{ color: 'var(--text-secondary)' }}>+{project._count.members - 4}</span>
-            </div>
+          {extraMembers > 0 && (
+            <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-[var(--border-primary)] bg-[var(--surface-card)] px-1 text-[12px] font-bold text-[var(--accent)] ring-2 ring-[var(--surface-card)]">
+              +{extraMembers}
+            </span>
           )}
         </div>
       </div>
-
-      {project.endDate && (
-        <div
-          className="mt-3 pt-3 flex items-center gap-1 text-xs"
-          style={{ borderTop: '1px solid var(--border-subtle)', color: 'var(--text-tertiary)' }}
-        >
-          <Calendar size={11} />
-          Due {formatDate(project.endDate)}
-        </div>
-      )}
     </Link>
   );
 }
@@ -217,6 +191,26 @@ export default function ProjectsPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Hero tile counts: the same list endpoint and scope (search + department),
+  // one row per status, reading only `total`. No new endpoint.
+  const countQueryFor = (status: string) => ({
+    queryKey: ['projects', 'count', { q: urlSearch, status, department: deptFilter }],
+    queryFn: () => projectsApi.getAll({
+      search: urlSearch || undefined,
+      status: status || undefined,
+      departmentId: deptFilter || undefined,
+      page: 1,
+      limit: 1,
+    }) as Promise<any>,
+    placeholderData: keepPreviousData,
+    staleTime: 30000,
+  });
+  const { data: allCountData } = useQuery({ ...countQueryFor(''), enabled: Boolean(statusFilter) });
+  const { data: activeCountData } = useQuery(countQueryFor('ACTIVE'));
+  const { data: onHoldCountData } = useQuery(countQueryFor('ON_HOLD'));
+  const { data: completedCountData } = useQuery(countQueryFor('COMPLETED'));
+  const totalOf = (d: any): number | undefined => (Array.isArray(d) ? d.length : typeof d?.total === 'number' ? d.total : undefined);
+
   const { data: departments } = useQuery({
     // Every department: forms may pick one outside the top-bar filter.
     queryKey: ['departments', 'all-company'],
@@ -246,212 +240,260 @@ export default function ProjectsPage() {
   // A locked top-bar department is not a page filter the user can clear here.
   const hasFilters = Boolean(urlSearch || statusFilter || (!topBarDepartment && deptFilter));
   const deptOptions: any[] = Array.isArray(departments) ? departments : [];
+  const clearFilters = () => { setSearchInput(''); setParams({ q: null, status: null, department: null, page: null }); };
+
+  // "All" = every status in the current search/department scope.
+  const allCount = statusFilter ? totalOf(allCountData) : (data ? totalOf(data) : undefined);
+  const statusCount: Record<string, number | undefined> = {
+    ACTIVE: totalOf(activeCountData),
+    ON_HOLD: totalOf(onHoldCountData),
+    COMPLETED: totalOf(completedCountData),
+  };
+  // At risk: projects on this page with an overdue ticket (the card's rule). Count only.
+  const atRiskCount = data ? projectList.filter((p: any) => projectTicketCounts(p.tickets || []).overdue > 0).length : undefined;
+
+  const submitCreate = () => form.name && createMutation.mutate({
+    name: form.name,
+    description: form.description,
+    priority: form.priority,
+    departmentId: form.departmentId || null,
+    endDate: form.endDate ? new Date(form.endDate).toISOString() : null,
+    outputTargetMinutes: form.outputTargetMinutes || null,
+    teamAssignments: Object.entries(form.teamTargets).map(([teamId, outputTargetMinutes]) => ({
+      teamId,
+      outputTargetMinutes: outputTargetMinutes || null,
+    })),
+  });
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Projects</h2>
-        </div>
-        {canCreate && (
-          <button onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
-            <Plus size={16} />New Project
-          </button>
-        )}
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-        <div className="relative flex-1 min-w-0">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="apex-input apex-search-input w-full"
-            placeholder="Search by name or project ID"
-            aria-label="Search projects"
-          />
-        </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setParams({ status: e.target.value || null, page: null })}
-          className="apex-select sm:w-44"
-          aria-label="Filter by status"
-        >
-          <option value="">All statuses</option>
-          {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-        </select>
-        {deptOptions.length > 1 && (
-          <select
-            value={deptFilter}
-            onChange={(e) => setParams({ department: e.target.value || null, page: null })}
-            className="apex-select sm:w-48"
-            aria-label="Filter by department"
-            disabled={Boolean(topBarDepartment)}
-            title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
-          >
-            <option value="">All departments</option>
-            {deptOptions.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        )}
-        {hasFilters && (
+    <div className="apex-tickets apex-green-section min-w-0 space-y-4">
+      <TicketsHero
+        title="Projects"
+        kpiLabel="Projects by status"
+        tones={PROJECT_STATUS_TONE}
+        kpiColumns={5}
+        actions={<>
           <button
-            onClick={() => { setSearchInput(''); setParams({ q: null, status: null, department: null, page: null }); }}
-            className="apex-btn apex-btn-secondary text-xs whitespace-nowrap"
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border border-[#E3E7EE] bg-[#FFFFFF] text-[#0A1B42] transition-colors hover:bg-[#F0F7FF]"
+            title="Refresh"
+            aria-label="Refresh"
           >
-            Clear filters
+            <RefreshCw size={18} strokeWidth={1.8} className={cn(isFetching && 'animate-spin')} />
           </button>
-        )}
-      </div>
+          {canCreate && (
+            <button type="button" onClick={() => setShowNew(true)} className="apex-btn-new-ticket">
+              <Plus size={16} strokeWidth={1.8} />New project
+            </button>
+          )}
+        </>}
+        filters={<>
+          <div className="relative w-full min-w-0 sm:w-[260px]">
+            <Search size={16} strokeWidth={1.8} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-[var(--text-secondary)]" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="h-8 w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] pl-9 pr-3 text-[14px] text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-secondary)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-ring)]"
+              placeholder="Search by name or project ID"
+              aria-label="Search projects"
+            />
+          </div>
+          <FilterSelect
+            value={statusFilter}
+            onChange={(e) => setParams({ status: e.target.value || null, page: null })}
+            aria-label="Filter by status"
+          >
+            <option value="">All statuses</option>
+            {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{PROJECT_STATUS_LABELS[s] ?? s.replace('_', ' ')}</option>)}
+          </FilterSelect>
+          {deptOptions.length > 1 && (
+            <FilterSelect
+              value={deptFilter}
+              onChange={(e) => setParams({ department: e.target.value || null, page: null })}
+              className="w-[180px]"
+              searchable
+              searchPlaceholder="Type a department…"
+              aria-label="Filter by department"
+              disabled={Boolean(topBarDepartment)}
+              title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
+            >
+              <option value="">All departments</option>
+              {deptOptions.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </FilterSelect>
+          )}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex h-8 items-center whitespace-nowrap rounded-[12px] bg-[#FFFFFF] px-3 text-[14px] font-semibold text-[#18468B] hover:bg-[#F0F7FF]"
+            >
+              Clear filters
+            </button>
+          )}
+        </>}
+        kpis={[
+          { key: 'ALL', count: allCount, active: !statusFilter, onClick: () => setParams({ status: null, page: null }) },
+          ...KPI_STATUSES.map((s) => ({
+            key: s,
+            count: statusCount[s],
+            active: statusFilter === s,
+            onClick: () => setParams({ status: statusFilter === s ? null : s, page: null }),
+          })),
+          { key: 'AT_RISK', count: atRiskCount },
+        ]}
+      />
 
-      {/* New Project Modal */}
+      {/* New project pop-up */}
       {showNew && (
-        <div className="apex-backdrop flex items-center justify-center p-4">
-          <div className="apex-modal w-full max-w-lg p-6 modal-enter">
-            <h3 className="font-bold text-lg mb-5" style={{ color: 'var(--text-primary)' }}>New Project</h3>
-            <div className="space-y-4">
-              <div>
-                <label className="apex-label">Project Name *</label>
-                <input type="text" value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))} className="apex-input" placeholder="e.g., Office Network Upgrade" />
-              </div>
-              <div>
-                <label className="apex-label">Description</label>
-                <textarea value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))} className="apex-textarea" rows={3} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="apex-label">Priority</label>
-                  <select value={form.priority} onChange={(e) => setForm(f => ({ ...f, priority: e.target.value }))} className="apex-select w-full">
-                    {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="apex-label">Department</label>
-                  <select value={form.departmentId} onChange={(e) => setForm(f => ({ ...f, departmentId: e.target.value, teamTargets: {}, outputTargetMinutes: '' }))} className="apex-select w-full">
-                    <option value="">Select...</option>
-                    {Array.isArray(departments) && departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                </div>
-              </div>
-              {isContentDepartment && (departmentTeams as any[]).length > 0 ? (
-                <div>
-                  <label className="apex-label">Teams and productivity benchmarks</label>
-                  <p className="text-xs mb-2" style={{ color: 'var(--text-tertiary)' }}>Select teams, then optionally set an independent Minutes of output per day target for each.</p>
-                  <div className="space-y-2 max-h-48 overflow-y-auto rounded-lg border p-2" style={{ borderColor: 'var(--border-primary)' }}>
-                    {(departmentTeams as any[]).map((team: any) => {
-                      const selected = Object.prototype.hasOwnProperty.call(form.teamTargets, team.id);
-                      return (
-                        <div key={team.id} className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selected}
-                            onChange={(e) => setForm((f) => {
-                              const next = { ...f.teamTargets };
-                              if (e.target.checked) next[team.id] = '';
-                              else delete next[team.id];
-                              return { ...f, teamTargets: next, outputTargetMinutes: e.target.checked ? '' : f.outputTargetMinutes };
-                            })}
-                          />
-                          <span className="text-sm flex-1" style={{ color: 'var(--text-primary)' }}>{team.name}</span>
-                          {selected && (
-                            <input
-                              type="number" min={1} max={1440} step={1}
-                              value={form.teamTargets[team.id]}
-                              onChange={(e) => setForm((f) => ({ ...f, teamTargets: { ...f.teamTargets, [team.id]: e.target.value } }))}
-                              className="apex-input w-36"
-                              placeholder="Minutes/day"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="apex-label">Minutes of output per day (optional)</label>
-                  <input type="number" min={1} max={1440} step={1} value={form.outputTargetMinutes}
-                    onChange={(e) => setForm((f) => ({ ...f, outputTargetMinutes: e.target.value }))}
-                    className="apex-input" placeholder="1 to 1440" />
-                </div>
-              )}
-              <div>
-                <label className="apex-label">End Date</label>
-                <input type="date" value={form.endDate} onChange={(e) => setForm(f => ({ ...f, endDate: e.target.value }))} className="apex-input" />
-              </div>
+        <Popup
+          title="New project"
+          titleId="new-project-title"
+          onClose={() => setShowNew(false)}
+          footer={<>
+            <button type="button" onClick={() => setShowNew(false)} className={cn(BTN_OUTLINE, BTN_MD)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={submitCreate}
+              disabled={createMutation.isPending || !form.name}
+              className={cn(BTN_PRIMARY, BTN_MD)}
+            >
+              {createMutation.isPending ? 'Creating...' : 'Create project'}
+            </button>
+          </>}
+        >
+          <div>
+            <label className={FIELD_LABEL} htmlFor="np-name">Project name *</label>
+            <input id="np-name" type="text" value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))} className={INPUT} placeholder="e.g., Office Network Upgrade" />
+          </div>
+          <div>
+            <label className={FIELD_LABEL} htmlFor="np-desc">Description</label>
+            <textarea id="np-desc" value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))} className={TEXTAREA} rows={3} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0">
+              <label className={FIELD_LABEL} htmlFor="np-priority">Priority</label>
+              <Select id="np-priority" value={form.priority} onChange={(e) => setForm(f => ({ ...f, priority: e.target.value }))} className="w-full" triggerClassName={SELECT}>
+                {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map(p => <option key={p} value={p}>{p}</option>)}
+              </Select>
             </div>
-            <div className="flex gap-3 mt-5">
-              <button
-                onClick={() => form.name && createMutation.mutate({
-                  name: form.name,
-                  description: form.description,
-                  priority: form.priority,
-                  departmentId: form.departmentId || null,
-                  endDate: form.endDate ? new Date(form.endDate).toISOString() : null,
-                  outputTargetMinutes: form.outputTargetMinutes || null,
-                  teamAssignments: Object.entries(form.teamTargets).map(([teamId, outputTargetMinutes]) => ({
-                    teamId,
-                    outputTargetMinutes: outputTargetMinutes || null,
-                  })),
-                })}
-                disabled={createMutation.isPending || !form.name}
-                className="apex-btn apex-btn-primary flex-1 justify-center py-2.5 disabled:opacity-50"
-              >
-                {createMutation.isPending ? 'Creating...' : 'Create Project'}
-              </button>
-              <button onClick={() => setShowNew(false)} className="apex-btn apex-btn-secondary flex-1 justify-center py-2.5">
-                Cancel
-              </button>
+            <div className="min-w-0">
+              <label className={FIELD_LABEL} htmlFor="np-dept">Department</label>
+              <SearchableSelect id="np-dept" value={form.departmentId} onChange={(e) => setForm(f => ({ ...f, departmentId: e.target.value, teamTargets: {}, outputTargetMinutes: '' }))} className="w-full" triggerClassName={SELECT} searchPlaceholder="Type a department…">
+                <option value="">Select...</option>
+                {Array.isArray(departments) && departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </SearchableSelect>
             </div>
           </div>
-        </div>
+          {isContentDepartment && (departmentTeams as any[]).length > 0 ? (
+            <div>
+              <span className={cn(FIELD_LABEL, 'flex items-center gap-1')}>
+                Teams and productivity benchmarks
+                <span className="apex-tip-host inline-flex" tabIndex={0} aria-label="About team targets">
+                  <Info size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="apex-tip" role="tooltip">Select teams, then optionally set an independent Minutes of output per day target for each.</span>
+                </span>
+              </span>
+              <div className="max-h-48 space-y-2 overflow-y-auto rounded-[14px] border border-[var(--border-primary)] p-2">
+                {(departmentTeams as any[]).map((team: any) => {
+                  const selected = Object.prototype.hasOwnProperty.call(form.teamTargets, team.id);
+                  return (
+                    <div key={team.id} className="flex min-h-10 flex-wrap items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        aria-label={team.name}
+                        onChange={(e) => setForm((f) => {
+                          const next = { ...f.teamTargets };
+                          if (e.target.checked) next[team.id] = '';
+                          else delete next[team.id];
+                          return { ...f, teamTargets: next, outputTargetMinutes: e.target.checked ? '' : f.outputTargetMinutes };
+                        })}
+                      />
+                      <span className="min-w-0 flex-1 text-[14px] text-[var(--text-primary)]">{team.name}</span>
+                      {selected && (
+                        <input
+                          type="number" min={1} max={1440} step={1}
+                          value={form.teamTargets[team.id]}
+                          onChange={(e) => setForm((f) => ({ ...f, teamTargets: { ...f.teamTargets, [team.id]: e.target.value } }))}
+                          className="apex-input !h-10 !w-36 !rounded-[12px] !text-[14px]"
+                          placeholder="Minutes/day"
+                          aria-label={`Minutes of output per day for ${team.name}`}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className={FIELD_LABEL} htmlFor="np-minutes">Minutes of output per day (optional)</label>
+              <input id="np-minutes" type="number" min={1} max={1440} step={1} value={form.outputTargetMinutes}
+                onChange={(e) => setForm((f) => ({ ...f, outputTargetMinutes: e.target.value }))}
+                className={INPUT} placeholder="1 to 1440" />
+            </div>
+          )}
+          <div>
+            <label className={FIELD_LABEL} htmlFor="np-end">End date</label>
+            <input id="np-end" type="date" value={form.endDate} onChange={(e) => setForm(f => ({ ...f, endDate: e.target.value }))} className={INPUT} />
+          </div>
+        </Popup>
       )}
 
       {isLoading ? (
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--accent)' }} />
-        </div>
+        <Box><Spinner label="Loading projects" /></Box>
       ) : isError ? (
-        <div className="flex flex-col items-center justify-center h-64 gap-3 apex-card">
-          <p className="text-sm" style={{ color: 'var(--color-danger)' }}>Failed to load projects.</p>
-          <button onClick={() => refetch()} className="apex-btn apex-btn-secondary text-xs">Retry</button>
-        </div>
+        <Box className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+          <p className="m-0 text-[14px] font-semibold" style={{ color: OVERDUE_RED }}>Failed to load projects.</p>
+          <button type="button" onClick={() => refetch()} className={cn(BTN_OUTLINE, BTN_SM)}>Retry</button>
+        </Box>
       ) : projectList.length > 0 ? (
         <>
-          <div className={cn('grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 transition-opacity', isFetching && 'opacity-70')}>
+          <div className={cn('grid grid-cols-1 gap-4 transition-opacity md:grid-cols-2 xl:grid-cols-3', isFetching && 'opacity-70')}>
             {projectList.map((p: any) => <ProjectCard key={p.id} project={p} />)}
           </div>
           {totalPages > 1 && (
-            <nav className="flex items-center justify-center gap-3" aria-label="Project pages">
+            <nav className="flex flex-wrap items-center justify-center gap-3" aria-label="Project pages">
               <button
+                type="button"
                 onClick={() => setParams({ page: page > 2 ? String(page - 1) : null })}
                 disabled={page <= 1}
-                className="apex-btn apex-btn-secondary text-xs disabled:opacity-40"
+                className={cn(BTN_OUTLINE, BTN_SM)}
               >
-                <ChevronLeft size={14} /> Previous
+                <ChevronLeft size={16} strokeWidth={1.8} /> Previous
               </button>
-              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Page {page} of {totalPages}</span>
+              <span className="text-[14px] text-[var(--text-secondary)]">Page {page} of {totalPages}</span>
               <button
+                type="button"
                 onClick={() => setParams({ page: String(page + 1) })}
                 disabled={page >= totalPages}
-                className="apex-btn apex-btn-secondary text-xs disabled:opacity-40"
+                className={cn(BTN_OUTLINE, BTN_SM)}
               >
-                Next <ChevronRight size={14} />
+                Next <ChevronRight size={16} strokeWidth={1.8} />
               </button>
             </nav>
           )}
         </>
       ) : (
-        <div className="apex-card">
-          <EmptyState
-            icon="📁"
-            title={hasFilters ? 'No projects match your filters' : 'No projects yet'}
-            description={hasFilters ? 'Try a different search, status or department.' : 'Create a project to group related tickets and track progress'}
-            actionLabel={canCreate && !hasFilters ? 'New Project' : undefined}
-            onAction={canCreate && !hasFilters ? () => setShowNew(true) : undefined}
-          />
-        </div>
+        <Box className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+          <FolderOpen size={32} strokeWidth={1.8} className="text-[var(--accent)]" aria-hidden="true" />
+          <h3 className="m-0 text-[16px] font-bold leading-6 text-[var(--text-primary)]">{hasFilters ? 'No projects match your filters' : 'No projects yet'}</h3>
+          <p className="m-0 max-w-md text-[14px] leading-5 text-[var(--text-secondary)]">
+            {hasFilters ? 'Try a different search, status or department.' : 'Create a project to group related tickets and track progress'}
+          </p>
+          {canCreate && !hasFilters && (
+            <button type="button" onClick={() => setShowNew(true)} className={cn(BTN_PRIMARY, BTN_MD, 'mt-2')}>
+              <Plus size={16} strokeWidth={1.8} />New project
+            </button>
+          )}
+          {hasFilters && (
+            <button type="button" onClick={clearFilters} className={cn(BTN_OUTLINE, BTN_SM, 'mt-2')}>Clear filters</button>
+          )}
+        </Box>
       )}
     </div>
   );

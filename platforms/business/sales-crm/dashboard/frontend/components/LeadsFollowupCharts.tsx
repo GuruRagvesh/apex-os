@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { Search } from "lucide-react";
 import type { DashboardGroupBy, LeadsFollowupVisuals } from "@apex/sales-crm-shared";
 import { axisTicks } from "./DashboardCharts";
 import styles from "../styles/sales-analytics.module.css";
@@ -329,8 +330,12 @@ export const SERIES_COLORS = ["var(--nb-series-1)", "var(--nb-series-2)", "var(-
 export function ConversionChart({ buckets, labels, rows }: { buckets: Bucket[]; labels: string[]; rows: LeadsFollowupVisuals["conversion"] }) {
   const defaults = useMemo(() => defaultConversionPeople(rows), [rows]);
   const [chosen, setChosen] = useState<string[] | null>(null);
+  // Type-to-search over the chips: hides people whose name does not match; selected people always stay visible.
+  const [nameQuery, setNameQuery] = useState("");
   const selected = (chosen ?? defaults).filter((id) => rows.some((row) => row.personId === id));
   if (!rows.length) return <p className={styles.state} role="status">No people in this view.</p>;
+  const needle = nameQuery.trim().toLowerCase();
+  const pickerRows = needle ? rows.filter((row) => selected.includes(row.personId) || row.personName.toLowerCase().includes(needle)) : rows;
   const shown = rows.filter((row) => selected.includes(row.personId));
   const colorFor = (personId: string) => SERIES_COLORS[selected.indexOf(personId) % SERIES_COLORS.length];
   const toggle = (personId: string) => {
@@ -347,8 +352,17 @@ export function ConversionChart({ buckets, labels, rows }: { buckets: Bucket[]; 
             series={shown.map((row) => ({ id: row.personId, name: row.personName, values: row.rate, color: colorFor(row.personId), tip: (i) => `${row.personName}, ${buckets[i].label}: ${pct(row.rate[i])} (${row.converted[i]} converted of ${row.worked[i]} worked leads)` }))} />
         : <p className={styles.state} role="status">No one selected.</p>}
       {rows.length > 1 && (
+        <label className="relative mb-1.5 block max-w-[260px]">
+          <span className="sr-only">Search people in the conversion chart</span>
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--nb-muted)]" />
+          <input type="search" value={nameQuery} onChange={(e) => setNameQuery(e.target.value)} placeholder="Type a name…" autoComplete="off"
+            className="min-h-[30px] max-lg:min-h-[44px] w-full rounded-[var(--nb-radius-control)] border border-[var(--nb-line)] bg-[var(--nb-card)] py-1 pl-8 pr-2 text-[12px] text-[var(--nb-text)] outline-none focus:border-[var(--nb-brand)]" />
+        </label>
+      )}
+      {rows.length > 1 && needle && pickerRows.length === selected.length && <p className={styles.cardNote}>No one else matches.</p>}
+      {rows.length > 1 && (
         <ul className={styles.seriesPicker} aria-label="People in the conversion chart">
-          {rows.map((row) => {
+          {pickerRows.map((row) => {
             const on = selected.includes(row.personId);
             return (
               <li key={row.personId}>

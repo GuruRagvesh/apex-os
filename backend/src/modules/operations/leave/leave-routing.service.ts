@@ -40,6 +40,7 @@ export interface LeaveRoute {
 }
 
 const FALLBACK_TIERS: readonly LeaveRoutingTier[] = ['COMPANY_MANAGER', 'HR', 'ADMIN'];
+const TL_TIERS: readonly LeaveRoutingTier[] = ['EMPLOYEE_TL', 'DEPT_TL'];
 
 type Candidate = { id: string; name: string; isActive: boolean; role?: { name: string; level: number } | null; isHR?: boolean };
 
@@ -69,7 +70,9 @@ export class LeaveRoutingService {
    * the employee (role level) is skipped too, so a Team Lead's leave goes to a
    * Manager rather than a peer.
    */
-  async resolve(subjectUserId: string, client: any = this.prisma, now = new Date()): Promise<LeaveRoute> {
+  async resolve(subjectUserId: string, client: any = this.prisma, now = new Date(), opts: { skipTeamLead?: boolean } = {}): Promise<LeaveRoute> {
+    // skipTeamLead: comp off's second step, after the Team Lead has approved.
+    const managerFirst = opts.skipTeamLead === true;
     const subject = await client.user.findUnique({
       where: { id: subjectUserId },
       select: { id: true, departmentId: true, teamLeadName: true, role: { select: { name: true, level: true } } },
@@ -98,12 +101,12 @@ export class LeaveRoutingService {
     if (!tl && subject?.teamLeadName) {
       tl = await client.user.findFirst({ where: { employeeId: subject.teamLeadName }, select: userSelect });
     }
-    if (usable(tl, true)) return route(tl, 'EMPLOYEE_TL');
-    if (tl) skipped.push('EMPLOYEE_TL_UNAVAILABLE');
+    if (!managerFirst && usable(tl, true)) return route(tl, 'EMPLOYEE_TL');
+    if (!managerFirst && tl) skipped.push('EMPLOYEE_TL_UNAVAILABLE');
 
     if (subject?.departmentId) {
       // 2. Department primary Team Lead, else the department's only active TL.
-      const deptTl = await this.departmentLead(client, subject.departmentId, 'TEAM_LEAD', userSelect, now);
+      const deptTl = managerFirst ? null : await this.departmentLead(client, subject.departmentId, 'TEAM_LEAD', userSelect, now);
       if (usable(deptTl, true)) return route(deptTl, 'DEPT_TL');
       // 3. Department primary Manager, else its only manager.
       const deptMgr = await this.departmentLead(client, subject.departmentId, 'MANAGER', userSelect, now);
@@ -198,7 +201,7 @@ export class LeaveRoutingService {
    * Writes the first snapshot for a new request and links it. Inside the
    * caller's transaction, so a request never exists without its route.
    */
-  async snapshotFor(tx: Prisma.TransactionClient, leave: { id: string; userId: string }, actorId: string, departmentId: string | null) {
+  async snapshotFor(tx: Prisma.TransactionClient, leave: { id: string; userId: string; type?: string | null }, actorId: string, departmentId: string | null) {
     const route = await this.resolve(leave.userId, tx);
     const snapshot = await (tx as any).routingSnapshot.create({
       data: {
@@ -216,6 +219,68 @@ export class LeaveRoutingService {
     });
     await tx.leaveRequest.update({ where: { id: leave.id }, data: { routingSnapshotId: snapshot.id } });
     return { snapshot, route };
+  }
+
+  /**
+   * Comp off is approved in two steps (owner, 7 Dec 2026): the Team Lead
+   * first, then the department Manager; HR gets a record afterwards. With no
+   * Team Lead it goes straight to the Manager. A comp off request whose
+   * current approver is not a Team Lead is at the Manager step, so a reroute
+   * must not send it back to a Team Lead.
+   */
+  atManagerStep(leaveType: string | null | undefined, snapshot: { tier?: string | null } | null | undefined): boolean {
+    return leaveType === 'COMP_OFF' && !!snapshot && !TL_TIERS.includes(snapshot.tier as LeaveRoutingTier);
+  }
+
+  /** Whether approving this comp off request only completes the Team Lead step. */
+  isTeamLeadStep(leaveType: string | null | undefined, snapshot: { tier?: string | null } | null | undefined): boolean {
+    return leaveType === 'COMP_OFF' && !!snapshot && TL_TIERS.includes(snapshot.tier as LeaveRoutingTier);
+  }
+
+  /**
+   * After the Team Lead approves a comp off request: appends a snapshot that
+   * names the Manager-step approver. Returns null when nobody beyond the Team
+   * Lead is available, in which case the Team Lead's approval is final.
+   */
+  async advanceToManager(leaveId: string, teamLeadId: string) {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${leaveId} FOR UPDATE`;
+      const leave = await tx.leaveRequest.findUnique({
+        where: { id: leaveId },
+        select: { id: true, userId: true, status: true, routingSnapshotId: true, user: { select: { departmentId: true, name: true } } },
+      });
+      if (!leave || leave.status !== LeaveStatus.PENDING || !leave.routingSnapshotId) return null;
+      const current = await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId } });
+      const route = await this.resolve(leave.userId, tx, new Date(), { skipTeamLead: true });
+      if (!route.approverId || route.approverId === teamLeadId) return null;
+      const teamLead = await tx.user.findUnique({ where: { id: teamLeadId }, select: { name: true } });
+      const next = await (tx as any).routingSnapshot.create({
+        data: {
+          id: randomUUID(),
+          workflow: 'LEAVE',
+          entityType: 'LeaveRequest',
+          entityId: leave.id,
+          subjectUserId: leave.userId,
+          originalDepartmentId: current?.originalDepartmentId ?? leave.user?.departmentId ?? null,
+          resolvedApproverId: route.approverId,
+          tier: route.tier,
+          fallbackReason: `Approved by Team Lead ${teamLead?.name ?? ''}`.trim() + '; now with the Manager.',
+          supersedesId: current?.id ?? null,
+          createdById: teamLeadId,
+        },
+      });
+      await tx.leaveRequest.update({ where: { id: leave.id }, data: { routingSnapshotId: next.id } });
+      return { route, employeeName: leave.user?.name ?? 'An employee', teamLeadName: teamLead?.name ?? 'Their Team Lead' };
+    });
+    if (!outcome) return null;
+    this.eventLogger?.log({
+      actorId: teamLeadId,
+      entityType: 'LeaveRequest',
+      entityId: leaveId,
+      action: OperationalAction.LEAVE_REROUTED,
+      metadata: { step: 'COMP_OFF_TEAM_LEAD_APPROVED', tier: outcome.route.tier },
+    }).catch(() => {});
+    return outcome;
   }
 
   /** The latest snapshot for a request (the one in force). */
@@ -236,7 +301,7 @@ export class LeaveRoutingService {
       await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${leaveId} FOR UPDATE`;
       const leave = await tx.leaveRequest.findUnique({
         where: { id: leaveId },
-        select: { id: true, userId: true, status: true, routingSnapshotId: true, user: { select: { departmentId: true, name: true } } },
+        select: { id: true, userId: true, type: true, status: true, routingSnapshotId: true, user: { select: { departmentId: true, name: true } } },
       });
       if (!leave || leave.status !== LeaveStatus.PENDING || !leave.routingSnapshotId) return null;
       const current = await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId } });
@@ -245,7 +310,7 @@ export class LeaveRoutingService {
         : null;
       if (approver?.isActive) return null;
 
-      const route = await this.resolve(leave.userId, tx);
+      const route = await this.resolve(leave.userId, tx, new Date(), { skipTeamLead: this.atManagerStep(leave.type, current) });
       if (route.approverId && route.approverId === current?.resolvedApproverId) return null;
       const next = await (tx as any).routingSnapshot.create({
         data: {
@@ -327,10 +392,10 @@ export class LeaveRoutingService {
    * are never touched. Returns the new snapshot, or null.
    */
   async rerouteForTransfer(tx: Prisma.TransactionClient, leaveId: string, actorId: string, now = new Date()) {
-    const leave = await tx.leaveRequest.findUnique({ where: { id: leaveId }, select: { id: true, userId: true, status: true, routingSnapshotId: true } });
+    const leave = await tx.leaveRequest.findUnique({ where: { id: leaveId }, select: { id: true, userId: true, type: true, status: true, routingSnapshotId: true } });
     if (!leave || leave.status !== LeaveStatus.PENDING || !leave.routingSnapshotId) return null;
     const current = await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId } });
-    const route = await this.resolve(leave.userId, tx, now);
+    const route = await this.resolve(leave.userId, tx, now, { skipTeamLead: this.atManagerStep(leave.type, current) });
     if (route.approverId && route.approverId === current?.resolvedApproverId) return null;
     const next = await (tx as any).routingSnapshot.create({
       data: {

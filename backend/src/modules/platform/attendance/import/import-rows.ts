@@ -83,7 +83,7 @@ const normaliseHeader = (cell: Cell) => text(cell).toLowerCase().replace(/[^a-z]
 /**
  * Columns that make a file a DAILY attendance import.
  *
- * A file without a date column is the aggregate-only shape: "Ajay, 21 present,
+ * A file without a date column is the aggregate-only shape: "Anil, 21 present,
  * 2 absent". It cannot become attendance without inventing which 21 days those
  * were, so it is refused by name rather than parsed into something plausible.
  */

@@ -193,6 +193,11 @@ describe('SchedulerService - FP-19A Workday Auto-Close', () => {
       managerTiming: { flexible: true },
       timezone: 'UTC',
     });
+    // Pin the clock and use one timezone. With the real clock and the default
+    // Asia/Kolkata company timezone, the company date runs a day ahead of the
+    // UTC cutoff from 18:30 to 00:01 UTC, and this test failed every night.
+    companyTimezoneMock = 'UTC';
+    jest.useFakeTimers({ now: new Date('2026-06-10T12:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'clearImmediate'] });
     const now = new Date();
 
     prisma.workSession.findMany.mockResolvedValue([
@@ -207,8 +212,12 @@ describe('SchedulerService - FP-19A Workday Auto-Close', () => {
       }
     ]);
 
-    await service.autoCloseMidnightSessions();
-    expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalled();
+    try {
+      await service.autoCloseMidnightSessions();
+      expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

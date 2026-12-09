@@ -1,8 +1,8 @@
 'use client';
 
 // Monthly register: the month for every person, counted with the monthly
-// report's day rules. "Download monthly report" is the existing download,
-// unchanged. Removed by the owner: the "W" code and the "of which WFH" column.
+// report's day rules. "Download for people shown" is the monthly report file for
+// exactly these people (owner decision 7 Dec 2026). Removed by the owner: the "W" code and the "of which WFH" column.
 // The monthly report has no payable-days or leave-balance rule, so those two
 // columns show "—" instead of an invented number.
 import { useState, type ReactNode } from 'react';
@@ -64,7 +64,7 @@ export function AttendanceMonthly({
     <section className={cx('card', 'mt')}>
       <div className={cx('ch')}>
         <h3>
-          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules. The download is the monthly register report: the workbook, or the same tables as a CSV package." />
+          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules. The download is the monthly report for exactly the people shown here (your scope and filters): the workbook, or the same tables as a CSV package." />
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div className={cx('tg')} role="group" aria-label="Register layout">
@@ -75,7 +75,7 @@ export function AttendanceMonthly({
             <>
               <button type="button" className={cx('dl')} onClick={() => onDownload('xlsx')} disabled={downloading}>
                 <IconDownload />
-                {downloading ? 'Preparing…' : 'Download monthly report'}
+                {downloading ? 'Preparing…' : 'Download for people shown'}
               </button>
               <button type="button" className={cx('btn')} onClick={() => onDownload('zip')} disabled={downloading}>
                 CSV package (.zip)
@@ -88,7 +88,7 @@ export function AttendanceMonthly({
         <div className={cx('stp')}>
           <button type="button" className={cx('ib')} aria-label="Previous" disabled={!canPrev} onClick={onPrev}><IconPrev /></button>
           <b>{data.label}</b>
-          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} onClick={onNext}><IconNext /></button>
+          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} title={data.month >= data.thisMonth ? 'This is this month: there are no later months yet' : undefined} onClick={onNext}><IconNext /></button>
         </div>
         <div className={cx('meta')}>
           {data.processed && (

@@ -7,12 +7,14 @@ import { departmentsApi, lockedByTopBarHint } from '@apex/core-organization-depa
 import { usersApi } from '@apex/core-users/api';
 import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
-import { TicketRow } from '@apex/operations-tickets-lifecycle/components/ticket-row';
-import { SkeletonTicketRows } from '@apex/shared-ui/components/skeleton';
+import { TicketRow, TicketTableHeader } from '@apex/operations-tickets-lifecycle/components/ticket-row';
+import { ticketStatusLabel, TicketsHero } from '@apex/shared-ui';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
+import { SearchableSelect, type SearchableSelectProps } from '@apex/shared-ui/components/searchable-select';
 import { useSocket } from '@/hooks/useSocket';
-import { STATUS_LABELS } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
-import { Plus, Search, RefreshCw, Download, AlertTriangle, UserCheck, CalendarDays } from 'lucide-react';
+import { Plus, Search, RefreshCw, Download, Clock, UserRound, X, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
+import styles from './tickets-list.module.css';
+import { CreatedRangeFilter, rangesFromFilter, serializeDateRanges } from '@apex/shared-ui';
 import Link from 'next/link';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -31,113 +33,31 @@ import { useActiveViewDepartment, useActiveViewDepartmentName } from '@/componen
 
 const STATUSES = ['', 'OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CLOSED'];
 const PRIORITIES = ['', 'URGENT', 'HIGH', 'MEDIUM', 'LOW'];
-type DateFilterMode = 'day' | 'month' | 'year';
+const PRIORITY_OPTION_LABELS: Record<string, string> = { '': 'All priorities', URGENT: 'Urgent', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' };
 
-function DateFilterPopover({
-  dateFrom,
-  dateTo,
-  onApply,
-}: {
-  dateFrom: string;
-  dateTo: string;
-  onApply: (dateFrom: string, dateTo: string) => void;
-}) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<DateFilterMode>('day');
-  const [day, setDay] = useState(dateFrom === dateTo ? dateFrom : '');
-  const [month, setMonth] = useState(dateFrom ? dateFrom.slice(0, 7) : '');
-  const [year, setYear] = useState(dateFrom ? dateFrom.slice(0, 4) : String(new Date().getFullYear()));
-
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open]);
-
-  const apply = () => {
-    if (mode === 'day' && day) onApply(day, day);
-    if (mode === 'month' && /^\d{4}-\d{2}$/.test(month)) {
-      const [selectedYear, selectedMonth] = month.split('-').map(Number);
-      const lastDay = new Date(Date.UTC(selectedYear, selectedMonth, 0)).getUTCDate();
-      onApply(`${month}-01`, `${month}-${String(lastDay).padStart(2, '0')}`);
-    }
-    if (mode === 'year' && /^\d{4}$/.test(year)) onApply(`${year}-01-01`, `${year}-12-31`);
-    setOpen(false);
-  };
-
-  const selectionMissing = (mode === 'day' && !day) || (mode === 'month' && !month) || (mode === 'year' && !/^\d{4}$/.test(year));
-  const active = Boolean(dateFrom || dateTo);
-
+/** 32px rounded drop-down with the DESIGN.md look (shared Select, so the open list is rounded too). */
+function FilterSelect({ className = '', children, searchable = false, ...props }: SearchableSelectProps) {
   return (
-    <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="h-9 w-9 rounded-lg border inline-flex items-center justify-center transition-colors"
-        style={{
-          backgroundColor: active ? 'var(--accent)' : 'var(--surface-card)',
-          borderColor: active ? 'var(--accent)' : 'var(--border-primary)',
-          color: active ? 'white' : 'var(--text-secondary)',
-        }}
-        aria-label="Filter tickets by created date"
-        aria-expanded={open}
-        title={active ? `Created ${dateFrom} to ${dateTo}` : 'Filter by created date'}
-      >
-        <CalendarDays size={17} aria-hidden="true" />
-      </button>
-
-      {open && (
-        <div
-          className="absolute right-0 top-full z-30 mt-2 w-72 rounded-xl border p-4 shadow-xl"
-          style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}
-          role="dialog"
-          aria-label="Created date filter"
-        >
-          <p className="mb-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Filter by created date</p>
-          <div className="mb-3 grid grid-cols-3 gap-1 rounded-lg p-1" style={{ backgroundColor: 'var(--bg-tertiary)' }}>
-            {(['day', 'month', 'year'] as DateFilterMode[]).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setMode(option)}
-                className="rounded-md px-2 py-1.5 text-xs font-semibold capitalize"
-                style={mode === option ? { backgroundColor: 'var(--accent)', color: 'white' } : { color: 'var(--text-secondary)' }}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-
-          {mode === 'day' && <input aria-label="Created day" type="date" value={day} onChange={(event) => setDay(event.target.value)} className="apex-input" />}
-          {mode === 'month' && <input aria-label="Created month" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="apex-input" />}
-          {mode === 'year' && <input aria-label="Created year" type="number" min="2000" max="2100" step="1" value={year} onChange={(event) => setYear(event.target.value.slice(0, 4))} className="apex-input" />}
-
-          <div className="mt-4 flex justify-end gap-2">
-            {active && (
-              <button type="button" onClick={() => { onApply('', ''); setOpen(false); }} className="apex-btn apex-btn-secondary text-xs">
-                Clear
-              </button>
-            )}
-            <button type="button" onClick={apply} disabled={selectionMissing} className="apex-btn apex-btn-primary text-xs disabled:cursor-not-allowed disabled:opacity-50">
-              Apply
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    <SearchableSelect
+      {...props}
+      searchable={searchable}
+      className={`inline-flex min-w-0 max-w-full ${className}`}
+      triggerClassName={FILTER_TRIGGER_CLASS}
+    >
+      {children}
+    </SearchableSelect>
   );
 }
+
+/** Same look as FilterSelect, for the type-to-search person filter (SearchableSelect draws its own chevron). */
+const FILTER_TRIGGER_CLASS = 'h-8 rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] pl-3 pr-2.5 text-[14px] text-[var(--text-primary)] outline-none transition-colors focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-ring)] disabled:cursor-not-allowed disabled:opacity-50';
+
+const chipClass = 'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold transition-colors';
+// The chips sit on the hero gradient, so they are solid (owner, 2026-11-25): white when off,
+// filled theme blue with white text when on — never see-through.
+const chipStyle = (on: boolean) => (on
+  ? { borderColor: 'var(--apex-brand, #18468B)', backgroundColor: 'var(--apex-brand, #18468B)', color: '#FFFFFF' }
+  : { borderColor: 'var(--apex-line, #E3E7EE)', backgroundColor: '#FFFFFF', color: 'var(--apex-ink, #0A1B42)' });
 
 export default function TicketsPage() {
   const qc = useQueryClient();
@@ -155,6 +75,7 @@ export default function TicketsPage() {
     projectId: '',
     dateFrom: '',
     dateTo: '',
+    dateRanges: '',
     dueAfter: '',
     dueBefore: '',
   });
@@ -193,6 +114,7 @@ export default function TicketsPage() {
       projectId: params.get('projectId') || '',
       dateFrom: params.get('dateFrom') || '',
       dateTo: params.get('dateTo') || '',
+      dateRanges: params.get('dateRanges') || '',
       dueAfter: dueToday ? start.toISOString() : (params.get('dueAfter') || ''),
       dueBefore: dueToday ? end.toISOString() : (params.get('dueBefore') || ''),
     });
@@ -214,7 +136,7 @@ export default function TicketsPage() {
   };
 
   const extraFilters: Record<string, any> = {};
-  ['assignedToId', 'projectId', 'dateFrom', 'dateTo', 'dueAfter', 'dueBefore'].forEach((key) => {
+  ['assignedToId', 'projectId', 'dateFrom', 'dateTo', 'dateRanges', 'dueAfter', 'dueBefore'].forEach((key) => {
     const value = (filters as any)[key];
     if (value) extraFilters[key] = value;
   });
@@ -299,38 +221,24 @@ export default function TicketsPage() {
 
   const hasActiveFilters = search || Object.values(filters).some(Boolean) || overdueOnly || myTickets || reviewFilter;
 
-  const roleName = (currentUser?.role as any)?.name ?? currentUser?.role ?? '';
-  const scopeText =
-    viewDepartmentName ? `Showing ${viewDepartmentName} tickets` :
-    roleName === 'SUPER_ADMIN' || roleName === 'ADMIN' ? 'Showing company-wide tickets' :
-    roleName === 'MANAGER' ? 'Showing managed department tickets' :
-    roleName === 'TEAM_LEAD' ? 'Showing your team tickets' :
-    'Showing your tickets';
   return (
-    <div ref={pageRef} className="space-y-4">
-      {/* Header — wraps on narrow screens so the actions never fall off the edge */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="apex-page-title" style={{ color: 'var(--text-primary)' }}>Tickets</h2>
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full dark:bg-slate-800 dark:text-slate-400">
-              {scopeText}
-            </span>
-          </div>
-          <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>{total} tickets total</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <div ref={pageRef} className={`apex-tickets apex-green-section ${styles.root} space-y-6`}>
+      {/* Hero (owner, 2026-11-25): title + Refresh / Export / New ticket, the filters, then the
+          five stage KPIs. A KPI tile filters the list exactly like the old status tabs did. */}
+      <TicketsHero
+        title="Tickets"
+        actions={<>
           <button
+            type="button"
             onClick={() => refetch()}
-            className="p-2 rounded-lg transition-colors hover:opacity-80"
-            style={{ color: 'var(--text-secondary)' }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
             title="Refresh"
+            aria-label="Refresh"
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={18} strokeWidth={1.8} />
           </button>
           <button
+            type="button"
             onClick={async () => {
               try {
                 await ticketsApi.exportCsv({ ...filters, ...extraFilters, search: debouncedSearch });
@@ -338,259 +246,207 @@ export default function TicketsPage() {
                 toast.error(e?.message || 'Export failed. Please try again.');
               }
             }}
-            className="apex-btn apex-btn-secondary"
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] px-4 text-[14px] font-semibold text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
             title="Export CSV"
           >
-            <Download size={15} />
+            <Download size={16} strokeWidth={1.8} />
             Export
           </button>
           <CreateTicketLink className="apex-btn-new-ticket">
-            <Plus size={16} />
-            New Ticket
+            <Plus size={16} strokeWidth={1.8} />
+            New ticket
           </CreateTicketLink>
-        </div>
-      </div>
-
-      {/* Quick Status Filter */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {['', 'OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE'].map((status) => (
-          <button
-            key={status}
-            onClick={() => setFilter('status', status)}
-            className="text-xs font-semibold px-3.5 py-1.5 rounded-full transition-all border"
-            style={filters.status === status ? {
-              backgroundColor: 'var(--accent)',
-              color: 'white',
-              borderColor: 'var(--accent)',
-              boxShadow: '0 2px 8px var(--accent-ring)',
-            } : {
-              backgroundColor: 'var(--surface-card)',
-              color: 'var(--text-secondary)',
-              borderColor: 'var(--border-primary)',
-            }}
-          >
-            {status ? (STATUS_LABELS[status] ?? status) : 'All'}{status && statusCounts[status] ? ` (${statusCounts[status]})` : ''}
-          </button>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <div
-        className="apex-section-border rounded-xl border p-4"
-        style={{
-          backgroundColor: 'var(--surface-card)',
-        }}
-      >
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-48">
-            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2" style={{ color: 'var(--text-tertiary)' }} />
+        </>}
+        filters={<>
+          <div className="relative w-full min-w-0 sm:w-[220px]">
+            <Search size={16} strokeWidth={1.8} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-[var(--text-secondary)]" />
             <input
               type="text"
-              placeholder="Search tickets..."
+              placeholder="Search tickets…"
+              aria-label="Search tickets"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); updateQuery({ search: e.target.value || null, page: null }); }}
-              className="apex-input apex-search-input"
+              className="h-8 w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] pl-9 pr-3 text-[14px] text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-secondary)] focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-ring)]"
             />
           </div>
 
-          <select
+          <FilterSelect
+            aria-label="Priority"
             value={filters.priority}
             onChange={(e) => setFilter('priority', e.target.value)}
-            className="apex-select"
           >
-            {PRIORITIES.map((p) => <option key={p} value={p}>{p || 'All Priorities'}</option>)}
-          </select>
+            {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_OPTION_LABELS[p] ?? p}</option>)}
+          </FilterSelect>
 
-          <select
+          <FilterSelect
             aria-label="Department"
+            className="w-[150px]"
             value={effectiveFilters.departmentId}
             onChange={(e) => setFilter('departmentId', e.target.value)}
             disabled={Boolean(viewDepartment)}
             title={viewDepartment ? lockedByTopBarHint(viewDepartment.name) : undefined}
-            className="apex-select"
           >
-            <option value="">All Departments</option>
+            <option value="">All departments</option>
             {Array.isArray(departments) && departments.map((d: any) => (
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
-          </select>
-
-          <DateFilterPopover
-            dateFrom={filters.dateFrom}
-            dateTo={filters.dateTo}
-            onApply={(dateFrom, dateTo) => {
-              setFilters((current) => ({ ...current, dateFrom, dateTo }));
-              setPage(1);
-              updateQuery({ dateFrom: dateFrom || null, dateTo: dateTo || null, page: null, filter: null });
-            }}
-          />
+          </FilterSelect>
 
           {canFilterByAssignee && (
-            <select
+            <SearchableSelect
               aria-label="Assignee"
+              className="w-[140px] min-w-0 max-w-full"
+              triggerClassName={FILTER_TRIGGER_CLASS}
               value={myTickets ? '' : filters.assignedToId}
               disabled={myTickets}
               onChange={(e) => setFilter('assignedToId', e.target.value)}
-              className="apex-select"
             >
-              <option value="">All Assignees</option>
+              <option value="">All assignees</option>
               {assigneeList.map((u: any) => (
                 <option key={u.id} value={u.id}>{u.name}</option>
               ))}
-            </select>
+            </SearchableSelect>
           )}
 
-          {/* Overdue toggle */}
-          <button
-            onClick={() => {
-              const next = !overdueOnly;
-              setOverdueOnly(next);
+          <CreatedRangeFilter
+            ranges={rangesFromFilter(filters.dateFrom, filters.dateTo, filters.dateRanges)}
+            onApply={(ranges) => {
+              // One range keeps the old dateFrom / dateTo; several travel as dateRanges.
+              const one = ranges.length === 1 ? ranges[0] : null;
+              const dateFrom = one?.from ?? '';
+              const dateTo = one?.to ?? '';
+              const dateRanges = ranges.length > 1 ? serializeDateRanges(ranges) : '';
+              setFilters((current) => ({ ...current, dateFrom, dateTo, dateRanges }));
               setPage(1);
-              updateQuery({ overdue: next ? 'true' : null, filter: null, page: null });
+              updateQuery({ dateFrom: dateFrom || null, dateTo: dateTo || null, dateRanges: dateRanges || null, page: null, filter: null });
             }}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border transition-all"
-            style={overdueOnly ? {
-              backgroundColor: 'var(--color-danger)',
-              color: 'white',
-              borderColor: 'var(--color-danger)',
-            } : {
-              backgroundColor: 'var(--surface-card)',
-              color: 'var(--text-secondary)',
-              borderColor: 'var(--border-primary)',
-            }}
-            title="Show overdue tickets only"
-          >
-            <AlertTriangle size={12} />Overdue
-          </button>
+          />
 
           {/* My Tickets toggle */}
           <button
+            type="button"
+            aria-pressed={myTickets}
             onClick={() => {
               const next = !myTickets;
               setMyTickets(next);
               setPage(1);
               updateQuery({ mine: next ? 'true' : null, assignedToId: null, filter: null, page: null });
             }}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border transition-all"
-            style={myTickets ? {
-              backgroundColor: 'var(--accent)',
-              color: 'white',
-              borderColor: 'var(--accent)',
-            } : {
-              backgroundColor: 'var(--surface-card)',
-              color: 'var(--text-secondary)',
-              borderColor: 'var(--border-primary)',
-            }}
+            className={chipClass}
+            style={chipStyle(myTickets)}
             title="Show tickets assigned to me"
           >
-            <UserCheck size={12} />My Tickets
+            <UserRound size={14} strokeWidth={1.8} />My tickets
           </button>
 
           {reviewFilter && <button
             type="button"
             onClick={() => { setReviewFilter(''); setPage(1); updateQuery({ filter: null, page: null }); }}
-            className="rounded-full border px-3 py-1.5 text-xs font-semibold"
-            style={{ backgroundColor: 'var(--accent)', color: 'white', borderColor: 'var(--accent)' }}
-          >{reviewFilter === 'personal-review' ? 'My in-review work' : 'My review queue'} ×</button>}
+            className={chipClass}
+            style={chipStyle(true)}
+            aria-label={`Remove filter: ${reviewFilter === 'personal-review' ? 'My in-review work' : 'My review queue'}`}
+          >{reviewFilter === 'personal-review' ? 'My in-review work' : 'My review queue'}<X size={14} strokeWidth={1.8} aria-hidden="true" /></button>}
 
           {hasActiveFilters && (
             <button
+              type="button"
               onClick={() => {
                 setSearch('');
-                setFilters({ status: '', priority: '', departmentId: '', assignedToId: '', projectId: '', dateFrom: '', dateTo: '', dueAfter: '', dueBefore: '' });
+                setFilters({ status: '', priority: '', departmentId: '', assignedToId: '', projectId: '', dateFrom: '', dateTo: '', dateRanges: '', dueAfter: '', dueBefore: '' });
                 setOverdueOnly(false);
                 setMyTickets(false);
                 setReviewFilter('');
                 setPage(1);
                 router.replace(pathname, { scroll: false });
               }}
-              className="text-xs font-medium"
-              style={{ color: 'var(--color-danger)' }}
+              className="inline-flex h-8 items-center whitespace-nowrap rounded-[12px] bg-[#FFFFFF] px-3 text-[14px] font-semibold text-[var(--apex-brand,#18468B)] hover:bg-[var(--apex-wash,#F0F7FF)]"
             >
               Clear filters
             </button>
           )}
-        </div>
-      </div>
+        </>}
+        kpis={['', 'OPEN', 'IN_PROGRESS', 'REVIEW', 'DONE'].map((status) => ({
+          key: status || 'ALL',
+          count: status ? (statusCounts[status] ?? 0) : (Object.values(statusCounts) as number[]).reduce((sum, n) => sum + (Number(n) || 0), 0),
+          active: filters.status === status,
+          onClick: () => setFilter('status', status),
+        })).concat([{
+          // Overdue KPI replaces the Overdue chip (owner, 2026-11-25): same toggle, same query param.
+          key: 'OVERDUE',
+          count: stats?.overdue ?? 0,
+          active: overdueOnly,
+          onClick: () => {
+              const next = !overdueOnly;
+              setOverdueOnly(next);
+              setPage(1);
+              updateQuery({ overdue: next ? 'true' : null, filter: null, page: null });
+            },
+        }])}
+      />
 
-      {/* Tickets Table */}
-      <div
-        className="apex-section-border rounded-xl overflow-hidden border"
-        style={{
-          backgroundColor: 'var(--surface-card)',
-        }}
-      >
-        {/* Hidden on phones, where each row stacks. These md: classes are also
-            the ones TicketRow uses (Tailwind does not scan platforms/). */}
-        <div
-          className="hidden md:grid md:grid-cols-12 gap-4 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider"
-          style={{
-            backgroundColor: 'var(--bg-tertiary)',
-            borderBottom: '1px solid var(--border-primary)',
-            color: 'var(--text-tertiary)',
-          }}
-        >
-          <div className="md:col-span-5">Ticket</div>
-          <div className="md:col-span-2">Type</div>
-          <div className="md:col-span-1">Priority</div>
-          <div className="md:col-span-2">Status</div>
-          <div className="md:col-span-2">Assignee</div>
-        </div>
+      <section className="rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] sm:p-5">
+        {/* Tickets table */}
+        <div>
+          <TicketTableHeader />
 
-        {isLoading ? (
-          <SkeletonTicketRows count={8} />
-        ) : tickets.length > 0 ? (
-          <div>
-            {tickets.map((ticket: any) => <TicketRow key={ticket.id} ticket={ticket} />)}
-          </div>
-        ) : (
-          <div className="apex-empty">
-            <div className="apex-empty-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+          {isLoading ? (
+            <div className="grid gap-2.5 pt-2.5" aria-busy="true" aria-label="Loading tickets">
+              {Array.from({ length: 8 }, (_, i) => (
+                <div key={i} className="h-11 rounded-[14px] bg-[var(--bg-tertiary)]" />
+              ))}
             </div>
-            <p className="apex-empty-title">No tickets found</p>
-            <p className="apex-empty-desc">Try adjusting your filters or create a new ticket.</p>
-            <CreateTicketLink className="mt-3 text-sm font-medium" style={{ color: 'var(--accent)' }}>
-              Create one →
-            </CreateTicketLink>
-          </div>
-        )}
+          ) : tickets.length > 0 ? (
+            <div>
+              {tickets.map((ticket: any) => <TicketRow key={ticket.id} ticket={ticket} />)}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+              <Ticket size={24} strokeWidth={1.8} className="text-[var(--accent)]" aria-hidden="true" />
+              <p className="m-0 text-[16px] font-bold leading-6 text-[var(--text-primary)]">No tickets found</p>
+              <CreateTicketLink className="mt-1 inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-[12px] bg-[var(--accent)] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]">
+                <Plus size={16} strokeWidth={1.8} />
+                New ticket
+              </CreateTicketLink>
+            </div>
+          )}
+        </div>
 
         {total > 25 && (
-          <div
-            className="flex items-center justify-between px-4 py-3"
-            style={{ borderTop: '1px solid var(--border-subtle)' }}
-          >
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="m-0 text-[12px] leading-4 text-[var(--text-secondary)]">
               Showing {Math.min((page - 1) * 25 + 1, total)}–{Math.min(page * 25, total)} of {total}
             </p>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   const next = Math.max(1, page - 1);
                   setPage(next);
                   updateQuery({ page: next > 1 ? next : null });
                 }}
                 disabled={page === 1}
-                className="apex-btn apex-btn-secondary text-xs disabled:opacity-40"
+                className="inline-flex h-8 items-center gap-1 rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-3 text-[14px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)] disabled:cursor-not-allowed disabled:opacity-50"
               >
+                <ChevronLeft size={16} strokeWidth={1.8} />
                 Previous
               </button>
               <button
+                type="button"
                 onClick={() => {
                   const next = page + 1;
                   setPage(next);
                   updateQuery({ page: next });
                 }}
                 disabled={page * 25 >= total}
-                className="apex-btn apex-btn-secondary text-xs disabled:opacity-40"
+                className="inline-flex h-8 items-center gap-1 rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-3 text-[14px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Next
+                <ChevronRight size={16} strokeWidth={1.8} />
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

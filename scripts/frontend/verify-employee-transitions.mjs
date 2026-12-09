@@ -37,7 +37,8 @@ const history = read('frontend/components/transitions/TransferHistory.tsx');
 const compliance = read('frontend/components/transitions/ComplianceSettings.tsx');
 const payroll = read('frontend/components/attendance/PayrollMonthClose.tsx');
 const payrollApi = read('frontend/components/attendance/payroll-api.ts');
-const sidebar = read('frontend/components/layout/sidebar.tsx');
+// The menu items live in sidebar-nav.ts; the component in sidebar.tsx.
+const sidebar = read('frontend/components/layout/sidebar.tsx') + read('frontend/components/layout/sidebar-nav.ts');
 
 // 1. Idempotency keys on every exit / transfer / clearance / F&F / retention / hold mutation.
 const mutating = [...api.matchAll(/^\s+(\w+): \([^)]*\)[^=]*=>\s*r(?:<[^>]*>)?\(api\.(post|put|delete)\(/gm)].map((m) => m[1]);
@@ -71,7 +72,8 @@ for (const p of [
   'frontend/app/(dashboard)/attendance/payroll/page.tsx',
   'frontend/app/(dashboard)/profile/resignation/page.tsx',
 ]) must(existsSync(join(root, p)), `missing route ${p}`);
-must(/UserTransitionsSection/.test(read('frontend/app/(dashboard)/(platform)/users/[id]/page.tsx')), 'user detail route must compose UserTransitionsSection');
+// The old /users/[id] page now redirects to the profile, whose route composes the section as its Transfers & exit tab.
+must(/UserTransitionsSection/.test(read('frontend/app/(dashboard)/(platform)/users/[id]/profile/page.tsx')), 'user profile route must compose UserTransitionsSection');
 must(!/components\/transitions/.test(read('platforms/core/users/administration/frontend/screens/UserDetailScreen.tsx')), 'platforms/** must not import frontend/**');
 must(/Compliance/.test(read('frontend/components/settings/SettingsCenter.tsx')), 'Settings must expose the Compliance section');
 

@@ -30,6 +30,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
    "total": {
     "people": 38,
     "expected": 7296,
+
+    "eligible": 7296,
     "inDays": 6556,
     "halfDays": 124,
     "noShow": 173,
@@ -69,6 +71,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "month": "2026-11",
     "monthLabel": "November 2026",
     "expected": 836,
+
+    "eligible": 836,
     "toCheck": 13,
     "share": 98.44497607655502
    }
@@ -83,6 +87,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 912,
+
+      "eligible": 912,
       "inDays": 820,
       "halfDays": 20,
       "noShow": 20,
@@ -106,6 +112,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 912,
+
+      "eligible": 912,
       "inDays": 824,
       "halfDays": 15,
       "noShow": 23,
@@ -129,6 +137,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 912,
+
+      "eligible": 912,
       "inDays": 818,
       "halfDays": 4,
       "noShow": 28,
@@ -152,6 +162,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 950,
+
+      "eligible": 950,
       "inDays": 850,
       "halfDays": 19,
       "noShow": 21,
@@ -175,6 +187,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 912,
+
+      "eligible": 912,
       "inDays": 822,
       "halfDays": 12,
       "noShow": 15,
@@ -198,6 +212,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 912,
+
+      "eligible": 912,
       "inDays": 828,
       "halfDays": 14,
       "noShow": 15,
@@ -221,6 +237,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 950,
+
+      "eligible": 950,
       "inDays": 836,
       "halfDays": 27,
       "noShow": 34,
@@ -244,6 +262,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "agg": {
       "people": 0,
       "expected": 836,
+
+      "eligible": 836,
       "inDays": 758,
       "halfDays": 13,
       "noShow": 17,
@@ -269,6 +289,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 18,
      "expected": 3456,
+
+     "eligible": 3456,
      "inDays": 3063,
      "halfDays": 54,
      "noShow": 86,
@@ -293,6 +315,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 12,
      "expected": 2304,
+
+     "eligible": 2304,
      "inDays": 2098,
      "halfDays": 47,
      "noShow": 52,
@@ -317,6 +341,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 4,
      "expected": 768,
+
+     "eligible": 768,
      "inDays": 702,
      "halfDays": 10,
      "noShow": 17,
@@ -341,6 +367,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 4,
      "expected": 768,
+
+     "eligible": 768,
      "inDays": 693,
      "halfDays": 13,
      "noShow": 18,
@@ -367,6 +395,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 18,
      "expected": 3456,
+
+     "eligible": 3456,
      "inDays": 3151,
      "halfDays": 63,
      "noShow": 76,
@@ -391,6 +421,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 20,
      "expected": 3840,
+
+     "eligible": 3840,
      "inDays": 3405,
      "halfDays": 61,
      "noShow": 97,
@@ -417,6 +449,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 28,
      "expected": 5376,
+
+     "eligible": 5376,
      "inDays": 4837,
      "halfDays": 94,
      "noShow": 128,
@@ -441,6 +475,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 6,
      "expected": 1152,
+
+     "eligible": 1152,
      "inDays": 1017,
      "halfDays": 14,
      "noShow": 32,
@@ -465,6 +501,8 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "agg": {
      "people": 4,
      "expected": 768,
+
+     "eligible": 768,
      "inDays": 702,
      "halfDays": 16,
      "noShow": 13,
@@ -1666,6 +1704,18 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
    }
   ],
   "notRecorded": 0,
+  "attention": {
+   "title": "Needs attention",
+   "lines": [
+    { "key": "notRecorded", "label": "No record yet", "count": 0, "personIds": [], "names": [] },
+    { "key": "needsReview", "label": "Needs review", "count": 0, "personIds": [], "names": [] },
+    { "key": "missingOut", "label": "Missing punch-out", "count": 0, "personIds": [], "names": [] },
+    { "key": "missingPunch", "label": "Missing punch", "count": 0, "personIds": [], "names": [] },
+    { "key": "outsideGeofence", "label": "Outside geofence", "count": 0, "personIds": [], "names": [] },
+    { "key": "corrections", "label": "Corrections waiting", "count": 0, "personIds": [], "names": [] },
+    { "key": "setup", "label": "Setup incomplete", "count": null, "personIds": [], "names": [] }
+   ]
+  },
   "shifts": [
    "9:30–18:30",
    "10:30–19:30"
@@ -3823,7 +3873,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "id": "rq1",
     "kind": "cor",
     "personId": "OWN0047",
-    "name": "Harshal T.",
+    "name": "Hemant T.",
     "employeeCode": "OWN0047",
     "role": "Employee",
     "department": "Sales Delivery",
@@ -3849,7 +3899,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "id": "rq2",
     "kind": "cor",
     "personId": "OWN0067",
-    "name": "Mitali K.",
+    "name": "Mina K.",
     "employeeCode": "OWN0067",
     "role": "Employee",
     "department": "Sales Delivery",
@@ -3875,7 +3925,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "id": "rq3",
     "kind": "cor",
     "personId": "OWN0049",
-    "name": "Sonali K.",
+    "name": "Sneha K.",
     "employeeCode": "OWN0049",
     "role": "Employee",
     "department": "Content",
@@ -3901,7 +3951,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "id": "rq4",
     "kind": "cor",
     "personId": "OWN0049",
-    "name": "Sonali K.",
+    "name": "Sneha K.",
     "employeeCode": "OWN0049",
     "role": "Employee",
     "department": "Content",

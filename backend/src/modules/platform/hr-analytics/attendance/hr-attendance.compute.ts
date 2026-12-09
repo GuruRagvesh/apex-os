@@ -6,8 +6,13 @@
  * Rules (owner decisions of 4 Dec 2026, step 1 audit):
  *  - One day rule: classifyDay() from the insights Attendance page, the same
  *    rules the console and the monthly report use. Nothing is re-evaluated.
- *  - Attendance % = (days in + half days ÷ 2) ÷ working days. Target from
- *    ATTENDANCE_TARGET_PCT, marked "to confirm".
+ *  - Analytics tiles and trend (owner decision of 7 Dec 2026): read the
+ *    monthly attendance report's daily rows (addReportDay), the same rows the
+ *    monthly register and the downloaded file show. Attendance % is the
+ *    report's: (present + half days ÷ 2) ÷ (present + absent + half days);
+ *    approved leave and unresolved days are outside the denominator. Target
+ *    from ATTENDANCE_TARGET_PCT, marked "to confirm".
+ *  - The daily register below still reads stored days with classifyDay().
  *  - No-show = a working day recorded absent with no approved leave
  *    (classifyDay `missed`). Approved unpaid leave is Unpaid leave.
  *  - Late = a day in with late minutes above 0 (an excused late still counts).
@@ -41,6 +46,9 @@ import {
   type CorrectionType,
   type DailyRegisterData,
   type DailyRow,
+  type AttentionKey,
+  type AttentionLine,
+  type DailyAttention,
   type DailyStatus,
   type DayCode,
   type DecisionsSummary,
@@ -160,6 +168,7 @@ export function emptyAgg(): Agg {
   return {
     people: 0,
     expected: 0,
+    eligible: 0,
     inDays: 0,
     halfDays: 0,
     noShow: 0,
@@ -177,8 +186,8 @@ export function emptyAgg(): Agg {
   };
 }
 
-/** Attendance %: (days in + half days ÷ 2) ÷ working days; null with no working days. */
-export const attendancePct = (a: Pick<Agg, 'expected' | 'inDays' | 'halfDays'>) => (a.expected ? ((a.inDays + a.halfDays / 2) / a.expected) * 100 : null);
+/** Attendance %, the monthly report's: (days in + half days ÷ 2) ÷ eligible days; null with none. */
+export const attendancePct = (a: Pick<Agg, 'eligible' | 'inDays' | 'halfDays'>) => (a.eligible ? ((a.inDays + a.halfDays / 2) / a.eligible) * 100 : null);
 
 function departmentOf(p: AttPerson): DepartmentRef {
   return p.department ? { id: p.department.id, label: p.department.name } : { id: NO_DEPARTMENT, label: NO_DEPARTMENT_LABEL };
@@ -194,29 +203,67 @@ export function dayFacts(day: AttDay, today: string, minimumMinutes: number) {
   return { f, missingIn, missingOut, short };
 }
 
-function addDay(a: Agg, day: AttDay, today: string, minimumMinutes: number) {
-  const { f, missingIn, missingOut, short } = dayFacts(day, today, minimumMinutes);
-  if (!f.expected) return;
-  a.expected += 1;
-  if (f.in) a.inDays += 1;
-  if (f.halfDay) a.halfDays += 1;
-  if (f.missed) a.noShow += 1;
-  a.paidLeave += f.paidLeave;
-  a.unpaidLeave += f.unpaidLeave;
-  a.unsettledLeave += f.unsettledLeave;
-  if (f.late) a.late += 1;
-  if (f.workedMinutes != null) {
+/** One daily row of the monthly attendance report (the Daily Attendance sheet). */
+export type ReportDayRow = MonthlyReportInput['dailyRows'][number];
+
+const REPORT_NOT_COUNTED = new Set(['Not Yet Joined', 'Post Employment', 'Future / Not Yet Applicable']);
+
+/**
+ * Approved leave on one report day, split into paid and unpaid. Unpaid leave is
+ * approved unpaid leave only: the report's Leave Days on an "LWP / Unpaid
+ * Leave" row (1 when the LWP came from an approved UNPAID leave, 0 when it came
+ * from the unreported-absence rule, which the report counts as Absent) or on a
+ * row whose Leave Type is Unpaid Leave (an approved unpaid half day).
+ *
+ * The report's own LWP / Unpaid Days column also counts the absence LWP and
+ * unplanned half days, which is salary deduction, not leave; HR shows those as
+ * No-show and Half day instead.
+ */
+export function leaveSplit(v: ReportDayRow['values']): { paid: number; unpaid: number } {
+  const leave = num(v.leave);
+  if (leave <= 0) return { paid: 0, unpaid: 0 };
+  const unpaid = v.attendanceStatus === 'LWP / Unpaid Leave' || v.leaveType === 'Unpaid Leave';
+  return unpaid ? { paid: 0, unpaid: leave } : { paid: leave, unpaid: 0 };
+}
+
+/**
+ * Adds one report day to the totals, with the report's own rules, so the sums
+ * equal the report's monthly columns:
+ *  expected   = Working Days (a scheduled workday, not before joining or after
+ *               leaving; future days of the current month are left out)
+ *  inDays     = the report's Present column (Present, Late, Short Hours)
+ *  halfDays   = Half Days, noShow = Absent Days, toCheck = Unresolved Days
+ *  eligible   = present + absent + half days (Eligible Working Days)
+ *  unpaidLeave = approved unpaid leave only (leaveSplit); paidLeave = other
+ *               approved leave. An LWP day from the unreported-absence rule
+ *               carries no leave, so it is a no-show and nothing else.
+ *  late       = Late Arrival "Yes"; shortDays = 9-hour Shortfall
+ *  missingIn / missingOut = the Missing Punch Details of the day
+ */
+export function addReportDay(a: Agg, v: ReportDayRow['values']) {
+  const status = v.attendanceStatus;
+  if (v.schedule === 'Scheduled Workday' && !REPORT_NOT_COUNTED.has(String(status))) a.expected += 1;
+  a.inDays += num(v.present);
+  a.halfDays += num(v.halfDay);
+  a.noShow += num(v.absent);
+  a.eligible += num(v.present) + num(v.absent) + num(v.halfDay);
+  const split = leaveSplit(v);
+  a.paidLeave += split.paid;
+  a.unpaidLeave += split.unpaid;
+  if (v.lateArrival === 'Yes') a.late += 1;
+  if (typeof v.nineHourCompletion === 'string' && v.nineHourCompletion.startsWith('Shortfall')) a.shortDays += 1;
+  if (v.punchIn && v.punchOut && typeof v.workHours === 'number') {
     a.closedDays += 1;
-    a.workedMinutes += f.workedMinutes;
+    a.workedMinutes += Math.round(v.workHours * 60);
   }
-  if (short) a.shortDays += 1;
-  if (missingIn) a.missingIn += 1;
-  if (missingOut) a.missingOut += 1;
-  if (f.toCheck) a.toCheck += 1;
+  if (v.missingPunch === 'Punch-in missing') a.missingIn += 1;
+  if (v.missingPunch === 'Punch-out missing') a.missingOut += 1;
+  if (status === 'Needs Review / Unresolved') a.toCheck += 1;
 }
 
 const SUM_KEYS: Array<Exclude<keyof Agg, 'people'>> = [
   'expected',
+  'eligible',
   'inDays',
   'halfDays',
   'noShow',
@@ -423,8 +470,10 @@ export interface AnalyticsInput {
   filters: Filters;
   people: AttPerson[];
   exits: AttExit[];
+  /** Stored days, only to tell "not processed yet" from zeros. */
   days: AttDay[];
-  shifts: AttShift[];
+  /** The monthly report's daily rows for every month in the range, and this month (Days final this month). */
+  reportDays: ReportDayRow[];
   /** Correction requests for days in the range (any status), for counts by type and per person. */
   rangeCorrections: Array<{ userId: string; date: string; requestType: string }>;
   /** Requests for the decisions card: every waiting one, plus those decided in the range. */
@@ -454,7 +503,6 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   const { today } = input;
   const from = `${input.fromMonth}-01`;
   const until = minDate(monthEnd(input.toMonth), today);
-  const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const exits = exitsByUser(input.exits);
   const byId = new Map(input.people.map((p) => [p.id, p]));
   const months = monthsFromTo(input.fromMonth, until.slice(0, 7));
@@ -467,19 +515,20 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
     const key = `${userId}|${month}`;
     let r = records.get(key);
     if (!r) {
-      const day = minDate(monthEnd(month), until);
+      const day = minDate(monthEnd(month), today);
       r = { userId, month, dept: departmentOf(p), type: typeOn({ p, exits: exits.get(userId) ?? [] }, day, true), agg: emptyAgg() };
       records.set(key, r);
     }
     return r;
   };
-  let processed = false;
-  for (const d of input.days) {
-    if (d.date < from || d.date > until) continue;
-    const r = recordOf(d.userId, d.date.slice(0, 7));
-    if (!r) continue;
-    processed = true;
-    addDay(r.agg, d, today, minimumFor(shifts, d.shiftPolicyId));
+  const processed = input.days.some((d) => d.date >= from && d.date <= until && byId.has(d.userId));
+  for (const row of input.reportDays) {
+    const month = row.businessDate.slice(0, 7);
+    // The range, plus this month for Days final this month.
+    if (row.businessDate < from && month !== today.slice(0, 7)) continue;
+    if (row.businessDate > today) continue;
+    const r = recordOf(row.userId, month);
+    if (r) addReportDay(r.agg, row.values);
   }
   const correctionCounts = new Map<CorrectionType, number>(CORRECTION_TYPES.map((t) => [t, 0]));
   for (const c of input.rangeCorrections) {
@@ -493,9 +542,10 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
     correctionCounts.set(type, (correctionCounts.get(type) ?? 0) + 1);
   }
 
-  const all = [...records.values()].filter((r) => personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters));
+  const inRange = new Set(months);
+  const all = [...records.values()].filter((r) => inRange.has(r.month) && personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters));
   const total = sumRecords(all);
-  const matched = total.expected > 0;
+  const matched = processed && total.expected > 0;
 
   // Trend buckets: months, or quarters over QUARTERS_ABOVE_MONTHS.
   const quarters = months.length > QUARTERS_ABOVE_MONTHS;
@@ -578,10 +628,11 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   );
   const pool = requestPool({ today, people: matchingPeople, corrections: input.corrections, leaves: input.leaves, dateOf: input.dateOf });
 
-  // Ready for salary: this month's working days that are final.
+  // Days final this month: this month's working days that are final.
   const thisMonth = today.slice(0, 7);
+  const processedThisMonth = input.days.some((d) => d.date.slice(0, 7) === thisMonth && byId.has(d.userId));
   const readyAgg = sumRecords(
-    input.days.length
+    processedThisMonth
       ? [...records.values()].filter((r) => r.month === thisMonth && personMatches(byId.get(r.userId) as AttPerson, r.type, input.filters))
       : [],
   );
@@ -643,6 +694,10 @@ export interface DailyInput {
   clock: (at: Date) => string;
   canExport: boolean;
   generatedAt: string;
+  /** Correction requests waiting (Console rule: PENDING, STALE_REVIEW_REQUIRED, MANAGER_APPROVED), in scope. */
+  pendingCorrections: number;
+  /** People the last processing run for the day could not evaluate; null when no run has happened. */
+  blockedIds: string[] | null;
 }
 
 const UNDECIDED_LABEL: Record<string, string> = {
@@ -739,6 +794,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
   ];
   const recorded = new Set(rows.map((r) => r.personId));
   const offCount = rows.filter((r) => r.status === 'off').length;
+  const unrecorded = people.filter((p) => !recorded.has(p.id));
 
   return {
     scope: input.scope,
@@ -750,11 +806,37 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     offCount,
     tiles: labels.map(([key, label]) => ({ key, label, count: now[key], vsYesterday: hasPrev && key !== 'all' && key !== 'mp' ? now[key] - prev[key] : null })),
     rows,
-    notRecorded: people.filter((p) => !recorded.has(p.id)).length,
+    notRecorded: unrecorded.length,
+    attention: dailyAttention(input, byId, unrecorded),
     shifts: [...new Set(rows.map((r) => r.shift).filter((s): s is string => !!s))].sort(),
     canExport: input.canExport,
     generatedAt: input.generatedAt,
   };
+}
+
+/**
+ * The Console's "Needs attention" lines (todaySummary) for the day, in HR
+ * scope and filters. Same flags, same pending-correction statuses.
+ */
+export function dailyAttention(input: DailyInput, inScope: Map<string, AttPerson>, unrecorded: AttPerson[]): DailyAttention {
+  const days = input.days.filter((d) => inScope.has(d.userId));
+  const who = (keep: (d: AttDay) => boolean) => [...new Set(days.filter(keep).map((d) => d.userId))];
+  const flag = (d: AttDay, ...f: string[]) => f.some((x) => (d.exceptionFlags ?? []).includes(x));
+  const line = (key: AttentionKey, label: string, personIds: string[]): AttentionLine => ({ key, label, count: personIds.length, personIds, names: [] });
+  const byName = [...unrecorded].sort((a, b) => a.name.localeCompare(b.name));
+  const lines: AttentionLine[] = [
+    { key: 'notRecorded', label: 'No record yet', count: unrecorded.length, personIds: byName.map((p) => p.id), names: byName.map((p) => p.name) },
+    line('needsReview', 'Needs review', who((d) => d.evaluationState === 'NEEDS_REVIEW')),
+    line('missingOut', 'Missing punch-out', who((d) => flag(d, 'MISSING_PUNCH_OUT'))),
+    line('missingPunch', 'Missing punch', who((d) => flag(d, 'NO_ATTENDANCE_EVIDENCE', 'MISSING_PUNCH'))),
+    line('outsideGeofence', 'Outside geofence', who((d) => flag(d, 'LOCATION_OUTSIDE_GEOFENCE'))),
+    { key: 'corrections', label: 'Corrections waiting', count: input.pendingCorrections, personIds: [], names: [] },
+  ];
+  if (input.scope === 'COMPANY') {
+    const blocked = input.blockedIds === null ? null : input.blockedIds.filter((id) => inScope.has(id)).length;
+    lines.push({ key: 'setup', label: 'Setup incomplete', count: blocked, personIds: [], names: [] });
+  }
+  return { title: input.scope === 'COMPANY' ? 'Needs attention' : 'Your actions', lines };
 }
 
 /** A spreadsheet cell that can never be read as a formula. */
@@ -776,7 +858,10 @@ const DAILY_STATUS_LABEL: Record<DailyStatus, string> = {
 
 export const DAILY_EXPORT_HEADER = ['Employee', 'Employee ID', 'Department', 'Shift', 'Status', 'First in', 'Last out', 'Sessions', 'Session times', 'Worked', 'Note'];
 
-const hm = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+export const hm = (m: number) => {
+  const t = Math.round(m);
+  return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`;
+};
 
 /** The register's rows for the Excel download, every cell formula-safe. */
 export function dailyExportRows(data: DailyRegisterData): Array<Array<string | number>> {
@@ -799,6 +884,27 @@ export function dailyExportRows(data: DailyRegisterData): Array<Array<string | n
 
 // ── the monthly register ─────────────────────────────────────────────────────
 
+/**
+ * The monthly register is the monthly attendance report, shown on screen.
+ *
+ * Owner decision of 7 Dec 2026: HR Attendance must match the monthly report.
+ * So every figure and every day code below is read from the report the
+ * Attendance Console downloads (assembleMonthlyAttendanceReport, built by
+ * MonthlyAttendanceReportService from one snapshot). Nothing is recounted here.
+ * That carries the report's rules (AT-1..AT-11) over unchanged, among them:
+ *  - an absence stored on a calendar day off is Needs Review, not a no-show;
+ *  - work on a weekly off or holiday counts toward Present days;
+ *  - a past working day with no stored record is Needs Review and counts as a
+ *    working day, and Attendance % stays blank while any day is unresolved.
+ * Only the people filters, the shift label and the month-close flag are HR's own.
+ */
+
+/** The report rows the register reads (a MonthlyAttendanceReport, or its parts). */
+export interface MonthlyReportInput {
+  dailyRows: Array<{ userId: string; businessDate: string; values: Record<string, string | number | null> }>;
+  monthlySummaryRows: Array<{ userId: string; values: Record<string, string | number | null> }>;
+}
+
 export interface MonthlyInput {
   scope: 'COMPANY' | 'TEAM';
   month: string;
@@ -806,22 +912,51 @@ export interface MonthlyInput {
   filters: Filters;
   people: AttPerson[];
   exits: AttExit[];
+  /** Stored days, read only for the shift label and whether the month has been processed. */
   days: AttDay[];
   shifts: AttShift[];
   closeStatus: string | null;
   canDownloadReport: boolean;
   generatedAt: string;
+  /** The monthly attendance report for exactly monthlyPopulation(input). */
+  report: MonthlyReportInput;
 }
 
-export function dayCode(day: AttDay): DayCode {
-  const f = classifyDay(day);
-  if (f.state === 'OFF') return day.status === 'HOLIDAY' ? 'H' : 'WO';
-  if (f.toCheck) return '?';
-  if (f.halfDay) return 'HD';
-  if (f.state === 'LEAVE') return f.unpaidLeave > 0 && f.paidLeave === 0 ? 'LWP' : 'L';
-  if (f.in) return 'P';
-  if (f.missed) return 'A';
-  return '?';
+/** Who the register lists: the people in scope who pass the filters. Ask the report for exactly these. */
+export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'>): string[] {
+  const exits = exitsByUser(input.exits);
+  const until = minDate(monthEnd(input.month), input.today);
+  return input.people
+    .filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters))
+    .map((p) => p.id);
+}
+
+/** The report's day state (Daily Attendance sheet, "Attendance Status") as a register code. */
+export function dayCodeOf(attendanceStatus: unknown): DayCode {
+  switch (attendanceStatus) {
+    case 'Present':
+    case 'Late':
+    case 'Short Hours':
+    case 'Holiday Worked':
+      return 'P';
+    case 'Half Day':
+      return 'HD';
+    case 'Absent':
+      return 'A';
+    case 'Approved Leave':
+      return 'L';
+    case 'LWP / Unpaid Leave':
+      return 'LWP';
+    case 'Weekly Off':
+      return 'WO';
+    case 'Holiday':
+      return 'H';
+    case 'Needs Review / Unresolved':
+      return '?';
+    default:
+      // Not yet joined, after employment, future, attendance not required.
+      return '';
+  }
 }
 
 function mode(values: number[]): number {
@@ -831,61 +966,65 @@ function mode(values: number[]): number {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
 }
 
+const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData {
-  const exits = exitsByUser(input.exits);
-  const until = minDate(monthEnd(input.month), input.today);
-  const people = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters));
-  const byId = new Map(people.map((p) => [p.id, p]));
+  const listed = new Set(monthlyPopulation(input));
+  const byId = new Map(input.people.map((p) => [p.id, p]));
   const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const daysInMonth = Number(monthEnd(input.month).slice(8, 10));
   const dayList = Array.from({ length: daysInMonth }, (_, i) => `${input.month}-${String(i + 1).padStart(2, '0')}`);
 
-  const byUser = new Map<string, AttDay[]>();
+  const shiftCounts = new Map<string, Map<string, number>>();
   for (const d of input.days) {
-    if (!byId.has(d.userId) || d.date.slice(0, 7) !== input.month) continue;
-    const list = byUser.get(d.userId) ?? [];
-    list.push(d);
-    byUser.set(d.userId, list);
+    if (!listed.has(d.userId) || d.date.slice(0, 7) !== input.month || !d.shiftPolicyId) continue;
+    const counts = shiftCounts.get(d.userId) ?? new Map<string, number>();
+    counts.set(d.shiftPolicyId, (counts.get(d.shiftPolicyId) ?? 0) + 1);
+    shiftCounts.set(d.userId, counts);
+  }
+  const dailyByUser = new Map<string, MonthlyReportInput['dailyRows']>();
+  for (const r of input.report.dailyRows) {
+    const list = dailyByUser.get(r.userId) ?? [];
+    list.push(r);
+    dailyByUser.set(r.userId, list);
   }
 
   const rows: MonthlyRow[] = [];
-  for (const [userId, days] of byUser) {
-    const p = byId.get(userId) as AttPerson;
-    const a = emptyAgg();
-    let holidays = 0;
-    let weeklyOffs = 0;
-    const byDate = new Map(days.map((d) => [d.date, d]));
-    const shiftCount = new Map<string, number>();
-    for (const d of days) {
-      addDay(a, d, input.today, minimumFor(shifts, d.shiftPolicyId));
-      if (d.status === 'HOLIDAY') holidays += 1;
-      if (d.status === 'WEEKLY_OFF') weeklyOffs += 1;
-      if (d.shiftPolicyId) shiftCount.set(d.shiftPolicyId, (shiftCount.get(d.shiftPolicyId) ?? 0) + 1);
-    }
-    const mainShift = [...shiftCount.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
-    const pct = attendancePct(a);
+  for (const summary of input.report.monthlySummaryRows) {
+    const p = byId.get(summary.userId);
+    if (!p || !listed.has(summary.userId)) continue;
+    const v = summary.values;
+    const daily = dailyByUser.get(summary.userId) ?? [];
+    const byDate = new Map(daily.map((r) => [r.businessDate, r.values]));
+    const counts = shiftCounts.get(summary.userId) ?? new Map<string, number>();
+    const mainShift = [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    // The report's Leave Days include unpaid leave days; the register shows them apart.
+    // Unpaid leave is approved unpaid leave only (leaveSplit), not the report's
+    // LWP / Unpaid Days, which also counts absences under the 3-day rule.
+    const paidLeave = round2(daily.reduce((n, r) => n + leaveSplit(r.values).paid, 0));
+    const unpaidLeave = round2(daily.reduce((n, r) => n + leaveSplit(r.values).unpaid, 0));
+    const pct = typeof v.attendancePercent === 'number' ? v.attendancePercent : null;
     rows.push({
-      personId: userId,
+      personId: summary.userId,
       name: p.name,
       employeeCode: p.employeeCode,
       department: departmentOf(p).label,
       shift: shiftLabel(mainShift ? shifts.get(mainShift) : undefined),
-      workingDays: a.expected,
-      present: a.inDays,
-      halfDays: a.halfDays,
-      paidLeave: a.paidLeave + a.unsettledLeave,
-      unpaidLeave: a.unpaidLeave,
-      noShow: a.noShow,
-      holidays,
-      weeklyOffs,
-      lateDays: a.late,
-      shortDays: a.shortDays,
-      unresolved: a.toCheck,
-      attendancePct: pct === null ? null : round1(pct),
-      codes: dayList.map((date) => {
-        const d = byDate.get(date);
-        return d ? dayCode(d) : '';
-      }),
+      workingDays: num(v.workingDays),
+      present: num(v.presentDays),
+      halfDays: num(v.halfDays),
+      paidLeave,
+      unpaidLeave,
+      noShow: num(v.absentDays),
+      holidays: num(v.holidayDays),
+      weeklyOffs: num(v.weeklyOffDays),
+      lateDays: num(v.lateDays),
+      shortDays: num(v.daysBelowNineHours),
+      unresolved: num(v.unresolvedDays),
+      // The report holds a fraction (0.9615); the register shows percent to one decimal.
+      attendancePct: pct === null ? null : round1(pct * 100),
+      codes: dayList.map((date) => dayCodeOf(byDate.get(date)?.attendanceStatus)),
     });
   }
   rows.sort((x, y) => x.name.localeCompare(y.name));
@@ -902,7 +1041,7 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
     label: monthLabelLong(input.month),
     thisMonth: input.today.slice(0, 7),
     final: (CLOSED_MONTH_STATUSES as readonly string[]).includes(input.closeStatus ?? ''),
-    processed: rows.length > 0,
+    processed: input.days.some((d) => listed.has(d.userId) && d.date.slice(0, 7) === input.month),
     meta: { workingDays: mode(rows.map((r) => r.workingDays)), holidays: mode(rows.map((r) => r.holidays)), weeklyOffs: mode(rows.map((r) => r.weeklyOffs)) },
     days,
     rows,

@@ -36,6 +36,7 @@ export default function VersionHistoryDialog({ id, title, requiredAction, rows, 
   return (
     <CrmDialog
       id={id}
+      kind="info"
       title={title}
       subtitle="Versions are kept even if the person who saved them leaves."
       onClose={onClose}

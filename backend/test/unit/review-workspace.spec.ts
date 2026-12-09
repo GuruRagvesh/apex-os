@@ -249,8 +249,8 @@ describe('ticket page and layout wiring', () => {
     expect(layout).toContain('<ActiveReviewBanner />');
     const banner = read('platforms/operations/tickets/lifecycle/frontend/components/active-review-banner.tsx');
     expect(banner).toContain("activeClock === 'REVIEWER_WORK'");
-    expect(banner).toContain('Return to Review');
-    expect(banner).toContain('Pause Review');
+    expect(banner).toMatch(/Return to review/i);
+    expect(banner).toMatch(/Pause review/i);
   });
 
   it('self-assigned approvals stay comment-only (rating rule unchanged)', () => {

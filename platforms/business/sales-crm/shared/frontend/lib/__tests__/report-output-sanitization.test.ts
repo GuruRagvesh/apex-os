@@ -7,7 +7,7 @@ const UUID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const dirty: ReportArtifact = {
   title: "Sales Dashboard",
   generatedAt: "2026-11-23T10:00:00.000Z",
-  generatedBy: "Subrat Admin",
+  generatedBy: "Sudhir Admin",
   summary: { totalLeads: 3, ownerId: CUID, opportunityValue: "₹1,25,000", reference: CUID },
   context: { dashboardType: "Sales", userId: CUID, token: "STILL_ACTIVE", requestKey: "abc" },
   filters: { dateRange: "Today", idempotencyKey: "k-9", color: "#93C5FD" },

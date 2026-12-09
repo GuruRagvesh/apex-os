@@ -17,7 +17,7 @@ const PLACES = [
   'frontend/components/insights',
   'frontend/app/(dashboard)/insights',
 ];
-const SINGLE_FILES = ['frontend/components/layout/sidebar.tsx', 'backend/src/app.module.ts'];
+const SINGLE_FILES = ['frontend/components/layout/sidebar.tsx', 'frontend/components/layout/sidebar-nav.ts', 'backend/src/app.module.ts'];
 const SWITCH_CODE = [
   /InsightsSwitches/,
   /insights-switches/,

@@ -1,0 +1,262 @@
+/* Analytics and Reports directory (2026-12-08). Theme tokens only (--nb-*, which the TechnoEdge Green palette re-points), so the page
+   follows Green, Night Blue light and dark without rules of its own. No inner scroll areas: the page keeps one vertical scrollbar. */
+
+.page { gap: 14px; }
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── header: title, search beside it, Settings on the right ───────────── */
+/* Three columns: the title on the left, the search centred on the page, Settings at the right edge. */
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 480px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.header > :last-child { justify-self: end; }
+.title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--nb-text);
+  white-space: nowrap;
+}
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  color: var(--nb-muted);
+  pointer-events: none;
+}
+.searchInput {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px 8px 34px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+  background: var(--nb-card);
+  color: var(--nb-text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+.searchInput::placeholder { color: var(--nb-muted); }
+.searchInput:focus-visible {
+  outline: none;
+  border-color: var(--nb-brand);
+  box-shadow: var(--nb-focus-ring);
+}
+.settingsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── menus ─────────────────────────────────────────────────────────────── */
+.menuRoot { position: relative; display: inline-flex; }
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+  box-shadow: var(--nb-shadow-kpi, 0 6px 16px rgba(10, 18, 40, 0.18));
+}
+.menuStart { right: auto; left: 0; }
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--nb-radius-control, 8px);
+  background: transparent;
+  color: var(--nb-text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+.menuItem svg { flex: none; color: var(--nb-brand); }
+.menuItem:hover, .menuItem:focus-visible { background: var(--nb-brand-soft); outline: none; }
+.menuItem:focus-visible { box-shadow: inset 0 0 0 2px var(--nb-brand); }
+
+/* ── cards ─────────────────────────────────────────────────────────────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.grid > li { display: flex; min-width: 0; }
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 12px 14px 16px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+  color: var(--nb-text);
+}
+.card:hover, .card:focus-within { border-color: var(--nb-brand); }
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.cardTitle {
+  margin: 6px 0 0;
+  min-width: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.cardLink {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.cardLink:hover { color: var(--nb-brand); text-decoration: underline; }
+.cardLink:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }
+.cardControls { display: flex; align-items: center; gap: 2px; flex: none; }
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--nb-radius-control, 8px);
+  background: transparent;
+  color: var(--nb-muted);
+  cursor: pointer;
+}
+.iconButton:hover { background: var(--nb-brand-soft); color: var(--nb-brand); }
+.iconButton:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }
+.iconButton:disabled { opacity: 0.6; cursor: progress; }
+/* Liked / pinned: a filled icon (shape, not colour alone) in the brand colour, plus aria-pressed. */
+.iconOn { color: var(--nb-brand); }
+.cardSummary {
+  margin: 0;
+  color: var(--nb-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.cardMeta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+.kind, .note {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--nb-radius-pill, 999px);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.kind { background: var(--nb-brand-soft); color: var(--nb-brand); }
+.note { border: 1px dashed var(--nb-line); color: var(--nb-muted); }
+
+/* ── states ────────────────────────────────────────────────────────────── */
+.sectionTitle { margin: 4px 0 10px; font-size: 0.95rem; font-weight: 600; color: var(--nb-text); }
+.state { margin: 0; padding: 16px; color: var(--nb-muted); }
+.failure { margin: 0; color: var(--nb-alert-ink); font-size: 0.85rem; }
+.linkButton { padding: 0; border: 0; background: none; color: var(--nb-brand); font: inherit; text-decoration: underline; cursor: pointer; }
+.empty {
+  padding: 20px;
+  border: 1px dashed var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+  color: var(--nb-muted);
+  text-align: center;
+}
+.empty p { margin: 0; font-size: 0.875rem; }
+.emptyTitle { margin-bottom: 4px !important; color: var(--nb-text); font-weight: 600; font-size: 0.95rem !important; }
+.more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 4px 0 8px; }
+
+/* ── dialogs ───────────────────────────────────────────────────────────── */
+.dialog { max-width: 560px; }
+.unavailable {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--nb-line);
+  border-left: 4px solid var(--nb-brand);
+  border-radius: var(--nb-radius-control, 8px);
+  background: var(--nb-brand-soft);
+  color: var(--nb-text);
+  font-size: 0.85rem;
+}
+.dialogNote { margin: 0 0 10px; color: var(--nb-muted); font-size: 0.82rem; }
+.dialogError { margin: 10px 0 0; color: var(--nb-alert-ink); font-size: 0.85rem; }
+.showHidden { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 12px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+}
+.channels legend { padding: 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--nb-text); }
+.channels label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.pickList { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.pickRow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: var(--nb-radius-control, 8px);
+  cursor: pointer;
+}
+.pickRow:hover { background: var(--nb-brand-soft); }
+.pickRow input { width: 16px; height: 16px; accent-color: var(--nb-brand); }
+.pickRow input:focus-visible { outline: 2px solid var(--nb-brand); outline-offset: 2px; }
+.pickLocked { cursor: not-allowed; opacity: 0.7; }
+.pickName { min-width: 0; font-size: 0.875rem; color: var(--nb-text); overflow-wrap: anywhere; }
+.pickKind { font-size: 0.72rem; color: var(--nb-muted); white-space: nowrap; }
+.confirmList { margin: 0 0 12px; padding-left: 20px; font-size: 0.9rem; color: var(--nb-text); }
+
+@media (max-width: 640px) {
+  .title { font-size: 1.15rem; }
+  .menu { right: 0; max-width: calc(100vw - 24px); }
+}
+
+.pickTools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 6px; border-bottom: 1px solid var(--nb-line); margin-bottom: 4px; }
+.pickCount { font-size: 0.8rem; color: var(--nb-muted); }
+
+/* Narrow page (the workspace is a size container): title and Settings on one row, the search full width below them. */
+@container (max-width: 760px) {
+  .header { grid-template-columns: minmax(0, 1fr) auto; }
+  .title { min-width: 0; white-space: normal; }
+  .search { grid-column: 1 / -1; grid-row: 2; }
+}

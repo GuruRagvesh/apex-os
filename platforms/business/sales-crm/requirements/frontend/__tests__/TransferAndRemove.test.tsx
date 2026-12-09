@@ -123,14 +123,17 @@ describe("Transfer to fulfilment: the server decides readiness", () => {
     expect(screen.queryByRole("button", { name: "Transfer to fulfilment" })).not.toBeInTheDocument();
   });
 
-  it("a dialog traps focus, closes on Escape, and returns focus to the button that opened it", async () => {
+  it("a dialog traps focus, stays open on Escape, closes with ×, and returns focus to the button that opened it", async () => {
     const user = userEvent.setup();
     renderWithQuery(<RequirementDetail requirementId="r1" />);
     const opener = await screen.findByRole("button", { name: "Transfer to fulfilment" });
     await user.click(opener);
     const dialog = screen.getByRole("dialog", { name: "Transfer to fulfilment" });
     for (let i = 0; i < 6; i += 1) { await user.tab(); expect(dialog).toContainElement(document.activeElement as HTMLElement); }
+    // A form dialog keeps what was typed: Escape does nothing, only × or Cancel close it.
     await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });

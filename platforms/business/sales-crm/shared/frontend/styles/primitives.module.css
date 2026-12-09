@@ -66,13 +66,13 @@
 /* Destructive: solid alert red. White on the kit's alert is 3.9:1 (the kit's approved alert value, bold label); hover
    deepens to the alert ink, 6.5:1. The action word always names what will happen, so colour is never the only signal. */
 .ui-btn-danger {
-  background-color: var(--nb-alert);
-  border-color: var(--nb-alert);
+  background-color: var(--crm-destructive, var(--nb-alert));
+  border-color: var(--crm-destructive, var(--nb-alert));
   color: #FFFFFF;
 }
 .ui-btn-danger:hover:not(:disabled) {
-  background-color: #B42328;
-  border-color: #B42328;
+  background-color: var(--crm-destructive-hover, #B42328);
+  border-color: var(--crm-destructive-hover, #B42328);
   color: #FFFFFF;
 }
 
@@ -555,4 +555,172 @@
   justify-content: flex-end;
   gap: var(--space-3);
   margin-top: var(--space-6);
+}
+
+
+/* ============================================================
+   TechnoEdge Green (html[data-palette="green"], chosen in Apex Settings)
+   The tokens already turn the brand green, the neutrals warm-white and the radii 20 / 14 / 12 / round. These rules add what
+   Green asks for beyond a token: the secondary button is a green outline, buttons are 40 / 32px high, inputs 40px, focus is a
+   3px green ring, cards and pop-ups carry the green-tinted shadows, and the scrim blurs the whole screen.
+   ============================================================ */
+:global(html[data-palette="green"]) .ui-btn {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  font-size: 14px;
+}
+:global(html[data-palette="green"]) .ui-btn-sm {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  font-size: 12px;
+}
+:global(html[data-palette="green"]) .ui-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(11, 122, 88, 0.35);
+}
+:global(html[data-palette="green"]) .ui-btn:disabled {
+  opacity: 0.5;
+}
+:global(html[data-palette="green"]) .ui-btn-secondary {
+  background-color: #FFFFFF;
+  border-color: #0B7A58;
+  color: #0B7A58;
+}
+:global(html[data-palette="green"]) .ui-btn-secondary:hover:not(:disabled) {
+  background-color: rgba(11, 122, 88, 0.08);
+  color: #0B7A58;
+}
+:global(html[data-palette="green"]) .ui-input,
+:global(html[data-palette="green"]) .ui-select,
+:global(html[data-palette="green"]) .ui-search-input {
+  min-height: 40px;
+}
+:global(html[data-palette="green"]) .ui-input:focus,
+:global(html[data-palette="green"]) .ui-select:focus,
+:global(html[data-palette="green"]) .ui-textarea:focus,
+:global(html[data-palette="green"]) .ui-search-input:focus {
+  border-color: #0B7A58;
+  box-shadow: 0 0 0 3px rgba(11, 122, 88, 0.35);
+}
+:global(html[data-palette="green"]) .ui-input:focus-visible,
+:global(html[data-palette="green"]) .ui-select:focus-visible,
+:global(html[data-palette="green"]) .ui-textarea:focus-visible,
+:global(html[data-palette="green"]) .ui-search-input:focus-visible {
+  outline: none;
+}
+:global(html[data-palette="green"]) .ui-card {
+  box-shadow: var(--crm-shadow-card);
+}
+:global(html[data-palette="green"]) .ui-card-interactive:hover {
+  box-shadow: var(--crm-shadow-hover);
+}
+:global(html[data-palette="green"]) .ui-modal-overlay {
+  background-color: rgba(12, 15, 14, 0.45);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+:global(html[data-palette="green"]) .ui-modal {
+  border-radius: 20px;
+  box-shadow: var(--crm-shadow-pop);
+}
+:global(html[data-palette="green"]) .ui-modal-title {
+  font-size: 16px;
+  line-height: 24px;
+}
+:global(html[data-palette="green"]) .ui-modal-close {
+  border-radius: 12px;
+}
+:global(html[data-palette="green"]) .ui-badge,
+:global(html[data-palette="green"]) .ui-chip {
+  border-radius: 9999px;
+  font-size: 12px;
+}
+:global(html[data-palette="green"]) .ui-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(11, 122, 88, 0.35);
+}
+
+/* ============================================================
+   (2026-12-08) POPUPS: brand-green title bar and friendlier fields
+   Every Sales CRM popup (CrmDialog and the raw .ui-modal ones: Add Activity, Update Stage, Log Call, Message, Archive,
+   Leads Settings, follow-ups, clients, trainers…) gets a filled title bar in the brand colour (TechnoEdge Green in the
+   green palette), white title, subtitle and close button, and roomier, clearer text fields.
+   ============================================================ */
+.ui-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: linear-gradient(135deg, var(--nb-brand) 0%, color-mix(in srgb, var(--nb-brand) 80%, #000) 100%);
+  color: #fff;
+  border-bottom: none;
+  gap: var(--space-3);
+}
+.ui-modal-header .ui-modal-title,
+.ui-modal-header h2,
+.ui-modal-header h3 {
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ui-modal-header p {
+  color: rgba(255, 255, 255, 0.86);
+}
+.ui-modal-header .ui-modal-close {
+  flex-shrink: 0;
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  min-width: 32px;
+  min-height: 32px;
+}
+.ui-modal-header .ui-modal-close:hover:not(:disabled) {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.26);
+}
+.ui-modal-header .ui-modal-close:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Fields inside a popup: a label that reads clearly, a comfortable height, visible placeholder and hover. */
+.ui-modal .ui-form-group {
+  gap: 6px;
+  margin-bottom: var(--space-4);
+}
+.ui-modal .ui-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary, var(--color-text-primary));
+}
+.ui-modal .ui-input,
+.ui-modal .ui-select {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.ui-modal .ui-textarea {
+  min-height: 96px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: 10px;
+  resize: vertical;
+}
+.ui-modal .ui-input::placeholder,
+.ui-modal .ui-textarea::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+.ui-modal .ui-input:hover:not(:disabled):not(:focus),
+.ui-modal .ui-select:hover:not(:disabled):not(:focus),
+.ui-modal .ui-textarea:hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in srgb, var(--nb-brand) 55%, var(--color-border-strong));
+}
+.ui-modal .ui-input[readonly] {
+  background-color: var(--color-bg);
+}
+.ui-modal-footer {
+  border-top: 1px solid var(--color-border);
 }

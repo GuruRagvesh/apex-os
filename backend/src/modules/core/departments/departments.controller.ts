@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
-import { DepartmentsService } from './departments.service';
+import { DepartmentsService, DEPARTMENT_PHOTO_MAX_BYTES } from './departments.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
@@ -70,5 +71,21 @@ export class DepartmentsController {
   @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
   remove(@Param('id') id: string) {
     return this.departmentsService.remove(id);
+  }
+
+  /** Multipart field `file`: JPG, PNG or WebP, at most 5 MB. Returns `{ photoUrl }`. */
+  @Post(':id/photo')
+  @UseGuards(RolesGuard)
+  @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: DEPARTMENT_PHOTO_MAX_BYTES } }))
+  uploadPhoto(@Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: any) {
+    return this.departmentsService.uploadPhoto(id, file, user?.id);
+  }
+
+  @Delete(':id/photo')
+  @UseGuards(RolesGuard)
+  @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
+  removePhoto(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.departmentsService.removePhoto(id, user?.id);
   }
 }

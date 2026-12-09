@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: ['127.0.0.1'],
   // Required for Phase 1A of the vertical-slice migration: the Sales CRM Leads
   // slice lives at platforms/business/sales-crm/leads/, outside this app root.
   // Without this, Next 14 will not run external TS/TSX through SWC.

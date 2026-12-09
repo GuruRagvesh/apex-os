@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { BackButton, Select } from "@apex/shared-ui";
 import { Lead, LeadStage, useAuth, getDefaultCountryCode, classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmLeadsApi } from "@apex/sales-crm-shared/api";
+import DuplicatePhoneWarning, { useDuplicatePhoneCheck } from "./DuplicatePhoneWarning";
 import CountryCodeSelect from "./CountryCodeSelect";
 import CompanyAutocomplete from "./CompanyAutocomplete";
 import styles from "../styles/leads.module.css";
@@ -50,7 +51,7 @@ const normalizePhone = (value?: string) => value ? value.replace(/\D/g, "") : ""
 const lastTen = (value: string) => value.length >= 10 ? value.slice(-10) : value;
 const phoneKeys = (value?: string) => {
   const normalized = normalizePhone(value);
-  return normalized ? [normalized, lastTen(normalized)] : [];
+  return normalized ? [normalized] : [];
 };
 const sanitizeDigits = (value: string) => value.replace(/\D/g, "").slice(0, 10);
 
@@ -94,17 +95,9 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
   const fullAlternateNumber = alternateNumber ? `${alternateCountryCode}${alternateNumber}` : "";
   const ownerDisplay = user ? user.name : "";
 
-  // Ask the server whether this number is already on a lead (it sees all leads, not only the ones this person can open).
-  useEffect(() => {
-    if (phone.length !== 10) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      salesCrmLeadsApi.checkIdentity(fullPhone).then((result) => { if (!cancelled) setPhoneCheck({ phone: fullPhone, duplicate: Boolean(result?.duplicate) }); }).catch(() => {});
-    }, 400);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [phone, fullPhone]);
-
-  const phoneDuplicate = phone.length === 10 && phoneCheck.phone === fullPhone && phoneCheck.duplicate;
+  const primaryLookup = useDuplicatePhoneCheck(fullPhone, phone.length === 10);
+  const alternateLookup = useDuplicatePhoneCheck(fullAlternateNumber, alternateNumber.length === 10);
+  const phoneDuplicate = primaryLookup.duplicate;
 
   const reminderClass = (value: string | string[]) => {
     const isMissing = Array.isArray(value) ? value.length === 0 : !value.trim();
@@ -230,7 +223,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
 
   return (
     <div className={`${ui["ui-card"]} ${styles["lead-create-card"]}`}>
-      <div className={ui["ui-card-header"]}>
+      <div className={`${ui["ui-card-header"]} ${styles["lead-create-header"]}`}>
         <div className="ui-flex-center ui-gap-3">
           <span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Lead entry</span>
           <h2 className={`${ui["ui-card-title"]} ui-text-lg`}>{linkedinMode ? "Create LinkedIn Lead" : "Create New Lead"}</h2>
@@ -271,9 +264,9 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
                 value={phoneCountryCode}
                 onChange={setPhoneCountryCode}
               />
-              <input className={ui["ui-input"]} inputMode="numeric" value={phone} onChange={(e) => setPhone(sanitizeDigits(e.target.value))} placeholder="10 digit number" aria-invalid={phoneDuplicate} aria-describedby={phoneDuplicate ? "lead-phone-duplicate-warning" : undefined} />
+              <input className={ui["ui-input"]} inputMode="numeric" value={phone} onChange={(e) => setPhone(sanitizeDigits(e.target.value))} placeholder="10 digit number" aria-invalid={phoneDuplicate} aria-describedby={primaryLookup.check && (primaryLookup.check.state !== "ready" || phoneDuplicate) ? "lead-phone-duplicate-warning" : undefined} />
             </div>
-            {phoneDuplicate && <div id="lead-phone-duplicate-warning" role="alert" className={styles["lead-field-error-text"]}>A lead with this phone number already exists.</div>}
+            <DuplicatePhoneWarning id="lead-phone-duplicate-warning" lookup={primaryLookup} />
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>{linkedinMode ? "LinkedIn ID or URL *" : "LinkedIn"}</label>
@@ -313,17 +306,17 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Group Owner</label>
-            <select className={ui["ui-select"]} value={groupOwner} onChange={(e) => setGroupOwner(e.target.value)}>
+            <Select className="w-full" triggerClassName={ui["ui-select"]} value={groupOwner} onChange={(e) => setGroupOwner(e.target.value)}>
               <option value="">Select group owner</option>
               {GROUP_OWNER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-            </select>
+            </Select>
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Service Interest</label>
-            <select className={ui["ui-select"]} value={serviceInterest} onChange={(e) => setServiceInterest(e.target.value)}>
+            <Select className="w-full" triggerClassName={ui["ui-select"]} value={serviceInterest} onChange={(e) => setServiceInterest(e.target.value)}>
               <option value="">Select service interest</option>
               {SERVICE_INTEREST_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-            </select>
+            </Select>
           </div>
           {serviceInterest === "Other" && (
             <div className={ui["ui-form-group"]}>
@@ -380,7 +373,8 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
                 value={alternateCountryCode}
                 onChange={setAlternateCountryCode}
               />
-              <input className={ui["ui-input"]} inputMode="numeric" value={alternateNumber} onChange={(e) => setAlternateNumber(sanitizeDigits(e.target.value))} placeholder="10 digit number" />
+              <input className={ui["ui-input"]} inputMode="numeric" value={alternateNumber} onChange={(e) => setAlternateNumber(sanitizeDigits(e.target.value))} placeholder="10 digit number" aria-invalid={alternateLookup.duplicate} aria-describedby={alternateLookup.check && (alternateLookup.check.state !== "ready" || alternateLookup.duplicate) ? "lead-alternate-duplicate-warning" : undefined} />
+              <DuplicatePhoneWarning id="lead-alternate-duplicate-warning" lookup={alternateLookup} />
             </div>
           </div>
           <div className={ui["ui-form-group"]}>
@@ -394,7 +388,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
         </div>
         <div className={ui["ui-action-row"]}>
-          <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={onCancel}>Back to Leads</button>
+          <BackButton to="Leads" onClick={onCancel} />
           <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={handleCreate} disabled={saving}>{saving ? "Creating..." : "Create Lead"}</button>
         </div>
       </div>

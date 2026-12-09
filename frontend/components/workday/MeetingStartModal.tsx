@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Search, UsersRound, X } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
+import { Select } from '@apex/shared-ui';
 
 /** Apex's shared royal-blue accent; keep this flow visually inside the application. */
 // The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
@@ -236,7 +237,6 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
       <div
         className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
         style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
-        onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       >
         <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">
@@ -296,10 +296,10 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className={labelCls}>Purpose (optional)</span>
-                    <select value={purpose} onChange={(event) => setPurpose(event.target.value)} className={inputCls}>
+                    <Select value={purpose} onChange={(event) => setPurpose(event.target.value)} className="w-full" triggerClassName={inputCls}>
                       <option value="">Choose…</option>
                       {PURPOSES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                    </select>
+                    </Select>
                   </label>
                   {type === 'EXTERNAL' && <label className="block">
                     <span className={labelCls}>Client (optional)</span>
@@ -393,13 +393,13 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     <div className="grid min-w-72 grid-cols-1 gap-2 sm:grid-cols-2">
                       <label>
                         <span className="mb-1 block text-[11px] font-semibold text-slate-600">Designation filter</span>
-                        <select value={approverRoleFilter} onChange={(event) => setApproverRoleFilter(event.target.value)} className={inputCls}>
+                        <Select value={approverRoleFilter} onChange={(event) => setApproverRoleFilter(event.target.value)} className="w-full" triggerClassName={inputCls}>
                           <option value="ALL">All designations</option>
                           <option value="TEAM_LEAD">Team Leader</option>
                           <option value="MANAGER">Manager</option>
                           <option value="ADMIN">Admin</option>
                           <option value="SUPER_ADMIN">Super Admin</option>
-                        </select>
+                        </Select>
                       </label>
                       <label>
                         <span className="mb-1 block text-[11px] font-semibold text-slate-600">Name filter</span>

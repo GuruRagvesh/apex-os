@@ -8,14 +8,16 @@
  *   C role INTERN, Dept Two
  */
 import {
+  addReportDay,
   attendancePct,
   computeAttendanceTab,
   computeDailyRegister,
-  computeMonthlyRegister,
   computeRequests,
   dailyExportRows,
   dailyStatus,
-  dayCode,
+  emptyAgg,
+  hm,
+  leaveSplit,
   safeCell,
   type AnalyticsInput,
   type AttDay,
@@ -89,6 +91,43 @@ const NOV: AttDay[] = [
   day('C', '2026-11-03', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW', punchInAt: null, punchOutAt: null, workedMinutes: 0 }),
 ];
 
+// The same November as the monthly attendance report's daily rows (what the
+// analytics view reads since 7 Dec 2026). Values as the report writes them.
+type ReportValues = Record<string, string | number | null>;
+const rd = (userId: string, date: string, status: string, over: ReportValues = {}) => ({
+  userId,
+  businessDate: date,
+  values: {
+    attendanceStatus: status,
+    schedule: 'Scheduled Workday',
+    present: 0,
+    absent: 0,
+    halfDay: 0,
+    leave: 0,
+    lwpPortion: null,
+    lateArrival: 'No',
+    nineHourCompletion: 'Completed',
+    punchIn: '09:25',
+    punchOut: '18:40',
+    workHours: 9.25,
+    missingPunch: '',
+    ...over,
+  } as ReportValues,
+});
+const off = { punchIn: null, punchOut: null, workHours: null, lateArrival: null, nineHourCompletion: null };
+const NOV_REPORT = [
+  rd('A', '2026-11-02', 'Present', { present: 1 }),
+  rd('A', '2026-11-03', 'Late', { present: 1, lateArrival: 'Yes', punchIn: '09:52' }),
+  rd('A', '2026-11-04', 'Short Hours', { present: 1, nineHourCompletion: 'Shortfall 1h 00m', workHours: 8 }),
+  rd('A', '2026-11-08', 'Weekly Off', { ...off, schedule: 'Weekly Off' }),
+  rd('B', '2026-11-02', 'Present', { present: 1 }),
+  rd('B', '2026-11-03', 'Absent', { ...off, absent: 1, missingPunch: 'No punch recorded' }),
+  rd('B', '2026-11-04', 'LWP / Unpaid Leave', { ...off, leave: 1, lwpPortion: 1 }),
+  rd('B', '2026-11-05', 'Approved Leave', { ...off, leave: 1 }),
+  rd('C', '2026-11-02', 'Present', { present: 1, punchOut: null, workHours: null, missingPunch: 'Punch-out missing' }),
+  rd('C', '2026-11-03', 'Needs Review / Unresolved', { ...off, missingPunch: 'Punch-in missing' }),
+];
+
 const ist = (x: Date) => new Date(x.getTime() + 330 * 60000).toISOString().slice(0, 10);
 const clock = (x: Date) => new Date(x.getTime() + 330 * 60000).toISOString().slice(11, 16);
 
@@ -102,7 +141,7 @@ const analytics = (over: Partial<AnalyticsInput> = {}): AnalyticsInput => ({
   people: PEOPLE,
   exits: [],
   days: NOV,
-  shifts: SHIFTS,
+  reportDays: NOV_REPORT,
   rangeCorrections: [
     { userId: 'C', date: '2026-11-02', requestType: 'MISSING_PUNCH' },
     { userId: 'C', date: '2026-11-03', requestType: 'MISSING_PUNCH' },
@@ -119,7 +158,7 @@ const analytics = (over: Partial<AnalyticsInput> = {}): AnalyticsInput => ({
 describe('HR Attendance: the analytics view', () => {
   const tab = computeAttendanceTab(analytics());
 
-  it('counts working days, days in, no-shows and leave with the console day rule', () => {
+  it("counts working days, days in, no-shows and leave with the monthly report's day rules", () => {
     const t = tab.kpis.total;
     expect(t.expected).toBe(9); // weekly off left out
     expect(t.inDays).toBe(5); // A 3, B 1, C 1
@@ -129,14 +168,15 @@ describe('HR Attendance: the analytics view', () => {
     expect(t.late).toBe(1);
     expect(t.toCheck).toBe(1);
     expect(t.people).toBe(3);
+    expect(t.eligible).toBe(6); // present 5 + absent 1; leave and the day to check are not counted
   });
 
-  it('attendance % is (days in + half days / 2) / working days', () => {
-    expect(attendancePct(tab.kpis.total)).toBeCloseTo((5 / 9) * 100, 5);
-    expect(attendancePct({ expected: 0, inDays: 0, halfDays: 0 })).toBeNull();
+  it("attendance % is the report's: (days in + half days / 2) / (present + absent + half days)", () => {
+    expect(attendancePct(tab.kpis.total)).toBeCloseTo((5 / 6) * 100, 5);
+    expect(attendancePct({ eligible: 0, inDays: 0, halfDays: 0 })).toBeNull();
   });
 
-  it('short hours count only closed days under the shift minimum', () => {
+  it("short hours are the report's 9-hour shortfalls; closed days have both punches", () => {
     expect(tab.kpis.total.closedDays).toBe(4); // C's open day is not closed
     expect(tab.kpis.total.shortDays).toBe(1);
   });
@@ -307,6 +347,8 @@ describe('HR Attendance: daily register', () => {
     clock,
     canExport: true,
     generatedAt: 'x',
+    pendingCorrections: 2,
+    blockedIds: ['C', 'ZZ'] as string[] | null,
   };
   const reg = computeDailyRegister(input);
 
@@ -336,6 +378,48 @@ describe('HR Attendance: daily register', () => {
     expect(reg.tiles.map((x) => x.label)).not.toContain('Work from home');
   });
 
+  it("Needs attention: the Console card's lines, in HR scope, each naming its people", () => {
+    const flagged = {
+      ...input,
+      days: [
+        day('A', '2026-11-03', { exceptionFlags: ['MISSING_PUNCH_OUT', 'LOCATION_OUTSIDE_GEOFENCE'] }),
+        day('B', '2026-11-03', { status: 'ABSENT', punchInAt: null, punchOutAt: null, exceptionFlags: ['NO_ATTENDANCE_EVIDENCE'] }),
+        day('C', '2026-11-03', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW', punchInAt: null, exceptionFlags: ['MISSING_PUNCH'] }),
+        day('ZZ', '2026-11-03', { evaluationState: 'NEEDS_REVIEW', exceptionFlags: ['MISSING_PUNCH_OUT'] }), // out of scope
+      ],
+    };
+    const att = computeDailyRegister(flagged).attention;
+    expect(att.title).toBe('Needs attention');
+    const by = Object.fromEntries(att.lines.map((l) => [l.key, l]));
+    expect(att.lines.map((l) => l.key)).toEqual(['notRecorded', 'needsReview', 'missingOut', 'missingPunch', 'outsideGeofence', 'corrections', 'setup']);
+    expect(by.notRecorded).toMatchObject({ label: 'No record yet', count: 1, personIds: ['D'], names: ['Person D'] });
+    expect(by.needsReview).toMatchObject({ count: 1, personIds: ['C'] });
+    expect(by.missingOut).toMatchObject({ count: 1, personIds: ['A'] });
+    expect(by.missingPunch).toMatchObject({ count: 2, personIds: ['B', 'C'] });
+    expect(by.outsideGeofence).toMatchObject({ count: 1, personIds: ['A'] });
+    expect(by.corrections.count).toBe(2);
+    expect(by.setup.count).toBe(1); // C; ZZ is outside scope
+    // Counts match the daily table: every person a line names has a row, and No record yet is the table's own count.
+    const reg2 = computeDailyRegister(flagged);
+    const rowIds = new Set(reg2.rows.map((r) => r.personId));
+    for (const l of att.lines.filter((x) => x.key !== 'notRecorded')) {
+      expect(l.personIds.every((id) => rowIds.has(id))).toBe(true);
+      if (l.personIds.length) expect(l.count).toBe(reg2.rows.filter((r) => l.personIds.includes(r.personId)).length);
+    }
+    expect(by.notRecorded.count).toBe(reg2.notRecorded);
+    expect(by.notRecorded.personIds.some((id) => rowIds.has(id))).toBe(false);
+  });
+
+  it('Your actions for team leads and managers: no Setup line; unknown setup stays unknown for HR', () => {
+    const team = computeDailyRegister({ ...input, scope: 'TEAM' }).attention;
+    expect(team.title).toBe('Your actions');
+    expect(team.lines.map((l) => l.key)).not.toContain('setup');
+    const noRun = computeDailyRegister({ ...input, blockedIds: null }).attention;
+    expect(noRun.lines.find((l) => l.key === 'setup')!.count).toBeNull();
+    const filtered = computeDailyRegister({ ...input, filters: { departmentId: 'd2', type: null, search: null } }).attention;
+    expect(filtered.lines.find((l) => l.key === 'notRecorded')!.count).toBe(0); // D is in Dept One
+  });
+
   it('no stored days means not processed', () => {
     expect(computeDailyRegister({ ...input, days: [] }).processed).toBe(false);
   });
@@ -360,35 +444,40 @@ describe('HR Attendance: daily register', () => {
   });
 });
 
-describe('HR Attendance: monthly register', () => {
-  const reg = computeMonthlyRegister({
-    scope: 'COMPANY',
-    month: '2026-11',
-    today: TODAY,
-    filters: { departmentId: null, type: null, search: null },
-    people: PEOPLE,
-    exits: [],
-    days: NOV,
-    shifts: SHIFTS,
-    closeStatus: null,
-    canDownloadReport: true,
-    generatedAt: 'x',
+// The monthly register reads the monthly report: see hr-attendance-report-parity.spec.ts.
+
+// Staging check 7 Dec 2026: unpaid leave equalled no-shows (147 = 147) because the
+// 3-day unreported-absence LWP (absent 1, leave 0) was added to unpaid leave too.
+describe('HR Attendance: unpaid leave is approved unpaid leave only', () => {
+  const base = { schedule: 'Scheduled Workday', present: 0, absent: 0, halfDay: 0, leave: 0, lwpPortion: null } as const;
+
+  it('leaveSplit: approved unpaid leave is unpaid, approved leave is paid, an absence is neither', () => {
+    expect(leaveSplit({ ...base, attendanceStatus: 'LWP / Unpaid Leave', leave: 1, lwpPortion: 1 })).toEqual({ paid: 0, unpaid: 1 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 1, leaveType: 'Unpaid Leave' })).toEqual({ paid: 0, unpaid: 1 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 1, leaveType: 'Casual Leave' })).toEqual({ paid: 1, unpaid: 0 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Approved Leave', leave: 0.5 })).toEqual({ paid: 0.5, unpaid: 0 });
+    // 3-day rule: LWP with no leave behind it stays a no-show only.
+    expect(leaveSplit({ ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 })).toEqual({ paid: 0, unpaid: 0 });
+    expect(leaveSplit({ ...base, attendanceStatus: 'Absent', absent: 1 })).toEqual({ paid: 0, unpaid: 0 });
   });
 
-  it('counts each person with the day rule and codes every day', () => {
-    const b = reg.rows.find((r) => r.name === 'Person B')!;
-    expect(b).toMatchObject({ workingDays: 4, present: 1, noShow: 1, unpaidLeave: 1, paidLeave: 1, attendancePct: 25 });
-    expect(b.codes.slice(1, 5)).toEqual(['P', 'A', 'LWP', 'L']);
-    expect(b.codes[0]).toBe('');
-    const a = reg.rows.find((r) => r.name === 'Person A')!;
-    expect(a).toMatchObject({ weeklyOffs: 1, lateDays: 1, shortDays: 1, attendancePct: 100 });
-    expect(reg.final).toBe(false);
-    expect(reg.days).toHaveLength(30);
+  it('addReportDay: a 3-day-rule LWP counts once, as a no-show', () => {
+    const a = emptyAgg();
+    addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'Absent', absent: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', leave: 1, lwpPortion: 1 });
+    addReportDay(a, { ...base, attendanceStatus: 'Approved Leave', leave: 1 });
+    expect(a.noShow).toBe(2);
+    expect(a.unpaidLeave).toBe(1);
+    expect(a.paidLeave).toBe(1);
   });
+});
 
-  it('day codes never include work from home', () => {
-    expect(dayCode(day('A', '2026-11-02'))).toBe('P');
-    expect(dayCode(day('A', '2026-11-09', { status: 'HOLIDAY', punchInAt: null, punchOutAt: null }))).toBe('H');
-    expect(dayCode(day('C', '2026-11-03', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW' }))).toBe('?');
+describe('hm: hours and minutes', () => {
+  it('rounds the total first, so 59.6 minutes never shows as 60m', () => {
+    expect(hm(8 * 60 + 59.6)).toBe('9h 00m');
+    expect(hm(8 * 60 + 59.4)).toBe('8h 59m');
+    expect(hm(65)).toBe('1h 05m');
+    expect(hm(0)).toBe('0h 00m');
   });
 });

@@ -79,12 +79,22 @@ export function splitSelfService<T extends { href: string }>(
 /** Sidebar hrefs of the retired pages: My Team, Analytics, Attendance Console, Inventory Management, Insights. */
 export const RETIRED_HREFS = ['/team', '/analytics', '/attendance/admin', '/assets', '/insights'] as const;
 
+export const INVENTORY_HREF = '/assets';
+
 const retiring = (access: HrAccess | null | undefined) => access?.retireOldPages === true;
+
+/**
+ * Inventory Management retires only when the Assets tab is on as well
+ * (analytics.hrManagement AND analytics.hrManagement.assets, owner decision 7 Dec 2026).
+ * Until then it stays in the sidebar and its URLs are not redirected.
+ */
+export const retiringInventory = (access: HrAccess | null | undefined) => retiring(access) && access?.retireInventory === true;
 
 /** The items with the retired pages removed when the switch is on; unchanged otherwise. */
 export function withoutRetired<T extends { href: string }>(items: T[], access: HrAccess | null | undefined): T[] {
   if (!retiring(access)) return items;
-  return items.filter((i) => !(RETIRED_HREFS as readonly string[]).includes(i.href));
+  const inventory = retiringInventory(access);
+  return items.filter((i) => !(RETIRED_HREFS as readonly string[]).includes(i.href) || (i.href === INVENTORY_HREF && !inventory));
 }
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
@@ -103,8 +113,10 @@ export function retiredRedirectTarget(pathname: string, search: string, access: 
     return tab('attendance', t === 'reviews' ? '#requests' : t === 'attendance' ? '#daily' : '');
   }
   if (under(pathname, '/attendance/reviews')) return tab('attendance', '#requests');
-  if (under(pathname, '/assets')) return tab('assets', '#register');
-  if (under(pathname, '/asset-forms')) return tab('assets', '#requests');
+  if (under(pathname, INVENTORY_HREF)) return retiringInventory(access) ? tab('assets', '#register') : null;
+  // Not /asset-forms: that list ("Asset forms HR has sent you") and /asset-forms/:id
+  // (where an employee fills one in, linked from emails and reminders) are self-service
+  // pages, not part of the retired Inventory page. Everyone must keep reaching them.
   if (under(pathname, '/team')) return tab('people');
   if (under(pathname, '/insights')) return home;
   if (pathname === '/analytics') return home;

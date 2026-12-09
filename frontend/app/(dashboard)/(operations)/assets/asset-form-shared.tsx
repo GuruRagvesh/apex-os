@@ -5,7 +5,15 @@ import { formatCompanyDate } from '@/lib/company-date';
 
 export type AssetFormPurpose = 'ASSIGN' | 'HANDOVER';
 export type AssetFormScope = 'SINGLE' | 'MULTIPLE';
-export type AssetFormStatus = 'SENT' | 'SUBMITTED' | 'COMPLETED' | 'CANCELLED';
+/**
+ * SENT -> SUBMITTED -> COMPLETED online; on paper SENT -> PRINTED (HR printed it) ->
+ * SIGNED_COPY_RECEIVED (signed copy uploaded, HR checks it) -> COMPLETED. CANCELLED from any open status.
+ */
+export type AssetFormStatus = 'SENT' | 'PRINTED' | 'SIGNED_COPY_RECEIVED' | 'SUBMITTED' | 'COMPLETED' | 'CANCELLED';
+/** Not filled in online yet: the employee can still submit it online and HR can cancel it (same rule as the server). */
+export const isOpenFormStatus = (status: string) => status === 'SENT' || status === 'PRINTED' || status === 'SIGNED_COPY_RECEIVED';
+/** Waiting for the employee to fill it in or sign it; HR can send it again. */
+export const isAwaitingEmployee = (status: string) => status === 'SENT' || status === 'PRINTED';
 
 export type AssetFormItem = {
   id: string; assetId: string | null; position: number; assetTypeName: string | null; assetCode: string | null; brandModel: string;
@@ -15,6 +23,8 @@ export type AssetFormItem = {
   conditionAtIssue: string | null; chargerIncluded: boolean | null; response: string | null; employeeCondition: string | null;
   employeeRemark: string | null; returnDate: string | null; verifiedCondition: string | null; outcome: string | null;
   heldByName: string | null; conflictAllocationId: string | null; priorAssetStatus: string;
+  /** Still open on the form (an asset HR picked and holds for it, or one waiting for HR). */
+  active?: boolean;
 };
 
 export type AssetForm = {
@@ -28,12 +38,33 @@ export type AssetForm = {
   adminRemark: string | null; cancelledByName: string | null; cancelledAt: string | null; cancelReason: string | null;
   /** The asset ticket this form was sent from, if any. */
   assetRequestId?: string | null;
+  /** Forms sent to several people at once share one batch code. */
+  batchId?: string | null;
+  /** How the employee signed (null on forms from before signatures). */
+  signatureMethod?: SignatureMethod | null;
+  signedAt?: string | null;
   items: AssetFormItem[];
 };
+
+export type SignatureMethod = 'DRAWN' | 'TYPED' | 'UPLOADED_COPY' | 'TICK_BOX';
+/** A stored signature or signed copy as the server lists it (never a storage key). */
+export type FormSignatureFile = { id: string; kind: string; mimeType: string; sizeBytes: number; createdAt: string };
+export type FormDocument = { id: string; fileName: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string };
+
+const SIGNATURE_LABEL: Record<SignatureMethod, string> = {
+  DRAWN: 'Drawn signature', TYPED: 'Typed name', UPLOADED_COPY: 'Signed copy uploaded', TICK_BOX: 'Tick box',
+};
+/** "Not recorded" for forms from before signatures, never a blank. */
+export const signatureMethodLabel = (method?: SignatureMethod | null) => (method ? SIGNATURE_LABEL[method] ?? method : 'Not recorded');
 
 export const CONDITIONS = ['Good', 'Fair', 'Damaged'] as const;
 
 /** Items that count on the form: a released leftover (outcome CANCELLED) is hidden unless the whole form was cancelled. */
+/**
+ * Assets HR picked and still holds for a form. While there are any, a signed paper copy
+ * cannot complete the form: the employee confirms them online, or HR cancels it.
+ */
+export const heldItems = (form: Pick<AssetForm, 'items'>) => form.items.filter((item) => item.active);
 export const liveItems = (form: Pick<AssetForm, 'status' | 'items'>) => form.status === 'CANCELLED' ? form.items : form.items.filter((item) => item.outcome !== 'CANCELLED');
 /** How an item is named: its Asset ID, else what the employee typed for an asset not in Apex. */
 export const itemLabel = (item: Pick<AssetFormItem, 'assetCode' | 'enteredAssetCode' | 'assetTypeName'>) =>
@@ -57,10 +88,15 @@ export const formatMoment = (value?: string | null) => (value ? formatCompanyDat
 
 const STATUS: Record<AssetFormStatus, { label: string; tone: string }> = {
   SENT: { label: 'Waiting for employee', tone: 'apex-badge-info' },
+  PRINTED: { label: 'Printed · waiting for signatures', tone: 'apex-badge-warning' },
+  SIGNED_COPY_RECEIVED: { label: 'Signed copy uploaded', tone: 'apex-badge-warning' },
   SUBMITTED: { label: 'Waiting for HR', tone: 'apex-badge-warning' },
   COMPLETED: { label: 'Completed', tone: 'apex-badge-success' },
   CANCELLED: { label: 'Cancelled', tone: 'apex-badge-neutral' },
 };
+
+/** The label for a status; an unknown one reads as itself, never blank. */
+export const assetFormStatusLabel = (status: string) => STATUS[status as AssetFormStatus]?.label ?? (status || 'Not recorded');
 
 export function AssetFormStatusBadge({ status }: { status: AssetFormStatus }) {
   const meta = STATUS[status] ?? { label: status, tone: 'apex-badge-neutral' };

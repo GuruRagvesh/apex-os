@@ -46,6 +46,11 @@ export interface SalesCrmLeadSummaryFilters {
   /** One Asia/Kolkata calendar day, YYYY-MM-DD. */
   createdOn?: string;
   overdueOnly?: boolean;
+  /** Team Dashboard drill-through (2026-12-07): the caller's operational scope only, a created-day range, and leads with an overdue follow-up (any owner in scope). */
+  inScope?: boolean;
+  createdFrom?: string;
+  createdTo?: string;
+  overdueFollowups?: boolean;
   /** Narrows the table only; summary callers deliberately omit it so all four cards remain comparable. */
   kpi?: 'active' | 'pendingFollowups' | 'qualified';
 }
@@ -61,6 +66,9 @@ export function leadSummaryParams(filters: SalesCrmLeadSummaryFilters): Record<s
   if (filters.leadId) params.leadId = filters.leadId;
   if (filters.createdOn) params.createdOn = filters.createdOn;
   if (filters.overdueOnly) params.overdueOnly = true;
+  if (filters.inScope) params.inScope = true;
+  if (!filters.createdOn && filters.createdFrom && filters.createdTo) { params.createdFrom = filters.createdFrom; params.createdTo = filters.createdTo; }
+  if (filters.overdueFollowups) params.overdueFollowups = true;
   if (filters.kpi) params.kpi = filters.kpi;
   return params;
 }
@@ -83,9 +91,9 @@ export function normalizeLeadPage<T = any>(response: unknown): SalesCrmLeadPage<
 
 export const salesCrmLeadsApi = {
   // ── list and read ───────────────────────────────────────────────────────
-  getPage: (page: number, options: SalesCrmLeadSummaryFilters & Pick<SalesCrmLeadListOptions, 'signal'> = {}) =>
+  getPage: (page: number, options: SalesCrmLeadSummaryFilters & Pick<SalesCrmLeadListOptions, 'signal'> & { sortDirection?: 'asc' | 'desc' } = {}) =>
     r(api.get('/sales-crm/leads', {
-      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: 'desc', ...leadSummaryParams(options) },
+      params: { page, pageSize: LEAD_PAGE_SIZE, sortBy: 'lastActivityDate', sortDirection: options.sortDirection === 'asc' ? 'asc' : 'desc', ...leadSummaryParams(options) },
       signal: options.signal,
     })).then((response) => normalizeLeadPage(response)),
   /** Every visible lead, fetched page by page, one after another (D10-2). */
@@ -105,7 +113,7 @@ export const salesCrmLeadsApi = {
   getSummary: (filters: SalesCrmLeadSummaryFilters = {}, signal?: AbortSignal) =>
     r<SalesCrmLeadSummary>(api.get('/sales-crm/leads/summary', { params: leadSummaryParams(filters), signal })),
   getOne: (id: string, signal?: AbortSignal) => r(api.get(`/sales-crm/leads/${id}`, { signal })),
-  checkIdentity: (phone: string) => r<{ duplicate: boolean }>(api.post('/sales-crm/leads/identity-check', { phone })),
+  checkIdentity: (phone: string, signal?: AbortSignal) => r<{ duplicate: boolean; matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> }>(api.post('/sales-crm/leads/identity-check', { phone }, { signal })),
 
   // ── lead record ─────────────────────────────────────────────────────────
   /** The key makes a retried create one lead (the server replays the first result). */

@@ -182,6 +182,21 @@ export const HANDLERS: Handler[] = [
   { key: 'AssetForm.verifiedById', model: 'AssetForm', field: 'verifiedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who checked the assets in.' },
   { key: 'AssetForm.cancelledById', model: 'AssetForm', field: 'cancelledById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Forms', note: 'Who cancelled the form.' },
   { key: 'AssetRequest.decidedById', model: 'AssetRequest', field: 'decidedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'Who in HR decided the asset ticket.' },
+  // HR Assets schema (PR #259): person ids are account links, scrubbed so asset
+  // history stays; required uploaders move to the Deleted account principal.
+  { key: 'CompanyAsset.retiredById', model: 'CompanyAsset', field: 'retiredById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Management', note: 'Who retired the asset.' },
+  { key: 'AssetAllocation.userId', model: 'AssetAllocation', field: 'userId', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Management', note: 'The account the asset is allocated to.' },
+  { key: 'AssetAllocation.createdById', model: 'AssetAllocation', field: 'createdById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Management', note: 'Who recorded the allocation.' },
+  { key: 'AssetAllocation.closedById', model: 'AssetAllocation', field: 'closedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Management', note: 'Who closed the allocation.' },
+  { key: 'AssetRepair.reportedById', model: 'AssetRepair', field: 'reportedById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Management', note: 'Who reported the repair.' },
+  { key: 'AssetRequest.managerId', model: 'AssetRequest', field: 'managerId', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'The manager asked to decide the asset ticket.' },
+  { key: 'AssetRequest.readyById', model: 'AssetRequest', field: 'readyById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'Who marked the asset ready.' },
+  { key: 'AssetRequest.handedOverById', model: 'AssetRequest', field: 'handedOverById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'Who handed the asset over.' },
+  { key: 'AssetRequest.cancelledById', model: 'AssetRequest', field: 'cancelledById', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'Who cancelled the asset ticket.' },
+  { key: 'AssetRequest.transferToUserId', model: 'AssetRequest', field: 'transferToUserId', fk: false, holds: 'id', action: 'SCRUB', history: true, sheet: 'Asset Requests', note: 'The person an asset transfer is for.' },
+  { key: 'AssetFormDocument.uploadedById', model: 'AssetFormDocument', field: 'uploadedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Asset Forms', note: 'Required uploader moves to the non-login Deleted account principal; the document stays.' },
+  { key: 'AssetRequestAttachment.uploadedById', model: 'AssetRequestAttachment', field: 'uploadedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Asset Requests', note: 'Required uploader moves to the non-login Deleted account principal; the attachment stays.' },
+  { key: 'AssetSignature.ownerUserId', model: 'AssetSignature', field: 'ownerUserId', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Asset Signatures', note: 'Evidence on handover and return forms: never deleted with the account. The signer moves to the non-login Deleted account principal and the signature stays with its asset form. Retention: kept as long as the asset record (owner decision, 7 Dec 2026).' },
   { key: 'AssetRequest.employeeId[user-or-employee-code]', model: 'AssetRequest', field: 'employeeId', fk: false, holds: 'id', action: 'SCRUB', where: (u) => ({ employeeId: { in: subjectIdentifiers(u) } }), history: true, sheet: 'Asset Management', note: 'The identifier may contain either a user id or employee code.' },
 
   // ── 3b. Lifecycle foundation (Phase 1): own rows, children before parents ─
@@ -455,7 +470,7 @@ export const HANDLERS: Handler[] = [
  */
 export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
   HANDLERS.map((h) => h.key).filter((k) =>
-    /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch)\./.test(k)
+    /^(LifecycleRemediationAttempt|FnfAdjustmentRequest|RetentionRuleProposal|RetentionRuleVersion|TransitionRequestKey|DepartmentTransferImpact|FnfAdjustment|ExitCase|ExitClearanceItem|FnfSettlement|EmploymentPeriod|UserSetupIssue|HierarchyAssignment|DepartmentTransfer|RoutingSnapshot|PolicyHealthIssue|PunchEvidenceReview|ReviewQueueAssignment|OrganizationReportingLine|AssetAllocation|AssetMobileSubscription|AssetRequest|AssetAuditEvent|AssetImportBatch|CompanyAsset|AssetRepair|AssetSignature|AssetFormDocument|AssetRequestAttachment)\./.test(k)
     || /^SalesCrm(RequirementTrainer|RequirementActivity|RequirementNote|RequirementOwnershipHistory|ImportBatch|ExportLog|Notification)\./.test(k)
     || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
     || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
@@ -591,6 +606,8 @@ export const NOT_USER_REFERENCES: Record<string, string> = {
   'AssetForm.recipientName': 'Kept on Permanent Delete by company decision: the asset form keeps who it was for; the account link is scrubbed.',
   'AssetForm.recipientDepartment': 'A department name snapshot, not a person reference.',
   'AssetForm.recipientDesignation': 'A job title snapshot, not a person reference.',
+  'AssetRequest.managerDecision': 'The decision value the manager chose (approve or reject), not a person reference.',
+  'AssetRequest.managerNote': 'Free text the manager wrote about the ticket, not an account reference.',
   'AssetForm.recipientManager': 'A manager-name snapshot, not an exact account reference.',
   'AssetForm.enteredManager': 'A manager name the recipient typed, not an exact account reference.',
   'AssetForm.verifiedByName': 'Kept with the asset record: the name of who checked the assets in; the account link is scrubbed.',

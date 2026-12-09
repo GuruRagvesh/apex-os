@@ -140,7 +140,7 @@ describe('Phase 4 clearance', () => {
     for (const c of CLEARANCE_CATEGORIES) expect(['TEAM_LEAD', 'DEPT_MANAGER', 'HR', 'ADMIN']).toContain(CLEARANCE_DEFAULTS[c].capability);
   });
   it.each(['AST-2026-0042', 'DOC-HR-311', 'FIN-0007-A'])('accepts the opaque reference %s', (ref) => expect(evidenceRefProblem(ref)).toBeNull());
-  it.each(['https://drive.google.com/file/d/abc', 'rahul@example.com', 'C:\\files\\x.pdf', '/mnt/vault/12', 'Rahul Sharma', 'ast-2026-1', 'AST-ABCDEFG', 'X'])('refuses %s', (ref) => expect(evidenceRefProblem(ref)).toBeTruthy());
+  it.each(['https://drive.google.com/file/d/abc', 'rahul@example.com', 'C:\\files\\x.pdf', '/mnt/vault/12', 'Rahul Example', 'ast-2026-1', 'AST-ABCDEFG', 'X'])('refuses %s', (ref) => expect(evidenceRefProblem(ref)).toBeTruthy());
 });
 
 describe('Phase 4 idempotency keys', () => {

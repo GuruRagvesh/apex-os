@@ -374,9 +374,9 @@ describe('SalesAccessService — record scope from the entitlement', () => {
   it('COMPANY sees everything', async () => {
     expect(await scope({ id: 'u', salesCrmEntitlement: ent('u', { level: 'COMPANY', departmentIds: [], teamIds: [] }) })).toEqual({});
   });
-  it('DEPARTMENT sees own plus the scope departments (Tejas override)', async () => {
-    expect(await scope({ id: 'tejas', salesCrmEntitlement: ent('tejas', { level: 'DEPARTMENT', departmentIds: ['sales'], teamIds: [] }) }))
-      .toEqual({ OR: [{ ownerId: 'tejas' }, { departmentId: { in: ['sales'] } }] });
+  it('DEPARTMENT sees own plus the scope departments (Tarun override)', async () => {
+    expect(await scope({ id: 'tarun', salesCrmEntitlement: ent('tarun', { level: 'DEPARTMENT', departmentIds: ['sales'], teamIds: [] }) }))
+      .toEqual({ OR: [{ ownerId: 'tarun' }, { departmentId: { in: ['sales'] } }] });
   });
   it('TEAM sees records owned by team members and the team lead', async () => {
     expect(await scope({ id: 'tl', salesCrmEntitlement: ent('tl', { level: 'TEAM', departmentIds: [], teamIds: ['t1'] }) }))
