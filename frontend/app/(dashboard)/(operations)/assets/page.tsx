@@ -8,7 +8,8 @@ import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { AlertCircle, Archive, BarChart3, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, History, MoreHorizontal, Package, Plus, UserCheck, RotateCcw, Search, Send, Upload, X } from 'lucide-react';
-import { TicketsHero, useConfirmDialog, type HeroTone } from '@apex/shared-ui';
+import { TicketsHero, useConfirmDialog } from '@apex/shared-ui';
+import { inventoryTones } from './inventory-tones';
 import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import { SendAssetFormDialog } from './send-asset-form-dialog';
 import { EditRecordDialog, RecordRow, ResolveRecordDialog, Shell } from './record-dialogs';
@@ -82,14 +83,6 @@ const tabs: Array<{ id: Tab; label: string }> = [
   { id: 'repairs', label: 'Repairs' },
 ];
 
-/** Hero tiles (canvas page 18): the stock counts, plus Check with HR in red. */
-const INVENTORY_TONES: Record<string, HeroTone> = {
-  ALL: { label: 'All assets', text: '#0A1B42', fill: '#FFFFFF', border: '#E3E7EE', dot: '#0A1B42', hint: 'Every asset the company has. Returned to the vendor or scrapped are not counted.' },
-  FREE: { label: 'Free', text: '#2E7D4F', fill: '#E9F7EF', border: '#CDEBD8', dot: '#2E7D4F', hint: 'Available: not with anyone, ready to assign.' },
-  IN_USE: { label: 'In use', text: '#18468B', fill: '#F0F7FF', border: '#C9D6EA', dot: '#18468B', hint: 'Allocated, or held on an asset form (reserved or return pending).' },
-  IN_REPAIR: { label: 'In repair', text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#977428', hint: 'Away for repair.' },
-  CHECK: { label: 'Check with HR', text: '#B91C1C', fill: '#FDF1F1', border: '#F3C9C9', dot: '#B91C1C', hint: 'Assignments with an unclear record. Check with HR, then Resolve.' },
-};
 
 /** Inventory is one shared record: always ask the server, on return to the tab, and every minute while it is open. */
 const LIVE_INVENTORY = { staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: true, refetchInterval: 60_000 } as const;
@@ -432,7 +425,7 @@ export default function AssetManagementPage() {
       title="Inventory Management"
       kpis={kpis}
       kpiLabel="Assets by state"
-      tones={INVENTORY_TONES}
+      tones={inventoryTones(registryData?.needsCheck?.length)}
       kpiColumns={5}
       actions={<>
         <button type="button" onClick={() => setSummaryOpen(true)} className={heroBtn}><BarChart3 size={16} /> Asset summary</button>
