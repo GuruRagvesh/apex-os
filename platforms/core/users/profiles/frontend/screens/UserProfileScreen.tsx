@@ -17,6 +17,7 @@ import {
   KeyRound, Landmark, Package, Paperclip, Send, Trash2, Upload, X,
 } from 'lucide-react';
 import { ChangeEmployeeIdDialog } from './ChangeEmployeeIdDialog';
+import { endDateProblem } from './employment-end-dates';
 
 const fmtAssetDate = (value?: string | null) => value
   ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(new Date(value))
@@ -44,7 +45,7 @@ const fmtSize = (bytes?: number | null) => {
   return kb < 1024 ? `${kb.toFixed(0)} KB` : `${(kb / 1024).toFixed(1)} MB`;
 };
 
-const ProfileFormContext = createContext<any>(null);
+export const ProfileFormContext = createContext<any>(null);
 
 /** One id per tab; ?tab= in the URL picks it. Old links (?tab=leaves, ?tab=exit, ?tab=access) still land on the right tab. */
 type TabId = 'personal' | 'employment' | 'account' | 'payroll' | 'documents' | 'assets' | 'transfers';
@@ -87,6 +88,7 @@ const readCls = 'flex min-h-10 w-full items-center rounded-[12px] border border-
 const boxCls = 'space-y-4 rounded-[16px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4';
 const titleCls = 'text-[20px] font-bold text-[var(--text-primary)]';
 const NOT_SET = <span className="text-[var(--text-tertiary)]">Not set</span>;
+const NOT_RECORDED = <span className="text-[var(--text-tertiary)]">Not recorded</span>;
 
 /** One asset ticket on the profile's Assets tab. */
 type RequestedAsset = {
@@ -100,7 +102,7 @@ function Tip({ text }: { text: string }) {
   return <span title={text} aria-label={text} className="ml-1 inline-flex align-middle text-[var(--text-tertiary)]"><Info size={14} /></span>;
 }
 
-const Field = ({ label, field, type = 'text', readOnly = false }: { label: string; field: string; type?: string; readOnly?: boolean }) => {
+export const Field = ({ label, field, type = 'text', readOnly = false, empty = NOT_SET }: { label: ReactNode; field: string; type?: string; readOnly?: boolean; empty?: ReactNode }) => {
   const ctx = useContext(ProfileFormContext);
   if (!ctx) return null;
   const { editMode, formData, setFormData, profile } = ctx;
@@ -116,7 +118,7 @@ const Field = ({ label, field, type = 'text', readOnly = false }: { label: strin
           className={inputCls}
         />
       ) : (
-        <div className={readCls}>{shown || NOT_SET}</div>
+        <div className={readCls}>{shown || empty}</div>
       )}
     </div>
   );
@@ -688,7 +690,7 @@ export default function UserProfileScreen({ transitionsSlot, crmSlot }: { transi
           {activeTab === 'employment' && (
             <div className="space-y-5">
               {canEditAll
-                ? editBar('employment', 'Employment', () => updateMutation.mutate(formData), updateMutation.isPending)
+                ? editBar('employment', 'Employment', () => { const problem = endDateProblem(formData); if (problem) { toast.error(problem); return; } updateMutation.mutate(formData); }, updateMutation.isPending)
                 : <h2 className={titleCls}>Employment</h2>}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <Field label="Employee ID *" field="employeeId" readOnly />
@@ -699,6 +701,8 @@ export default function UserProfileScreen({ transitionsSlot, crmSlot }: { transi
                 <SelectField label="Work mode *" field="workMode" options={['Office', 'Remote', 'Hybrid']} readOnly={!canEditAll} />
                 <Field label="Joining date *" field="joiningDate" type="date" readOnly={!canEditAll} />
                 <Field label="Probation period" field="probationPeriod" readOnly={!canEditAll} />
+                <Field label={<>Probation ends<Tip text="Entered by HR. There is no automatic default; until entered it is Not recorded." /></>} field="probationEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
+                <Field label={<>Contract or internship ends<Tip text="Entered by HR for interns and contract staff. Until entered it is Not recorded." /></>} field="contractEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
                 <Field label="Reporting manager *" field="reportingManager" readOnly={!canEditAll} />
                 <Field label="Team lead" field="teamLeadName" readOnly={!canEditAll} />
                 <Field label="Work location" field="workLocation" readOnly={!canEditAll} />
