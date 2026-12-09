@@ -64,6 +64,21 @@ describe('the address bar helpers', () => {
   });
 });
 
+describe('Reset', () => {
+  it('is off with a reason while nothing is set, and on once a filter is set', async () => {
+    renderTab();
+    const bar = await screen.findByRole('search', { name: 'Assets filters' });
+    const reset = within(bar).getByRole('button', { name: 'Reset' });
+    expect(reset).toBeDisabled();
+    expect(reset).toHaveAttribute('title', expect.stringMatching(/nothing to reset/i));
+    fireEvent.change(within(bar).getByRole('textbox', { name: /Search by person/ }), { target: { value: 'dell' } });
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(reset).not.toHaveAttribute('title');
+    fireEvent.click(reset);
+    await waitFor(() => expect(reset).toBeDisabled());
+  });
+});
+
 describe('the header filters', () => {
   it('none is disabled; each shows the "all" choice and its reason', async () => {
     renderTab();
