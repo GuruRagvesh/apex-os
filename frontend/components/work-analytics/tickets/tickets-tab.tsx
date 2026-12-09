@@ -40,17 +40,20 @@ function Note({ text }: { text: string }) {
   return <section className={tx('card', 'mt')}><p className={tx('sub')} style={{ padding: '16px 0 0' }}>{text}</p></section>;
 }
 
-/** `fixture` (dev only): render this data instead of calling the server, to compare the page with the design. */
 const noSubscribe = () => () => {};
 
 /**
  * Rendered only in the browser. The shared tooltip (TipProvider) adds its
  * element only where `document` exists, so server HTML would never match the
  * first client render. HR tabs avoid it by rendering it only after data loads.
+ * Until then the green header (from the shell) and a loading note show, never
+ * an empty area. The shared fix is tracked in its own issue.
+ *
+ * `fixture` (dev only): render this data instead of calling the server, to compare the page with the design.
  */
 export function TicketsTab(props: { fixture?: TicketsFixture } = {}) {
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
-  return inBrowser ? <TicketsTabView {...props} /> : null;
+  return inBrowser ? <TicketsTabView {...props} /> : <Note text="Loading…" />;
 }
 
 function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {

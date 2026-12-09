@@ -55,13 +55,13 @@ const KINDS: Array<[TileKey, string]> = [
   ['overdue', 'Overdue'],
   ['review', 'Review over 2 days'],
   ['longTimer', 'Timer over 10 hours'],
-  ['noTicketWork', 'In today, no work logged'],
+  ['noTicketWork', 'Workday started, no ticket timer'],
 ];
 const KIND_PILL: Record<AttentionKind, [string, string]> = {
   overdue: ['Overdue', 'var(--alert)'],
   review: ['Review over 2 days', 'var(--s4)'],
   longTimer: ['Timer over 10 hours', 'var(--s2)'],
-  noTicketWork: ['No work logged', 'var(--s5)'],
+  noTicketWork: ['No ticket timer', 'var(--s5)'],
 };
 
 /** The Detail column, as the design builds it from the row. */
@@ -105,7 +105,7 @@ export function TicketsAttention({ data, timeZone }: { data: TicketsAttentionDat
                 <td><span className={tx('kpill')} style={{ ['--c' as string]: KIND_PILL[r.kind][1] }}>{KIND_PILL[r.kind][0]}</span></td>
                 <td>{r.ticket ? <TicketCell t={r.ticket} /> : DASH}</td>
                 <td>
-                  <b>{r.person ?? (r.kind === 'review' ? 'Not picked up' : DASH)}</b>
+                  <b>{r.person ?? (r.kind === 'review' ? 'Not picked up yet' : DASH)}</b>
                   {r.kind === 'review' && <div style={sm}>reviewer</div>}
                 </td>
                 <td>{r.department ?? DASH}</td>
@@ -255,7 +255,7 @@ export function TicketsReviews({ data, timeZone }: { data: TicketsReviewsData; t
               <tr key={r.ticket.id}>
                 <td><TicketCell t={r.ticket} /></td>
                 <td>{r.doneBy ?? DASH}</td>
-                <td>{r.reviewer ?? 'Not picked up'}{r.samePerson && <> <span className={tx('why', 'whyR')}>Same person</span></>}</td>
+                <td>{r.reviewer ?? 'Not picked up yet'}{r.samePerson && <> <span className={tx('why', 'whyR')}>Same person</span></>}</td>
                 <td>{r.department ?? DASH}</td>
                 <td className={tx('num')}>{dayMonth(r.sentAt, timeZone)}</td>
                 <td className={tx('n')}>{r.waitingDays > 2 ? <b className={tx('red')}>{r.waitingDays} days</b> : plural(r.waitingDays, 'day')}</td>

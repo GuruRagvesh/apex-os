@@ -502,6 +502,7 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
 #pTab td,#pTab th,#rvTab td,#tdTab td{white-space:nowrap}#pTab .why{margin:1px 2px 1px 0}
 .afb{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}.afb:hover{border-color:var(--accent);color:var(--accent)}
+@media (min-width:721px) and (max-width:1024px){.fr .search{flex:1 1 100%;order:9}}
 
 .vsw.v3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:860px){.vsw.v3{grid-template-columns:1fr}}
@@ -569,7 +570,7 @@ table td{vertical-align:middle}
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Team availability</div><div class="kgi">
 <div class="kc k2" id="kTMc" data-tip="<span class=tl>Team members</span><br>People in your team today. Managers see the people below them; admins see the department picked."><div class="kl">Team members<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kTM">—</div><div class="kvz"></div></div><div class="ks" id="kTMs"></div></div>
-<div class="kc k2" id="kINc" data-tip="<span class=tl>In today</span><br>People marked in today by attendance, out of those expected. Comes from HR Management → Attendance, not counted again here.<br>Bar: on time · late."><div class="kl">In today<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kIN">—</div><div class="kvz"><div class="sbar" id="kINv"></div></div></div><div class="ks" id="kINs"></div></div>
+<div class="kc k2" id="kINc" data-tip="<span class=tl>In today</span><br>People marked in today by attendance, out of those expected. Read from the stored attendance status (In · Late · On leave · No-show · Missing punch-out · Off · Checking), the same one HR Management → Attendance shows. The late rule is the attendance policy’s.<br>Bar: on time · late."><div class="kl">In today<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kIN">—</div><div class="kvz"><div class="sbar" id="kINv"></div></div></div><div class="ks" id="kINs"></div></div>
 <div class="kc k2" id="kLVc" data-tip="<span class=tl>On leave</span><br>People on approved leave today. Comes from HR Management → Attendance."><div class="kl">On leave<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kLV">—</div><div class="kvz"></div></div><div class="ks" id="kLVs"></div></div>
 </div></div>
 <div class="kgp" style="--d:1"><div class="kgh"><i></i>Work today</div><div class="kgi">
@@ -578,8 +579,8 @@ table td{vertical-align:middle}
 <div class="kc k2" id="kR2c" data-tip="<span class=tl>Review over 2 days</span><br>Tickets of your team waiting for review for more than 48 hours. Comes from Tickets. Red when there is any."><div class="kl">Review over 2 days<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kR2">—</div><div class="kvz"><svg class="clk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path class="hand" d="M12 12V7"/><path d="M12 12h3.5"/></svg></div></div><div class="ks" id="kR2s"></div></div>
 </div></div>
 <div class="kgp" style="--d:2"><div class="kgh"><i></i>Waiting for me</div><div class="kgi">
-<div class="kc k2" id="kMRc" data-tip="<span class=tl>My ticket reviews</span><br>Tickets waiting for you to review."><div class="kl">My ticket reviews<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kMR">—</div><div class="kvz"></div></div><div class="ks" id="kMRs"></div></div>
-<div class="kc k2" id="kMLc" data-tip="<span class=tl>My other approvals</span><br>Leave and asset requests waiting for your decision."><div class="kl">My other approvals<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kML">—</div><div class="kvz"></div></div><div class="ks" id="kMLs"></div></div>
+<div class="kc k2" id="kMRc" data-tip="<span class=tl>My ticket decisions</span><br>Tickets waiting for you: reviews of finished work, and sign-offs on newly raised tickets where you are the named approver."><div class="kl">My ticket decisions<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kMR">—</div><div class="kvz"></div></div><div class="ks" id="kMRs"></div></div>
+<div class="kc k2" id="kMLc" data-tip="<span class=tl>My other approvals</span><br>Leave requests, attendance corrections and asset requests (manager step) waiting for your decision."><div class="kl">My other approvals<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kML">—</div><div class="kvz"></div></div><div class="ks" id="kMLs"></div></div>
 </div></div>
 </section>
 </section>
@@ -609,13 +610,13 @@ table td{vertical-align:middle}
 
 <div id="v-approvals" hidden>
 <section class="card mt"><div class="ch"><h3>Waiting for a decision <span class="info" data-tip="Requests you can decide, oldest first. This page only lists them: each row opens the screen where the decision is made.">i</span></h3><span class="sub">Oldest first · decide in the linked screen</span></div>
-<div class="tiles t4" id="apTiles"></div>
+<div class="tiles t6" id="apTiles"></div>
 <div class="tw"><table id="apTab" style="min-width:860px"></table></div>
-<div class="scale">Attendance corrections are listed only if managers are allowed to decide them <span class="tc">To confirm</span></div></section>
+<div class="scale">Each row opens the screen where it is decided. Profile changes and company-wide review items are not listed here.</div></section>
 </div>
 
 <div id="toast" role="status"></div>
-<div class="foot">All numbers and names are sample values for design review. Team counts nothing itself: attendance and leave come from HR Management → Attendance, workday state from Workday, tickets and reviews from Tickets. A manager sees only the people below them; an admin picks a department. A manager with no team sees “No team is assigned to you”. Every number on this page is live for today except the weekly overview. Approving, rejecting and reassigning stay in the linked screens.</div>
+<div class="foot">All numbers and names are sample values for design review. Team counts nothing itself: attendance and leave come from HR Management → Attendance, workday state from Workday, tickets and reviews from Tickets. A manager sees only the people below them; an admin picks a department. A manager with no team sees “No team is assigned to you”. Attendance today shows the stored attendance status; the late rule is the attendance policy’s. Every number on this page is live for today except the weekly overview. Approving, rejecting and reassigning stay in the linked screens.</div>
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -752,9 +753,9 @@ PEOPLE.forEach(p=>{const k=p.i%12;p.att=k===10?'lv':k===5?'no':k===3||k===8?'lat
   p.lv=p.att==='lv'?'On leave till Tue 1 Dec':p.i%6===1?'Thu 3 – Fri 4 Dec':p.i%9===7?'Wed 9 Dec':'—'});
 const TKT=PEOPLE.flatMap(p=>{const o=[];for(let j=0;j<p.od;j++)o.push(['od','Overdue',p,'T-'+(4100+p.i*13+j*7),['QC batch','Update prices','Reel edit','Weekly report'][(p.i+j)%4],'Due '+(2+j*3+p.i%4)+' days ago',2+j*3+p.i%4]);
   for(let j=0;j<p.w2;j++)o.push(['rv','Review over 2 days',p,'T-'+(3900+p.i*11+j*5),['Check uploads','List new SKUs','Banner set'][(p.i+j)%3],'Waiting '+(3+j*4+p.i%5)+' days · reviewer '+LEAD[p.dep],3+j*4+p.i%5]);return o});
-const APR=PEOPLE.flatMap(p=>{const o=[];if(p.wt&&p.n!==LEAD[p.dep])o.push(['tk','Ticket review',p,'T-'+(4200+p.i*9)+' · '+['QC summary','Stock update','Captions'][p.i%3],1+p.i%4,'Tickets → Reviews']);
-  if(p.i%6===1)o.push(['lv','Leave request',p,'Thu 3 – Fri 4 Dec · 2 days',2,'Leave → Team requests']);if(p.i%9===7)o.push(['lv','Leave request',p,'Wed 9 Dec · 1 day',0,'Leave → Team requests']);
-  if(p.i%8===4)o.push(['as','Asset request',p,'Replacement · laptop charger',3,'Assets → Requests']);if(p.i%11===6)o.push(['co','Attendance correction',p,'Fri 27 Nov · missing punch out',1,'Attendance → Requests']);return o});
+const APR=PEOPLE.flatMap(p=>{const o=[];if(p.wt&&p.n!==LEAD[p.dep])o.push(['tk','Ticket review',p,'T-'+(4200+p.i*9)+' · '+['QC summary','Stock update','Captions'][p.i%3],1+p.i%4,'Open ticket']);if(p.i%10===2)o.push(['so','Ticket sign-off',p,'T-'+(4400+p.i*3)+' · newly raised, needs your OK',1,'Open ticket']);
+  if(p.i%6===1)o.push(['lv','Leave request',p,'Thu 3 – Fri 4 Dec · 2 days',2,'Leave']);if(p.i%9===7)o.push(['lv','Leave request',p,'Wed 9 Dec · 1 day',0,'Leave']);
+  if(p.i%8===4)o.push(['as','Asset request',p,'Replacement · laptop charger',3,'My assets']);if(p.i%11===6)o.push(['co','Attendance correction',p,'Fri 27 Nov · missing punch out',1,'HR Management → Attendance → Requests']);return o});
 const team=()=>pin();
 function kpis(){const P_=team(),n=P_.length,lv=P_.filter(p=>p.att==='lv').length,on=P_.filter(p=>p.att==='in').length,lt=P_.filter(p=>p.att==='late').length,all=V('fDept')==='All';
   if(!n){['kTM','kIN','kLV','kAW','kOD','kR2','kMR','kML'].forEach(k=>{$(k).textContent='—';$(k+'s').innerHTML='No people are available in your scope'});return}
@@ -765,17 +766,17 @@ function kpis(){const P_=team(),n=P_.length,lv=P_.filter(p=>p.att==='lv').length
   count('kAW',w+mt+b);$('kAWs').innerHTML=`Working <b>${w}</b> · meeting <b>${mt}</b> · break <b>${b}</b>`;sbar('kAWv',[[w,'var(--s2)'],[mt,'var(--s1)'],[b,'var(--s5)']]);
   const od=P_.reduce((s,p)=>s+p.od,0),r2=P_.reduce((s,p)=>s+p.w2,0);count('kOD',od);$('kODs').innerHTML=`<b>${P_.filter(p=>p.od).length}</b> people`;
   count('kR2',r2);$('kR2s').innerHTML=r2?`oldest <b>${Math.max(...TKT.filter(t=>t[0]==='rv'&&P_.includes(t[2])).map(t=>t[6]))} days</b>`:'None waiting that long';bad('kR2',r2>0);
-  const A=APR.filter(a=>P_.includes(a[2])),tk=A.filter(a=>a[0]==='tk').length,ot=A.filter(a=>a[0]==='lv'||a[0]==='as').length;
-  count('kMR',tk);$('kMRs').innerHTML=all?`You can decide <b>${Math.round(tk/3)}</b> · <b>${tk-Math.round(tk/3)}</b> more you can see`:`oldest <b>${Math.max(0,...A.filter(a=>a[0]==='tk').map(a=>a[4]))} days</b>`;
-  count('kML',ot);$('kMLs').innerHTML=`<b>${A.filter(a=>a[0]==='lv').length}</b> leave · <b>${A.filter(a=>a[0]==='as').length}</b> asset`}
+  const A=APR.filter(a=>P_.includes(a[2])),c=k=>A.filter(a=>a[0]===k).length,tk=c('tk')+c('so'),ot=c('lv')+c('as')+c('co');
+  count('kMR',tk);$('kMRs').innerHTML=all?`You can decide <b>${Math.round(tk/3)}</b> · <b>${tk-Math.round(tk/3)}</b> more you can see`:`<b>${c('tk')}</b> reviews · <b>${c('so')}</b> sign-offs`;
+  count('kML',ot);$('kMLs').innerHTML=`<b>${c('lv')}</b> leave · <b>${c('co')}</b> corrections · <b>${c('as')}</b> asset`}
 function bad(id,on){$(id+'c').classList.toggle('bad',!!on)}
 let tdK='all';
 const TF={all:p=>1,no:p=>p.att==='no',lv:p=>p.att==='lv',od:p=>p.od>0,r2:p=>p.w2>0,ns:p=>p.wd==='Not started'};
-const AP={in:['In','',''],late:['Late',' d',''],lv:['On leave',' g',''],no:['Not in yet',' r','']};
+const AP={in:['In','',''],late:['Late',' d',''],lv:['On leave',' g',''],no:['Checking',' g','']};
 function today(){const P_=team().slice().sort((a,b)=>a.n.localeCompare(b.n));
   $('tdTiles').innerHTML=[['all','Everyone'],['no','Not in yet'],['lv','On leave'],['ns','No workday started'],['od','Has overdue work'],['r2','Review over 2 days']].map(([k,n])=>{const c=P_.filter(TF[k]).length;return `<button class="tile${tdK===k?' on':''}${(k==='no'||k==='r2')&&c?' al':''}" data-k="${k}"><small>${n}</small><b class=num>${c}</b></button>`}).join('');
   const R=P_.filter(TF[tdK]);
-  $('tdTab').innerHTML='<thead><tr><th>Person</th><th>Department</th><th>Attendance today</th><th>Workday now</th><th class=n>Open</th><th class=n>Overdue</th><th class=n>Waiting for review</th><th>Next leave</th><th>Needs a look</th><th></th></tr></thead><tbody>'+(R.length?R.map(p=>{const a=AP[p.att],why=[];if(p.att==='no')why.push('not in, no leave');if(p.wd==='Not started')why.push('no workday started');if(p.od>=3)why.push(p.od+' overdue');if(p.w2)why.push('review over 2 days');
+  $('tdTab').innerHTML='<thead><tr><th>Person</th><th>Department</th><th>Attendance today</th><th>Workday now</th><th class=n>Open</th><th class=n>Overdue</th><th class=n>Waiting for review</th><th>Next leave</th><th>Needs a look</th><th></th></tr></thead><tbody>'+(R.length?R.map(p=>{const a=AP[p.att],why=[];if(p.att==='no')why.push('not in yet, no leave');if(p.wd==='Not started')why.push('no workday started');if(p.od>=3)why.push(p.od+' overdue');if(p.w2)why.push('review over 2 days');
     return `<tr><td>${who(p)}</td><td>${p.dep}</td><td><span class="kd${a[1]}">${a[0]}</span>${p.inT?` <span class=num style="color:var(--muted);font-size:12px">${p.inT}</span>`:''}</td><td>${p.wd?`<span class=stp style="--c:${SC[p.wd]}">${p.wd}</span>`:'—'}</td><td class=n>${z(p.open)}</td><td class=n>${z(p.od,p.od>=3)}</td><td class=n>${z(p.wt)}</td><td>${p.lv}</td><td style="white-space:normal;min-width:170px">${why.map(x=>`<span class="why${/not in|review/.test(x)?' r':''}">${x}</span>`).join(' ')||'—'}</td><td><button class=olk data-open="this person's work in Tickets">Open work ›</button></td></tr>`}).join(''):`<tr><td colspan=10 style="text-align:center;color:var(--muted);padding:18px">${P_.length?'No one matches':'No team is assigned to you'}</td></tr>`)+'</tbody>';
   const W=TKT.filter(t=>P_.includes(t[2])).sort((a,b)=>b[6]-a[6]).slice(0,12);
   $('wkTab').innerHTML='<thead><tr><th>Kind</th><th>Ticket</th><th>Work</th><th>Person</th><th>Detail</th><th></th></tr></thead><tbody>'+(W.length?W.map(t=>`<tr><td><span class="kd${t[0]==='rv'?' r':' d'}">${t[1]}</span></td><td class=num><b>${t[3]}</b></td><td>${t[4]}</td><td>${who(t[2])}</td><td>${t[5]}</td><td><button class=olk data-open="ticket ${t[3]} in Tickets">Open ticket ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">No overdue work and no late reviews</td></tr>')+'</tbody>'}
@@ -788,10 +789,10 @@ function week(){const P_=team(),n=P_.length,D=['Mon','Tue','Wed','Thu','Fri','Sa
   const Lv=P_.filter(p=>p.lv!=='—').sort((a,b)=>a.n.localeCompare(b.n));$('lvN').textContent=Lv.length+' people';
   $('lvTab').innerHTML='<thead><tr><th>Person</th><th>Dates</th><th>Status</th></tr></thead><tbody>'+(Lv.length?Lv.map(p=>`<tr><td>${who(p)}</td><td>${p.lv.replace('On leave till','Till')}</td><td><span class=stp style="--c:${p.att==='lv'||p.i%9===7?'var(--s2)':'var(--alert)'}">${p.att==='lv'||p.i%9===7?'Approved':'Waiting for you'}</span></td></tr>`).join(''):'<tr><td colspan=3 style="text-align:center;color:var(--muted);padding:18px">No leave in the next 14 days</td></tr>')+'</tbody>'}
 let apK='all';
-function approvals(){const P_=team(),A=APR.filter(a=>P_.includes(a[2])),K=[['all','All'],['tk','Ticket reviews'],['lv','Leave requests'],['as','Asset requests']],co=A.filter(a=>a[0]==='co').length;
-  $('apTiles').innerHTML=K.map(([k,n])=>`<button class="tile${apK===k?' on':''}" data-k="${k}"><small>${n}</small><b class=num>${k==='all'?A.length:A.filter(a=>a[0]===k).length}</b>${k==='all'&&co?`<em>includes ${co} attendance correction${co>1?'s':''}</em>`:''}</button>`).join('');
+function approvals(){const P_=team(),A=APR.filter(a=>P_.includes(a[2])),K=[['all','All'],['tk','Ticket reviews'],['so','Ticket sign-offs'],['lv','Leave requests'],['co','Attendance corrections'],['as','Asset requests']];
+  $('apTiles').innerHTML=K.map(([k,n])=>`<button class="tile${apK===k?' on':''}" data-k="${k}"><small>${n}</small><b class=num>${k==='all'?A.length:A.filter(a=>a[0]===k).length}</b></button>`).join('');
   const R=A.filter(a=>apK==='all'||a[0]===apK).sort((a,b)=>b[4]-a[4]||a[2].n.localeCompare(b[2].n));
-  $('apTab').innerHTML='<thead><tr><th>Kind</th><th>From</th><th>Department</th><th>What</th><th class=n>Waiting</th><th>Where it is decided</th></tr></thead><tbody>'+(R.length?R.map(a=>`<tr><td><span class="kd${a[0]==='tk'?'':a[0]==='lv'?' g':' d'}">${a[1]}</span></td><td>${who(a[2])}</td><td>${a[2].dep}</td><td style="white-space:normal;min-width:200px">${a[3]}</td><td class=n>${a[4]>2?`<b style="color:var(--alert)">${a[4]} days</b>`:a[4]?a[4]+(a[4]>1?' days':' day'):'Today'}</td><td><button class=olk data-open="${a[5]}">${a[5]} ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">Nothing is waiting for you</td></tr>')+'</tbody>'}
+  $('apTab').innerHTML='<thead><tr><th>Kind</th><th>From</th><th>Department</th><th>What</th><th class=n>Waiting</th><th>Where it is decided</th></tr></thead><tbody>'+(R.length?R.map(a=>`<tr><td><span class="kd${a[0]==='tk'||a[0]==='so'?'':a[0]==='as'?' d':' g'}">${a[1]}</span></td><td>${who(a[2])}</td><td>${a[2].dep}</td><td style="white-space:normal;min-width:200px">${a[3]}</td><td class=n>${a[4]>2?`<b style="color:var(--alert)">${a[4]} days</b>`:a[4]?a[4]+(a[4]>1?' days':' day'):'Today'}</td><td><button class=olk data-open="${a[5]}">${a[5]} ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">Nothing is waiting for you</td></tr>')+'</tbody>'}
 const RV={today,week,approvals};
 $('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;tdK=tdK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;today()});
 $('apTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;apK=apK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;approvals()});

@@ -267,3 +267,12 @@ section.tkg.tkg {
 .fr.fr .search {
   flex: 1 1 200px;
 }
+
+/* From 721 to 1024px the design puts the search box on its own full-width
+   second row, after Reset. */
+@media (min-width: 721px) and (max-width: 1024px) {
+  .fr.fr .search {
+    flex: 1 1 100%;
+    order: 9;
+  }
+}

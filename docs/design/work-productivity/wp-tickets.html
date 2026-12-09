@@ -502,6 +502,7 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
 #pTab td,#pTab th,#rvTab td,#tdTab td{white-space:nowrap}#pTab .why{margin:1px 2px 1px 0}
 .afb{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}.afb:hover{border-color:var(--accent);color:var(--accent)}
+@media (min-width:721px) and (max-width:1024px){.fr .search{flex:1 1 100%;order:9}}
 </style>
 </head>
 
@@ -556,12 +557,12 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Output</div><div class="kgi">
 <div class="kc k2" id="kHTc" data-tip="<span class=tl>Hours tracked</span><br>Time logged with the ticket timer in the dates picked. Only timer minutes count; typed-in guesses do not.<br>Bars = last 6 months."><div class="kl">Hours tracked</div><div class="kr"><div class="kv num" id="kHT">—</div><div class="kvz"><div class="mb5" id="kHTv"></div></div></div><div class="ks" id="kHTs"></div></div>
-<div class="kc k2" id="kTFc" data-tip="<span class=tl>Tickets finished</span><br>Tickets that reached Done in the dates picked. Cancelled tickets are not finished.<br>Started is a separate count: a ticket finished in these dates may have started earlier, so the two are not a percentage of each other.<br>Bars: started and finished."><div class="kl">Tickets finished</div><div class="kr"><div class="kv num" id="kTF">—</div><div class="kvz"><svg viewBox="0 0 44 40" width="44" height="40" role="img" aria-label="Started and finished"><rect x="0" y="7" height="10" rx="3" width="0" fill="var(--s5)" id="kTFa" style="transition:width .9s var(--ease)"/><rect x="0" y="23" height="10" rx="3" width="0" fill="var(--s1)" id="kTFr" style="transition:width .9s var(--ease)"/></svg></div></div><div class="ks" id="kTFs"></div></div>
-<div class="kc k2" id="kONc" data-tip="<span class=tl>Open now</span><br>Tickets not Done and not cancelled, right now, whatever dates are picked.<br>Bar: To do · In progress · Waiting for review."><div class="kl">Open now</div><div class="kr"><div class="kv num" id="kON">—</div><div class="kvz"><div class="sbar" id="kONv"></div></div></div><div class="ks" id="kONs"></div></div>
+<div class="kc k2" id="kTFc" data-tip="<span class=tl>Tickets finished</span><br>Tickets that reached Done in the dates picked. A ticket closed without ever being finished is cancelled and is not counted.<br>Started is a separate count: a ticket finished in these dates may have started earlier, so the two are not a percentage of each other.<br>Bars: started and finished."><div class="kl">Tickets finished</div><div class="kr"><div class="kv num" id="kTF">—</div><div class="kvz"><svg viewBox="0 0 44 40" width="44" height="40" role="img" aria-label="Started and finished"><rect x="0" y="7" height="10" rx="3" width="0" fill="var(--s5)" id="kTFa" style="transition:width .9s var(--ease)"/><rect x="0" y="23" height="10" rx="3" width="0" fill="var(--s1)" id="kTFr" style="transition:width .9s var(--ease)"/></svg></div></div><div class="ks" id="kTFs"></div></div>
+<div class="kc k2" id="kONc" data-tip="<span class=tl>Open now</span><br>Tickets not Done and not cancelled, right now, whatever dates are picked.<br>Bar: Open · In progress · Under review. Meeting tickets and tickets waiting for creation approval are left out, the same rule as the Kanban board."><div class="kl">Open now</div><div class="kr"><div class="kv num" id="kON">—</div><div class="kvz"><div class="sbar" id="kONv"></div></div></div><div class="ks" id="kONs"></div></div>
 </div></div>
 <div class="kgp" style="--d:1"><div class="kgh"><i></i>Reviews and due dates</div><div class="kgi">
 <div class="kc k2" id="kWRc" data-tip="<span class=tl>Waiting for review</span><br>Tickets sent for review and not yet approved, right now.<br>Red when any has waited more than 2 days (level to confirm)."><div class="kl">Waiting for review</div><div class="kr"><div class="kv num" id="kWR">—</div><div class="kvz"><svg class="clk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path class="hand" d="M12 12V7"/><path d="M12 12h3.5"/></svg></div></div><div class="ks" id="kWRs"></div></div>
-<div class="kc k2" id="kODc" data-tip="<span class=tl>Overdue now</span><br>Open tickets whose due date has passed, right now.<br>Most tickets are due the same day they are raised, so read this with care."><div class="kl">Overdue now</div><div class="kr"><div class="kv num" id="kOD">—</div><div class="kvz"><div class="dots" id="kODv"></div></div></div><div class="ks" id="kODs"></div></div>
+<div class="kc k2" id="kODc" data-tip="<span class=tl>Overdue now</span><br>Open tickets whose due date has passed, right now.<br>Uses the app’s own timing rule: a ticket under review also counts once its review deadline has passed. Blocked tickets are never overdue."><div class="kl">Overdue now</div><div class="kr"><div class="kv num" id="kOD">—</div><div class="kvz"><div class="dots" id="kODv"></div></div></div><div class="ks" id="kODs"></div></div>
 <div class="kc k2" id="kSAc" data-tip="<span class=tl>Self-approved</span><br>Approvals in the dates picked where the person who did the work also approved it.<br>Ring = share of all approvals."><div class="kl">Self-approved</div><div class="kr"><div class="kv num" id="kSA">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kSAr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s4)"/></svg></div></div><div class="ks" id="kSAs"></div></div>
 </div></div>
 <div class="kgp" style="--d:2"><div class="kgh"><i></i>Can we trust the data</div><div class="kgi">
@@ -582,12 +583,12 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 <div class="sec"><h2>Work done</h2><span id="rng1"></span></div>
 <div class="g2"><section class="card"><div class="ch"><h3>Hours tracked by month <span class="info" data-tip="Timer hours on tickets each month. Faded bar = month not over.">i</span></h3><span class="sub">Hours</span></div><div id="chHM"></div></section>
 <section class="card"><div class="ch"><h3>Started and finished by month <span class="info" data-tip="Tickets started (created) and finished (reached Done) each month. Are we finishing as many as we start?">i</span></h3><div class="lg"><span style="--c:var(--s5)">Started</span><span style="--c:var(--s1)">Finished</span></div></div><div id="chSF"></div></section></div>
-<div class="g2 mt"><section class="card"><div class="ch"><h3>Hours by department <span class="info" data-tip="Timer hours per department in the dates picked, with hours per person a month.">i</span></h3><span class="sub">Hours · per person a month</span></div><div id="chHD"></div></section>
+<div class="g2 mt"><section class="card"><div class="ch"><h3>Hours by department <span class="info" data-tip="Timer hours per department in the dates picked, with hours per person a month. Departments with fewer than 5 people in view are merged into Other departments.">i</span></h3><span class="sub">Hours · per person a month</span></div><div id="chHD"></div></section>
 <section class="card"><div class="ch"><h3>Hours by work type <span class="info" data-tip="Timer hours by the work type chosen on the ticket. “General” means no real type was picked.">i</span></h3><span class="sub">Hours · share</span></div><div id="chHW"></div></section></div>
 
 <div class="sec"><h2>Flow and reviews</h2><span id="rng2"></span></div>
 <div class="g2"><section class="card"><div class="ch"><h3>Open tickets by status and age <span class="info" data-tip="Every open ticket right now, by status and how long since it was raised. Old tickets are where work is stuck.">i</span></h3><div class="lg"><span style="--c:var(--s5)">Under 2 days</span><span style="--c:var(--s3)">2–7 days</span><span style="--c:var(--s2)">8–30 days</span><span style="--c:var(--s1)">Over 30 days</span></div></div><div id="chOA"></div></section>
-<section class="card"><div class="ch"><h3>Waiting for review by reviewer <span class="info" data-tip="Tickets waiting for each reviewer right now, A to Z. Over 2 days needs a nudge.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Up to 2 days</span><span style="--c:var(--s4)">Over 2 days</span></div></div><div id="chWR"></div></section></div>
+<section class="card"><div class="ch"><h3>Waiting for review by reviewer <span class="info" data-tip="Tickets waiting for each reviewer right now, A to Z. A review nobody has opened yet is shown as Not picked up yet. Over 2 days needs a nudge.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Up to 2 days</span><span style="--c:var(--s4)">Over 2 days</span></div></div><div id="chWR"></div></section></div>
 <div class="g2 mt"><section class="card"><div class="ch"><h3>Approvals by month <span class="info" data-tip="Approvals each month: by another person, or by the person who did the work.">i</span></h3><div class="lg"><span style="--c:var(--s2)">By another person</span><span style="--c:var(--s4)">Self-approved</span></div></div><div id="chAP"></div></section>
 <section class="card"><div class="ch"><h3>Time to review <span class="info" data-tip="Average days from “sent for review” to approval, each month. Dashed line = 2-day target (to confirm).">i</span></h3><span class="sub">Days</span></div><div id="chTR"></div></section></div>
 
@@ -623,7 +624,7 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 </div>
 
 <div id="toast" role="status"></div>
-<div class="foot">All numbers and names are sample values for design review. Tickets are recorded from 25 Jun 2026. The date picker drives Ticket analytics and the date-based cards; “now” cards, Needs attention and Reviews waiting are live. Department, Work type and Search filter everything. Raising, approving and closing tickets stay in Tickets.</div>
+<div class="foot">All numbers and names are sample values for design review. Tickets are recorded from 25 Jun 2026. The date picker drives Ticket analytics and the date-based cards; “now” cards, Needs attention and Reviews waiting are live. Department, Work type and Search filter everything. Meeting tickets and tickets waiting for creation approval are left out of every count. Overdue follows the app’s own timing rule. Raising, approving and closing tickets stay in Tickets.</div>
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -716,29 +717,30 @@ for(let d=new Date(START_D);d<=TODAY;d=new Date(d.getTime()+DAY)){if(d.getDay()=
   PEOPLE.forEach(p=>{let n=rnd()<.42+(late?.06:0)?1:0;if(rnd()<.06)n++;for(let k=0;k<n;k++){
     const type=rnd()<(late?.66:.82)?'General':pk(TYPEOF[p.dep]),created=new Date(d.getTime()+(9+rnd()*8)*36e5),age=ago(d);
     let st;const r=rnd();
-    if(age<=1)st=r<.3?'To do':r<.65?'In progress':r<.85?'Waiting for review':'Done';
-    else if(age<=10)st=r<.04?'To do':r<.1?'In progress':r<.36?'Waiting for review':r<.95?'Done':'Cancelled';
-    else st=r<.008?'To do':r<.02?'In progress':r<.075?'Waiting for review':r<.95?'Done':'Cancelled';
-    let mins=st==='To do'||st==='Cancelled'&&rnd()<.6?0:Math.round(Math.exp(3.9+rnd()*1.3)+10);
+    if(age<=1)st=r<.3?'Open':r<.65?'In progress':r<.85?'Under review':'Done';
+    else if(age<=10)st=r<.04?'Open':r<.1?'In progress':r<.36?'Under review':r<.95?'Done':'Cancelled';
+    else st=r<.008?'Open':r<.02?'In progress':r<.075?'Under review':r<.95?'Done':'Cancelled';
+    let mins=st==='Open'||st==='Cancelled'&&rnd()<.6?0:Math.round(Math.exp(3.9+rnd()*1.3)+10);
     const longT=mins>0&&rnd()<.0045;if(longT)mins=600+Math.round(rnd()*900);
     const due=rnd()<.97?new Date(d.getFullYear(),d.getMonth(),d.getDate(),19):new Date(d.getTime()+(2+Math.round(rnd()*6))*DAY);
-    const sent=['Waiting for review','Done'].includes(st)?new Date(created.getTime()+Math.round(rnd()*1.2)*DAY):null;
+    const sent=['Under review','Done'].includes(st)?new Date(created.getTime()+Math.round(rnd()*1.2)*DAY):null;
     const self=st==='Done'&&rnd()<(p.n===LEAD[p.dep]?.95:SELF[p.n]??.32);
     const wait=st==='Done'?(self?0:Math.min(age,Math.round(Math.pow(rnd(),1.6)*6))):0;
     const appr=st==='Done'?new Date(Math.min(TODAY.getTime(),sent.getTime()+wait*DAY)):null;
     const reviewer=self?p.n:(p.n===LEAD[p.dep]?'Vikram R.':LEAD[p.dep]);
     TK.push({id:'TK-'+(no++),title:pk(TITLES[type]),n:p.n,dep:p.dep,type,st,created,i:mIdx(created),mins,longT,due,sent,appr,ai:appr?mIdx(appr):null,self,reviewer,wd:appr?(appr-sent)/DAY:null})}})}
 /* a few waiting for review where reviewer = doer (no approval yet) */
-TK.filter(t=>t.st==='Waiting for review'&&['Faisal K.','Esha B.','Imran Q.'].includes(t.n)).forEach((t,k)=>{if(k%2===0)t.reviewer=t.n});
+TK.filter(t=>t.st==='Under review'&&['Faisal K.','Esha B.','Imran Q.'].includes(t.n)).forEach((t,k)=>{if(k%2===0)t.reviewer=t.n});
+TK.filter(t=>t.st==='Under review'&&t.reviewer!==t.n).forEach((t,k)=>{if(k%7===3)t.reviewer='Not picked up yet'});
 const INTODAY=['Gopal S.','Lalit G.','Neel V.'];
 
 /* ================= filters ================= */
 const V=id=>{const e=$(id);return !e||e.selectedIndex<=0?'All':e.value};
 const fP=t=>{const d=V('fDept'),w=V('fType'),q=($('q').value||'').trim().toLowerCase();return (d==='All'||t.dep===d)&&(w==='All'||t.type===w)&&(!q||t.n.toLowerCase().includes(q)||(t.id||'').toLowerCase().includes(q))};
 const inD=t=>t.i>=F&&t.i<=T;
-const OPEN=['To do','In progress','Waiting for review'];
+const OPEN=['Open','In progress','Under review'];
 const isOpen=t=>OPEN.includes(t.st);
-const overdue=t=>(t.st==='To do'||t.st==='In progress')&&t.due<TODAY;
+const overdue=t=>(t.st==='Open'||t.st==='In progress')&&t.due<TODAY;
 const months=()=>{const o=[];for(let i=Math.max(F,FIRST);i<=T;i++)o.push(i);return o};
 const mlab=i=>MN[i%12]+(i===Math.max(F,FIRST)||i%12===9?' ’'+String(yr(i)).slice(2):'');
 const pplIn=()=>PEOPLE.filter(p=>{const d=V('fDept'),q=($('q').value||'').trim().toLowerCase();return (d==='All'||p.dep===d)&&(!q||p.n.toLowerCase().includes(q))});
@@ -778,11 +780,11 @@ function kpis(){const A=TK.filter(fP),D=A.filter(inD),ppl=pplIn().length;
   const fin=A.filter(t=>t.st==='Done'&&t.ai>=F&&t.ai<=T).length,sta=D.length,fp=sta?fin/sta*100:0;
   if(sta){count('kTF',fin,IN);$('kTFs').innerHTML=`<b>${IN(sta)}</b> started in the same dates`;{const m=Math.max(sta,fin,1);$('kTFa').setAttribute('width',(44*sta/m).toFixed(1));$('kTFr').setAttribute('width',(44*fin/m).toFixed(1))}}else{$('kTF').textContent='—';$('kTFs').innerHTML='No tickets in these dates';$('kTFa').setAttribute('width',0);$('kTFr').setAttribute('width',0)}
   const O=A.filter(isOpen),oc=s=>O.filter(t=>t.st===s).length;count('kON',O.length,IN);
-  $('kONs').innerHTML=`To do <b>${oc('To do')}</b> · In progress <b>${oc('In progress')}</b> · Waiting <b>${oc('Waiting for review')}</b>`;
-  $('kONv').innerHTML=[['To do','var(--s5)'],['In progress','var(--s2)'],['Waiting for review','var(--s4)']].map(([s,c])=>`<i style="width:${O.length?oc(s)/O.length*100:0}%;background:${c}"></i>`).join('');
-  const W_=A.filter(t=>t.st==='Waiting for review'),wa=t=>ago(t.sent),old=W_.filter(t=>wa(t)>2).length,oldest=W_.length?Math.max(...W_.map(wa)):0;
+  $('kONs').innerHTML=`Open <b>${oc('Open')}</b> · In progress <b>${oc('In progress')}</b> · Under review <b>${oc('Under review')}</b>`;
+  $('kONv').innerHTML=[['Open','var(--s5)'],['In progress','var(--s2)'],['Under review','var(--s4)']].map(([s,c])=>`<i style="width:${O.length?oc(s)/O.length*100:0}%;background:${c}"></i>`).join('');
+  const W_=A.filter(t=>t.st==='Under review'),wa=t=>ago(t.sent),old=W_.filter(t=>wa(t)>2).length,oldest=W_.length?Math.max(...W_.map(wa)):0;
   count('kWR',W_.length,IN);$('kWRs').innerHTML=W_.length?`oldest <b>${oldest} days</b> · <b>${old}</b> over 2 days`:'Nothing waiting';bad('kWR',old>0);
-  const OD=A.filter(overdue),odp=new Set(OD.map(t=>t.n)).size;count('kOD',OD.length,IN);$('kODs').innerHTML=OD.length?`<b>${odp}</b> people · most were due the day raised`:'Nothing overdue';
+  const OD=A.filter(overdue),odp=new Set(OD.map(t=>t.n)).size;count('kOD',OD.length,IN);$('kODs').innerHTML=OD.length?`<b>${odp}</b> people `:'Nothing overdue';
   $('kODv').innerHTML=Array.from({length:10},(_,k)=>`<i style="--i:${k}" class="${k<Math.min(10,Math.ceil(OD.length/10))?'on':''}"></i>`).join('');
   const AP=A.filter(t=>t.st==='Done'&&t.ai>=F&&t.ai<=T),sa=AP.filter(t=>t.self).length,sp=AP.length?sa/AP.length*100:0;
   if(AP.length){count('kSA',sp,v=>Math.round(v)+'%');$('kSAs').innerHTML=`<b>${IN(sa)}</b> of <b>${IN(AP.length)}</b> approvals`;$('kSAr').setAttribute('stroke-dasharray',`${sp.toFixed(1)} 100`)}else{$('kSA').textContent='—';$('kSAs').innerHTML='No approvals in these dates';$('kSAr').setAttribute('stroke-dasharray','0 100')}
@@ -808,20 +810,20 @@ function drawCharts(){if($('v-analytics').hidden)return;const A=TK.filter(fP),M=
   colsT('chTR',lb,[tr],{colors:['var(--s2)'],names:['avg days to review (by another person)'],fmt:v=>v+'d',ref:2,refLabel:'Target 2 days',prov:pv})}
   const O=A.filter(isOpen);if(!O.length)empty('chOA',170);else{const ab=t=>{const a=ago(t.created);return a<2?0:a<=7?1:a<=30?2:3};
     hb('chOA',OPEN.map(s=>[s,[0,1,2,3].map(b=>O.filter(t=>t.st===s&&ab(t)===b).length)]),['var(--s5)','var(--s3)','var(--s2)','var(--s1)'],['under 2 days','2–7 days','8–30 days','over 30 days'])}
-  const W_=A.filter(t=>t.st==='Waiting for review');if(!W_.length)empty('chWR',170);else{const rv=[...new Set(W_.map(t=>t.reviewer))].sort();
+  const W_=A.filter(t=>t.st==='Under review');if(!W_.length)empty('chWR',170);else{const rv=[...new Set(W_.map(t=>t.reviewer))].sort();
     hb('chWR',rv.map(r=>[r,[W_.filter(t=>t.reviewer===r&&ago(t.sent)<=2).length,W_.filter(t=>t.reviewer===r&&ago(t.sent)>2).length]]),['var(--s2)','var(--s4)'],['up to 2 days','over 2 days'],{right:rv.map(r=>W_.some(t=>t.reviewer===r&&t.n===r)?'· includes own work':'')})}}
 
 /* ================= today ================= */
 let tdK='all';
 function todayRender(){const A=TK.filter(fP),wa=t=>ago(t.sent);
   const R=[...A.filter(overdue).map(t=>({k:'od',t,p:t.n,dep:t.dep,det:`Due ${dd(t.due)} · ${ago(t.due)} day${ago(t.due)===1?'':'s'} late · ${t.st}`,sort:ago(t.due)})),
-    ...A.filter(t=>t.st==='Waiting for review'&&wa(t)>2).map(t=>({k:'rv',t,p:t.reviewer,dep:t.dep,det:`${t.n}'s ticket · waiting ${wa(t)} days`,sort:wa(t)})),
+    ...A.filter(t=>t.st==='Under review'&&wa(t)>2).map(t=>({k:'rv',t,p:t.reviewer,dep:t.dep,det:`${t.n}'s ticket · waiting ${wa(t)} days`,sort:wa(t)})),
     ...A.filter(t=>t.longT&&ago(t.created)<=14).map(t=>({k:'lt',t,p:t.n,dep:t.dep,det:`Timer ran ${(t.mins/60).toFixed(1)} h on ${dd(t.created)}`,sort:t.mins/60})),
-    ...pplIn().filter(p=>INTODAY.includes(p.n)).map(p=>({k:'nw',t:null,p:p.n,dep:p.dep,det:'Punched in today · no timer started',sort:0}))];
-  const K=[['all','All'],['od','Overdue'],['rv','Review over 2 days'],['lt','Timer over 10 hours'],['nw','In today, no work logged']];
+    ...pplIn().filter(p=>INTODAY.includes(p.n)).map(p=>({k:'nw',t:null,p:p.n,dep:p.dep,det:'Workday started today · no ticket timer',sort:0}))];
+  const K=[['all','All'],['od','Overdue'],['rv','Review over 2 days'],['lt','Timer over 10 hours'],['nw','Workday started, no ticket timer']];
   $('tdTiles').innerHTML=K.map(([k,n])=>`<button class="tile${tdK===k?' on':''}${k!=='all'&&R.some(r=>r.k===k)?' al':''}" data-k="${k}"><small>${n}</small><b class=num>${k==='all'?R.length:R.filter(r=>r.k===k).length}</b></button>`).join('');
   const S=R.filter(r=>tdK==='all'||r.k===tdK).sort((a,b)=>K.findIndex(x=>x[0]===a.k)-K.findIndex(x=>x[0]===b.k)||b.sort-a.sort||a.p.localeCompare(b.p));
-  const KN={od:['Overdue','var(--alert)'],rv:['Review over 2 days','var(--s4)'],lt:['Timer over 10 hours','var(--s2)'],nw:['No work logged','var(--s5)']};
+  const KN={od:['Overdue','var(--alert)'],rv:['Review over 2 days','var(--s4)'],lt:['Timer over 10 hours','var(--s2)'],nw:['No ticket timer','var(--s5)']};
   $('tdTab').innerHTML='<thead><tr><th>Kind</th><th>Ticket</th><th>Person</th><th>Department</th><th>Detail</th><th></th></tr></thead><tbody>'+(S.length?S.slice(0,60).map(r=>`<tr><td><span class=pill style="--c:${KN[r.k][1]}">${KN[r.k][0]}</span></td><td>${r.t?`<b>${r.t.id}</b><div style="font-size:11px;color:var(--muted)">${esc(r.t.title)} · ${r.t.type}</div>`:'—'}</td><td><b>${r.p}</b>${r.k==='rv'?'<div style="font-size:11px;color:var(--muted)">reviewer</div>':''}</td><td>${r.dep}</td><td>${r.det}</td><td>${r.t?`<button class="afb" data-open="${r.t.id}">Open ticket</button>`:''}</td></tr>`).join('')+(S.length>60?`<tr><td colspan=6 style="color:var(--faint)">Showing 60 of ${S.length}</td></tr>`:''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">Nothing needs attention</td></tr>')+'</tbody>'}
 $('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;tdK=tdK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;todayRender()});
 
@@ -829,7 +831,7 @@ $('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!
 let pM='att';
 function peopleRender(){const A=TK.filter(fP),w=V('fType');
   const R=pplIn().map(p=>{const X=A.filter(t=>t.n===p.n),D=X.filter(inD),AP=X.filter(t=>t.st==='Done'&&t.ai>=F&&t.ai<=T);
-    const r={...p,h:D.reduce((s,t)=>s+t.mins,0)/60,fin:AP.length,open:X.filter(isOpen).length,wait:X.filter(t=>t.st==='Waiting for review').length,od:X.filter(overdue).length,lt:D.filter(t=>t.longT).length,sa:AP.filter(t=>t.self).length,gn:D.length?D.filter(t=>t.type==='General').length/D.length*100:null};
+    const r={...p,h:D.reduce((s,t)=>s+t.mins,0)/60,fin:AP.length,open:X.filter(isOpen).length,wait:X.filter(t=>t.st==='Under review').length,od:X.filter(overdue).length,lt:D.filter(t=>t.longT).length,sa:AP.filter(t=>t.self).length,gn:D.length?D.filter(t=>t.type==='General').length/D.length*100:null};
     r.why=[];if(r.od>=3)r.why.push(r.od+' overdue');if(r.lt)r.why.push(r.lt+' long timer'+(r.lt>1?'s':''));const sp=r.fin?r.sa/r.fin:0;if(r.n!==LEAD[r.dep]&&sp>=.5)r.why.push(Math.round(sp*100)+'% self-approved');if(!r.h)r.why.push('no hours tracked');return r}).sort((a,b)=>a.n.localeCompare(b.n));
   const S=pM==='att'?R.filter(r=>r.why.length):R;$('pNA').textContent=R.filter(r=>r.why.length).length;$('pAll').textContent=R.length;
   const z=(v,red)=>v?(red?`<b style="color:var(--alert)">${v}</b>`:v):'<span style="color:var(--faint)">0</span>';
@@ -840,7 +842,7 @@ $('pTg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 
 /* ================= reviews waiting ================= */
 let rvM='all';
-function reviewsRender(){const A=TK.filter(fP).filter(t=>t.st==='Waiting for review'),wa=t=>ago(t.sent),done=TK.filter(fP).filter(t=>t.st==='Done'&&!t.self&&ago(t.appr)<=30);
+function reviewsRender(){const A=TK.filter(fP).filter(t=>t.st==='Under review'),wa=t=>ago(t.sent),done=TK.filter(fP).filter(t=>t.st==='Done'&&!t.self&&ago(t.appr)<=30);
   const oldest=A.length?Math.max(...A.map(wa)):0,avg=done.length?(done.reduce((s,t)=>s+t.wd,0)/done.length).toFixed(1):'—';
   $('rvTiles').innerHTML=[['Waiting',A.length,''],['Over 2 days',A.filter(t=>wa(t)>2).length,'al'],['Oldest waiting',A.length?oldest+' days':'—','al'],['Avg days to review',avg,'']].map(([n,v,c])=>`<div class="tile ${c}" style="cursor:default"><small>${n}</small><b class=num>${v}</b>${n==='Avg days to review'?'<em>by another person · last 30 days</em>':''}</div>`).join('');
   const S=A.filter(t=>rvM==='all'||(rvM==='old'?wa(t)>2:t.reviewer===t.n)).sort((a,b)=>wa(b)-wa(a));

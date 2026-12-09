@@ -38,7 +38,7 @@ describe('Tickets page (design fixture)', () => {
     // The design's sample: 144 rows, 60 shown; the three "in today" rows come last, so pick their tile.
     expect(within(table).getByText('Showing 60 of 144')).toBeInTheDocument();
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: /in today, no work logged/i }));
+      fireEvent.click(screen.getByRole('button', { name: /workday started, no ticket timer/i }));
     });
     expect(within(table).getAllByText('Workday started today · no ticket timer')).toHaveLength(3);
   });

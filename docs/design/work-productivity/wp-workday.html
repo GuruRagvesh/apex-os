@@ -502,6 +502,7 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
 #pTab td,#pTab th,#rvTab td,#tdTab td{white-space:nowrap}#pTab .why{margin:1px 2px 1px 0}
 .afb{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}.afb:hover{border-color:var(--accent);color:var(--accent)}
+@media (min-width:721px) and (max-width:1024px){.fr .search{flex:1 1 100%;order:9}}
 
 .vsw.v3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:860px){.vsw.v3{grid-template-columns:1fr}}
@@ -568,64 +569,66 @@ table td{vertical-align:middle}
   </div>
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Recorded time</div><div class="kgi">
-<div class="kc k2" id="kWHc" data-tip="<span class=tl>Workday hours</span><br>Working time people recorded in their workday, in the dates picked. Meetings are included. Breaks are not."><div class="kl">Workday hours</div><div class="kr"><div class="kv num" id="kWH">—</div><div class="kvz"></div></div><div class="ks" id="kWHs"></div></div>
-<div class="kc k2" id="kMTc" data-tip="<span class=tl>Meeting hours</span><br>Time recorded as meetings inside the workday. Already part of workday hours, never added again.<br>Bar = share of workday hours."><div class="kl">Meeting hours</div><div class="kr"><div class="kv num" id="kMT">—</div><div class="kvz"><div class="pbar gb2"><i id="kMTv"></i></div></div></div><div class="ks" id="kMTs"></div></div>
-<div class="kc k2" id="kBRc" data-tip="<span class=tl>Break hours</span><br>Time recorded as breaks. Not part of workday hours."><div class="kl">Break hours</div><div class="kr"><div class="kv num" id="kBR">—</div><div class="kvz"></div></div><div class="ks" id="kBRs"></div></div>
+<div class="kc k2" id="kWHc" data-tip="<span class=tl>Workday hours</span><br>Working time people recorded in their workday, in the dates picked. Meetings are inside it. Breaks are not. Hours of auto-closed workdays are shown apart, on the Auto-closed card."><div class="kl">Workday hours</div><div class="kr"><div class="kv num" id="kWH">—</div><div class="kvz"></div></div><div class="ks" id="kWHs"></div></div>
+<div class="kc k2" id="kMTc" data-tip="<span class=tl>Meeting hours</span><br>Time recorded as meetings. Already part of workday hours, never added again.<br>Bar = share of workday hours."><div class="kl">Meeting hours</div><div class="kr"><div class="kv num" id="kMT">—</div><div class="kvz"><div class="pbar gb2"><i id="kMTv"></i></div></div></div><div class="ks" id="kMTs"></div></div>
+<div class="kc k2" id="kBRc" data-tip="<span class=tl>Break hours</span><br>Manual breaks and calls. Not part of workday hours. A meeting is never a break."><div class="kl">Break hours</div><div class="kr"><div class="kv num" id="kBR">—</div><div class="kvz"></div></div><div class="ks" id="kBRs"></div></div>
 </div></div>
 <div class="kgp" style="--d:1"><div class="kgh"><i></i>Workdays</div><div class="kgi">
-<div class="kc k2" id="kAVc" data-tip="<span class=tl>Average workday</span><br>Workday hours ÷ number of workdays recorded. A plain average, not a target."><div class="kl">Average workday</div><div class="kr"><div class="kv num" id="kAV">—</div><div class="kvz"><svg class="spk n" id="kAVv" viewBox="0 0 64 26"></svg></div></div><div class="ks" id="kAVs"></div></div>
-<div class="kc k2" id="kACc" data-tip="<span class=tl>Active workdays</span><br>People whose workday has started and not ended, right now.<br>Bar: working · in a meeting · on a break."><div class="kl">Active workdays<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kAC">—</div><div class="kvz"><div class="sbar" id="kACv"></div></div></div><div class="ks" id="kACs"></div></div>
-<div class="kc k2" id="kAUc" data-tip="<span class=tl>Auto-closed</span><br>Workdays in the dates picked that the system ended because the person did not. Their hours are shown apart until someone confirms them.<br>Ring = share of all workdays."><div class="kl">Auto-closed</div><div class="kr"><div class="kv num" id="kAU">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kAUr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s4)"/></svg></div></div><div class="ks" id="kAUs"></div></div>
+<div class="kc k2" id="kWDc" data-tip="<span class=tl>Workdays recorded</span><br>Days on which a person recorded a workday, in the dates picked. A day can have several sessions; they are added up into one workday."><div class="kl">Workdays recorded</div><div class="kr"><div class="kv num" id="kWD">—</div><div class="kvz"></div></div><div class="ks" id="kWDs"></div></div>
+<div class="kc k2" id="kAVc" data-tip="<span class=tl>Average workday</span><br>Workday hours ÷ workdays, auto-closed workdays left out. A plain average, not a target."><div class="kl">Average workday</div><div class="kr"><div class="kv num" id="kAV">—</div><div class="kvz"><svg class="spk n" id="kAVv" viewBox="0 0 64 26"></svg></div></div><div class="ks" id="kAVs"></div></div>
+<div class="kc k2" id="kACc" data-tip="<span class=tl>Active workdays</span><br>People whose workday has started and not ended, right now.<br>Bar: working · in a meeting · on a break or call · idle."><div class="kl">Active workdays<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kAC">—</div><div class="kvz"><div class="sbar" id="kACv"></div></div></div><div class="ks" id="kACs"></div></div>
 </div></div>
 <div class="kgp" style="--d:2"><div class="kgh"><i></i>Can we trust the data</div><div class="kgi">
-<div class="kc k2" id="kNRc" data-tip="<span class=tl>Needs review</span><br>Workday records that need a person to look at them, right now: auto-closed and not confirmed, still open from an earlier day, or with times that cannot be right."><div class="kl">Needs review<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kNR">—</div><div class="kvz"></div></div><div class="ks" id="kNRs"></div></div>
-<div class="kc k2" id="kNSc" data-tip="<span class=tl>In today, no workday</span><br>People marked in today by attendance who have not started a workday, right now."><div class="kl">In today, no workday<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kNS">—</div><div class="kvz"></div></div><div class="ks" id="kNSs"></div></div>
+<div class="kc k2" id="kAUc" data-tip="<span class=tl>Auto-closed</span><br>Workdays in the dates picked that the system ended: the midnight close or the inactivity logout. Nobody confirms them today, so their hours are kept apart.<br>Ring = share of all workdays."><div class="kl">Auto-closed</div><div class="kr"><div class="kv num" id="kAU">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kAUr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s4)"/></svg></div></div><div class="ks" id="kAUs"></div></div>
+<div class="kc k2" id="kNRc" data-tip="<span class=tl>Needs review</span><br>Workdays the app marks for review, right now: still open from an earlier day, or longer than 16 hours."><div class="kl">Needs review<span class="nowb">Now</span></div><div class="kr"><div class="kv num" id="kNR">—</div><div class="kvz"></div></div><div class="ks" id="kNRs"></div></div>
 </div></div>
 </section>
 </section>
 
 <nav class="vsw v3" aria-label="Views">
   <button data-v="overview"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></i><span><b>Workday overview</b><small>Recorded time and workdays</small></span></button>
-  <button data-v="attention"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></i><span><b>Needs attention</b><small>Auto-closed, still open, not started</small></span></button>
+  <button data-v="attention"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></i><span><b>Needs attention</b><small>Still open, over 16 hours, auto-closed</small></span></button>
   <button data-v="people"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.3-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .6 3.1 2.4 3.5 5.4"/></svg></i><span><b>Workday by person</b><small>A to Z, with who needs a look</small></span></button>
 </nav>
 
 <div id="v-overview">
 <div class="sec"><h2>Recorded time</h2><span class="rngx"></span></div>
-<div class="g2"><section class="card"><div class="ch"><h3>Workday hours by month <span class="info" data-tip="Workday hours recorded each month, meetings included. Faded bar = month not over.">i</span></h3><span class="sub">Hours</span></div><div id="chWM"></div></section>
-<section class="card"><div class="ch"><h3>How recorded time is split <span class="info" data-tip="Each month split into work outside meetings, meetings, and breaks. The three never overlap.">i</span></h3><div class="lg"><span style="--c:var(--s1)">Work outside meetings</span><span style="--c:var(--s3)">Meetings</span><span style="--c:var(--s5)">Breaks</span></div></div><div id="chSP"></div></section></div>
-<div class="g2 mt"><section class="card"><div class="ch"><h3>Workday hours by department <span class="info" data-tip="Workday hours per department in the dates picked, with the average workday.">i</span></h3><span class="sub">Hours · average workday</span></div><div id="chWD"></div></section>
+<div class="g2"><section class="card"><div class="ch"><h3>Workday hours by month <span class="info" data-tip="Workday hours each month, split into workdays the person ended and auto-closed workdays (shown apart). Faded bar = month not over.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Ended by the person</span><span style="--c:var(--s4)">Auto-closed, shown apart</span></div></div><div id="chWM"></div></section>
+<section class="card"><div class="ch"><h3>How recorded time is split <span class="info" data-tip="Each month split into work outside meetings, meetings, and breaks. The three never overlap. Auto-closed workdays are left out.">i</span></h3><div class="lg"><span style="--c:var(--s1)">Work outside meetings</span><span style="--c:var(--s3)">Meetings</span><span style="--c:var(--s5)">Breaks and calls</span></div></div><div id="chSP"></div></section></div>
+<div class="g2 mt"><section class="card"><div class="ch"><h3>Workday hours by department <span class="info" data-tip="Workday hours per department in the dates picked, with the average workday. Departments with fewer than 5 people in view are merged into Other departments.">i</span></h3><span class="sub">Hours · average workday</span></div><div id="chWD"></div></section>
 <section class="card"><div class="ch"><h3>Average workday by weekday <span class="info" data-tip="Average workday hours on each weekday in the dates picked.">i</span></h3><span class="sub">Hours a workday</span></div><div id="chWK"></div></section></div>
 
 <div class="sec"><h2>Workdays</h2><span class="rngx"></span></div>
-<div class="g2"><section class="card"><div class="ch"><h3>Workdays ended and auto-closed <span class="info" data-tip="Workdays each month: ended by the person, or closed by the system because they did not end it.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Ended by the person</span><span style="--c:var(--s4)">Auto-closed</span></div></div><div id="chSE"></div></section>
+<div class="g2"><section class="card"><div class="ch"><h3>Workdays ended and auto-closed <span class="info" data-tip="Workdays each month: ended by the person, or closed by the system.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Ended by the person</span><span style="--c:var(--s4)">Auto-closed</span></div></div><div id="chSE"></div></section>
 <section class="card"><div class="ch"><h3>When workdays start <span class="info" data-tip="Number of workdays that started in each half hour, in the dates picked.">i</span></h3><span class="sub">Workdays</span></div><div id="chST"></div></section></div>
 
 <div class="sec"><h2>Not recorded yet</h2><span>Apex does not store these today</span></div>
 <section class="card"><div class="ch"><h3>What we can't show yet</h3><span class="sub">Shown when the data exists</span></div>
 <div class="nry n3">
-<div><b>Idle time</b><span>No idle minutes are stored, so there is no idle card or chart</span></div>
+<div><b>Idle time</b><span>Only the live “Idle” state exists. Idle minutes are not stored, so there is no idle card or chart</span></div>
 <div><b>Work from home</b><span>Not recorded anywhere in Apex</span></div>
-<div><b>Calls</b><span>Call activity is not stored with the workday</span></div>
+<div><b>Confirming an auto-closed workday</b><span>There is no confirm step, so auto-closed hours stay apart</span></div>
 </div></section>
 </div>
 
 <div id="v-attention" hidden>
-<section class="card mt"><div class="ch"><h3>Needs attention <span class="info" data-tip="Live list, whatever dates are picked. Tap a tile to show only those rows.">i</span></h3><span class="live">Live</span></div>
+<section class="card mt"><div class="ch"><h3>Needs review <span class="info" data-tip="Workdays the app marks for review. Live list, whatever dates are picked. Tap a tile to show only those rows.">i</span></h3><span class="live">Live</span></div>
 <div class="tiles t4" id="tdTiles"></div>
 <div class="tw"><table id="tdTab"></table></div>
-<div class="scale">Still open = a workday from an earlier day that is not ended. Times that cannot be right = an end before the start, or a workday longer than 16 hours <span class="tc">To confirm</span></div></section>
+<div class="scale">The app cannot save a workday that ends before it starts, so that count should always be 0. It is checked anyway.</div></section>
+<section class="card mt"><div class="ch"><h3>Auto-closed workdays <span class="info" data-tip="Workdays the system ended in the dates picked, newest first. Their hours are kept apart from workday hours.">i</span></h3><span class="sub">In the dates picked · newest first</span></div>
+<div class="tw"><table id="acTab" style="min-width:820px"></table></div></section>
 </div>
 
 <div id="v-people" hidden>
 <section class="card mt"><div class="ch"><h3>Workday by person <span class="info" data-tip="One row per person, A to Z, for the dates picked. Now is the live state. No rankings.">i</span></h3>
 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="tg" id="pTg"><button class="on" data-p="att">Needs attention <span class="num" id="pNA"></span></button><button data-p="all">Everyone <span class="num" id="pAll"></span></button></div><button class="dl" data-dl="In Apex this downloads the list as CSV (sample page)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></svg>CSV</button></div></div>
-<div class="tw"><table id="pTab" style="min-width:980px"></table></div>
-<div class="scale">Needs attention = 3 or more auto-closed workdays in the dates, a workday still open from an earlier day, or in today with no workday started <span class="tc">To confirm</span></div></section>
+<div class="tw"><table id="pTab" style="min-width:1040px"></table></div>
+<div class="scale">Needs attention = 3 or more auto-closed workdays in the dates, or a workday that needs review now <span class="tc">To confirm</span></div></section>
 </div>
 
 <div id="toast" role="status"></div>
-<div class="foot">All numbers and names are sample values for design review. Workdays are recorded from 25 Jun 2026. This page shows recorded working time; it is not attendance and not a measure of performance. Hours present, in today and leave belong to HR Management → Attendance and are only read here. The date picker drives the overview and the date-based cards; “Now” cards and Needs attention are live. Starting, ending and correcting a workday stay in the existing screens.</div>
+<div class="foot">All numbers and names are sample values for design review. Workdays are recorded from 25 Jun 2026. This page shows recorded working time; it is not attendance and not a measure of performance. Attendance, hours present and leave belong to HR Management → Attendance and are not counted here. The date picker drives the overview and the date-based cards; “Now” cards and Needs review are live. Starting, ending and correcting a workday stay in the existing screens.</div>
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -754,49 +757,49 @@ const agg=(ppl,ms,f=r=>r)=>{const o={};ppl.forEach(p=>ms.forEach(i=>{const r=f(p
 
 
 const VIEWS=['overview','attention','people'];
-const NOW=['Working','Working','In a meeting','Working','On break','Working','Working','Not started','Working','Working','On leave','Working'];
+const NOW=['Working','Working','In a meeting','Working','On a break','Working','Idle','No workday today','Working','On a call','Logged out','Working'];
 PEOPLE.forEach(p=>{p.now=NOW[(p.i*5)%12]});
-const NC={'Working':'var(--s2)','In a meeting':'var(--s1)','On break':'var(--s5)','Not started':'var(--alert)','On leave':'var(--s6)','Ended':'var(--s4)'};
-const ATT=PEOPLE.flatMap(p=>{const o=[];if(p.now==='Not started')o.push(['ns','In today, no workday',p,'Mon 30 Nov','Punched in 09:'+String(20+p.i).padStart(2,'0')+', no workday started']);
-  if(p.i%7===3){o.push(['ac','Auto-closed, not confirmed',p,'Fri 27 Nov','Closed by the system at 23:59 · 13h 40m recorded']);o.push(['ac','Auto-closed, not confirmed',p,'Wed 25 Nov','Closed by the system at 23:59 · 14h 05m recorded'])}
-  if(p.i%9===4)o.push(['ac','Auto-closed, not confirmed',p,'Sat 28 Nov','Closed by the system at 23:59 · 12h 10m recorded']);
-  if(p.i===6)o.push(['op','Still open',p,'Sat 28 Nov','Started 09:41, never ended']);
-  if(p.i===15)o.push(['bt','Times that cannot be right',p,'Thu 26 Nov','Ended 08:55, before it started at 09:32']);return o});
-function kpis(){const P_=pin(),M=MS(),a=agg(P_,M),has=M.length&&a.s;
-  const m6=[];for(let i=Math.max(FIRST,T-5);i<=T;i++)m6.push(agg(P_,[i]));
-  if(has){count('kWH',a.work/60,IN);$('kWHs').innerHTML=`<b>${P_.length}</b> people · <b>${IN(a.s)}</b> workdays`;
-    count('kMT',a.meet/60,IN);$('kMTs').innerHTML=`<b>${pc(a.meet,a.work)}</b> of workday hours`;$('kMTv').style.width=(a.meet/a.work*100)+'%';
-    count('kBR',a.brk/60,IN);$('kBRs').innerHTML=`<b>${Math.round(a.brk/a.s)} min</b> a workday`;
-    $('kAV').textContent=hm(a.work/a.s);$('kAVs').innerHTML=`across <b>${IN(a.s)}</b> workdays`;
-    const v=m6.map(x=>x.s?x.work/x.s:0),mn=Math.min(...v)-10,mx=Math.max(...v)+10;$('kAVv').innerHTML=`<polyline points="${v.map((y,i)=>`${4+i*56/Math.max(1,v.length-1)},${22-18*(y-mn)/(mx-mn)}`).join(' ')}"/>`;
-    count('kAU',a.ac,IN);$('kAUs').innerHTML=`<b>${(a.ac/a.s*100).toFixed(1)}%</b> of <b>${IN(a.s)}</b> workdays`;ring('kAUr',a.ac/a.s*100)}
-  else{['kWH','kMT','kBR','kAV','kAU'].forEach(k=>{$(k).textContent='—';$(k+'s').innerHTML='No data for these dates'});ring('kAUr',0);$('kAVv').innerHTML='';$('kMTv').style.width=0}
-  const w=P_.filter(p=>p.now==='Working').length,mt=P_.filter(p=>p.now==='In a meeting').length,b=P_.filter(p=>p.now==='On break').length;
-  count('kAC',w+mt+b);$('kACs').innerHTML=`Working <b>${w}</b> · meeting <b>${mt}</b> · break <b>${b}</b>`;sbar('kACv',[[w,'var(--s2)'],[mt,'var(--s1)'],[b,'var(--s5)']]);
-  const at=ATT.filter(r=>P_.includes(r[2])),nr=at.filter(r=>r[0]!=='ns').length,ns=at.filter(r=>r[0]==='ns').length;
-  count('kNR',nr);$('kNRs').innerHTML=`<b>${at.filter(r=>r[0]==='ac').length}</b> auto-closed · <b>${at.filter(r=>r[0]==='op').length}</b> still open · <b>${at.filter(r=>r[0]==='bt').length}</b> wrong times`;
-  count('kNS',ns);$('kNSs').innerHTML=`of <b>${P_.filter(p=>p.now!=='On leave').length}</b> in today`}
+const NC={'Working':'var(--s2)','In a meeting':'var(--s1)','On a call':'var(--s3)','On a break':'var(--s5)','Idle':'var(--s6)','Logged out':'var(--s4)','No workday today':'#C9CECB'};
+const ACT=['Working','In a meeting','On a call','On a break','Idle'];
+const C=r=>{const k=r.s?(r.s-r.ac)/r.s:0;return {s:r.s,ac:r.ac,w:r.work*k,m:r.meet*k,b:r.brk*k,aw:r.work*(1-k)*1.45}};
+const NR=PEOPLE.flatMap(p=>p.i===6?[['op','Open from an earlier day',p,'Sat 28 Nov','Started 09:41, never ended']]:p.i===13?[['op','Open from an earlier day',p,'Fri 27 Nov','Started 10:02, never ended']]:p.i===3?[['lg','Over 16 hours',p,'Fri 27 Nov','16h 40m recorded']]:p.i===17?[['lg','Over 16 hours',p,'Thu 26 Nov','17h 05m recorded']]:[]);
+const ACL=[];PEOPLE.forEach(p=>{for(let j=0;j<p.m[LAST].ac;j++){const d=new Date(TODAY-(2+j*6+p.i%5)*DAY);if(d.getDay()===0)d.setDate(d.getDate()-1);ACL.push({p,d,how:(p.i+j)%3?'Midnight close':'Inactivity logout',h:(p.i+j)%3?13.2+rx(p.i+j)*2:6.5+rx(p.i*2+j)*3})}});
+function kpis(){const P_=pin(),M=MS(),a=agg(P_,M,C),has=M.length&&a.s;
+  const m6=[];for(let i=Math.max(FIRST,T-5);i<=T;i++)m6.push(agg(P_,[i],C));
+  if(has){count('kWH',a.w/60,IN);$('kWHs').innerHTML=`<b>${P_.length}</b> people · meetings included`;
+    count('kMT',a.m/60,IN);$('kMTs').innerHTML=`<b>${pc(a.m,a.w)}</b> of workday hours`;$('kMTv').style.width=(a.m/a.w*100)+'%';
+    count('kBR',a.b/60,IN);$('kBRs').innerHTML=`<b>${Math.round(a.b/(a.s-a.ac))} min</b> a workday · calls included`;
+    count('kWD',a.s,IN);$('kWDs').innerHTML=`<b>${IN(Math.round(a.s*1.18))}</b> sessions added up`;
+    $('kAV').textContent=hm(a.w/(a.s-a.ac));$('kAVs').innerHTML=`across <b>${IN(a.s-a.ac)}</b> workdays`;
+    const v=m6.map(x=>x.s?x.w/(x.s-x.ac):0),mn=Math.min(...v)-10,mx=Math.max(...v)+10;$('kAVv').innerHTML=`<polyline points="${v.map((y,i)=>`${4+i*56/Math.max(1,v.length-1)},${22-18*(y-mn)/(mx-mn)}`).join(' ')}"/>`;
+    count('kAU',a.ac,IN);$('kAUs').innerHTML=`<b>${(a.ac/a.s*100).toFixed(1)}%</b> of workdays · <b>${IN(a.aw/60)} h</b> shown apart`;ring('kAUr',a.ac/a.s*100)}
+  else{['kWH','kMT','kBR','kWD','kAV','kAU'].forEach(k=>{$(k).textContent='—';$(k+'s').innerHTML='No data for these dates'});ring('kAUr',0);$('kAVv').innerHTML='';$('kMTv').style.width=0}
+  const n=s=>P_.filter(p=>p.now===s).length,w=n('Working'),mt=n('In a meeting'),b=n('On a break')+n('On a call'),id=n('Idle');
+  count('kAC',w+mt+b+id);$('kACs').innerHTML=`Working <b>${w}</b> · meeting <b>${mt}</b> · break <b>${b}</b> · idle <b>${id}</b>`;sbar('kACv',[[w,'var(--s2)'],[mt,'var(--s1)'],[b,'var(--s5)'],[id,'var(--s6)']]);
+  const R=NR.filter(r=>P_.includes(r[2]));count('kNR',R.length);$('kNRs').innerHTML=`<b>${R.filter(r=>r[0]==='op').length}</b> open from an earlier day · <b>${R.filter(r=>r[0]==='lg').length}</b> over 16 hours`}
 function overview(){const P_=pin(),M=MS();if(!M.length||!P_.length){['chWM','chSP','chWD','chWK','chSE','chST'].forEach(i=>empty(i));return}
-  const lb=M.map(ml),by=M.map(i=>agg(P_,[i])),pv=T===LAST?M.length-1:-1,a=agg(P_,M);
-  colsT('chWM',lb,[by.map(x=>Math.round(x.work/60))],{colors:['var(--s2)'],names:['workday hours'],fmt:IN,stack:true,prov:pv});
-  colsT('chSP',lb,[by.map(x=>Math.round((x.work-x.meet)/60)),by.map(x=>Math.round(x.meet/60)),by.map(x=>Math.round(x.brk/60))],{colors:['var(--s1)','var(--s3)','var(--s5)'],names:['work outside meetings','meetings','breaks'],fmt:IN,stack:true,prov:pv});
-  const ds=DEPS.filter(d=>P_.some(p=>p.dep===d)).map(d=>[d,agg(P_.filter(p=>p.dep===d),M)]);
-  hb('chWD',ds.map(([d,x])=>[d,[Math.round(x.work/60)]]),['var(--s2)'],['workday hours'],{fmt:IN,right:ds.map(([d,x])=>'· '+hm(x.work/x.s)+' a workday')});
-  const base=a.work/a.s/60,wk=[1.01,1.02,1,1.01,.98,.63];
+  const lb=M.map(ml),by=M.map(i=>agg(P_,[i],C)),pv=T===LAST?M.length-1:-1,a=agg(P_,M,C),H=v=>Math.round(v/60);
+  colsT('chWM',lb,[by.map(x=>H(x.w)),by.map(x=>H(x.aw))],{colors:['var(--s2)','var(--s4)'],names:['workday hours','auto-closed hours, shown apart'],fmt:IN,stack:true,prov:pv});
+  colsT('chSP',lb,[by.map(x=>H(x.w-x.m)),by.map(x=>H(x.m)),by.map(x=>H(x.b))],{colors:['var(--s1)','var(--s3)','var(--s5)'],names:['work outside meetings','meetings','breaks and calls'],fmt:IN,stack:true,prov:pv});
+  const ds=DEPS.filter(d=>P_.some(p=>p.dep===d)).map(d=>[d,agg(P_.filter(p=>p.dep===d),M,C)]);
+  hb('chWD',ds.map(([d,x])=>[d,[H(x.w)]]),['var(--s2)'],['workday hours'],{fmt:IN,right:ds.map(([d,x])=>'· '+hm(x.w/(x.s-x.ac))+' a workday')});
+  const base=a.w/(a.s-a.ac)/60,wk=[1.01,1.02,1,1.01,.98,.63];
   colsT('chWK',['Mon','Tue','Wed','Thu','Fri','Sat'],[wk.map(k=>+(base*k).toFixed(1))],{colors:['var(--s3)'],names:['hours a workday'],stack:true});
   colsT('chSE',lb,[by.map(x=>x.s-x.ac),by.map(x=>x.ac)],{colors:['var(--s2)','var(--s4)'],names:['ended by the person','auto-closed'],fmt:IN,stack:true,prov:pv});
   const sh=[.02,.11,.34,.31,.14,.06,.02];colsT('chST',['8:30','9:00','9:30','10:00','10:30','11:00','Later'],[sh.map(k=>Math.round(a.s*k))],{colors:['var(--s5)'],names:['workdays started'],fmt:IN,stack:true})}
 let tdK='all';
-function attention(){const P_=pin(),A=ATT.filter(r=>P_.includes(r[2])),K=[['all','All'],['ac','Auto-closed, not confirmed'],['op','Still open'],['ns','In today, no workday']],bt=A.filter(r=>r[0]==='bt').length;
-  $('tdTiles').innerHTML=K.map(([k,n])=>{const c=k==='all'?A.length:A.filter(r=>r[0]===k).length;return `<button class="tile${tdK===k?' on':''}" data-k="${k}"><small>${n}</small><b class=num>${c}</b>${k==='all'&&bt?`<em>includes ${bt} with wrong times</em>`:''}</button>`}).join('');
+function attention(){const P_=pin(),A=NR.filter(r=>P_.includes(r[2])),K=[['all','All'],['op','Open from an earlier day'],['lg','Over 16 hours'],['bt','End before start']];
+  $('tdTiles').innerHTML=K.map(([k,n])=>`<button class="tile${tdK===k?' on':''}" data-k="${k}"><small>${n}</small><b class=num>${k==='all'?A.length:A.filter(r=>r[0]===k).length}</b></button>`).join('');
   const R=A.filter(r=>tdK==='all'||r[0]===tdK).sort((a,b)=>a[2].n.localeCompare(b[2].n));
-  $('tdTab').innerHTML='<thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th></th></tr></thead><tbody>'+(R.length?R.map(r=>`<tr><td><span class="kd${r[0]==='ns'?' r':r[0]==='ac'?' g':' d'}">${r[1]}</span></td><td>${who(r[2])}</td><td>${r[2].dep}</td><td>${r[3]}</td><td style="white-space:normal;min-width:220px">${r[4]}</td><td><button class=olk data-open="this person's workday">Open workday ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">Nothing needs attention for these filters</td></tr>')+'</tbody>'}
+  $('tdTab').innerHTML='<thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th></th></tr></thead><tbody>'+(R.length?R.map(r=>`<tr><td><span class="kd${r[0]==='op'?' d':' g'}">${r[1]}</span></td><td>${who(r[2])}</td><td>${r[2].dep}</td><td>${r[3]}</td><td style="white-space:normal;min-width:220px">${r[4]}</td><td><button class=olk data-open="this person's workday">Open workday ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">No workday needs review for these filters</td></tr>')+'</tbody>';
+  const L=T===LAST?ACL.filter(x=>P_.includes(x.p)).sort((a,b)=>b.d-a.d||a.p.n.localeCompare(b.p.n)).slice(0,15):[];
+  $('acTab').innerHTML='<thead><tr><th>Person</th><th>Department</th><th>Day</th><th>How it closed</th><th class=n>Hours recorded</th><th></th></tr></thead><tbody>'+(L.length?L.map(x=>`<tr><td>${who(x.p)}</td><td>${x.p.dep}</td><td>${x.d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</td><td><span class="kd g">${x.how}</span></td><td class=n>${hm(x.h*60)}</td><td><button class=olk data-open="this person's workday">Open workday ›</button></td></tr>`).join('')+'<tr><td colspan=6 style="color:var(--faint)">Showing the latest 15 in this preview. In Apex the list is paged.</td></tr>':'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">No auto-closed workdays for these filters</td></tr>')+'</tbody>'}
 let pM='att';
-function people(){const M=MS(),R=pin().map(p=>{const a=agg([p],M),mine=ATT.filter(r=>r[2]===p),why=[];if(a.ac>=3)why.push(a.ac+' auto-closed');if(mine.some(r=>r[0]==='op'))why.push('workday still open');if(p.now==='Not started')why.push('no workday today');if(mine.some(r=>r[0]==='bt'))why.push('wrong times');return {p,a,why}}).sort((x,y)=>x.p.n.localeCompare(y.p.n));
-  const S=pM==='att'?R.filter(r=>r.why.length):R;$('pNA').textContent=R.filter(r=>r.why.length).length;$('pAll').textContent=R.length;const t=agg(S.map(r=>r.p),M);
+function people(){const M=MS(),R=pin().map(p=>{const a=agg([p],M,C),mine=NR.filter(r=>r[2]===p),why=[];if(a.ac>=3)why.push(a.ac+' auto-closed');mine.forEach(r=>why.push(r[0]==='op'?'workday still open':'over 16 hours'));return {p,a,why}}).sort((x,y)=>x.p.n.localeCompare(y.p.n));
+  const S=pM==='att'?R.filter(r=>r.why.length):R;$('pNA').textContent=R.filter(r=>r.why.length).length;$('pAll').textContent=R.length;const t=agg(S.map(r=>r.p),M,C),H=v=>IN((v||0)/60);
   $('pTab').innerHTML='<thead><tr><th>Person</th><th>Department</th><th class=n>Workdays</th><th class=n>Workday hours</th><th class=n>Average workday</th><th class=n>Meeting hours</th><th class=n>Break hours</th><th class=n>Auto-closed</th><th>Now</th><th>Needs a look</th></tr></thead><tbody>'+
-  (S.length?S.map(({p,a,why})=>`<tr><td>${who(p)}</td><td>${p.dep}</td><td class=n>${a.s?IN(a.s):'—'}</td><td class=n>${a.s?IN(a.work/60):'—'}</td><td class=n>${a.s?hm(a.work/a.s):'—'}</td><td class=n>${a.s?IN(a.meet/60):'—'}</td><td class=n>${a.s?IN(a.brk/60):'—'}</td><td class=n>${a.s?z(a.ac):'—'}</td><td><span class=stp style="--c:${NC[p.now]}">${p.now}</span></td><td style="white-space:normal;min-width:170px">${why.map(x=>`<span class="why">${x}</span>`).join(' ')||'—'}</td></tr>`).join(''):'<tr><td colspan=10 style="text-align:center;color:var(--muted);padding:18px">No one needs a look for these filters</td></tr>')+
-  `<tr class=tot><td colspan=2>${S.length} of ${R.length} people</td><td class=n>${IN(t.s||0)}</td><td class=n>${IN((t.work||0)/60)}</td><td class=n>${t.s?hm(t.work/t.s):'—'}</td><td class=n>${IN((t.meet||0)/60)}</td><td class=n>${IN((t.brk||0)/60)}</td><td class=n>${IN(t.ac||0)}</td><td></td><td></td></tr></tbody>`}
+  (S.length?S.map(({p,a,why})=>`<tr><td>${who(p)}</td><td>${p.dep}</td><td class=n>${a.s?IN(a.s):'—'}</td><td class=n>${a.s?H(a.w):'—'}</td><td class=n>${a.s?hm(a.w/(a.s-a.ac)):'—'}</td><td class=n>${a.s?H(a.m):'—'}</td><td class=n>${a.s?H(a.b):'—'}</td><td class=n>${a.s?z(a.ac):'—'}</td><td><span class=stp style="--c:${NC[p.now]}">${p.now}</span></td><td style="white-space:normal;min-width:170px">${why.map(x=>`<span class="why">${x}</span>`).join(' ')||'—'}</td></tr>`).join(''):'<tr><td colspan=10 style="text-align:center;color:var(--muted);padding:18px">No one needs a look for these filters</td></tr>')+
+  `<tr class=tot><td colspan=2>${S.length} of ${R.length} people</td><td class=n>${IN(t.s||0)}</td><td class=n>${H(t.w)}</td><td class=n>${t.s?hm(t.w/(t.s-t.ac)):'—'}</td><td class=n>${H(t.m)}</td><td class=n>${H(t.b)}</td><td class=n>${IN(t.ac||0)}</td><td></td><td></td></tr></tbody>`}
 const RV={overview,attention,people};
 $('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;tdK=tdK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;attention()});
 $('pTg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pM=b.dataset.p;$('pTg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));people()});

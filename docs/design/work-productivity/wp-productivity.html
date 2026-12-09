@@ -502,6 +502,7 @@ table.heat{border-collapse:separate;border-spacing:3px;width:100%}.heat th{backg
 .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
 #pTab td,#pTab th,#rvTab td,#tdTab td{white-space:nowrap}#pTab .why{margin:1px 2px 1px 0}
 .afb{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}.afb:hover{border-color:var(--accent);color:var(--accent)}
+@media (min-width:721px) and (max-width:1024px){.fr .search{flex:1 1 100%;order:9}}
 
 .vsw.v3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:860px){.vsw.v3{grid-template-columns:1fr}}
@@ -568,7 +569,7 @@ table td{vertical-align:middle}
   </div>
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Work record coverage</div><div class="kgi">
-<div class="kc k2" id="kCHc" data-tip="<span class=tl>Comparable work hours</span><br>Workday hours on days that can be compared with ticket timers: meetings and breaks taken out, and days with an unconfirmed auto-close left out."><div class="kl">Comparable work hours</div><div class="kr"><div class="kv num" id="kCH">—</div><div class="kvz"></div></div><div class="ks" id="kCHs"></div></div>
+<div class="kc k2" id="kCHc" data-tip="<span class=tl>Comparable work hours</span><br>Workday hours on days that can be compared with ticket timers: meetings taken out (breaks are never inside workday hours), and auto-closed workdays left out."><div class="kl">Comparable work hours</div><div class="kr"><div class="kv num" id="kCH">—</div><div class="kvz"></div></div><div class="ks" id="kCHs"></div></div>
 <div class="kc k2" id="kMHc" data-tip="<span class=tl>Matched ticket hours</span><br>The part of comparable work hours when a ticket timer was running. Overlapping timers are counted once."><div class="kl">Matched ticket hours</div><div class="kr"><div class="kv num" id="kMH">—</div><div class="kvz"></div></div><div class="ks" id="kMHs"></div></div>
 <div class="kc k2" id="kCVc" data-tip="<span class=tl>Work coverage</span><br>Matched ticket hours ÷ comparable work hours. Added up in minutes first, never an average of people.<br>Ring = coverage."><div class="kl">Work coverage</div><div class="kr"><div class="kv num" id="kCV">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kCVr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s2)"/></svg></div></div><div class="ks" id="kCVs"></div></div>
 </div></div>
@@ -579,7 +580,7 @@ table td{vertical-align:middle}
 </div></div>
 <div class="kgp" style="--d:2"><div class="kgh"><i></i>Can we trust the data</div><div class="kgi">
 <div class="kc k2" id="kOVc" data-tip="<span class=tl>Timer overlap</span><br>Extra hours created when one person had two ticket timers running at the same time."><div class="kl">Timer overlap</div><div class="kr"><div class="kv num" id="kOV">—</div><div class="kvz"><svg class="spk n" id="kOVv" viewBox="0 0 64 26"></svg></div></div><div class="ks" id="kOVs"></div></div>
-<div class="kc k2" id="kNCc" data-tip="<span class=tl>Days left out</span><br>Days that cannot be compared and are left out of coverage: an auto-closed workday nobody confirmed, or a workday with times that cannot be right."><div class="kl">Days left out</div><div class="kr"><div class="kv num" id="kNC">—</div><div class="kvz"></div></div><div class="ks" id="kNCs"></div></div>
+<div class="kc k2" id="kNCc" data-tip="<span class=tl>Days left out</span><br>Days that cannot be compared and are left out of coverage: an auto-closed workday, or a workday the app marks for review (still open from an earlier day, or over 16 hours)."><div class="kl">Days left out</div><div class="kr"><div class="kv num" id="kNC">—</div><div class="kvz"></div></div><div class="ks" id="kNCs"></div></div>
 </div></div>
 </section>
 </section>
@@ -626,7 +627,7 @@ table td{vertical-align:middle}
 </div>
 
 <div id="toast" role="status"></div>
-<div class="foot">All numbers and names are sample values for design review. Records start on 25 Jun 2026. Matched time is worked out from start and end times: a person’s working time (meetings and breaks removed) against their ticket timers joined together, split at midnight India time. Hours tracked and approvals are owned by Tickets; workday hours by Workday; attendance by HR Management. Nothing is changed from this page.</div>
+<div class="foot">All numbers and names are sample values for design review. Records start on 25 Jun 2026. Matched time is worked out from start and end times: a person’s working time (meetings removed) against their ticket timers joined together, split at midnight India time. Hours tracked and approvals are owned by Tickets; workday hours by Workday; attendance by HR Management. Nothing is changed from this page.</div>
 </main>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -759,7 +760,7 @@ const SELF={'Aakash T.':.85,'Divya P.':.8,'Kunal P.':.9,'Mansi C.':.7};
 /* derive coverage facts per person per month from the workday sample */
 PEOPLE.forEach(p=>{const base=p.i%8===5?.38:.52+rx(p.i*13)*.4,slf=SELF[p.n]||.08+rx(p.i*2)*.12;for(let i=FIRST;i<=LAST;i++){const r=p.m[i],cd=r.s-r.ac,cm=r.s?Math.round((r.work-r.meet)*cd/r.s):0,cv=Math.min(.97,base*(.92+rx(p.i*17+i)*.16)),fin=Math.round((6+rx(p.i*4+i)*9)*r.s/22);
   Object.assign(r,{cd,cm,mm:Math.round(cm*cv),nd:Math.round(cd*(1-cv)*.22),ov:Math.round((p.i%6===2?120+rx(p.i+i)*260:rx(p.i*3+i)*18)*r.s/22),ap:fin,sa:Math.round(fin*slf)})}});
-const GK=[['nt','Workday, no ticket work'],['nw','Ticket work, no workday'],['ov','Overlapping timers'],['out','Ticket time outside the workday'],['ac','Auto-close not confirmed']];
+const GK=[['nt','Workday, no ticket work'],['nw','Ticket work, no workday'],['ov','Overlapping timers'],['out','Ticket time outside the workday'],['ac','Auto-closed workday']];
 const GAPS=[];PEOPLE.forEach(p=>{for(let d=0;d<26;d++){const x=rx(p.i*31+d*7),day=new Date(TODAY-d*DAY);if(day.getDay()===0)continue;let k=null,t='';
   if(x<.05*(p.i%8===5?3:1)){k='nt';t='Workday '+hm(455+x*900)+' · no ticket timer'}else if(x<.065){k='nw';t='Ticket timers '+hm(120+x*2000)+' · no workday recorded'}
   else if(x<.085&&p.i%6===2){k='ov';t='Two timers ran together for '+hm(40+x*900)}else if(x<.105){k='out';t=hm(25+x*400)+' of ticket time after the workday ended'}else if(x>.985||(p.i%7===3&&x>.93)){k='ac';t='Closed by the system · left out of coverage'}
