@@ -35,6 +35,11 @@ describe('Tickets page (design fixture)', () => {
     expect(window.location.hash).toBe('#today');
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('link', { name: 'Open ticket' })[0]).toHaveAttribute('href', expect.stringMatching(/^\/tickets\/fixture-/));
+    // The design's sample: 144 rows, 60 shown; the three "in today" rows come last, so pick their tile.
+    expect(within(table).getByText('Showing 60 of 144')).toBeInTheDocument();
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /in today, no work logged/i }));
+    });
     expect(within(table).getAllByText('Workday started today · no ticket timer')).toHaveLength(3);
   });
 

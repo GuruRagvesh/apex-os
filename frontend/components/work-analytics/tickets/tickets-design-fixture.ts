@@ -1,8 +1,13 @@
-// DEV ONLY. The Tickets page fed with made-up data shaped exactly like the
-// API responses (GET /work-analytics/tickets/{view}), sized like the sample
-// numbers of docs/design/work-productivity/wp-tickets.html, so the page can be
-// compared with the design pixel for pixel without a backend. Deterministic:
-// the same data on every load. Names and departments are invented.
+// DEV ONLY. The Tickets page fed with the sample data of the owner's design
+// (docs/design/work-productivity/wp-tickets.html), shaped exactly like the API
+// responses (GET /work-analytics/tickets/{view}), so the page can be compared
+// with the design pixel for pixel without a backend. The values below are the
+// output of the design's own sample-data script for its default state (this
+// financial year, Apr – Nov 2026; all departments, all work types, no search),
+// written out as plain data: the same numbers, names, departments and rows the
+// design shows. Names are the design's made-up ones. Where the API words a thing
+// differently (status names, the "In today" detail line), the page keeps the
+// API's words.
 import type { TicketsView } from '../work-api';
 import type {
   AttentionRow,
@@ -16,194 +21,380 @@ import type {
 } from './tickets-types';
 import type { TicketsServerView } from './tickets-query';
 
-const DEPTS = ['Department A', 'Department B', 'Department C'];
-const ROSTER: Record<string, string[]> = {
-  'Department A': ['Asha M.', 'Bharat K.', 'Chitra D.', 'Deepak R.', 'Esha N.', 'Farid S.', 'Gauri P.'],
-  'Department B': ['Harsh V.', 'Ira T.', 'Jatin L.', 'Kavya B.', 'Lokesh G.', 'Meera C.', 'Nikhil A.', 'Ojas F.'],
-  'Department C': ['Pooja H.', 'Quasim J.', 'Ritu W.', 'Sahil E.', 'Tanvi O.', 'Uday Y.'],
-};
-const LEADS = new Set(['Asha M.', 'Harsh V.', 'Pooja H.']);
+const DEPARTMENTS = ['QC Team', 'Retail Business', 'Social Media Marketing'];
 const WORK_TYPES = ['Content writing', 'Data entry', 'Design', 'General', 'Product listing', 'Quality check', 'Report', 'Social post'];
-const MONTHS = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
+const PEOPLE_IN_SCOPE = 24;
 
-/** Small seeded random numbers (mulberry32), so the fixture never changes. */
-function rng(seed: number) {
-  let s = seed;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const rnd = rng(21);
-const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
+const kpis: TicketsKpis = { hoursTracked: { hours: 3024.8, perPersonMonth: 21, people: 24, lastSix: [{ month: '2026-06', hours: 98.9 }, { month: '2026-07', hours: 535.6 }, { month: '2026-08', hours: 552.6 }, { month: '2026-09', hours: 622.8 }, { month: '2026-10', hours: 641.8 }, { month: '2026-11', hours: 573.1 }] }, finished: { finished: 1422, started: 1658 }, openNow: { total: 166, byStatus: { OPEN: 25, IN_PROGRESS: 28, REVIEW: 113 } }, waitingForReview: { total: 113, overTwoDays: 99, oldestDays: 157 }, overdueNow: { total: 42, people: 17 }, selfApproved: { value: 47.7, numerator: 678, denominator: 1422 }, longTimers: { count: 5, people: 5, hours: 82.2, lastSix: [{ month: '2026-06', count: 0 }, { month: '2026-07', count: 1 }, { month: '2026-08', count: 2 }, { month: '2026-09', count: 0 }, { month: '2026-10', count: 0 }, { month: '2026-11', count: 2 }] }, general: { value: 73.6, numerator: 1220, denominator: 1658 } };
 
-const people = DEPTS.flatMap((d) => ROSTER[d].map((name) => ({ name, department: d })));
-let ticketNo = 1040;
-const ticket = (title: string, workType: string) => {
-  const n = ticketNo++;
-  return { id: `fixture-${n}`, number: `TK-${n}`, title, workType };
+const charts: TicketsAnalyticsCharts = {
+  hoursByMonth: [
+    { month: '2026-06', hours: 99, partial: false },
+    { month: '2026-07', hours: 536, partial: false },
+    { month: '2026-08', hours: 553, partial: false },
+    { month: '2026-09', hours: 623, partial: false },
+    { month: '2026-10', hours: 642, partial: false },
+    { month: '2026-11', hours: 573, partial: true },
+  ],
+  startedFinishedByMonth: [
+    { month: '2026-06', started: 52, finished: 32, partial: false },
+    { month: '2026-07', started: 304, finished: 267, partial: false },
+    { month: '2026-08', started: 300, finished: 268, partial: false },
+    { month: '2026-09', started: 348, finished: 295, partial: false },
+    { month: '2026-10', started: 352, finished: 317, partial: false },
+    { month: '2026-11', started: 302, finished: 243, partial: true },
+  ],
+  hoursByDepartment: [
+    { department: 'QC Team', hours: 1017, people: 8, perPersonMonth: 21.2 },
+    { department: 'Retail Business', hours: 1136, people: 9, perPersonMonth: 21 },
+    { department: 'Social Media Marketing', hours: 872, people: 7, perPersonMonth: 20.8 },
+  ],
+  hoursByWorkType: [
+    { workType: 'General', hours: 2226, share: 73.6, isGeneral: true },
+    { workType: 'Report', hours: 221, share: 7.3, isGeneral: false },
+    { workType: 'Quality check', hours: 154, share: 5.1, isGeneral: false },
+    { workType: 'Social post', hours: 104, share: 3.4, isGeneral: false },
+    { workType: 'Data entry', hours: 90, share: 3, isGeneral: false },
+    { workType: 'Product listing', hours: 84, share: 2.8, isGeneral: false },
+    { workType: 'Design', hours: 75, share: 2.49, isGeneral: false },
+    { workType: 'Content writing', hours: 71, share: 2.3, isGeneral: false },
+  ],
+  openByStatusAge: [
+    { status: 'OPEN', buckets: [6, 4, 1, 14] },
+    { status: 'IN_PROGRESS', buckets: [5, 1, 5, 17] },
+    { status: 'REVIEW', buckets: [6, 18, 20, 69] },
+  ],
+  waitingByReviewer: [
+    { reviewer: 'Esha B.', upToTwoDays: 0, overTwoDays: 4, includesOwnWork: true },
+    { reviewer: 'Faisal K.', upToTwoDays: 1, overTwoDays: 2, includesOwnWork: true },
+    { reviewer: 'Nisha K.', upToTwoDays: 4, overTwoDays: 31, includesOwnWork: false },
+    { reviewer: 'Rohan M.', upToTwoDays: 6, overTwoDays: 32, includesOwnWork: false },
+    { reviewer: 'Tara S.', upToTwoDays: 3, overTwoDays: 19, includesOwnWork: false },
+    { reviewer: 'Vikram R.', upToTwoDays: 0, overTwoDays: 11, includesOwnWork: false },
+  ],
+  approvalsByMonth: [
+    { month: '2026-06', byAnother: 14, selfApproved: 18, partial: false },
+    { month: '2026-07', byAnother: 148, selfApproved: 119, partial: false },
+    { month: '2026-08', byAnother: 138, selfApproved: 130, partial: false },
+    { month: '2026-09', byAnother: 145, selfApproved: 150, partial: false },
+    { month: '2026-10', byAnother: 173, selfApproved: 144, partial: false },
+    { month: '2026-11', byAnother: 126, selfApproved: 117, partial: true },
+  ],
+  timeToReview: [
+    { month: '2026-06', days: 1.3, partial: false },
+    { month: '2026-07', days: 2.2, partial: false },
+    { month: '2026-08', days: 2.4, partial: false },
+    { month: '2026-09', days: 2.3, partial: false },
+    { month: '2026-10', days: 2.3, partial: false },
+    { month: '2026-11', days: 2.4, partial: true },
+  ],
 };
+
+const attention: AttentionRow[] = [
+  { kind: 'overdue', ticket: { id: 'fixture-1201', number: 'TK-1201', title: 'Team work', workType: 'General' }, person: 'Neel V.', department: 'Social Media Marketing', dueAt: '2026-07-11T13:30:00.000Z', daysLate: 141, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1204', number: 'TK-1204', title: 'Check uploads', workType: 'Quality check' }, person: 'Imran Q.', department: 'QC Team', dueAt: '2026-07-13T13:30:00.000Z', daysLate: 139, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1213', number: 'TK-1213', title: 'Follow-ups', workType: 'General' }, person: 'Hema V.', department: 'QC Team', dueAt: '2026-07-14T13:30:00.000Z', daysLate: 138, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1221', number: 'TK-1221', title: 'Update prices', workType: 'Product listing' }, person: 'Mansi C.', department: 'Retail Business', dueAt: '2026-07-14T13:30:00.000Z', daysLate: 138, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1225', number: 'TK-1225', title: 'Daily work', workType: 'General' }, person: 'Chetan R.', department: 'QC Team', dueAt: '2026-07-15T13:30:00.000Z', daysLate: 137, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1256', number: 'TK-1256', title: 'Daily work', workType: 'General' }, person: 'Dhruv M.', department: 'Social Media Marketing', dueAt: '2026-07-17T13:30:00.000Z', daysLate: 135, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1318', number: 'TK-1318', title: 'Morning tasks', workType: 'General' }, person: 'Faisal K.', department: 'Retail Business', dueAt: '2026-07-24T13:30:00.000Z', daysLate: 128, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1341', number: 'TK-1341', title: 'Daily work', workType: 'General' }, person: 'Amit B.', department: 'QC Team', dueAt: '2026-07-27T13:30:00.000Z', daysLate: 125, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1377', number: 'TK-1377', title: 'Sales sheet', workType: 'Report' }, person: 'Divya P.', department: 'QC Team', dueAt: '2026-07-30T13:30:00.000Z', daysLate: 122, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1404', number: 'TK-1404', title: 'Misc work', workType: 'General' }, person: 'Faisal K.', department: 'Retail Business', dueAt: '2026-08-01T13:30:00.000Z', daysLate: 120, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1485', number: 'TK-1485', title: 'Morning tasks', workType: 'General' }, person: 'Neel V.', department: 'Social Media Marketing', dueAt: '2026-08-08T13:30:00.000Z', daysLate: 113, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1510', number: 'TK-1510', title: 'Daily work', workType: 'General' }, person: 'Lalit G.', department: 'Retail Business', dueAt: '2026-08-12T13:30:00.000Z', daysLate: 109, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1515', number: 'TK-1515', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', dueAt: '2026-08-13T13:30:00.000Z', daysLate: 108, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1559', number: 'TK-1559', title: 'Misc work', workType: 'General' }, person: 'Chetan R.', department: 'QC Team', dueAt: '2026-08-18T13:30:00.000Z', daysLate: 103, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1636', number: 'TK-1636', title: 'QC batch', workType: 'Quality check' }, person: 'Chetan R.', department: 'QC Team', dueAt: '2026-08-26T13:30:00.000Z', daysLate: 95, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1644', number: 'TK-1644', title: 'Sales sheet', workType: 'Report' }, person: 'Lalit G.', department: 'Retail Business', dueAt: '2026-08-26T13:30:00.000Z', daysLate: 95, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1686', number: 'TK-1686', title: 'Misc work', workType: 'General' }, person: 'Amit B.', department: 'QC Team', dueAt: '2026-08-31T13:30:00.000Z', daysLate: 90, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1852', number: 'TK-1852', title: 'Misc work', workType: 'General' }, person: 'Dhruv M.', department: 'Social Media Marketing', dueAt: '2026-09-15T13:30:00.000Z', daysLate: 75, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-1857', number: 'TK-1857', title: 'Daily work', workType: 'General' }, person: 'Chetan R.', department: 'QC Team', dueAt: '2026-09-16T13:30:00.000Z', daysLate: 74, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1864', number: 'TK-1864', title: 'Daily work', workType: 'General' }, person: 'Kriti A.', department: 'Retail Business', dueAt: '2026-09-16T13:30:00.000Z', daysLate: 74, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1871', number: 'TK-1871', title: 'Morning tasks', workType: 'General' }, person: 'Neel V.', department: 'Social Media Marketing', dueAt: '2026-09-16T13:30:00.000Z', daysLate: 74, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1914', number: 'TK-1914', title: 'Weekly report', workType: 'Report' }, person: 'Imran Q.', department: 'QC Team', dueAt: '2026-09-21T13:30:00.000Z', daysLate: 69, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1915', number: 'TK-1915', title: 'Review listings', workType: 'Quality check' }, person: 'Jaya L.', department: 'QC Team', dueAt: '2026-09-21T13:30:00.000Z', daysLate: 69, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-1995', number: 'TK-1995', title: 'Misc work', workType: 'General' }, person: 'Mansi C.', department: 'Retail Business', dueAt: '2026-09-26T13:30:00.000Z', daysLate: 64, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2021', number: 'TK-2021', title: 'Team work', workType: 'General' }, person: 'Mansi C.', department: 'Retail Business', dueAt: '2026-09-29T13:30:00.000Z', daysLate: 61, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2138', number: 'TK-2138', title: 'Team work', workType: 'General' }, person: 'Divya P.', department: 'QC Team', dueAt: '2026-10-10T13:30:00.000Z', daysLate: 50, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2221', number: 'TK-2221', title: 'Misc work', workType: 'General' }, person: 'Neel V.', department: 'Social Media Marketing', dueAt: '2026-10-16T13:30:00.000Z', daysLate: 44, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2209', number: 'TK-2209', title: 'Morning tasks', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', dueAt: '2026-10-16T13:30:00.000Z', daysLate: 44, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2238', number: 'TK-2238', title: 'Check uploads', workType: 'Quality check' }, person: 'Amit B.', department: 'QC Team', dueAt: '2026-10-19T13:30:00.000Z', daysLate: 41, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2321', number: 'TK-2321', title: 'Daily work', workType: 'General' }, person: 'Anjali R.', department: 'Social Media Marketing', dueAt: '2026-10-24T13:30:00.000Z', daysLate: 36, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2350', number: 'TK-2350', title: 'Team work', workType: 'General' }, person: 'Hema V.', department: 'QC Team', dueAt: '2026-10-28T13:30:00.000Z', daysLate: 32, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2374', number: 'TK-2374', title: 'Update prices', workType: 'Product listing' }, person: 'Faisal K.', department: 'Retail Business', dueAt: '2026-10-30T13:30:00.000Z', daysLate: 30, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2440', number: 'TK-2440', title: 'Review listings', workType: 'Quality check' }, person: 'Amit B.', department: 'QC Team', dueAt: '2026-11-06T13:30:00.000Z', daysLate: 23, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2474', number: 'TK-2474', title: 'Captions', workType: 'Content writing' }, person: 'Esha B.', department: 'Social Media Marketing', dueAt: '2026-11-09T13:30:00.000Z', daysLate: 20, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2475', number: 'TK-2475', title: 'Review listings', workType: 'Quality check' }, person: 'Amit B.', department: 'QC Team', dueAt: '2026-11-10T13:30:00.000Z', daysLate: 19, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2594', number: 'TK-2594', title: 'Morning tasks', workType: 'General' }, person: 'Lalit G.', department: 'Retail Business', dueAt: '2026-11-20T13:30:00.000Z', daysLate: 9, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2597', number: 'TK-2597', title: 'Follow-ups', workType: 'General' }, person: 'Neel V.', department: 'Social Media Marketing', dueAt: '2026-11-20T13:30:00.000Z', daysLate: 9, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2634', number: 'TK-2634', title: 'Follow-ups', workType: 'General' }, person: 'Mansi C.', department: 'Retail Business', dueAt: '2026-11-24T13:30:00.000Z', daysLate: 5, status: 'IN_PROGRESS' },
+  { kind: 'overdue', ticket: { id: 'fixture-2638', number: 'TK-2638', title: 'Check uploads', workType: 'Quality check' }, person: 'Gopal S.', department: 'QC Team', dueAt: '2026-11-25T13:30:00.000Z', daysLate: 4, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2650', number: 'TK-2650', title: 'Follow-ups', workType: 'General' }, person: 'Gopal S.', department: 'QC Team', dueAt: '2026-11-26T13:30:00.000Z', daysLate: 3, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2656', number: 'TK-2656', title: 'Team work', workType: 'General' }, person: 'Kunal P.', department: 'Social Media Marketing', dueAt: '2026-11-26T13:30:00.000Z', daysLate: 3, status: 'OPEN' },
+  { kind: 'overdue', ticket: { id: 'fixture-2669', number: 'TK-2669', title: 'Product copy', workType: 'Content writing' }, person: 'Esha B.', department: 'Social Media Marketing', dueAt: '2026-11-27T13:30:00.000Z', daysLate: 2, status: 'OPEN' },
+  { kind: 'review', ticket: { id: 'fixture-1049', number: 'TK-1049', title: 'Team work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Dhruv M.', waitingDays: 157 },
+  { kind: 'review', ticket: { id: 'fixture-1047', number: 'TK-1047', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 156 },
+  { kind: 'review', ticket: { id: 'fixture-1050', number: 'TK-1050', title: 'Follow-ups', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Kunal P.', waitingDays: 156 },
+  { kind: 'review', ticket: { id: 'fixture-1059', number: 'TK-1059', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Gopal S.', waitingDays: 154 },
+  { kind: 'review', ticket: { id: 'fixture-1122', number: 'TK-1122', title: 'Daily work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Neel V.', waitingDays: 148 },
+  { kind: 'review', ticket: { id: 'fixture-1132', number: 'TK-1132', title: 'Stock update', workType: 'Data entry' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 147 },
+  { kind: 'review', ticket: { id: 'fixture-1220', number: 'TK-1220', title: 'Follow-ups', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 137 },
+  { kind: 'review', ticket: { id: 'fixture-1226', number: 'TK-1226', title: 'Check uploads', workType: 'Quality check' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Chetan R.', waitingDays: 136 },
+  { kind: 'review', ticket: { id: 'fixture-1260', number: 'TK-1260', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Amit B.', waitingDays: 134 },
+  { kind: 'review', ticket: { id: 'fixture-1273', number: 'TK-1273', title: 'Team work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 132 },
+  { kind: 'review', ticket: { id: 'fixture-1291', number: 'TK-1291', title: 'Reel edit', workType: 'Social post' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Anjali R.', waitingDays: 131 },
+  { kind: 'review', ticket: { id: 'fixture-1290', number: 'TK-1290', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Lalit G.', waitingDays: 130 },
+  { kind: 'review', ticket: { id: 'fixture-1308', number: 'TK-1308', title: 'Follow-ups', workType: 'General' }, person: 'Esha B.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 128 },
+  { kind: 'review', ticket: { id: 'fixture-1339', number: 'TK-1339', title: 'Follow-ups', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Anjali R.', waitingDays: 127 },
+  { kind: 'review', ticket: { id: 'fixture-1336', number: 'TK-1336', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Harish J.', waitingDays: 126 },
+  { kind: 'review', ticket: { id: 'fixture-1337', number: 'TK-1337', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Lalit G.', waitingDays: 126 },
+  { kind: 'review', ticket: { id: 'fixture-1333', number: 'TK-1333', title: 'Daily work', workType: 'General' }, person: 'Vikram R.', department: 'Retail Business', doneBy: 'Rohan M.', waitingDays: 126 },
+  { kind: 'review', ticket: { id: 'fixture-1386', number: 'TK-1386', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 121 },
+  { kind: 'review', ticket: { id: 'fixture-1402', number: 'TK-1402', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Jaya L.', waitingDays: 120 },
+  { kind: 'review', ticket: { id: 'fixture-1423', number: 'TK-1423', title: 'Reply comments', workType: 'Social post' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 118 },
+  { kind: 'review', ticket: { id: 'fixture-1422', number: 'TK-1422', title: 'Follow-ups', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Dhruv M.', waitingDays: 117 },
+  { kind: 'review', ticket: { id: 'fixture-1424', number: 'TK-1424', title: 'Morning tasks', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Kunal P.', waitingDays: 117 },
+  { kind: 'review', ticket: { id: 'fixture-1425', number: 'TK-1425', title: 'Daily work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Pallavi H.', waitingDays: 117 },
+  { kind: 'review', ticket: { id: 'fixture-1435', number: 'TK-1435', title: 'Follow-ups', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 116 },
+  { kind: 'review', ticket: { id: 'fixture-1453', number: 'TK-1453', title: 'Misc work', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 114 },
+  { kind: 'review', ticket: { id: 'fixture-1498', number: 'TK-1498', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Divya P.', waitingDays: 109 },
+  { kind: 'review', ticket: { id: 'fixture-1525', number: 'TK-1525', title: 'Captions', workType: 'Content writing' }, person: 'Esha B.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 107 },
+  { kind: 'review', ticket: { id: 'fixture-1520', number: 'TK-1520', title: 'Sales sheet', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 107 },
+  { kind: 'review', ticket: { id: 'fixture-1532', number: 'TK-1532', title: 'Morning tasks', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Jaya L.', waitingDays: 106 },
+  { kind: 'review', ticket: { id: 'fixture-1574', number: 'TK-1574', title: 'Team work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Imran Q.', waitingDays: 102 },
+  { kind: 'review', ticket: { id: 'fixture-1631', number: 'TK-1631', title: 'Morning tasks', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 95 },
+  { kind: 'review', ticket: { id: 'fixture-1645', number: 'TK-1645', title: 'Morning tasks', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 95 },
+  { kind: 'review', ticket: { id: 'fixture-1643', number: 'TK-1643', title: 'Weekly report', workType: 'Report' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 94 },
+  { kind: 'review', ticket: { id: 'fixture-1635', number: 'TK-1635', title: 'Daily work', workType: 'General' }, person: 'Vikram R.', department: 'QC Team', doneBy: 'Nisha K.', waitingDays: 94 },
+  { kind: 'review', ticket: { id: 'fixture-1708', number: 'TK-1708', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Chetan R.', waitingDays: 88 },
+  { kind: 'review', ticket: { id: 'fixture-1711', number: 'TK-1711', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Bina D.', waitingDays: 88 },
+  { kind: 'review', ticket: { id: 'fixture-1715', number: 'TK-1715', title: 'Reply comments', workType: 'Social post' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Anjali R.', waitingDays: 88 },
+  { kind: 'review', ticket: { id: 'fixture-1713', number: 'TK-1713', title: 'Update prices', workType: 'Product listing' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 87 },
+  { kind: 'review', ticket: { id: 'fixture-1752', number: 'TK-1752', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Lalit G.', waitingDays: 85 },
+  { kind: 'review', ticket: { id: 'fixture-1793', number: 'TK-1793', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Geeta N.', waitingDays: 81 },
+  { kind: 'review', ticket: { id: 'fixture-1768', number: 'TK-1768', title: 'QC summary', workType: 'Report' }, person: 'Vikram R.', department: 'QC Team', doneBy: 'Nisha K.', waitingDays: 81 },
+  { kind: 'review', ticket: { id: 'fixture-1788', number: 'TK-1788', title: 'Morning tasks', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Divya P.', waitingDays: 80 },
+  { kind: 'review', ticket: { id: 'fixture-1839', number: 'TK-1839', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 76 },
+  { kind: 'review', ticket: { id: 'fixture-1844', number: 'TK-1844', title: 'Team work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 74 },
+  { kind: 'review', ticket: { id: 'fixture-1865', number: 'TK-1865', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 73 },
+  { kind: 'review', ticket: { id: 'fixture-1872', number: 'TK-1872', title: 'Daily work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Pallavi H.', waitingDays: 73 },
+  { kind: 'review', ticket: { id: 'fixture-1876', number: 'TK-1876', title: 'Misc work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 72 },
+  { kind: 'review', ticket: { id: 'fixture-1881', number: 'TK-1881', title: 'Morning tasks', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Dhruv M.', waitingDays: 72 },
+  { kind: 'review', ticket: { id: 'fixture-1884', number: 'TK-1884', title: 'Weekly report', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Chetan R.', waitingDays: 71 },
+  { kind: 'review', ticket: { id: 'fixture-1952', number: 'TK-1952', title: 'Misc work', workType: 'General' }, person: 'Faisal K.', department: 'Retail Business', doneBy: 'Faisal K.', waitingDays: 66 },
+  { kind: 'review', ticket: { id: 'fixture-1976', number: 'TK-1976', title: 'Daily work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Pallavi H.', waitingDays: 65 },
+  { kind: 'review', ticket: { id: 'fixture-2004', number: 'TK-2004', title: 'Stock update', workType: 'Data entry' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Geeta N.', waitingDays: 62 },
+  { kind: 'review', ticket: { id: 'fixture-2010', number: 'TK-2010', title: 'Team work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Amit B.', waitingDays: 61 },
+  { kind: 'review', ticket: { id: 'fixture-2036', number: 'TK-2036', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Geeta N.', waitingDays: 60 },
+  { kind: 'review', ticket: { id: 'fixture-2080', number: 'TK-2080', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Amit B.', waitingDays: 54 },
+  { kind: 'review', ticket: { id: 'fixture-2092', number: 'TK-2092', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Gopal S.', waitingDays: 54 },
+  { kind: 'review', ticket: { id: 'fixture-2108', number: 'TK-2108', title: 'Banner set', workType: 'Design' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 53 },
+  { kind: 'review', ticket: { id: 'fixture-2167', number: 'TK-2167', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Aakash T.', waitingDays: 47 },
+  { kind: 'review', ticket: { id: 'fixture-2195', number: 'TK-2195', title: 'Misc work', workType: 'General' }, person: 'Esha B.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 45 },
+  { kind: 'review', ticket: { id: 'fixture-2183', number: 'TK-2183', title: 'Check uploads', workType: 'Quality check' }, person: 'Vikram R.', department: 'QC Team', doneBy: 'Nisha K.', waitingDays: 45 },
+  { kind: 'review', ticket: { id: 'fixture-2216', number: 'TK-2216', title: 'Daily work', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 44 },
+  { kind: 'review', ticket: { id: 'fixture-2247', number: 'TK-2247', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 40 },
+  { kind: 'review', ticket: { id: 'fixture-2260', number: 'TK-2260', title: 'Follow-ups', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 40 },
+  { kind: 'review', ticket: { id: 'fixture-2268', number: 'TK-2268', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 38 },
+  { kind: 'review', ticket: { id: 'fixture-2272', number: 'TK-2272', title: 'Daily work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Harish J.', waitingDays: 38 },
+  { kind: 'review', ticket: { id: 'fixture-2273', number: 'TK-2273', title: 'Morning tasks', workType: 'General' }, person: 'Vikram R.', department: 'Social Media Marketing', doneBy: 'Tara S.', waitingDays: 38 },
+  { kind: 'review', ticket: { id: 'fixture-2303', number: 'TK-2303', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Aakash T.', waitingDays: 36 },
+  { kind: 'review', ticket: { id: 'fixture-2318', number: 'TK-2318', title: 'Daily work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Faisal K.', waitingDays: 36 },
+  { kind: 'review', ticket: { id: 'fixture-2339', number: 'TK-2339', title: 'Weekly report', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Divya P.', waitingDays: 33 },
+  { kind: 'review', ticket: { id: 'fixture-2392', number: 'TK-2392', title: 'Catalogue entry', workType: 'Data entry' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 29 },
+  { kind: 'review', ticket: { id: 'fixture-2397', number: 'TK-2397', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Divya P.', waitingDays: 26 },
+  { kind: 'review', ticket: { id: 'fixture-2403', number: 'TK-2403', title: 'Update prices', workType: 'Product listing' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 26 },
+  { kind: 'review', ticket: { id: 'fixture-2416', number: 'TK-2416', title: 'Daily work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 25 },
+  { kind: 'review', ticket: { id: 'fixture-2433', number: 'TK-2433', title: 'Sales sheet', workType: 'Report' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Aakash T.', waitingDays: 23 },
+  { kind: 'review', ticket: { id: 'fixture-2468', number: 'TK-2468', title: 'Weekly report', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Gopal S.', waitingDays: 20 },
+  { kind: 'review', ticket: { id: 'fixture-2476', number: 'TK-2476', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Chetan R.', waitingDays: 19 },
+  { kind: 'review', ticket: { id: 'fixture-2513', number: 'TK-2513', title: 'Follow-ups', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 16 },
+  { kind: 'review', ticket: { id: 'fixture-2517', number: 'TK-2517', title: 'Banner set', workType: 'Design' }, person: 'Esha B.', department: 'Social Media Marketing', doneBy: 'Esha B.', waitingDays: 15 },
+  { kind: 'review', ticket: { id: 'fixture-2526', number: 'TK-2526', title: 'Morning tasks', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 14 },
+  { kind: 'review', ticket: { id: 'fixture-2545', number: 'TK-2545', title: 'Weekly report', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Divya P.', waitingDays: 12 },
+  { kind: 'review', ticket: { id: 'fixture-2555', number: 'TK-2555', title: 'Post creatives', workType: 'Design' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Pallavi H.', waitingDays: 12 },
+  { kind: 'review', ticket: { id: 'fixture-2535', number: 'TK-2535', title: 'Weekly report', workType: 'Report' }, person: 'Vikram R.', department: 'Retail Business', doneBy: 'Rohan M.', waitingDays: 12 },
+  { kind: 'review', ticket: { id: 'fixture-2563', number: 'TK-2563', title: 'Team work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Harish J.', waitingDays: 10 },
+  { kind: 'review', ticket: { id: 'fixture-2586', number: 'TK-2586', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Hema V.', waitingDays: 9 },
+  { kind: 'review', ticket: { id: 'fixture-2589', number: 'TK-2589', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Jaya L.', waitingDays: 8 },
+  { kind: 'review', ticket: { id: 'fixture-2593', number: 'TK-2593', title: 'Daily work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Kriti A.', waitingDays: 8 },
+  { kind: 'review', ticket: { id: 'fixture-2596', number: 'TK-2596', title: 'Daily work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Anjali R.', waitingDays: 8 },
+  { kind: 'review', ticket: { id: 'fixture-2601', number: 'TK-2601', title: 'Team work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Imran Q.', waitingDays: 7 },
+  { kind: 'review', ticket: { id: 'fixture-2615', number: 'TK-2615', title: 'Follow-ups', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Pallavi H.', waitingDays: 7 },
+  { kind: 'review', ticket: { id: 'fixture-2626', number: 'TK-2626', title: 'Team work', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Anjali R.', waitingDays: 6 },
+  { kind: 'review', ticket: { id: 'fixture-2631', number: 'TK-2631', title: 'Morning tasks', workType: 'General' }, person: 'Faisal K.', department: 'Retail Business', doneBy: 'Faisal K.', waitingDays: 5 },
+  { kind: 'review', ticket: { id: 'fixture-2617', number: 'TK-2617', title: 'QC summary', workType: 'Report' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Amit B.', waitingDays: 5 },
+  { kind: 'review', ticket: { id: 'fixture-2625', number: 'TK-2625', title: 'Team work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Geeta N.', waitingDays: 5 },
+  { kind: 'review', ticket: { id: 'fixture-2630', number: 'TK-2630', title: 'Misc work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Bina D.', waitingDays: 5 },
+  { kind: 'review', ticket: { id: 'fixture-2629', number: 'TK-2629', title: 'Follow-ups', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Chetan R.', waitingDays: 4 },
+  { kind: 'review', ticket: { id: 'fixture-2640', number: 'TK-2640', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Imran Q.', waitingDays: 4 },
+  { kind: 'review', ticket: { id: 'fixture-2643', number: 'TK-2643', title: 'Team work', workType: 'General' }, person: 'Rohan M.', department: 'Retail Business', doneBy: 'Mansi C.', waitingDays: 4 },
+  { kind: 'review', ticket: { id: 'fixture-2637', number: 'TK-2637', title: 'Daily work', workType: 'General' }, person: 'Nisha K.', department: 'QC Team', doneBy: 'Amit B.', waitingDays: 3 },
+  { kind: 'review', ticket: { id: 'fixture-2646', number: 'TK-2646', title: 'Follow-ups', workType: 'General' }, person: 'Tara S.', department: 'Social Media Marketing', doneBy: 'Kunal P.', waitingDays: 3 },
+  { kind: 'noTicketWork', ticket: null, person: 'Gopal S.', department: 'QC Team' },
+  { kind: 'noTicketWork', ticket: null, person: 'Lalit G.', department: 'Retail Business' },
+  { kind: 'noTicketWork', ticket: null, person: 'Neel V.', department: 'Social Media Marketing' },
+];
+
+const personRows: PersonRow[] = [
+  { userId: 'fixture-user-10', name: 'Aakash T.', department: 'Retail Business', isTeamLead: false, hours: 121.5, finished: 56, openNow: 3, waitingForReview: 3, overdue: 0, longTimers: 1, selfApproved: 44, generalShare: 71, reasons: ['1 long timer', '79% self-approved'] },
+  { userId: 'fixture-user-2', name: 'Amit B.', department: 'QC Team', isTeamLead: false, hours: 141.2, finished: 63, openNow: 10, waitingForReview: 5, overdue: 5, longTimers: 0, selfApproved: 21, generalShare: 73, reasons: ['5 overdue'] },
+  { userId: 'fixture-user-19', name: 'Anjali R.', department: 'Social Media Marketing', isTeamLead: false, hours: 104.48, finished: 53, openNow: 7, waitingForReview: 5, overdue: 1, longTimers: 0, selfApproved: 19, generalShare: 71.4, reasons: [] },
+  { userId: 'fixture-user-11', name: 'Bina D.', department: 'Retail Business', isTeamLead: false, hours: 127.5, finished: 62, openNow: 3, waitingForReview: 3, overdue: 0, longTimers: 0, selfApproved: 21, generalShare: 72.46, reasons: [] },
+  { userId: 'fixture-user-3', name: 'Chetan R.', department: 'QC Team', isTeamLead: false, hours: 132.7, finished: 63, openNow: 10, waitingForReview: 6, overdue: 4, longTimers: 0, selfApproved: 17, generalShare: 73, reasons: ['4 overdue'] },
+  { userId: 'fixture-user-20', name: 'Dhruv M.', department: 'Social Media Marketing', isTeamLead: false, hours: 118.4, finished: 61, openNow: 5, waitingForReview: 3, overdue: 2, longTimers: 0, selfApproved: 21, generalShare: 84.7, reasons: [] },
+  { userId: 'fixture-user-4', name: 'Divya P.', department: 'QC Team', isTeamLead: false, hours: 111.8, finished: 56, openNow: 7, waitingForReview: 5, overdue: 2, longTimers: 0, selfApproved: 41, generalShare: 67.2, reasons: ['73% self-approved'] },
+  { userId: 'fixture-user-21', name: 'Esha B.', department: 'Social Media Marketing', isTeamLead: false, hours: 128.45, finished: 60, openNow: 9, waitingForReview: 6, overdue: 2, longTimers: 0, selfApproved: 17, generalShare: 61.1, reasons: [] },
+  { userId: 'fixture-user-12', name: 'Faisal K.', department: 'Retail Business', isTeamLead: false, hours: 117.3, finished: 60, openNow: 8, waitingForReview: 4, overdue: 3, longTimers: 0, selfApproved: 16, generalShare: 82.9, reasons: ['3 overdue'] },
+  { userId: 'fixture-user-13', name: 'Geeta N.', department: 'Retail Business', isTeamLead: false, hours: 127.2, finished: 62, openNow: 5, waitingForReview: 5, overdue: 0, longTimers: 0, selfApproved: 17, generalShare: 68.6, reasons: [] },
+  { userId: 'fixture-user-5', name: 'Gopal S.', department: 'QC Team', isTeamLead: false, hours: 99, finished: 47, openNow: 6, waitingForReview: 4, overdue: 2, longTimers: 0, selfApproved: 11, generalShare: 73.7, reasons: [] },
+  { userId: 'fixture-user-14', name: 'Harish J.', department: 'Retail Business', isTeamLead: false, hours: 135.9, finished: 63, openNow: 4, waitingForReview: 4, overdue: 0, longTimers: 0, selfApproved: 17, generalShare: 76.8, reasons: [] },
+  { userId: 'fixture-user-6', name: 'Hema V.', department: 'QC Team', isTeamLead: false, hours: 134, finished: 62, openNow: 10, waitingForReview: 7, overdue: 2, longTimers: 0, selfApproved: 21, generalShare: 80.8, reasons: [] },
+  { userId: 'fixture-user-7', name: 'Imran Q.', department: 'QC Team', isTeamLead: false, hours: 124.7, finished: 64, openNow: 6, waitingForReview: 3, overdue: 2, longTimers: 0, selfApproved: 27, generalShare: 76.7, reasons: [] },
+  { userId: 'fixture-user-8', name: 'Jaya L.', department: 'QC Team', isTeamLead: false, hours: 129.6, finished: 60, openNow: 6, waitingForReview: 5, overdue: 1, longTimers: 0, selfApproved: 20, generalShare: 72.9, reasons: [] },
+  { userId: 'fixture-user-15', name: 'Kriti A.', department: 'Retail Business', isTeamLead: false, hours: 120.3, finished: 52, openNow: 10, waitingForReview: 8, overdue: 1, longTimers: 0, selfApproved: 22, generalShare: 68.8, reasons: [] },
+  { userId: 'fixture-user-22', name: 'Kunal P.', department: 'Social Media Marketing', isTeamLead: false, hours: 124.4, finished: 60, openNow: 5, waitingForReview: 3, overdue: 1, longTimers: 0, selfApproved: 52, generalShare: 78.3, reasons: ['87% self-approved'] },
+  { userId: 'fixture-user-16', name: 'Lalit G.', department: 'Retail Business', isTeamLead: false, hours: 125.4, finished: 56, openNow: 7, waitingForReview: 4, overdue: 3, longTimers: 1, selfApproved: 20, generalShare: 75.4, reasons: ['3 overdue', '1 long timer'] },
+  { userId: 'fixture-user-17', name: 'Mansi C.', department: 'Retail Business', isTeamLead: false, hours: 149.1, finished: 53, openNow: 15, waitingForReview: 10, overdue: 4, longTimers: 1, selfApproved: 34, generalShare: 72.2, reasons: ['4 overdue', '1 long timer', '64% self-approved'] },
+  { userId: 'fixture-user-23', name: 'Neel V.', department: 'Social Media Marketing', isTeamLead: false, hours: 162.2, finished: 72, openNow: 9, waitingForReview: 4, overdue: 5, longTimers: 1, selfApproved: 30, generalShare: 75.9, reasons: ['5 overdue', '1 long timer'] },
+  { userId: 'fixture-user-1', name: 'Nisha K.', department: 'QC Team', isTeamLead: true, hours: 144.1, finished: 68, openNow: 6, waitingForReview: 3, overdue: 2, longTimers: 0, selfApproved: 65, generalShare: 67.1, reasons: [] },
+  { userId: 'fixture-user-24', name: 'Pallavi H.', department: 'Social Media Marketing', isTeamLead: false, hours: 111.7, finished: 57, openNow: 5, waitingForReview: 5, overdue: 0, longTimers: 0, selfApproved: 17, generalShare: 64.6, reasons: [] },
+  { userId: 'fixture-user-9', name: 'Rohan M.', department: 'Retail Business', isTeamLead: true, hours: 111.9, finished: 57, openNow: 3, waitingForReview: 2, overdue: 0, longTimers: 0, selfApproved: 54, generalShare: 80, reasons: [] },
+  { userId: 'fixture-user-18', name: 'Tara S.', department: 'Social Media Marketing', isTeamLead: true, hours: 122.2, finished: 55, openNow: 7, waitingForReview: 6, overdue: 0, longTimers: 1, selfApproved: 54, generalShare: 76.6, reasons: ['1 long timer'] },
+];
+
+const reviewTiles = { waiting: 113, overTwoDays: 99, oldestDays: 157, avgDaysToReview: 2.4 };
+const reviewRows: ReviewRow[] = [
+  { ticket: { id: 'fixture-1049', number: 'TK-1049', title: 'Team work', workType: 'General' }, doneBy: 'Dhruv M.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-06-25T08:44:03.417Z', waitingDays: 157, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-1047', number: 'TK-1047', title: 'Misc work', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-06-26T08:56:23.144Z', waitingDays: 156, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-1050', number: 'TK-1050', title: 'Follow-ups', workType: 'General' }, doneBy: 'Kunal P.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-06-26T06:55:25.909Z', waitingDays: 156, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-1059', number: 'TK-1059', title: 'Follow-ups', workType: 'General' }, doneBy: 'Gopal S.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-06-28T04:29:02.907Z', waitingDays: 154, hoursTracked: 1.8 },
+  { ticket: { id: 'fixture-1122', number: 'TK-1122', title: 'Daily work', workType: 'General' }, doneBy: 'Neel V.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-07-04T07:56:43.068Z', waitingDays: 148, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-1132', number: 'TK-1132', title: 'Stock update', workType: 'Data entry' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-05T11:20:29.726Z', waitingDays: 147, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1220', number: 'TK-1220', title: 'Follow-ups', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-15T05:07:11.619Z', waitingDays: 137, hoursTracked: 3.1 },
+  { ticket: { id: 'fixture-1226', number: 'TK-1226', title: 'Check uploads', workType: 'Quality check' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-07-16T07:12:37.695Z', waitingDays: 136, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-1260', number: 'TK-1260', title: 'Daily work', workType: 'General' }, doneBy: 'Amit B.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-07-18T05:15:00.586Z', waitingDays: 134, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-1273', number: 'TK-1273', title: 'Team work', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-07-20T09:36:19.804Z', waitingDays: 132, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1291', number: 'TK-1291', title: 'Reel edit', workType: 'Social post' }, doneBy: 'Anjali R.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-07-21T05:56:49.649Z', waitingDays: 131, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-1290', number: 'TK-1290', title: 'Morning tasks', workType: 'General' }, doneBy: 'Lalit G.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-22T09:01:11.469Z', waitingDays: 130, hoursTracked: 2.1 },
+  { ticket: { id: 'fixture-1308', number: 'TK-1308', title: 'Follow-ups', workType: 'General' }, doneBy: 'Esha B.', reviewer: 'Esha B.', samePerson: true, department: 'Social Media Marketing', sentAt: '2026-07-24T10:27:31.492Z', waitingDays: 128, hoursTracked: 2.7 },
+  { ticket: { id: 'fixture-1339', number: 'TK-1339', title: 'Follow-ups', workType: 'General' }, doneBy: 'Anjali R.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-07-25T03:50:18.689Z', waitingDays: 127, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-1333', number: 'TK-1333', title: 'Daily work', workType: 'General' }, doneBy: 'Rohan M.', reviewer: 'Vikram R.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-26T05:11:20.874Z', waitingDays: 126, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1336', number: 'TK-1336', title: 'Morning tasks', workType: 'General' }, doneBy: 'Harish J.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-26T09:32:34.078Z', waitingDays: 126, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-1337', number: 'TK-1337', title: 'Misc work', workType: 'General' }, doneBy: 'Lalit G.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-07-26T04:54:04.887Z', waitingDays: 126, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-1386', number: 'TK-1386', title: 'Follow-ups', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-07-31T09:51:07.404Z', waitingDays: 121, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-1402', number: 'TK-1402', title: 'Daily work', workType: 'General' }, doneBy: 'Jaya L.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-08-01T05:17:02.159Z', waitingDays: 120, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-1423', number: 'TK-1423', title: 'Reply comments', workType: 'Social post' }, doneBy: 'Esha B.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-03T06:37:20.066Z', waitingDays: 118, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1422', number: 'TK-1422', title: 'Follow-ups', workType: 'General' }, doneBy: 'Dhruv M.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-04T10:58:22.089Z', waitingDays: 117, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-1424', number: 'TK-1424', title: 'Morning tasks', workType: 'General' }, doneBy: 'Kunal P.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-04T06:49:25.749Z', waitingDays: 117, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-1425', number: 'TK-1425', title: 'Daily work', workType: 'General' }, doneBy: 'Pallavi H.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-04T05:06:23.227Z', waitingDays: 117, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1435', number: 'TK-1435', title: 'Follow-ups', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-08-05T04:54:24.179Z', waitingDays: 116, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-1453', number: 'TK-1453', title: 'Misc work', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-07T09:39:15.131Z', waitingDays: 114, hoursTracked: 1 },
+  { ticket: { id: 'fixture-1498', number: 'TK-1498', title: 'Daily work', workType: 'General' }, doneBy: 'Divya P.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-08-12T10:19:57.972Z', waitingDays: 109, hoursTracked: 2.1 },
+  { ticket: { id: 'fixture-1520', number: 'TK-1520', title: 'Sales sheet', workType: 'Report' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-08-14T09:47:08.051Z', waitingDays: 107, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-1525', number: 'TK-1525', title: 'Captions', workType: 'Content writing' }, doneBy: 'Esha B.', reviewer: 'Esha B.', samePerson: true, department: 'Social Media Marketing', sentAt: '2026-08-14T06:51:28.401Z', waitingDays: 107, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-1532', number: 'TK-1532', title: 'Morning tasks', workType: 'General' }, doneBy: 'Jaya L.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-08-15T09:35:25.565Z', waitingDays: 106, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-1574', number: 'TK-1574', title: 'Team work', workType: 'General' }, doneBy: 'Imran Q.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-08-19T05:02:52.259Z', waitingDays: 102, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-1631', number: 'TK-1631', title: 'Morning tasks', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-26T06:26:28.169Z', waitingDays: 95, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-1645', number: 'TK-1645', title: 'Morning tasks', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-08-26T05:41:52.402Z', waitingDays: 95, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-1635', number: 'TK-1635', title: 'Daily work', workType: 'General' }, doneBy: 'Nisha K.', reviewer: 'Vikram R.', samePerson: false, department: 'QC Team', sentAt: '2026-08-27T06:16:15.059Z', waitingDays: 94, hoursTracked: 2.6 },
+  { ticket: { id: 'fixture-1643', number: 'TK-1643', title: 'Weekly report', workType: 'Report' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-08-27T09:29:42.212Z', waitingDays: 94, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1708', number: 'TK-1708', title: 'Daily work', workType: 'General' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-02T07:25:21.988Z', waitingDays: 88, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-1711', number: 'TK-1711', title: 'Morning tasks', workType: 'General' }, doneBy: 'Bina D.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-02T06:50:56.508Z', waitingDays: 88, hoursTracked: 2.4 },
+  { ticket: { id: 'fixture-1715', number: 'TK-1715', title: 'Reply comments', workType: 'Social post' }, doneBy: 'Anjali R.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-09-02T09:04:15.849Z', waitingDays: 88, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-1713', number: 'TK-1713', title: 'Update prices', workType: 'Product listing' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-03T05:53:11.571Z', waitingDays: 87, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-1752', number: 'TK-1752', title: 'Morning tasks', workType: 'General' }, doneBy: 'Lalit G.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-05T06:25:53.451Z', waitingDays: 85, hoursTracked: 2.4 },
+  { ticket: { id: 'fixture-1768', number: 'TK-1768', title: 'QC summary', workType: 'Report' }, doneBy: 'Nisha K.', reviewer: 'Vikram R.', samePerson: false, department: 'QC Team', sentAt: '2026-09-09T08:24:30.976Z', waitingDays: 81, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-1793', number: 'TK-1793', title: 'Morning tasks', workType: 'General' }, doneBy: 'Geeta N.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-09T06:27:49.425Z', waitingDays: 81, hoursTracked: 1 },
+  { ticket: { id: 'fixture-1788', number: 'TK-1788', title: 'Morning tasks', workType: 'General' }, doneBy: 'Divya P.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-10T04:02:40.346Z', waitingDays: 80, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-1839', number: 'TK-1839', title: 'Misc work', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-14T06:42:03.542Z', waitingDays: 76, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-1844', number: 'TK-1844', title: 'Team work', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-16T08:37:03.571Z', waitingDays: 74, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-1865', number: 'TK-1865', title: 'Morning tasks', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-17T06:31:52.548Z', waitingDays: 73, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-1872', number: 'TK-1872', title: 'Daily work', workType: 'General' }, doneBy: 'Pallavi H.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-09-17T08:01:16.609Z', waitingDays: 73, hoursTracked: 1.47 },
+  { ticket: { id: 'fixture-1876', number: 'TK-1876', title: 'Misc work', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-18T09:52:48.029Z', waitingDays: 72, hoursTracked: 1 },
+  { ticket: { id: 'fixture-1881', number: 'TK-1881', title: 'Morning tasks', workType: 'General' }, doneBy: 'Dhruv M.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-09-18T05:34:22.936Z', waitingDays: 72, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-1884', number: 'TK-1884', title: 'Weekly report', workType: 'Report' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-19T09:55:55.661Z', waitingDays: 71, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-1952', number: 'TK-1952', title: 'Misc work', workType: 'General' }, doneBy: 'Faisal K.', reviewer: 'Faisal K.', samePerson: true, department: 'Retail Business', sentAt: '2026-09-24T09:00:31.400Z', waitingDays: 66, hoursTracked: 1 },
+  { ticket: { id: 'fixture-1976', number: 'TK-1976', title: 'Daily work', workType: 'General' }, doneBy: 'Pallavi H.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-09-25T07:36:15.089Z', waitingDays: 65, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-2004', number: 'TK-2004', title: 'Stock update', workType: 'Data entry' }, doneBy: 'Geeta N.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-28T04:23:40.097Z', waitingDays: 62, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-2010', number: 'TK-2010', title: 'Team work', workType: 'General' }, doneBy: 'Amit B.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-09-29T07:32:31.330Z', waitingDays: 61, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-2036', number: 'TK-2036', title: 'Misc work', workType: 'General' }, doneBy: 'Geeta N.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-09-30T08:06:04.489Z', waitingDays: 60, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-2080', number: 'TK-2080', title: 'Daily work', workType: 'General' }, doneBy: 'Amit B.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-10-06T03:41:34.013Z', waitingDays: 54, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-2092', number: 'TK-2092', title: 'Follow-ups', workType: 'General' }, doneBy: 'Gopal S.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-10-06T05:35:44.194Z', waitingDays: 54, hoursTracked: 2.7 },
+  { ticket: { id: 'fixture-2108', number: 'TK-2108', title: 'Banner set', workType: 'Design' }, doneBy: 'Esha B.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-10-07T09:57:44.015Z', waitingDays: 53, hoursTracked: 1 },
+  { ticket: { id: 'fixture-2167', number: 'TK-2167', title: 'Misc work', workType: 'General' }, doneBy: 'Aakash T.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-13T06:10:48.353Z', waitingDays: 47, hoursTracked: 2.6 },
+  { ticket: { id: 'fixture-2183', number: 'TK-2183', title: 'Check uploads', workType: 'Quality check' }, doneBy: 'Nisha K.', reviewer: 'Vikram R.', samePerson: false, department: 'QC Team', sentAt: '2026-10-15T06:18:53.561Z', waitingDays: 45, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-2195', number: 'TK-2195', title: 'Misc work', workType: 'General' }, doneBy: 'Esha B.', reviewer: 'Esha B.', samePerson: true, department: 'Social Media Marketing', sentAt: '2026-10-15T05:19:30.125Z', waitingDays: 45, hoursTracked: 2.1 },
+  { ticket: { id: 'fixture-2216', number: 'TK-2216', title: 'Daily work', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-10-16T04:08:11.221Z', waitingDays: 44, hoursTracked: 2.1 },
+  { ticket: { id: 'fixture-2247', number: 'TK-2247', title: 'Morning tasks', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-20T07:53:07.227Z', waitingDays: 40, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-2260', number: 'TK-2260', title: 'Follow-ups', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-10-20T10:46:12.594Z', waitingDays: 40, hoursTracked: 1 },
+  { ticket: { id: 'fixture-2268', number: 'TK-2268', title: 'Daily work', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-10-22T08:16:02.899Z', waitingDays: 38, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-2272', number: 'TK-2272', title: 'Daily work', workType: 'General' }, doneBy: 'Harish J.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-22T06:26:19.032Z', waitingDays: 38, hoursTracked: 1.6 },
+  { ticket: { id: 'fixture-2273', number: 'TK-2273', title: 'Morning tasks', workType: 'General' }, doneBy: 'Tara S.', reviewer: 'Vikram R.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-10-22T06:45:30.106Z', waitingDays: 38, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-2303', number: 'TK-2303', title: 'Morning tasks', workType: 'General' }, doneBy: 'Aakash T.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-24T03:55:19.496Z', waitingDays: 36, hoursTracked: 2.1 },
+  { ticket: { id: 'fixture-2318', number: 'TK-2318', title: 'Daily work', workType: 'General' }, doneBy: 'Faisal K.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-24T11:19:34.586Z', waitingDays: 36, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2339', number: 'TK-2339', title: 'Weekly report', workType: 'Report' }, doneBy: 'Divya P.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-10-27T06:34:18.909Z', waitingDays: 33, hoursTracked: 3 },
+  { ticket: { id: 'fixture-2392', number: 'TK-2392', title: 'Catalogue entry', workType: 'Data entry' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-10-31T08:59:50.548Z', waitingDays: 29, hoursTracked: 1.9 },
+  { ticket: { id: 'fixture-2397', number: 'TK-2397', title: 'Follow-ups', workType: 'General' }, doneBy: 'Divya P.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-03T10:22:37.450Z', waitingDays: 26, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-2403', number: 'TK-2403', title: 'Update prices', workType: 'Product listing' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-03T04:42:25.691Z', waitingDays: 26, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2416', number: 'TK-2416', title: 'Daily work', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-04T06:14:08.418Z', waitingDays: 25, hoursTracked: 1.45 },
+  { ticket: { id: 'fixture-2433', number: 'TK-2433', title: 'Sales sheet', workType: 'Report' }, doneBy: 'Aakash T.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-06T03:38:22.854Z', waitingDays: 23, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-2468', number: 'TK-2468', title: 'Weekly report', workType: 'Report' }, doneBy: 'Gopal S.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-09T03:44:28.468Z', waitingDays: 20, hoursTracked: 2 },
+  { ticket: { id: 'fixture-2476', number: 'TK-2476', title: 'Daily work', workType: 'General' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-10T04:50:42.866Z', waitingDays: 19, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-2513', number: 'TK-2513', title: 'Follow-ups', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-13T11:09:27.571Z', waitingDays: 16, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-2517', number: 'TK-2517', title: 'Banner set', workType: 'Design' }, doneBy: 'Esha B.', reviewer: 'Esha B.', samePerson: true, department: 'Social Media Marketing', sentAt: '2026-11-14T05:16:52.235Z', waitingDays: 15, hoursTracked: 1.45 },
+  { ticket: { id: 'fixture-2526', number: 'TK-2526', title: 'Morning tasks', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-15T11:09:02.617Z', waitingDays: 14, hoursTracked: 23.2 },
+  { ticket: { id: 'fixture-2535', number: 'TK-2535', title: 'Weekly report', workType: 'Report' }, doneBy: 'Rohan M.', reviewer: 'Vikram R.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-17T07:12:35.415Z', waitingDays: 12, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-2545', number: 'TK-2545', title: 'Weekly report', workType: 'Report' }, doneBy: 'Divya P.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-17T07:00:45.134Z', waitingDays: 12, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2555', number: 'TK-2555', title: 'Post creatives', workType: 'Design' }, doneBy: 'Pallavi H.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-17T06:36:04.719Z', waitingDays: 12, hoursTracked: 2.6 },
+  { ticket: { id: 'fixture-2563', number: 'TK-2563', title: 'Team work', workType: 'General' }, doneBy: 'Harish J.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-19T09:04:11.482Z', waitingDays: 10, hoursTracked: 1.9 },
+  { ticket: { id: 'fixture-2586', number: 'TK-2586', title: 'Follow-ups', workType: 'General' }, doneBy: 'Hema V.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-20T07:13:57.505Z', waitingDays: 9, hoursTracked: 1.8 },
+  { ticket: { id: 'fixture-2589', number: 'TK-2589', title: 'Daily work', workType: 'General' }, doneBy: 'Jaya L.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-21T05:58:03.260Z', waitingDays: 8, hoursTracked: 3 },
+  { ticket: { id: 'fixture-2593', number: 'TK-2593', title: 'Daily work', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-21T09:23:26.412Z', waitingDays: 8, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2596', number: 'TK-2596', title: 'Daily work', workType: 'General' }, doneBy: 'Anjali R.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-21T09:33:15.484Z', waitingDays: 8, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-2601', number: 'TK-2601', title: 'Team work', workType: 'General' }, doneBy: 'Imran Q.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-22T06:07:12.082Z', waitingDays: 7, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2615', number: 'TK-2615', title: 'Follow-ups', workType: 'General' }, doneBy: 'Pallavi H.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-22T09:03:55.549Z', waitingDays: 7, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-2626', number: 'TK-2626', title: 'Team work', workType: 'General' }, doneBy: 'Anjali R.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-23T07:28:50.487Z', waitingDays: 6, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-2617', number: 'TK-2617', title: 'QC summary', workType: 'Report' }, doneBy: 'Amit B.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-24T09:06:37.068Z', waitingDays: 5, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-2625', number: 'TK-2625', title: 'Team work', workType: 'General' }, doneBy: 'Geeta N.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-24T04:00:40.723Z', waitingDays: 5, hoursTracked: 1.47 },
+  { ticket: { id: 'fixture-2630', number: 'TK-2630', title: 'Misc work', workType: 'General' }, doneBy: 'Bina D.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-24T06:25:57.362Z', waitingDays: 5, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-2631', number: 'TK-2631', title: 'Morning tasks', workType: 'General' }, doneBy: 'Faisal K.', reviewer: 'Faisal K.', samePerson: true, department: 'Retail Business', sentAt: '2026-11-24T04:43:44.036Z', waitingDays: 5, hoursTracked: 3 },
+  { ticket: { id: 'fixture-2629', number: 'TK-2629', title: 'Follow-ups', workType: 'General' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-25T10:44:40.231Z', waitingDays: 4, hoursTracked: 1.9 },
+  { ticket: { id: 'fixture-2640', number: 'TK-2640', title: 'Daily work', workType: 'General' }, doneBy: 'Imran Q.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-25T08:49:10.984Z', waitingDays: 4, hoursTracked: 1.4 },
+  { ticket: { id: 'fixture-2643', number: 'TK-2643', title: 'Team work', workType: 'General' }, doneBy: 'Mansi C.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-25T10:51:29.753Z', waitingDays: 4, hoursTracked: 2.4 },
+  { ticket: { id: 'fixture-2637', number: 'TK-2637', title: 'Daily work', workType: 'General' }, doneBy: 'Amit B.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-26T07:03:11.099Z', waitingDays: 3, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-2646', number: 'TK-2646', title: 'Follow-ups', workType: 'General' }, doneBy: 'Kunal P.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-26T07:45:53.642Z', waitingDays: 3, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-2648', number: 'TK-2648', title: 'Daily work', workType: 'General' }, doneBy: 'Chetan R.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-27T04:28:15.791Z', waitingDays: 2, hoursTracked: 1.5 },
+  { ticket: { id: 'fixture-2657', number: 'TK-2657', title: 'Daily work', workType: 'General' }, doneBy: 'Neel V.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-27T08:35:56.365Z', waitingDays: 2, hoursTracked: 1.1 },
+  { ticket: { id: 'fixture-2663', number: 'TK-2663', title: 'Team work', workType: 'General' }, doneBy: 'Faisal K.', reviewer: 'Faisal K.', samePerson: true, department: 'Retail Business', sentAt: '2026-11-27T06:44:11.769Z', waitingDays: 2, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-2666', number: 'TK-2666', title: 'Team work', workType: 'General' }, doneBy: 'Lalit G.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-27T11:21:21.616Z', waitingDays: 2, hoursTracked: 2.2 },
+  { ticket: { id: 'fixture-2661', number: 'TK-2661', title: 'Daily work', workType: 'General' }, doneBy: 'Jaya L.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-28T11:06:24.209Z', waitingDays: 1, hoursTracked: 1.7 },
+  { ticket: { id: 'fixture-2662', number: 'TK-2662', title: 'Daily work', workType: 'General' }, doneBy: 'Bina D.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-28T07:58:17.669Z', waitingDays: 1, hoursTracked: 1.8 },
+  { ticket: { id: 'fixture-2664', number: 'TK-2664', title: 'Order sheet', workType: 'Data entry' }, doneBy: 'Harish J.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-28T04:39:35.306Z', waitingDays: 1, hoursTracked: 2.3 },
+  { ticket: { id: 'fixture-2665', number: 'TK-2665', title: 'Team work', workType: 'General' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-28T09:37:14.667Z', waitingDays: 1, hoursTracked: 1.2 },
+  { ticket: { id: 'fixture-2683', number: 'TK-2683', title: 'Misc work', workType: 'General' }, doneBy: 'Neel V.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-11-28T10:22:23.245Z', waitingDays: 1, hoursTracked: 2.5 },
+  { ticket: { id: 'fixture-2675', number: 'TK-2675', title: 'Follow-ups', workType: 'General' }, doneBy: 'Jaya L.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-29T04:30:07.640Z', waitingDays: 0, hoursTracked: 2 },
+  { ticket: { id: 'fixture-2678', number: 'TK-2678', title: 'Daily work', workType: 'General' }, doneBy: 'Geeta N.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-29T04:27:06.810Z', waitingDays: 0, hoursTracked: 1.3 },
+  { ticket: { id: 'fixture-2679', number: 'TK-2679', title: 'Order sheet', workType: 'Data entry' }, doneBy: 'Kriti A.', reviewer: 'Rohan M.', samePerson: false, department: 'Retail Business', sentAt: '2026-11-29T11:02:38.108Z', waitingDays: 0, hoursTracked: 2.7 },
+  { ticket: { id: 'fixture-2686', number: 'TK-2686', title: 'Sales sheet', workType: 'Report' }, doneBy: 'Gopal S.', reviewer: 'Nisha K.', samePerson: false, department: 'QC Team', sentAt: '2026-11-30T05:45:04.645Z', waitingDays: -1, hoursTracked: 3 },
+  { ticket: { id: 'fixture-2697', number: 'TK-2697', title: 'Follow-ups', workType: 'General' }, doneBy: 'Neel V.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-12-01T08:30:43.273Z', waitingDays: -2, hoursTracked: 2.3 },
+];
 
 const filters: TicketsFilters = { from: '2026-04', to: '2026-11', departmentId: null, workType: null, q: null };
 const options: TicketsOptions = {
-  departments: DEPTS.map((name, i) => ({ id: `dept-${i + 1}`, name })),
+  departments: DEPARTMENTS.map((name, i) => ({ id: `dept-${i + 1}`, name })),
   workTypes: WORK_TYPES,
   firstMonth: '2026-06',
   currentMonth: '2026-11',
   financialYearStart: '2026-04',
 };
 
-const hoursByMonth = [612, 1488, 1530, 1611, 1702, 1563];
-const started = [212, 498, 507, 529, 556, 541];
-const finished = [171, 461, 495, 512, 538, 470];
-
-const kpis: TicketsKpis = {
-  hoursTracked: {
-    hours: hoursByMonth.reduce((a, b) => a + b, 0),
-    perPersonMonth: 46,
-    people: people.length,
-    lastSix: MONTHS.map((month, i) => ({ month, hours: hoursByMonth[i] })),
-  },
-  finished: { finished: finished.reduce((a, b) => a + b, 0), started: started.reduce((a, b) => a + b, 0) },
-  openNow: { total: 214, byStatus: { OPEN: 58, IN_PROGRESS: 71, REVIEW: 85 } },
-  waitingForReview: { total: 85, overTwoDays: 19, oldestDays: 12 },
-  overdueNow: { total: 34, people: 14 },
-  selfApproved: { value: 38.4, numerator: 1015, denominator: 2643 },
-  longTimers: { count: 9, people: 7, hours: 118, lastSix: MONTHS.map((month, i) => ({ month, count: [1, 2, 1, 3, 1, 1][i] })) },
-  general: { value: 71.2, numerator: 2161, denominator: 3035 },
-};
-
-const charts: TicketsAnalyticsCharts = {
-  hoursByMonth: MONTHS.map((month, i) => ({ month, hours: hoursByMonth[i], partial: i === MONTHS.length - 1 })),
-  startedFinishedByMonth: MONTHS.map((month, i) => ({ month, started: started[i], finished: finished[i], partial: i === MONTHS.length - 1 })),
-  hoursByDepartment: [
-    { department: 'Department A', hours: 2410, people: 7, perPersonMonth: 57.4 },
-    { department: 'Department B', hours: 3155, people: 8, perPersonMonth: 65.7 },
-    { department: 'Department C', hours: 2941, people: 6, perPersonMonth: 81.7 },
-  ],
-  hoursByWorkType: [
-    { workType: 'General', hours: 5822, share: 68.4, isGeneral: true },
-    { workType: 'Product listing', hours: 712, share: 8.4, isGeneral: false },
-    { workType: 'Quality check', hours: 604, share: 7.1, isGeneral: false },
-    { workType: 'Social post', hours: 455, share: 5.3, isGeneral: false },
-    { workType: 'Report', hours: 318, share: 3.7, isGeneral: false },
-    { workType: 'Design', hours: 266, share: 3.1, isGeneral: false },
-    { workType: 'Data entry', hours: 201, share: 2.4, isGeneral: false },
-    { workType: 'Content writing', hours: 128, share: 1.5, isGeneral: false },
-  ],
-  openByStatusAge: [
-    { status: 'OPEN', buckets: [41, 9, 5, 3] },
-    { status: 'IN_PROGRESS', buckets: [47, 14, 7, 3] },
-    { status: 'REVIEW', buckets: [52, 21, 9, 3] },
-  ],
-  waitingByReviewer: [
-    { reviewer: 'Asha M.', upToTwoDays: 22, overTwoDays: 6, includesOwnWork: false },
-    { reviewer: 'Esha N.', upToTwoDays: 1, overTwoDays: 1, includesOwnWork: true },
-    { reviewer: 'Harsh V.', upToTwoDays: 25, overTwoDays: 7, includesOwnWork: false },
-    { reviewer: 'Pooja H.', upToTwoDays: 17, overTwoDays: 5, includesOwnWork: false },
-    { reviewer: 'Vikas Z.', upToTwoDays: 1, overTwoDays: 0, includesOwnWork: false },
-  ],
-  approvalsByMonth: MONTHS.map((month, i) => {
-    const total = [160, 441, 470, 488, 512, 446][i];
-    const self = Math.round(total * [0.42, 0.4, 0.39, 0.38, 0.37, 0.36][i]);
-    return { month, byAnother: total - self, selfApproved: self, partial: i === MONTHS.length - 1 };
-  }),
-  timeToReview: MONTHS.map((month, i) => ({ month, days: [1.9, 1.7, 1.6, 1.8, 1.5, 1.4][i], partial: i === MONTHS.length - 1 })),
-};
-
-const TITLES = ['Daily work', 'Follow-ups', 'List new SKUs', 'QC batch', 'Weekly report', 'Banner set', 'Schedule posts', 'Order sheet'];
-const pickType = () => (rnd() < 0.7 ? 'General' : WORK_TYPES[int(0, WORK_TYPES.length - 1)]);
-const iso = (day: number, hour = 10) => `2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
-
-const attention: AttentionRow[] = [];
-for (let i = 0; i < 34; i++) {
-  const p = people[int(0, people.length - 1)];
-  const late = Math.max(1, Math.round(Math.pow(rnd(), 2) * 20));
-  attention.push({
-    kind: 'overdue',
-    ticket: ticket(TITLES[int(0, TITLES.length - 1)], pickType()),
-    person: p.name,
-    department: p.department,
-    dueAt: iso(Math.max(1, 30 - late), 13),
-    daysLate: late,
-    status: rnd() < 0.5 ? 'OPEN' : 'IN_PROGRESS',
-  });
-}
-for (let i = 0; i < 19; i++) {
-  const p = people[int(0, people.length - 1)];
-  const reviewer = [...LEADS][DEPTS.indexOf(p.department)];
-  attention.push({ kind: 'review', ticket: ticket(TITLES[int(0, TITLES.length - 1)], pickType()), person: reviewer, department: p.department, doneBy: p.name, waitingDays: int(3, 12) });
-}
-for (let i = 0; i < 3; i++) {
-  const p = people[int(0, people.length - 1)];
-  attention.push({ kind: 'longTimer', ticket: ticket(TITLES[int(0, TITLES.length - 1)], pickType()), person: p.name, department: p.department, timerHours: 10 + int(5, 140) / 10, timerStartedAt: iso(20 + i), running: false });
-}
-for (const name of ['Deepak R.', 'Lokesh G.', 'Tanvi O.']) {
-  attention.push({ kind: 'noTicketWork', ticket: null, person: name, department: people.find((p) => p.name === name)!.department });
-}
-const order = ['overdue', 'review', 'longTimer', 'noTicketWork'];
-attention.sort(
-  (a, b) =>
-    order.indexOf(a.kind) - order.indexOf(b.kind) ||
-    (b.daysLate ?? b.waitingDays ?? b.timerHours ?? 0) - (a.daysLate ?? a.waitingDays ?? a.timerHours ?? 0) ||
-    (a.person ?? '').localeCompare(b.person ?? ''),
-);
-
-const personRows: PersonRow[] = people
-  .map((p, i) => {
-    const lead = LEADS.has(p.name);
-    const hours = p.name === 'Ojas F.' ? null : 200 + int(80, 420);
-    const fin = hours == null ? 0 : int(60, 190);
-    const self = lead ? Math.round(fin * 0.9) : Math.round(fin * (i % 5 === 1 ? 0.8 : 0.3));
-    const overdue = i % 4 === 0 ? int(3, 5) : int(0, 2);
-    const longTimers = i % 6 === 2 ? 1 : 0;
-    const reasons: string[] = [];
-    if (overdue >= 3) reasons.push(`${overdue} overdue`);
-    if (longTimers) reasons.push(`${longTimers} long timer`);
-    if (!lead && fin && self / fin >= 0.5) reasons.push(`${Math.round((self / fin) * 100)}% self-approved`);
-    if (hours == null) reasons.push('no hours tracked');
-    const openNow = int(4, 16);
-    return {
-      userId: `fixture-user-${i + 1}`,
-      name: p.name,
-      department: p.department,
-      isTeamLead: lead,
-      hours,
-      finished: fin,
-      openNow,
-      waitingForReview: Math.min(openNow, int(1, 7)),
-      overdue,
-      longTimers,
-      selfApproved: self,
-      generalShare: hours == null ? null : int(45, 92),
-      reasons,
-    };
-  })
-  .sort((a, b) => a.name.localeCompare(b.name));
-
-const reviewRows: ReviewRow[] = Array.from({ length: 85 }, (_, i) => {
-  const p = people[int(0, people.length - 1)];
-  const waitingDays = i < 19 ? int(3, 12) : int(0, 2);
-  const same = i % 23 === 4;
-  return {
-    ticket: ticket(TITLES[int(0, TITLES.length - 1)], pickType()),
-    doneBy: p.name,
-    reviewer: same ? p.name : [...LEADS][DEPTS.indexOf(p.department)],
-    samePerson: same,
-    department: p.department,
-    sentAt: iso(Math.max(1, 30 - waitingDays), 11),
-    waitingDays,
-    hoursTracked: rnd() < 0.15 ? null : int(5, 60) / 10,
-  };
-}).sort((a, b) => b.waitingDays - a.waitingDays);
-
 function frame(view: TicketsServerView, data: TicketsViewData): TicketsView {
   return {
     page: 'tickets',
     view,
-    scope: { kind: 'COMPANY', description: 'everyone in the company', peopleInScope: people.length },
+    scope: { kind: 'COMPANY', description: 'everyone in the company', peopleInScope: PEOPLE_IN_SCOPE },
     timeZone: 'Asia/Kolkata',
     snapshotAt: '2026-11-30T12:00:00.000Z',
     definitionsVersion: 'fixture',
@@ -221,10 +412,5 @@ export const TICKETS_DESIGN_FIXTURE: Record<TicketsServerView, TicketsView> = {
   analytics: frame('analytics', { view: 'analytics', kpis, charts }),
   attention: frame('attention', { view: 'attention', kpis, rows: attention }),
   people: frame('people', { view: 'people', kpis, rows: personRows }),
-  reviews: frame('reviews', {
-    view: 'reviews',
-    kpis,
-    tiles: { waiting: 85, overTwoDays: 19, oldestDays: 12, avgDaysToReview: 1.6 },
-    rows: reviewRows,
-  }),
+  reviews: frame('reviews', { view: 'reviews', kpis, tiles: reviewTiles, rows: reviewRows }),
 };
