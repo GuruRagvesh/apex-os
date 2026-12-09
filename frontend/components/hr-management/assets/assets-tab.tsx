@@ -157,6 +157,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   };
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>{text}</p></section>;
   const filtered = anyFilter(filters);
+  // Reset is off while it would change nothing: no filter, dates, preset or search, and "Needs attention" at its default.
+  const resettable = filtered || filters.from !== '' || filters.to !== '' || preset !== null || searchText !== '' || !attention;
   // Nothing in stock for these filters: say so, rather than cards full of zeros.
   const empty = data.kpis.total === 0;
   const emptyBox = (
@@ -222,7 +224,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
               <input placeholder="Person, asset tag or model" aria-label="Search by person, asset tag or model" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
             </div>
             {HEADER_FILTERS.slice(1).map(headerSelect)}
-            <button type="button" className={cx('reset')} onClick={reset}>Reset</button>
+            <button type="button" className={cx('reset')} onClick={reset} disabled={!resettable} title={resettable ? undefined : 'Nothing to reset: no filter is set'}>Reset</button>
           </div>
           {filters.rent === 'missing' && (
             <p className={cx('sub')} style={{ margin: '8px 0 0' }}>

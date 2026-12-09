@@ -119,9 +119,14 @@
   padding:0 6px;
 }
 
-.as .reset:hover {
+.as .reset:hover:not(:disabled) {
   color:#fff;
   text-decoration:underline;
+}
+
+.as .reset:disabled {
+  opacity:.5;
+  cursor:not-allowed;
 }
 
 .as .btn {
