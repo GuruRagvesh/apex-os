@@ -2244,3 +2244,121 @@
     min-width: 0;
   }
 }
+
+/* Add / Edit asset: the design's wide form dialog (.mb2x, .bd2, .fg). One two-column grid filled row by
+   row; 34px controls, 12px labels; the spec fields share one row. Owned, vendor, price, serial and
+   the fields the design lacks sit five to a row (.fmx), and a short hint sits at the right of its label,
+   so the form keeps the design's height.
+   Phones keep two columns, as the design. */
+.as .mbox.mform {
+  width: min(680px, calc(100vw - 24px));
+}
+.as .mbox.mform .bd {
+  padding: 12px 16px;
+}
+.as .fg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+  align-items: start;
+}
+.as .fg > *,
+.as .fg .specs > *,
+.as .fg .fmx > * {
+  min-width: 0;
+}
+.as .fg .fl {
+  margin-top: 0;
+  font-size: 12px;
+}
+.as .fg .fl input:not([type='checkbox']),
+.as .fg .fl select,
+.as .fg .fl button[aria-haspopup='listbox'] {
+  height: 34px;
+  margin-top: 4px;
+  padding: 0 8px;
+}
+.as .fg .fl textarea {
+  margin-top: 4px;
+}
+.as .fg .fl small {
+  font-size: 11px;
+}
+.as .fg .specs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr 1fr;
+  column-gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.as .fg .fmx {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 10px;
+  align-items: start;
+}
+/* Notes starts one line high (it still grows); the serial numbers box keeps its rows. */
+.as .fg textarea.fmxt {
+  height: 34px;
+  min-height: 34px;
+  padding: 7px 8px;
+  resize: vertical;
+}
+.as .fg .fmxn {
+  margin: 0 0 10px;
+  align-self: end;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+@media (min-width: 641px) {
+  .as .fg label.fl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .as .fg label.fl > input,
+  .as .fg label.fl > textarea {
+    flex: 0 0 100%;
+    order: 2;
+  }
+  /* The required mark (its leading space is dropped in a flex row). */
+  .as .fg label.fl > span {
+    padding-left: 4px;
+  }
+  .as .fg label.fl > small {
+    order: 1;
+    margin-left: auto;
+    padding-left: 6px;
+    margin-top: 0 !important;
+  }
+  .as .fg .fmx > label.fl:has(textarea) {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 640px) {
+  .as .fg .specs,
+  .as .fg .fmx {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Requests view on phones: as the design shows it at 390px, each card's count line (and its button)
+   sits on its own line under the title instead of squeezing beside it. */
+@media (max-width: 480px) {
+  .as .ch.chs > :not(h3) {
+    flex-basis: 100%;
+  }
+  /* The forms table keeps room for the employee's department line, as the design's column does. */
+  .as th.fem {
+    min-width: 98px;
+  }
+  /* The movements table keeps room for the asset's type and model line. */
+  .as th.fas {
+    min-width: 170px;
+  }
+}
