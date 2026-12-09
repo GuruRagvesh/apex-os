@@ -37,10 +37,10 @@ type FormState = Required<Pick<AssetFields, 'brand' | 'model' | 'serialNumber' |
 };
 
 /** The form as a register row fills it (empty for Add). */
-function formOf(row?: RegisterAssetRow): FormState {
+function formOf(row?: RegisterAssetRow, initialTypeId = ''): FormState {
   return {
     assetCode: '',
-    assetTypeId: row?.typeId ?? '',
+    assetTypeId: row?.typeId ?? initialTypeId,
     brand: row?.brand ?? '',
     model: row?.model ?? '',
     serialNumber: row?.serial ?? '',
@@ -93,9 +93,9 @@ function serialList(text: string, count: number): string[] | null | string {
  * entity; the server keeps the older brandModel / modelNumber / specification
  * columns filled from them. New type: name and ID prefix, as Inventory.
  */
-export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
+export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void; /** Dev fixture only: the type Add opens with (the real page opens with none). */ initialTypeId?: string }) {
   const edit = !!row;
-  const [f, setF] = useState<FormState>(() => formOf(row));
+  const [f, setF] = useState<FormState>(() => formOf(row, edit ? '' : initialTypeId));
   const [specs, setSpecs] = useState<AssetSpecs>(() => ({ ...(row?.specs ?? {}) }));
   const [typeName, setTypeName] = useState('');
   const [prefix, setPrefix] = useState('');
@@ -193,6 +193,9 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
             ))}
           </fieldset>
         )}
+        {/* Owned, vendor, price and serial, then the fields the design lacks: five to a row from 641px, so the
+            form keeps the design's height. */}
+        <div className={cx('fmx')}>
         <PickField label="Owned or rented" required>
           <Select aria-label="Owned or rented" value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></Select>
         </PickField>
@@ -210,16 +213,15 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
         )}
         {!edit && !many && (
-          <Field label="Asset ID" hint={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'}>
-            <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
+          <Field label="Asset ID">
+            <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} title={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'} />
           </Field>
         )}
         <PickField label="Entity">
-          <Select aria-label="Entity" value={f.entityName} onChange={set('entityName')}>
+          <Select aria-label="Entity" title="The company that owns or rents it." value={f.entityName} onChange={set('entityName')}>
             <option value="">{NOT_RECORDED}</option>
             {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
           </Select>
-          <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400, marginTop: 3 }}>The company that owns or rents it.</small>
         </PickField>
         <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
         <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
@@ -233,15 +235,16 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
           <Select aria-label="Charger included" value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></Select>
         </PickField>
         {!hasSpecs && (
-          <Field label="Specification" hint="Size, colour, plan or anything that tells items apart."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
+          <Field label="Specification"><input value={f.specification} maxLength={300} onChange={set('specification')} title="Size, colour, plan or anything that tells items apart." /></Field>
         )}
-        <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
+        <Field label="Notes"><textarea className={cx('fmxt')} rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
+        {!edit && (
+          <p className={cx('fmxn')}>
+            {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
+          </p>
+        )}
+        </div>
       </div>
-      {!edit && (
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-          {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
-        </p>
-      )}
     </Dialog>
   );
 }

@@ -29,6 +29,8 @@ export interface AssetsFixture {
   /** Every item and every holder; the fixture filters "Needs attention" itself. */
   register: AssetsRegisterData;
   requests: AssetsRequestsData;
+  /** The type Add opens with in the fixture (the design opens it on Laptop); the real page opens with none. */
+  addTypeId?: string;
 }
 
 const EMPTY = EMPTY_FILTERS;
@@ -295,7 +297,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
         </div>
 
         {adding && (registerData ? (
-          <AssetFormDialog types={registerData.types} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />
+          <AssetFormDialog types={registerData.types} initialTypeId={fixture?.addTypeId} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />
         ) : null)}
         {toast && <div className={cx('toast', 'on')} role="status">{toast}</div>}
       </div>

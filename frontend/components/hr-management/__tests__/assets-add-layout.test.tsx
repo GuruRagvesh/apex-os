@@ -71,4 +71,25 @@ describe('Add asset: the design’s two-column rows, every field kept', () => {
     withQuery(<AssetFormDialog row={row} types={TYPES} onClose={noop} onDone={noop} />);
     expect(labels()).toEqual(['Type', 'Brand', 'Model', 'Owned or rented', 'Vendor', 'Price (₹)', 'Serial no.', 'Entity', 'Date bought', 'Warranty ends', 'Condition', 'Charger included', 'Specification', 'Notes']);
   });
+
+  it('opens with no type unless the dev fixture presets one; Edit ignores the preset', () => {
+    const { unmount } = withQuery(<AssetFormDialog types={TYPES} onClose={noop} onDone={noop} />);
+    expect(screen.queryByRole('group', { name: 'Specs' })).not.toBeInTheDocument();
+    expect(labels()).toContain('Specification');
+    unmount();
+    const r2 = withQuery(<AssetFormDialog types={TYPES} initialTypeId="t-lap" onClose={noop} onDone={noop} />);
+    expect(screen.getByRole('group', { name: 'Specs' })).toBeInTheDocument();
+    r2.unmount();
+    const row = { id: 'a-1', code: 'TST-1', typeId: 't-mon', type: 'MONITOR', hasSpecs: false, brandModel: 'Acme View', brand: 'Acme', model: 'View', specs: null } as unknown as RegisterAssetRow;
+    withQuery(<AssetFormDialog row={row} types={TYPES} initialTypeId="t-lap" onClose={noop} onDone={noop} />);
+    expect(screen.queryByRole('group', { name: 'Specs' })).not.toBeInTheDocument();
+  });
+
+  it('hints that repeat the label or placeholder move to the tooltip; the How many rule stays visible', () => {
+    withQuery(<AssetFormDialog types={TYPES} onClose={noop} onDone={noop} />);
+    chooseOption('Type', 'MONITOR (M-)');
+    expect(screen.getByText('Each gets its own asset ID')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Asset ID/).getAttribute('title')).toMatch(/^Leave empty to/);
+    expect(screen.getByLabelText(/^Specification/).getAttribute('title')).toBe('Size, colour, plan or anything that tells items apart.');
+  });
 });

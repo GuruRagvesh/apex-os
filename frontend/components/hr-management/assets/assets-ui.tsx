@@ -134,7 +134,7 @@ export function Foot({ err, busy, onClose, label, onGo, red, disabled }: { err: 
 
 export function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: ReactNode }) {
   return (
-    <label className={cx('fl')} style={{ display: 'block', marginBottom: 10 }}>
+    <label className={cx('fl')} style={{ marginBottom: 10 }}>
       {label}{required && <span style={{ color: 'var(--alert)' }}> *</span>}
       {children}
       {hint && <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400, marginTop: 3 }}>{hint}</small>}
