@@ -462,3 +462,27 @@ describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
     expect(mockBuild).toHaveBeenLastCalledWith('leads-no-task', expect.objectContaining({ activity: { preset: 'all-time' }, created: { preset: 'all-time' } }), expect.anything());
   });
 });
+
+describe('Activity Report (lead-report layout, 2026-12-10)', () => {
+  it('has the six filters in the header, the cards inside the header, and one row per person with a column per Activity Type', async () => {
+    const user = userEvent.setup();
+    const kinds = ['stage-change', 'activity', 'follow-up', 'follow-up-done', 'requirement'];
+    mockBuild.mockResolvedValue({ ...base('activity'), kinds, totals: { activities: 6, leads: 2, byKind: { 'stage-change': 1, activity: 2, 'follow-up': 1, 'follow-up-done': 1, requirement: 1 } },
+      records: [{ key: 'u2', label: 'Bo Owner', byKind: { 'stage-change': 1, activity: 1, 'follow-up': 0, 'follow-up-done': 0, requirement: 1 }, total: 3, leads: 1 }], total: 1, offset: 0, pageSize: 100 });
+    renderUi(<ReportPage slug="activity" />);
+    expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Created At: All time' })).toBeInTheDocument();
+    for (const label of ['Activity Type', 'Lead Owner', 'Stage', 'Source']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    await user.click(build());
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Person', 'Stage Change', 'Add Activity', 'Add Follow-up', 'Follow-up Done', 'Add Requirement', 'Total', 'Leads']);
+    expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
+    const cards = screen.getByRole('region', { name: 'Activity totals' });
+    expect(screen.getByTestId('report-hero')).toContainElement(cards);
+    expect(within(cards).getByRole('button', { name: /Activities: 6/ })).toBeInTheDocument();
+    expect(within(cards).getByRole('button', { name: /Leads: 2/ })).toBeInTheDocument();
+    mockRecords.mockResolvedValue({ kind: 'activities', total: 0, offset: 0, pageSize: 100, records: [] });
+    await user.click(within(table).getByRole('button', { name: /Add Requirement for Bo Owner/ }));
+    await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('activity', expect.anything(), expect.objectContaining({ metric: 'requirement', row: 'u2' }), expect.anything()));
+  });
+});

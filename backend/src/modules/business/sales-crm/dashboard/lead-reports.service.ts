@@ -15,7 +15,7 @@ import { normalizeLabel } from './dashboard-overview';
 import { STAGE_CHANGE_TYPES, isGenuineTransition, isManualActivity } from './team-dashboard-rules';
 import {
   DUPLICATE_FIELD_LABELS, DuplicateCandidateLead, DuplicateField, NOT_RECORDED, OwnerChange, REPORT_DATE_PRESETS, REPORT_DATE_PRESET_LABELS,
-  ReportPeriod, UNASSIGNED, comparePoc, configuredStagesWith, duplicateGroups, emailKey, isContacted,
+  ACTIVITY_KINDS, ActivityKind, ReportPeriod, UNASSIGNED, comparePoc, configuredStagesWith, duplicateGroups, emailKey, isContacted,
   isDoneFollowup, missingDataFields, ownerAt, parseOwnerChangeMessage, periodWhere, phoneKey, pocName, leadNameKey, DEFAULT_DUPLICATE_FIELD, standardActivityType,
   resolveReportPeriod, sourceGroups, sourceMatcher, typeMatcher, textKey, stageAt, stageCounts, stageRange, uniquePhoneKey,
 } from './lead-reports-rules';
@@ -25,7 +25,7 @@ import { LeadReportFiltersDto } from './dto/lead-reports.dto';
 const REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This view is not part of your Sales CRM access' };
 const FILTER_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This filter is outside your Sales CRM access' };
 
-export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task'] as const;
+export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task', 'activity'] as const;
 export type LeadReportSlug = (typeof LEAD_REPORT_SLUGS)[number];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
@@ -701,6 +701,73 @@ export class LeadReportsService {
     return { totals: { leads: rows.length }, ...cut };
   }
 
+  // ── Activity Report (lead-report layout, owner 2026-12-10) ──────────────────
+
+  /**
+   * Every piece of work on a lead in the Date Range, one entry each: stage changes, activities a person recorded (Add Activity, Log
+   * Call), follow-ups scheduled, follow-ups marked done and requirements added. Leads: inside the caller's scope, Created At, Lead Owner,
+   * current Stage and Source. Activity Type picks the kinds (none = all). Person = who did the work. Newest first.
+   */
+  async activityEvents(ctx: LeadReportContext) {
+    const kinds = new Set<ActivityKind>((ctx.filters.activityKinds?.length ? ctx.filters.activityKinds : ACTIVITY_KINDS) as ActivityKind[]);
+    const sources = sourceMatcher(ctx.filters.sources);
+    const lead = this.cohortWhere(ctx, { owner: true, stage: true });
+    const fromLog = kinds.has('stage-change') || kinds.has('activity') || kinds.has('follow-up-done');
+    const [logs, followups, requirements] = await Promise.all([
+      fromLog ? this.prisma.leadActivity.findMany({
+        where: { AND: [periodWhere(ctx.activity, 'occurredAt') as Prisma.LeadActivityWhereInput, { lead }] },
+        select: { id: true, leadId: true, activityType: true, occurredAt: true, createdById: true, lead: { select: { leadSource: true } } },
+      }) : [],
+      kinds.has('follow-up') ? this.prisma.followUp.findMany({
+        where: { AND: [periodWhere(ctx.activity, 'createdAt') as Prisma.FollowUpWhereInput, { lead }] },
+        select: { id: true, leadId: true, type: true, createdAt: true, createdById: true, lead: { select: { leadSource: true } } },
+      }) : [],
+      kinds.has('requirement') ? this.prisma.requirement.findMany({
+        where: { AND: [periodWhere(ctx.activity, 'createdAt') as Prisma.RequirementWhereInput, { leadId: { not: null } }, { lead }] },
+        select: { id: true, leadId: true, createdAt: true, createdById: true, lead: { select: { leadSource: true } } },
+      }) : [],
+    ]);
+    const events: Array<{ id: string; leadId: string; kind: ActivityKind; activityType: string; occurredAt: Date; createdById: string | null }> = [];
+    for (const row of logs) {
+      if (!sources.matches(row.lead.leadSource)) continue;
+      const type = row.activityType.trim();
+      const kind: ActivityKind | null = (STAGE_CHANGE_TYPES as readonly string[]).includes(type) ? 'stage-change' : type === 'Follow-up Done' ? 'follow-up-done' : isManualActivity(type) ? 'activity' : null;
+      if (!kind || !kinds.has(kind)) continue;
+      events.push({ id: row.id, leadId: row.leadId, kind, activityType: kind === 'stage-change' ? 'Stage Change' : type, occurredAt: row.occurredAt, createdById: row.createdById });
+    }
+    for (const row of followups) {
+      if (!sources.matches(row.lead.leadSource)) continue;
+      events.push({ id: `followup:${row.id}`, leadId: row.leadId, kind: 'follow-up', activityType: `Add Follow-up: ${row.type.trim()}`, occurredAt: row.createdAt, createdById: row.createdById });
+    }
+    for (const row of requirements) {
+      if (!row.leadId || !row.lead || !sources.matches(row.lead.leadSource)) continue;
+      events.push({ id: `requirement:${row.id}`, leadId: row.leadId, kind: 'requirement', activityType: 'Add Requirement', occurredAt: row.createdAt, createdById: row.createdById });
+    }
+    return { kinds: ACTIVITY_KINDS.filter((kind) => kinds.has(kind)), events: events.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || (a.id < b.id ? -1 : 1)) };
+  }
+
+  /** Cards: activities and unique leads, and the count of each kind. Table: one row per person, a column per kind, Total and Leads. */
+  async activityReport(ctx: LeadReportContext, offset: number) {
+    const { kinds, events } = await this.activityEvents(ctx);
+    const blank = () => Object.fromEntries(kinds.map((kind) => [kind, 0])) as Record<ActivityKind, number>;
+    const totals = { activities: events.length, leads: new Set(events.map((e) => e.leadId)).size, byKind: blank() };
+    const groups = new Map<string, { byKind: Record<ActivityKind, number>; leads: Set<string> }>();
+    for (const event of events) {
+      const key = event.createdById ?? NONE;
+      const entry = groups.get(key) ?? { byKind: blank(), leads: new Set<string>() };
+      entry.byKind[event.kind]++;
+      entry.leads.add(event.leadId);
+      groups.set(key, entry);
+      totals.byKind[event.kind]++;
+    }
+    const names = await this.names([...groups.keys()]);
+    const rows = [...groups].map(([key, value]) => ({
+      key, label: this.personName(ctx, names, key), byKind: value.byKind,
+      total: Object.values(value.byKind).reduce((sum, count) => sum + count, 0), leads: value.leads.size,
+    })).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+    return { kinds, totals, ...page(rows, offset) };
+  }
+
   async incomplete(ctx: LeadReportContext, offset: number) {
     const rows = (await this.incompleteData(ctx)).sort((a, b) => comparePoc(ctx.filters.sort ?? 'asc')(a.lead, b.lead));
     const cut = page(rows, offset);
@@ -799,6 +866,7 @@ export class LeadReportsService {
       case 'sources': return { ...base, ...(await this.sourceReport(ctx, offset)) };
       case 'first-contact': return { ...base, ...(await this.contacts(ctx, offset)) };
       case 'leads-no-task': return { ...base, ...(await this.noTask(ctx, offset)) };
+      case 'activity': return { ...base, ...(await this.activityReport(ctx, offset)) };
     }
   }
 
@@ -863,6 +931,15 @@ export class LeadReportsService {
       case 'leads-no-task': {
         if (body.metric !== 'leads') return refused();
         return leads((await this.noTaskData(ctx)).filter((lead) => row === undefined || (lead.ownerId ?? NONE) === row).map((lead) => lead.id));
+      }
+      case 'activity': {
+        // metric: 'leads' (unique leads), 'all' (every entry) or one kind; row: a person key (absent = everyone).
+        const { events } = await this.activityEvents(ctx);
+        const mine = events.filter((event) => row === undefined || (event.createdById ?? NONE) === row);
+        if (body.metric === 'leads') return leads(new Set(mine.map((event) => event.leadId)));
+        if (body.metric === 'all') return { kind: 'activities' as const, ...(await this.activityRecords(mine, offset)) };
+        if ((ACTIVITY_KINDS as readonly string[]).includes(body.metric)) return { kind: 'activities' as const, ...(await this.activityRecords(mine.filter((event) => event.kind === body.metric), offset)) };
+        return refused();
       }
       case 'sources': {
         const { sources, leads: cohort } = await this.sourceData(ctx);

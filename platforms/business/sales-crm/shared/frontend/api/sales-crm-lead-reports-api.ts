@@ -3,7 +3,7 @@
 
 import { api, unwrap as r } from '@apex/shared-auth';
 
-export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task';
+export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task' | 'activity';
 export type DuplicateField = 'poc' | 'email' | 'phone';
 
 export interface ReportDateValue { preset?: string; date?: string; from?: string; to?: string }
@@ -21,6 +21,8 @@ export interface LeadReportFilters {
   /** Leads with Incomplete Information: the data fields that count as missing (none = all). */
   dataFields?: string[];
   activityTypes?: string[];
+  /** Activity Report: the kinds of work counted (none = all). */
+  activityKinds?: ActivityKind[];
   sources?: string[];
   leadName?: string;
   status?: 'not-contacted' | 'contacted' | 'all';
@@ -75,7 +77,12 @@ export interface IncompleteResult extends BuildBase, Paged<IncompleteRecord> { t
 export interface SourceRow { key: string; source: string; totalLeads: number; stages: Array<{ stage: string; leads: number }> | null }
 export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { distinctLeads: number; multiSourceLeads: number }; stageApplied: boolean; detail: Paged<LeadDetailRecord> | null }
 
-export type LeadReportResult = FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
+/** Activity Report (2026-12-10): the kinds of work it counts. */
+export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-up-done' | 'requirement';
+/** One row per person (who did the work): a count per kind shown, the total and the unique leads. */
+export interface ActivityReportRow { key: string; label: string; byKind: Partial<Record<ActivityKind, number>>; total: number; leads: number }
+export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number; byKind: Partial<Record<ActivityKind, number>> } }
+export type LeadReportResult = ActivityReportResult | FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
 
 export type LeadReportRecords =
   | ({ kind: 'leads' } & Paged<LeadRecord>)

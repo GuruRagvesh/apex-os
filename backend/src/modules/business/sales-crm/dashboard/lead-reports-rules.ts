@@ -104,6 +104,17 @@ export function inReportPeriod(date: Date | null | undefined, period: ReportPeri
 }
 
 /** The Prisma condition for a period on one column (`{}` for All time). */
+/**
+ * Activity Report (owner 2026-12-10): the kinds of work on a lead it counts, in display order. Stage Change = a stage move; Add Activity
+ * = an activity a person recorded (Add Activity and Log Call); Add Follow-up = a follow-up scheduled; Follow-up Done = a follow-up
+ * marked done; Add Requirement = a requirement added to the lead.
+ */
+export const ACTIVITY_KINDS = ['stage-change', 'activity', 'follow-up', 'follow-up-done', 'requirement'] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  'stage-change': 'Stage Change', activity: 'Add Activity', 'follow-up': 'Add Follow-up', 'follow-up-done': 'Follow-up Done', requirement: 'Add Requirement',
+};
+
 export function periodWhere(period: ReportPeriod, field: string): Record<string, unknown> {
   return period.bounded ? { [field]: { gte: period.fromInstant, lt: period.toExclusive } } : {};
 }

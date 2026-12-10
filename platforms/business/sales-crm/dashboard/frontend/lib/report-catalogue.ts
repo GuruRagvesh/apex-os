@@ -6,7 +6,7 @@ import type { DashboardTab } from "./dashboard-url";
  * The server returns each report's full definition, date basis and open questions with its data.
  */
 export const REPORT_CATALOGUE = [
-  { slug: "activity", title: "Activity Report", status: "ready", summary: "Activities by person, lead, type and date." },
+  { slug: "activity", title: "Activity Report", status: "ready", summary: "Stage changes, activities, follow-ups and requirements by person." },
   { slug: "follow-up-analysis", title: "Lead Follow-up Analysis by User", status: "ready", summary: "Leads, activities and contact by the person who created the lead." },
   { slug: "leads-no-contact", title: "Leads with No Contact", status: "ready", summary: "Leads with no completed follow-up." },
   { slug: "leads-no-task", title: "Leads with No Task", status: "ready", summary: "Leads still at Created with no stage change, activity, follow-up or requirement." },

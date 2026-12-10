@@ -506,4 +506,52 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       }
     });
   });
+
+  describe('Activity Report (owner 2026-12-10)', () => {
+    // Every kind of work in the Date Range, by the person who did it. A window of its own (Jan 2027) keeps the other fixtures out.
+    const IDS = ['ar1', 'ar2'];
+    const range = { activity: { preset: 'custom', from: '2027-01-05', to: '2027-01-06' } };
+    it('counts stage changes, activities, follow-ups added and done, and requirements, per person and per kind', async () => {
+      const lead = (id: string, stage: string, source: string) => prisma.lead.create({ data: { id, company: 'Act ' + id, poc: id, email: '', ownerId: u('b'), leadStage: stage, leadSource: source, createdAt: ist('2026-12-01') } as any });
+      await lead('ar1', 'Level 1', 'Website');
+      await lead('ar2', 'Level 0', 'Referral');
+      const act = (id: string, leadId: string, type: string, by: string, day = '2027-01-05') => prisma.leadActivity.create({ data: { id, leadId, activityType: type, occurredAt: ist(day), createdById: u(by) } as any });
+      await act('ara1', 'ar1', 'Status Changed', 'b');
+      await act('ara2', 'ar1', 'Call', 'b');
+      await act('ara3', 'ar1', 'Follow-up Done', 'c');
+      await act('ara4', 'ar2', 'Ringing / No Response', 'c', '2027-01-06');
+      await act('ara5', 'ar2', 'Lead Updated', 'c');                     // a system entry: never counted
+      await act('ara6', 'ar2', 'Call', 'c', '2027-02-01');                  // outside the Date Range
+      await prisma.followUp.create({ data: { id: 'arf1', leadId: 'ar2', type: 'Call Back', status: 'Pending', followupDate: '2027-01-07', createdById: u('c'), createdAt: ist('2027-01-05') } as any });
+      await prisma.requirement.create({ data: { id: 'arr1', leadId: 'ar1', title: 'Training', createdById: u('b'), createdAt: ist('2027-01-06') } as any });
+      try {
+        const built = await build('activity', range);
+        expect(built.kinds).toEqual(['stage-change', 'activity', 'follow-up', 'follow-up-done', 'requirement']);
+        expect(built.totals).toEqual({ activities: 6, leads: 2, byKind: { 'stage-change': 1, activity: 2, 'follow-up': 1, 'follow-up-done': 1, requirement: 1 } });
+        const row = (key: string) => built.records.find((r: any) => r.key === u(key));
+        expect(row('b')).toMatchObject({ label: 'Bo Owner', total: 3, leads: 1, byKind: { 'stage-change': 1, activity: 1, requirement: 1, 'follow-up': 0, 'follow-up-done': 0 } });
+        expect(row('c')).toMatchObject({ total: 3, leads: 2, byKind: { activity: 1, 'follow-up': 1, 'follow-up-done': 1 } });
+        // Activity Type: only the kinds picked are counted and shown.
+        const picked = await build('activity', { ...range, activityKinds: ['follow-up', 'requirement'] });
+        expect(picked.kinds).toEqual(['follow-up', 'requirement']);
+        expect(picked.totals.activities).toBe(2);
+        // Lead filters: Source, Stage, Lead Owner.
+        expect((await build('activity', { ...range, sources: ['Referral'] })).totals.activities).toBe(2);
+        expect((await build('activity', { ...range, stages: ['Level 1'] })).totals.activities).toBe(4);
+        expect((await build('activity', { ...range, ownerIds: [u('c')] })).totals.activities).toBe(0);
+        // Every count opens exactly its records.
+        expect((await records('activity', range, 'all')).total).toBe(6);
+        expect((await records('activity', range, 'leads', { row: u('c') })).total).toBe(2);
+        const calls = await records('activity', range, 'activity', { row: u('c') });
+        expect(calls.records.map((r: any) => r.activityType)).toEqual(['Ringing / No Response']);
+        expect((await records('activity', range, 'follow-up')).records[0].activityType).toBe('Add Follow-up: Call Back');
+        await expect(records('activity', range, 'bogus')).rejects.toThrow();
+      } finally {
+        await prisma.requirement.deleteMany({ where: { id: 'arr1' } });
+        await prisma.followUp.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.leadActivity.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.lead.deleteMany({ where: { id: { in: IDS } } });
+      }
+    });
+  });
 });

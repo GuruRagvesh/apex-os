@@ -265,31 +265,31 @@ describe("ActivityModal: Add Activity types", () => {
   const typeComment = (text: string) => fireEvent.change(screen.getByPlaceholderText("Add the activity note, outcome, or next action"), { target: { value: text } });
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
-  it.each(["Created", "Level 2", "Level 6", "Closed"])("offers the same full list at %s, without the types the CRM writes itself", (stage) => {
+  it.each(["Created", "Level 2", "Level 6", "Closed"])("offers exactly the owner's fourteen types at %s, in order, with no Custom", (stage) => {
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage={stage as any} />);
-    const values = optionLabels(typeSelect());
-    expect(values).toEqual(expect.arrayContaining(["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call", "WhatsApp", "LinkedIn Message", "Meeting", "Demo", "Site Visit", "Proposal", "Quotation", "Deal Update", "Lead Updated", "Contact Details Incorrect", "Custom"]));
-    for (const system of ["Follow-up Done", "Lead Created", "Status Changed", "Owner Changed"]) expect(values).not.toContain(system);
-    expect(new Set(values).size).toBe(values.length);
+    expect(optionLabels(typeSelect())).toEqual([
+      "Call", "Ringing / No Response", "Meeting Set", "Disconnected", "Email", "SMS / WhatsApp", "LinkedIn Text",
+      "Closed → Not Interested", "Closed → Irrelevant", "Closed → Wrong Number", "Hold → Call in Future", "Requirement Received",
+      "Hold → No Response", "Closed → No Response",
+    ]);
+    expect(screen.queryByLabelText(/Activity name/)).not.toBeInTheDocument();
   });
 
   it("saves a picked type under its own name", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 2" />);
-    chooseOption(typeSelect(), "Missed Call");
+    chooseOption(typeSelect(), "Ringing / No Response");
     typeComment("No answer");
     save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Missed Call", stage: "Level 2" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Ringing / No Response", stage: "Level 2" }));
   });
 
-  it("Custom asks for an activity name and saves under it", () => {
+  it("a Closed or Hold type is saved under its name and does not change the stage", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 6" />);
-    chooseOption(typeSelect(), "Custom");
-    typeComment("Sent the invite");
-    expect(screen.getByRole("button", { name: "Save Activity" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Activity name/), { target: { value: "  Webinar   invite " } });
+    chooseOption(typeSelect(), "Closed → Wrong Number");
+    typeComment("Number belongs to someone else");
     save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Webinar invite" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Closed → Wrong Number", stage: "Level 6" }));
   });
 });

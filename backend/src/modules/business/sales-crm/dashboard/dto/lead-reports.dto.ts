@@ -2,7 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
-import { DUPLICATE_FIELDS, LEAD_DATA_FIELD_KEYS, REPORT_DATE_PRESETS } from '../lead-reports-rules';
+import { ACTIVITY_KINDS, DUPLICATE_FIELDS, LEAD_DATA_FIELD_KEYS, REPORT_DATE_PRESETS } from '../lead-reports-rules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A CRM id, or `none` (no owner / owner not recorded). */
@@ -26,6 +26,8 @@ export class LeadReportFiltersDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @Matches(PERSON, { each: true }) ownerIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stages?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) @MaxLength(150, { each: true }) activityTypes?: string[];
+  /** Activity Report: the kinds of work counted (none = all). */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsIn(ACTIVITY_KINDS as unknown as string[], { each: true }) activityKinds?: string[];
   /** Lead Stage Change Report: the stage range From → To (several ticks: the lowest From, the highest To). */
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stageFrom?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stageTo?: string[];
