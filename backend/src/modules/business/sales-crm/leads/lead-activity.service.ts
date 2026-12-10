@@ -17,7 +17,6 @@ import { containsSensitiveText, toActivityView } from './lead-response.mapper';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { claimsCommunicationRecord, isCommunicationRecord, isReservedCommunicationActivityType } from '../communications/communication.constants';
 import { CRM_PERSON } from '../common/sales-crm-person';
-import { resolveOccurredAt } from '../common/occurred-at';
 
 /** D-19.7: the generic route cannot create (or rename into) a communication type, nor fake a communication record. */
 function assertNotCommunicationForgery(activityType: string | undefined, stageDetails: unknown) {
@@ -89,8 +88,7 @@ export class LeadActivityService {
     // Scheduling or completing a follow-up through an activity is follow-up work: it needs followups.manage as well.
     if (isFollowupDone || dueAt || legacyFollowup) this.policy.assertOperation(lead, user, 'manageFollowups');
     const now = new Date();
-    // The Date & time picker: now or any later time, never an earlier one. Last Activity only moves forward and never past now.
-    const occurredAt = resolveOccurredAt(dto.occurredAt, now);
+    const occurredAt = isFollowupDone ? now : dto.occurredAt ? new Date(dto.occurredAt) : now;
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       const envelopes: SalesCrmDeliveryEnvelope[] = [];
@@ -192,8 +190,6 @@ export class LeadActivityService {
     const comment = dto.comment !== undefined ? dto.comment.trim() : existing.comment;
     const message = dto.message !== undefined ? dto.message : existing.message;
     const stageDetails = dto.stageDetails !== undefined ? dto.stageDetails : (existing.stageDetails as Prisma.InputJsonValue | null);
-    // A corrected time follows the same rule as a new one: now or later, never an earlier time.
-    const occurredAt = dto.occurredAt ? resolveOccurredAt(dto.occurredAt) : existing.occurredAt;
     const outcome = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.leadActivity.update({
         where: { id: activityId },
@@ -202,7 +198,7 @@ export class LeadActivityService {
           comment,
           message,
           stageDetails: stageDetails === null ? Prisma.DbNull : stageDetails,
-          occurredAt,
+          occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : existing.occurredAt,
           containsSensitiveData: containsSensitiveText([comment, message, stageDetails ? JSON.stringify(stageDetails) : undefined].filter(Boolean).join(' ')),
         },
         include: { createdBy: CRM_PERSON },

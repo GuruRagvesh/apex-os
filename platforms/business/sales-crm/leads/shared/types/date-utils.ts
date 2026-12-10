@@ -57,6 +57,34 @@ export function isStrictFutureDate(dateStr: string): boolean {
   return inputDateOnly > todayDateOnly;
 }
 
+/** Today or a later day (scheduling fields: a client can say "this evening"). */
+export function isTodayOrFutureDate(dateStr: string): boolean {
+  if (!dateStr) return false;
+  const inputDateOnly = parseLocalDate(dateStr);
+  if (!inputDateOnly) return false;
+  const today = new Date();
+  return inputDateOnly >= new Date(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+/** HH:MM of the current local time, for a time input's min when the chosen day is today. */
+export function getLocalTimeHHMM(now: Date = new Date()): string {
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+/** The earliest time to offer for a scheduling date: now when the date is today, otherwise any time. */
+export function minTimeForDate(dateStr: string): string | undefined {
+  return dateStr && dateStr === getLocalTodayISO() ? getLocalTimeHHMM() : undefined;
+}
+
+/** True when the local date and HH:MM time is later than now. */
+export function isFutureDateTime(dateStr: string, timeStr: string): boolean {
+  const day = parseLocalDate(dateStr);
+  const match = /^(\d{2}):(\d{2})$/.exec(timeStr || '');
+  if (!day || !match) return false;
+  day.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return day.getTime() > Date.now();
+}
+
 export function isTodayOrPastDate(dateStr: string): boolean {
   if (!dateStr) return false;
   const inputDateOnly = parseLocalDate(dateStr);

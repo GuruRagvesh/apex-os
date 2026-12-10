@@ -76,7 +76,7 @@ describe("Dashboard quick completion", () => {
     await userEvent.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /completed/i })).toBeNull());
     expect(mockComplete).toHaveBeenCalledTimes(1);
-    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them", undefined);
+    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
     expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due");
     expect(within(screen.getByRole("tabpanel")).queryByRole("link", { name: "Person a" })).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
@@ -92,7 +92,7 @@ describe("Dashboard quick completion", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mark done: Meeting for Person m1" }));
     await userEvent.click((await completeWith("Met them")).save);
     await waitFor(() => expect(screen.getAllByRole("tab")[2]).toHaveTextContent("0Meetings Scheduled"));
-    expect(mockComplete).toHaveBeenCalledWith("lead-m1", "m1", "Met them", undefined);
+    expect(mockComplete).toHaveBeenCalledWith("lead-m1", "m1", "Met them");
   });
 
   it("prevents a double submission while the request is in flight", async () => {
@@ -139,7 +139,7 @@ describe("Dashboard quick completion", () => {
     const list = await screen.findByRole("dialog", { name: /Calls Due/ });
     await userEvent.click(await within(list).findByRole("button", { name: "Mark done: Callback for Person g" }));
     await userEvent.click((await completeWith("Done from the list")).save);
-    expect(mockComplete).toHaveBeenCalledWith("lead-g", "g", "Done from the list", undefined);
+    expect(mockComplete).toHaveBeenCalledWith("lead-g", "g", "Done from the list");
     await waitFor(() => expect(within(screen.getByRole("dialog", { name: /Calls Due/ })).queryByRole("link", { name: "Person g" })).toBeNull());
     expect(within(screen.getByRole("dialog", { name: /Calls Due/ })).getByRole("link", { name: "Person f" })).toBeInTheDocument();
   });

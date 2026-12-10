@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { classifyCrmError, type RequirementDocument, type RequirementNote, type RequirementActivity, type RequirementTrainerMapping } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, salesCrmTrainersApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
 import { blankToUndefined, isWebAddress } from "@apex/sales-crm-shared/lib/crm-format";
 import RequirementField from "./RequirementField";
 import { DOCUMENT_CATEGORIES, MANUAL_ACTIVITY_TYPES } from "../lib/requirement-view";
@@ -76,14 +75,10 @@ export function RequirementActivityDialog({ requirementId, onClose, onSaved }: {
   const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const { saving, serverError, run } = useSaver();
-  // Date & time: opens on now, may be moved to any later date and time (never an earlier one; the server checks too).
-  const occurred = useOccurredAt();
   const submit = () => {
     if (!comment.trim()) { setError("Describe what happened"); return; }
     setError("");
-    const when = occurred.resolve();
-    if (!when.ok) return;
-    void run(async () => onSaved(await salesCrmRequirementsApi.addActivity(requirementId, { activityType, comment: comment.trim(), occurredAt: when.occurredAt })));
+    void run(async () => onSaved(await salesCrmRequirementsApi.addActivity(requirementId, { activityType, comment: comment.trim() })));
   };
   return (
     <CrmDialog id="requirement-activity" title="Log activity" onClose={onClose} busy={saving} footer={<DialogFooter onClose={onClose} saving={saving} onSubmit={submit} label="Save activity" />}>
@@ -95,7 +90,6 @@ export function RequirementActivityDialog({ requirementId, onClose, onSaved }: {
           </Select>
         )}
       </RequirementField>
-      <OccurredAtPicker id="requirement-activity-occurred-at" state={occurred} disabled={saving} />
       <RequirementField id="requirement-activity-comment" label="What happened" required error={error}>
         {(field) => <textarea {...field} className={ui["ui-textarea"]} rows={4} maxLength={10000} value={comment} onChange={(e) => { setComment(e.target.value); setError(""); }} disabled={saving} />}
       </RequirementField>

@@ -193,7 +193,7 @@ describe("Today's Action Board", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mark done: Callback for Person a" }));
     await userEvent.click(await screen.findByRole("button", { name: "Complete" }));
     await waitFor(() => expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due"));
-    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them", undefined);
+    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).queryByRole("link", { name: "Person a" })).toBeNull();
     expect(within(panel).getByRole("link", { name: "Person f" })).toBeInTheDocument();

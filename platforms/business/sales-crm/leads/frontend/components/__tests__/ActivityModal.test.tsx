@@ -2,7 +2,6 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
 import { chooseOption, optionLabels } from "../../__tests__/select-helpers";
-import { istParts } from "@apex/sales-crm-shared/lib/occurred-at";
 
 let mockActions: string[] = [];
 const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);
@@ -170,8 +169,70 @@ describe("ActivityModal: stage change", () => {
   });
 });
 
+describe("ActivityModal: scheduling today (today and future dates, with time)", () => {
+  // 10 Dec 2026, 12:00 local time.
+  const NOON = new Date(2026, 11, 10, 12, 0);
+  beforeEach(() => { jest.useFakeTimers({ now: NOON }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it("lets a follow-up be scheduled for later today, and refuses an earlier time today", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
+    fireEvent.change(screen.getByPlaceholderText(/Add the activity note/), { target: { value: "Spoke briefly" } });
+    fireEvent.click(screen.getByLabelText("Schedule a follow-up"));
+    expect(document.getElementById("followupDate")).toHaveAttribute("min", "2026-12-10");
+    fireEvent.change(document.getElementById("followupDate")!, { target: { value: "2026-12-10" } });
+    expect(document.getElementById("followupTime")).toHaveAttribute("min", "12:00");
+    fireEvent.change(document.getElementById("followupTime")!, { target: { value: "09:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
+    expect(screen.getByText("Pick a time later than now")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("followupTime")!, { target: { value: "18:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
+    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ followupDate: "2026-12-10", followupTime: "18:30" });
+  });
+
+  it("lets a stage's meeting be set for this evening, and refuses this morning", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 3");
+    expect(document.getElementById("meetingDate")).toHaveAttribute("min", "2026-12-10");
+    fireEvent.change(document.getElementById("meetingDate")!, { target: { value: "2026-12-10" } });
+    expect(document.getElementById("meetingTime")).toHaveAttribute("min", "12:00");
+    fireEvent.change(document.getElementById("meetingTime")!, { target: { value: "10:00" } });
+    chooseOption(document.getElementById("meetingMode")!, "Online");
+    fireEvent.change(document.getElementById("meetingLinkOrLocation")!, { target: { value: "Meet link" } });
+    fireEvent.change(document.getElementById("meetingAgenda")!, { target: { value: "Demo" } });
+    saveStage();
+    expect(screen.getByText("Pick a time later than now")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(document.getElementById("meetingTime")!, { target: { value: "17:00" } });
+    saveStage();
+    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage: "Level 3", followupDate: "2026-12-10", followupTime: "17:00" });
+  });
+
+  it("refuses yesterday for a scheduling date, and keeps done dates (meeting completed) on today or earlier", () => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 1");
+    fireEvent.change(document.getElementById("callbackDate")!, { target: { value: "2026-12-09" } });
+    saveStage();
+    expect(screen.getByText("Date cannot be in the past")).toBeInTheDocument();
+    pickStage("Level 4");
+    expect(document.getElementById("meetingCompletedDate")).toHaveAttribute("max", "2026-12-10");
+  });
+
+  it("asks for a Re-contact Time with the Re-contact Date when a closed lead can be contacted again", () => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage("Closed");
+    expect(document.getElementById("recontactTime")).toBeNull();
+    chooseOption(document.getElementById("canRecontact")!, "Yes");
+    expect(document.getElementById("recontactDate")).toHaveAttribute("min", "2026-12-10");
+    expect(document.getElementById("recontactTime")).not.toBeNull();
+  });
+});
+
 describe("ActivityModal: ordinary activity and note", () => {
-  it("needs a comment, and a scheduled follow-up needs a future date and a time", () => {
+  it("needs a comment, and a scheduled follow-up needs today or a later date and a time", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
     expect(screen.getByRole("button", { name: "Save Activity" })).toBeDisabled();
@@ -179,7 +240,7 @@ describe("ActivityModal: ordinary activity and note", () => {
     fireEvent.click(screen.getByLabelText("Schedule a follow-up"));
     fireEvent.change(document.getElementById("followupDate")!, { target: { value: "2000-01-01" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
-    expect(screen.getByText("Date must be in the future")).toBeInTheDocument();
+    expect(screen.getByText("Date cannot be in the past")).toBeInTheDocument();
     expect(screen.getByText("Time is required")).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.change(document.getElementById("followupDate")!, { target: { value: "2099-01-01" } });
@@ -204,93 +265,31 @@ describe("ActivityModal: Add Activity types", () => {
   const typeComment = (text: string) => fireEvent.change(screen.getByPlaceholderText("Add the activity note, outcome, or next action"), { target: { value: text } });
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
-  it.each(["Created", "Level 2", "Level 6", "Closed"])("offers the same full list at %s, without the types the CRM writes itself", (stage) => {
+  it.each(["Created", "Level 2", "Level 6", "Closed"])("offers exactly the owner's fourteen types at %s, in order, with no Custom", (stage) => {
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage={stage as any} />);
-    const values = optionLabels(typeSelect());
-    expect(values).toEqual(expect.arrayContaining(["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call", "WhatsApp", "LinkedIn Message", "Meeting", "Demo", "Site Visit", "Proposal", "Quotation", "Deal Update", "Lead Updated", "Contact Details Incorrect", "Custom"]));
-    for (const system of ["Follow-up Done", "Lead Created", "Status Changed", "Owner Changed"]) expect(values).not.toContain(system);
-    expect(new Set(values).size).toBe(values.length);
+    expect(optionLabels(typeSelect())).toEqual([
+      "Call", "Ringing / No Response", "Meeting Set", "Disconnected", "Email", "SMS / WhatsApp", "LinkedIn Text",
+      "Closed → Not Interested", "Closed → Irrelevant", "Closed → Wrong Number", "Hold → Call in Future", "Requirement Received",
+      "Hold → No Response", "Closed → No Response",
+    ]);
+    expect(screen.queryByLabelText(/Activity name/)).not.toBeInTheDocument();
   });
 
   it("saves a picked type under its own name", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 2" />);
-    chooseOption(typeSelect(), "Missed Call");
+    chooseOption(typeSelect(), "Ringing / No Response");
     typeComment("No answer");
     save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Missed Call", stage: "Level 2" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Ringing / No Response", stage: "Level 2" }));
   });
 
-  it("Custom asks for an activity name and saves under it", () => {
+  it("a Closed or Hold type is saved under its name and does not change the stage", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Level 6" />);
-    chooseOption(typeSelect(), "Custom");
-    typeComment("Sent the invite");
-    expect(screen.getByRole("button", { name: "Save Activity" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Activity name/), { target: { value: "  Webinar   invite " } });
+    chooseOption(typeSelect(), "Closed → Wrong Number");
+    typeComment("Number belongs to someone else");
     save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Webinar invite" }));
-  });
-});
-
-describe("ActivityModal: Date & time picker", () => {
-  const yesterday = () => istParts(new Date(Date.now() - 86_400_000)).date;
-  const tomorrow = () => istParts(new Date(Date.now() + 86_400_000)).date;
-  const dateInput = () => screen.getByLabelText("Date & time: date") as HTMLInputElement;
-  const timeInput = () => screen.getByLabelText("Date & time: time") as HTMLInputElement;
-  const addComment = (text: string) => fireEvent.change(screen.getByPlaceholderText(/activity note/), { target: { value: text } });
-  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
-
-  it("Add Activity opens on the current date and time (IST), with no earlier date offered", () => {
-    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" />);
-    const now = istParts();
-    expect(dateInput().value).toBe(now.date);
-    expect(dateInput()).toHaveAttribute("min", now.date);
-    expect(timeInput().value).toMatch(/^\d{2}:\d{2}$/);
-    expect(timeInput()).toHaveAttribute("min");
-  });
-
-  it("left on now, the activity is saved without a chosen time (the server stamps it)", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    addComment("Rang them");
-    save();
-    expect(onSave.mock.calls[0][0].occurredAt).toBeUndefined();
-  });
-
-  it("a later-dated activity is saved with the chosen date and time", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    fireEvent.change(dateInput(), { target: { value: tomorrow() } });
-    fireEvent.change(timeInput(), { target: { value: "16:45" } });
-    addComment("Meeting booked for tomorrow");
-    save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ occurredAt: `${tomorrow()}T16:45:00+05:30`, dateTime: `${tomorrow()}T16:45:00+05:30` }));
-  });
-
-  it("a past date is refused in the form and nothing is saved", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    fireEvent.change(dateInput(), { target: { value: yesterday() } });
-    addComment("Too late");
-    save();
-    expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("Date & time cannot be in the past");
-  });
-
-  it("the stage form has the same picker and sends the chosen time with the stage change", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 3(A)");
-    fireEvent.change(dateInput(), { target: { value: tomorrow() } });
-    fireEvent.change(timeInput(), { target: { value: "09:15" } });
-    comment("Requirement call set for tomorrow");
-    saveStage();
-    expect((onSave.mock.calls[0][0] as any).occurredAt).toBe(`${tomorrow()}T09:15:00+05:30`);
-  });
-
-  it("Add Note (a note, not an activity) has no Date & time picker", () => {
-    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode noteOnlyMode />);
-    expect(screen.queryByLabelText("Date & time: date")).toBeNull();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Closed → Wrong Number", stage: "Level 6" }));
   });
 });

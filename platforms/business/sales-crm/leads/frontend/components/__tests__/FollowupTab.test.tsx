@@ -119,7 +119,7 @@ describe("FollowupTab: adding", () => {
     expect(screen.getByText("Time is required")).toBeInTheDocument();
     fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: "2020-01-01" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Follow-up" }));
-    expect(screen.getByText("Date must be in the future")).toBeInTheDocument();
+    expect(screen.getByText("Date cannot be in the past")).toBeInTheDocument();
 
     fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: futureDate() } });
     fireEvent.change(document.querySelector('input[type="time"]')!, { target: { value: "10:30" } });
@@ -165,7 +165,7 @@ describe("FollowupTab: completing", () => {
     fireEvent.change(within(dialog).getByLabelText(/Completion note/), { target: { value: "  All done  " } });
     expect(save).toBeEnabled();
     fireEvent.click(save);
-    await waitFor(() => expect(mockApi.complete).toHaveBeenCalledWith("l1", "f1", "All done", undefined));
+    await waitFor(() => expect(mockApi.complete).toHaveBeenCalledWith("l1", "f1", "All done"));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(lead));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

@@ -5,29 +5,35 @@ import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
-import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
+import { getLocalTodayISO, isFutureDateTime, isTodayOrFutureDate, isTodayOrPastDate, minTimeForDate } from "../../shared/types/date-utils";
 import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
 import { X } from "lucide-react";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
 /**
- * The types a person can pick in Add Activity, at every stage. Existing names are kept exactly (reports and activity tabs match on
- * them). Types the CRM writes itself (Lead Created, Status Changed, Owner Changed, Follow-up Done) are not offered: Follow-up Done
- * is refused without a linked follow-up. "Custom" saves the name typed in the Activity name box instead.
+ * The types a person can pick in Add Activity, at every stage: exactly these fourteen, in this order (owner 2026-12-10). There is no
+ * Custom type any more. Picking a "Closed → …" or "Hold → …" type records the activity under that name; it does not move the stage
+ * (Change Stage does that). Types the CRM writes itself (Lead Created, Status Changed, Owner Changed, Follow-up Done) are not offered.
+ * Activities saved earlier under other names keep their names.
  */
-export const CUSTOM_ACTIVITY_TYPE = "Custom";
-export const CUSTOM_ACTIVITY_NAME_MAX = 100;
-export const ADD_ACTIVITY_TYPE_GROUPS: ReadonlyArray<{ label: string; types: readonly string[] }> = [
-  { label: "Calls", types: ["Call", "Missed Call", "Call Dropped", "Reconnected", "Teams Call"] },
-  { label: "Messages", types: ["Email", "WhatsApp", "SMS", "LinkedIn Message", "Campaign Response"] },
-  { label: "Meetings", types: ["Meeting", "Demo", "Site Visit"] },
-  { label: "Deal work", types: ["Follow-up", "Proposal", "Quotation", "Deal Update"] },
-  { label: "Lead details", types: ["Lead Updated", "Contact Details Incorrect"] },
-  { label: "Other", types: [CUSTOM_ACTIVITY_TYPE] },
+export const ADD_ACTIVITY_TYPES: readonly string[] = [
+  "Call",
+  "Ringing / No Response",
+  "Meeting Set",
+  "Disconnected",
+  "Email",
+  "SMS / WhatsApp",
+  "LinkedIn Text",
+  "Closed → Not Interested",
+  "Closed → Irrelevant",
+  "Closed → Wrong Number",
+  "Hold → Call in Future",
+  "Requirement Received",
+  "Hold → No Response",
+  "Closed → No Response",
 ];
-const DEFAULT_ACTIVITY_TYPE = ADD_ACTIVITY_TYPE_GROUPS[0].types[0];
+const DEFAULT_ACTIVITY_TYPE = ADD_ACTIVITY_TYPES[0];
 
 export interface ActivityModalProps {
   onClose: () => void;
@@ -44,10 +50,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
   const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
-  // Date & time: opens on now, may be moved to any later date and time (never an earlier one; the server checks too).
-  const occurred = useOccurredAt();
   const [normalActivityType, setNormalActivityType] = useState(DEFAULT_ACTIVITY_TYPE);
-  const [customActivityName, setCustomActivityName] = useState("");
   const [includeFollowup, setIncludeFollowup] = useState(false);
   const [followupDate, setFollowupDate] = useState("");
   const [followupTime, setFollowupTime] = useState("");
@@ -87,26 +90,22 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
     let hasErr = false;
     const newErr: Record<string, string> = {};
-    const isCustom = normalActivityType === CUSTOM_ACTIVITY_TYPE;
-    const customName = customActivityName.trim().replace(/\s+/g, " ");
-    if (isCustom && !customName) { newErr.customActivityName = "Enter the activity name"; hasErr = true; }
     if (includeFollowup) {
       if (!followupDate) { newErr.followupDate = "Date is required"; hasErr = true; }
-      else if (!isStrictFutureDate(followupDate)) { newErr.followupDate = "Date must be in the future"; hasErr = true; }
+      else if (!isTodayOrFutureDate(followupDate)) { newErr.followupDate = "Date cannot be in the past"; hasErr = true; }
       if (!followupTime) { newErr.followupTime = "Time is required"; hasErr = true; }
+      else if (!newErr.followupDate && !isFutureDateTime(followupDate, followupTime)) { newErr.followupTime = "Pick a time later than now"; hasErr = true; }
     }
-    const when = occurred.resolve();
 
-    if (hasErr || !when.ok) {
+    if (hasErr) {
       setErrors(newErr);
       return;
     }
 
     onSave({
       id: "a-temp-modal-id",
-      dateTime: when.occurredAt ?? systemDateTime,
-      occurredAt: when.occurredAt,
-      activityType: isCustom ? customName : normalActivityType,
+      dateTime: systemDateTime,
+      activityType: normalActivityType,
       comment: comment.trim(),
       stage: currentStage,
       createdBy: "Current User",
@@ -118,7 +117,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   };
 
   const isNormalActivity = !stageChangeMode && !noteOnlyMode;
-  const canSaveNormalActivity = Boolean(comment.trim()) && (normalActivityType !== CUSTOM_ACTIVITY_TYPE || Boolean(customActivityName.trim()));
+  const canSaveNormalActivity = Boolean(comment.trim());
 
   // Stage change save
   const handleStageSave = () => {
@@ -149,8 +148,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
         newErrors[field.key] = "This field is required";
         hasErrors = true;
       } else if (val) {
-        if (field.datePolicy === "strict-future" && !isStrictFutureDate(val)) {
-          newErrors[field.key] = "Date must be in the future";
+        if (field.datePolicy === "today-or-future" && !isTodayOrFutureDate(val)) {
+          newErrors[field.key] = "Date cannot be in the past";
           hasErrors = true;
         } else if (field.datePolicy === "today-or-past" && !isTodayOrPastDate(val)) {
           newErrors[field.key] = "Date cannot be in the future";
@@ -162,6 +161,19 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       }
     });
 
+    // A scheduled date may be today, but then its time must still be later than now.
+    const scheduled = formConfig.scheduledAction;
+    if (scheduled?.timeField) {
+      const scheduledDate = stageDetails[scheduled.dateField] || "";
+      const scheduledTime = stageDetails[scheduled.timeField] || "";
+      const dateField = formConfig.fields.find((field) => field.key === scheduled.dateField);
+      const shown = !dateField?.visibleWhen || stageDetails[dateField.visibleWhen.field] === dateField.visibleWhen.equals;
+      if (shown && scheduledDate && scheduledTime && !newErrors[scheduled.dateField] && !newErrors[scheduled.timeField] && !isFutureDateTime(scheduledDate, scheduledTime)) {
+        newErrors[scheduled.timeField] = "Pick a time later than now";
+        hasErrors = true;
+      }
+    }
+
     // Requirement capture: the title is what asks for a requirement; details or a priority alone would be silently ignored.
     const captured = formConfig.fields.some(field => field.captures);
     if (captured && canCapture) {
@@ -171,9 +183,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       else if (title.length > REQUIREMENT_TITLE_MAX) { newErrors.requirementTitle = `Use ${REQUIREMENT_TITLE_MAX} characters or fewer`; hasErrors = true; }
     }
 
-    // The stage-change time (not asked in Add Note, which saves a note rather than an activity).
-    const when = noteOnlyMode ? { ok: true as const, occurredAt: undefined } : occurred.resolve();
-    if (hasErrors || !when.ok) {
+    if (hasErrors) {
       setErrors(newErrors);
       return;
     }
@@ -194,8 +204,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
     onSave({
       id: "a-temp-modal-id",
-      dateTime: when.occurredAt ?? new Date().toISOString(),
-      occurredAt: when.occurredAt,
+      dateTime: new Date().toISOString(),
       activityType: activityType === "Custom" ? (initialStage || "Created") : activityType,
       comment: commentField ? (stageDetails[commentField] || "").trim() : comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
@@ -207,6 +216,14 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       followupNote: fNote
     });
   };
+
+  const systemDateLabel = new Date(systemDateTime).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   if (isNormalActivity) {
     return (
@@ -226,7 +243,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 <input className={`${ui["ui-input"]} ${styles["lead-readonly-field"]}`} value={STAGE_FORMS[currentStage].title} readOnly />
               </div>
 
-              <OccurredAtPicker id="activity-occurred-at" state={occurred} />
+              <div className={ui["ui-form-group"]}>
+                <label className={ui["ui-label"]}>Date & time</label>
+                <input className={`${ui["ui-input"]} ${styles["lead-readonly-field"]}`} value={systemDateLabel} readOnly />
+              </div>
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="activityType">Type of activity</label>
@@ -235,38 +255,13 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                   className="w-full"
                   triggerClassName={ui["ui-select"]}
                   value={normalActivityType}
-                  onChange={e => {
-                    setNormalActivityType(e.target.value);
-                    setErrors(prev => ({ ...prev, customActivityName: "" }));
-                  }}
+                  onChange={e => setNormalActivityType(e.target.value)}
                 >
-                  {ADD_ACTIVITY_TYPE_GROUPS.map(group => (
-                    <optgroup key={group.label} label={group.label}>
-                      {group.types.map(type => (
-                        <option key={type} value={type}>{type}</option>
-                      ))}
-                    </optgroup>
+                  {ADD_ACTIVITY_TYPES.map(type => (
+                    <option key={type} value={type}>{type}</option>
                   ))}
                 </Select>
               </div>
-
-              {normalActivityType === CUSTOM_ACTIVITY_TYPE && (
-                <div className={ui["ui-form-group"]}>
-                  <label className={ui["ui-label"]} htmlFor="customActivityName">Activity name *</label>
-                  <input
-                    id="customActivityName"
-                    className={`${ui["ui-input"]} ${errors.customActivityName ? styles["lead-field-error-input"] : ""}`}
-                    placeholder="e.g. Webinar invite"
-                    maxLength={CUSTOM_ACTIVITY_NAME_MAX}
-                    value={customActivityName}
-                    onChange={e => {
-                      setCustomActivityName(e.target.value);
-                      setErrors(prev => ({ ...prev, customActivityName: "" }));
-                    }}
-                  />
-                  {errors.customActivityName && <div className={styles["lead-field-error-text"]}>{errors.customActivityName}</div>}
-                </div>
-              )}
 
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
                 <label className={ui["ui-label"]}>Comment *</label>
@@ -306,7 +301,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       id="followupDate"
                       type="date"
                       className={`${ui["ui-input"]} ${errors.followupDate ? styles["lead-field-error-input"] : ''}`}
-                      min={getLocalTomorrowISO()}
+                      min={getLocalTodayISO()}
                       value={followupDate}
                       onChange={e => {
                         setFollowupDate(e.target.value);
@@ -320,6 +315,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                     <input
                       id="followupTime"
                       type="time"
+                      min={minTimeForDate(followupDate)}
                       className={`${ui["ui-input"]} ${errors.followupTime ? styles["lead-field-error-input"] : ''}`}
                       value={followupTime}
                       onChange={e => {
@@ -369,7 +365,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               const spanClass = field.fullWidth ? styles["lead-activity-full-span"] : "";
 
               let min, max;
-              if (field.datePolicy === "strict-future") min = getLocalTomorrowISO();
+              if (field.datePolicy === "today-or-future") min = getLocalTodayISO();
+              if (field.type === "time" && activeConfig.scheduledAction?.timeField === field.key) min = minTimeForDate(stageDetails[activeConfig.scheduledAction.dateField] || "");
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
 
               if (field.type === "sourcing-owner") {
@@ -437,8 +434,6 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 </select>
               </div>
             )}
-
-            {!noteOnlyMode && <OccurredAtPicker id="stage-occurred-at" state={occurred} className={styles["lead-activity-full-span"]} />}
 
             {activeConfig.fields.filter(field => !field.captures).map(renderStageField)}
 

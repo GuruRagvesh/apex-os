@@ -35,12 +35,9 @@ export const salesCrmFollowupsApi = {
   update: (leadId: string, followupId: string, data: SalesCrmFollowupUpdateInput) => r(api.patch(`/sales-crm/leads/${leadId}/followups/${followupId}`, data)),
   /** DELETE /sales-crm/leads/:id/followups/:followupId (leads.sensitive.edit; admin only). */
   remove: (leadId: string, followupId: string) => r(api.delete(`/sales-crm/leads/${leadId}/followups/${followupId}`)),
-  /**
-   * POST /sales-crm/leads/:id/followups/:followupId/complete (followups.manage); the note is required. `occurredAt` (zoned ISO,
-   * now or later, never earlier) dates the "Follow-up Done" activity; omitted, the server uses its own clock.
-   */
-  complete: (leadId: string, followupId: string, completionNote: string, occurredAt?: string) =>
-    r(api.post(`/sales-crm/leads/${leadId}/followups/${followupId}/complete`, occurredAt ? { completionNote, occurredAt } : { completionNote })),
+  /** POST /sales-crm/leads/:id/followups/:followupId/complete (followups.manage); the note is required. */
+  complete: (leadId: string, followupId: string, completionNote: string) =>
+    r(api.post(`/sales-crm/leads/${leadId}/followups/${followupId}/complete`, { completionNote })),
   /** PATCH /sales-crm/followups/:id: the same edit when only the follow-up's id is known. */
   updateById: (followupId: string, data: SalesCrmFollowupUpdateInput) => r(api.patch(`/sales-crm/followups/${followupId}`, data)),
   uploadVoiceNote: (leadId: string, followupId: string, file: File, durationSeconds: number) => {

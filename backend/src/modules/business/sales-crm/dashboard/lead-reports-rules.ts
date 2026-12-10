@@ -104,6 +104,34 @@ export function inReportPeriod(date: Date | null | undefined, period: ReportPeri
 }
 
 /** The Prisma condition for a period on one column (`{}` for All time). */
+/**
+ * Activity Report (owner 2026-12-10): every kind of work on a lead after it is added, in display order. Stage Change = a stage move;
+ * Add Activity = an activity a person recorded (Add Activity and Log Call); Add Follow-up = a follow-up scheduled; Follow-up Done = a
+ * follow-up marked done; Add Requirement = a requirement added to the lead; then Add Note, Follow-up Edited (edited or rescheduled),
+ * Lead Created, Lead Edited, Owner Changed (including ownership transfer requests), Requirement Edited (edited or status changed) and
+ * Leads Merged.
+ */
+export const ACTIVITY_KINDS = [
+  'stage-change', 'activity', 'follow-up', 'follow-up-done', 'requirement',
+  'note', 'follow-up-edited', 'lead-created', 'lead-edited', 'owner-changed', 'requirement-edited', 'merged',
+] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  'stage-change': 'Stage Change', activity: 'Add Activity', 'follow-up': 'Add Follow-up', 'follow-up-done': 'Follow-up Done', requirement: 'Add Requirement',
+  note: 'Add Note', 'follow-up-edited': 'Follow-up Edited', 'lead-created': 'Lead Created', 'lead-edited': 'Lead Edited', 'owner-changed': 'Owner Changed',
+  'requirement-edited': 'Requirement Edited', merged: 'Leads Merged',
+};
+/** The lead-activity names behind each kind that is read from the activity log (Add Activity is every name a person records). */
+export const ACTIVITY_LOG_KINDS: ReadonlyArray<[ActivityKind, readonly string[]]> = [
+  ['stage-change', ['Status Changed', 'Stage Change']],
+  ['follow-up-done', ['Follow-up Done']],
+  ['note', ['Note', 'NOTE']],
+  ['follow-up-edited', ['Follow-up Updated']],
+  ['lead-edited', ['Lead Updated']],
+  ['owner-changed', ['Owner Changed', 'Ownership Transfer Requested']],
+  ['merged', ['Lead Merged', 'Merged Into Lead']],
+];
+
 export function periodWhere(period: ReportPeriod, field: string): Record<string, unknown> {
   return period.bounded ? { [field]: { gte: period.fromInstant, lt: period.toExclusive } } : {};
 }

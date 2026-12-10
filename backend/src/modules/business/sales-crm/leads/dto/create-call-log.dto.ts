@@ -12,8 +12,6 @@ export class CreateCallLogDto {
   @IsString() @MinLength(1) @MaxLength(5000) notes!: string;
   @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `followupDueAt ${ZONED_DATE_TIME_MESSAGE}` }) followupDueAt?: string;
   @IsOptional() @IsString() @MaxLength(500) nextAction?: string;
-  /** When the call happened (the Date & time picker). Omitted: now. Now or any later time is accepted; an earlier one is 400. */
-  @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `occurredAt ${ZONED_DATE_TIME_MESSAGE}` }) occurredAt?: string;
   @IsOptional() @IsNumberString() latitude?: string;
   @IsOptional() @IsNumberString() longitude?: string;
   @IsOptional() @IsNumberString() accuracy?: string;

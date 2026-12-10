@@ -1,10 +1,10 @@
-import type { DuplicateField, LeadReportFilters, LeadReportSlug, ReportDateValue } from "@apex/sales-crm-shared/api";
+import type { ActivityKind, DuplicateField, LeadReportFilters, LeadReportSlug, ReportDateValue } from "@apex/sales-crm-shared/api";
 
 /**
  * The six lead reports (2026-12-08): which filters each page offers, their defaults and validation, and the record links. The server
  * applies every filter again; nothing here decides a count.
  */
-export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact"];
+export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact", "leads-no-task", "activity", "new-leads"];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
 /** The report date presets, in display order (the server resolves them; the same keys and meanings as the Dashboard's, plus more). */
@@ -34,7 +34,7 @@ export const REPORT_DATE_OPTIONS = [
 ] as const;
 export const DEFAULT_REPORT_DATE: ReportDateValue = { preset: "all-time" };
 
-export type FilterKey = "created" | "activity" | "personIds" | "ownerIds" | "stages" | "stageRange" | "dataFields" | "activityTypes" | "sources" | "leadName" | "status" | "sort" | "field";
+export type FilterKey = "created" | "activity" | "personIds" | "ownerIds" | "stages" | "stageRange" | "dataFields" | "activityTypes" | "activityKinds" | "sources" | "leadName" | "status" | "sort" | "field";
 
 /** Lead Stage Change Report (owner 2026-12-09): the Date Range and Lead Created choices, and the stage order of Stage From → To. */
 export const STAGE_CHANGE_DATE_PRESETS = ["today", "yesterday", "this-week", "this-month", "last-month", "this-quarter", "this-year", "last-year", "custom"] as const;
@@ -70,10 +70,29 @@ export const REPORT_FILTERS: Record<LeadReportSlug, FilterKey[]> = {
   "leads-no-information": ["activity", "created", "dataFields", "ownerIds", "stageRange", "sources", "sort"],
   sources: ["leadName", "sources", "ownerIds", "created", "stages"],
   "first-contact": ["activity", "created", "ownerIds", "stages", "sources"],
+  "leads-no-task": ["activity", "created", "ownerIds", "stages", "sources"],
+  activity: ["activity", "created", "activityKinds", "ownerIds", "stages", "sources"],
+  "new-leads": ["created", "ownerIds", "stages", "sources"],
 };
 
+/** Activity Report (owner 2026-12-10): the Activity Type choices, in display order. */
+export const ACTIVITY_KIND_OPTIONS: Array<{ value: ActivityKind; label: string }> = [
+  { value: "stage-change", label: "Stage Change" },
+  { value: "activity", label: "Add Activity" },
+  { value: "follow-up", label: "Add Follow-up" },
+  { value: "follow-up-done", label: "Follow-up Done" },
+  { value: "requirement", label: "Add Requirement" },
+  { value: "note", label: "Add Note" },
+  { value: "follow-up-edited", label: "Follow-up Edited" },
+  { value: "lead-created", label: "Lead Created" },
+  { value: "lead-edited", label: "Lead Edited" },
+  { value: "owner-changed", label: "Owner Changed" },
+  { value: "requirement-edited", label: "Requirement Edited" },
+  { value: "merged", label: "Leads Merged" },
+];
+
 export const DATE_LABELS: Partial<Record<FilterKey, string>> = { created: "Leads Created", activity: "Activity Time" };
-export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" ? "Created At" : "Leads Created");
+export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity" || slug === "new-leads" ? "Created At" : "Leads Created");
 
 export const DUPLICATE_FIELD_OPTIONS: Array<{ key: DuplicateField; label: string }> = [
   { key: "poc", label: "Lead Name (POC + Company)" },
@@ -85,7 +104,8 @@ export const DUPLICATE_FIELD_OPTIONS: Array<{ key: DuplicateField; label: string
 export function defaultFilters(slug: LeadReportSlug): LeadReportFilters {
   const keys = REPORT_FILTERS[slug];
   const out: LeadReportFilters = {};
-  if (keys.includes("created")) out.created = { ...DEFAULT_REPORT_DATE };
+  // New Lead Addition Report (owner 2026-12-10): Created At starts at Today; every other report starts at All time.
+  if (keys.includes("created")) out.created = slug === "new-leads" ? { preset: "today" } : { ...DEFAULT_REPORT_DATE };
   if (keys.includes("activity")) out.activity = { ...DEFAULT_REPORT_DATE }; // All time on every report (owner 2026-12-10)
   if (keys.includes("status")) out.status = "not-contacted";
   if (keys.includes("sort")) out.sort = slug === "stage-changes" ? "desc" : "asc";
@@ -120,7 +140,7 @@ export function filterErrors(slug: LeadReportSlug, filters: LeadReportFilters): 
     const message = dateError(filters[key]);
     if (message) out[key] = message;
   }
-  for (const key of ["personIds", "ownerIds", "stages", "activityTypes", "sources", "dataFields"] as const) {
+  for (const key of ["personIds", "ownerIds", "stages", "activityTypes", "activityKinds", "sources", "dataFields"] as const) {
     if (REPORT_FILTERS[slug].includes(key) && filters[key] && filters[key]!.length === 0) out[key] = "Choose at least one";
   }
   if (REPORT_FILTERS[slug].includes("stageRange")) {
@@ -142,8 +162,8 @@ export function requestFilters(slug: LeadReportSlug, filters: LeadReportFilters)
   };
   if (keys.includes("created")) out.created = date(filters.created);
   if (keys.includes("activity")) out.activity = date(filters.activity);
-  for (const key of ["personIds", "ownerIds", "stages", "activityTypes", "sources", "dataFields"] as const) {
-    if (keys.includes(key) && filters[key]?.length) out[key] = [...filters[key]!].sort();
+  for (const key of ["personIds", "ownerIds", "stages", "activityTypes", "activityKinds", "sources", "dataFields"] as const) {
+    if (keys.includes(key) && filters[key]?.length) (out as Record<string, string[]>)[key] = [...filters[key]!].sort();
   }
   if (keys.includes("leadName") && filters.leadName?.trim()) out.leadName = filters.leadName.trim();
   if (keys.includes("status")) out.status = filters.status;

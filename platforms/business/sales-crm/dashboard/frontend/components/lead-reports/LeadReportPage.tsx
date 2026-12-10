@@ -8,11 +8,17 @@ import { ErrorPanel, ForbiddenPanel, classifyCrmError } from "@apex/sales-crm-sh
 import {
   salesCrmLeadReportsApi,
   useSalesCrmAccess,
+  type ActivityReportResult,
+  type NewLeadRecord,
+  type NewLeadsResult,
+  type ActivityReportRow,
   type DuplicatesResult,
   type FollowUpAnalysisResult,
   type FollowUpAnalysisRow,
   type ContactRecord,
   type ContactResult,
+  type NoTaskRecord,
+  type NoTaskResult,
   type IncompleteRecord,
   type IncompleteResult,
   type LeadReportFilters,
@@ -29,6 +35,7 @@ import {
 import { dashboardAccess } from "../../lib/dashboard-access";
 import { linksFor } from "../../lib/dashboard-view";
 import {
+  ACTIVITY_KIND_OPTIONS,
   DUPLICATE_FIELD_OPTIONS,
   REPORT_FILTERS,
   STAGE_CHANGE_CREATED_PRESETS,
@@ -48,6 +55,7 @@ import RecordsDialog, { LeadDetailTable, type RecordsRequest } from "./RecordsDi
 import DuplicateGroupDialog, { type DuplicateMode } from "./DuplicateGroupDialog";
 import { CountButton, LeadName, Pager, ReportTable } from "./ReportTable";
 import ReportHero from "../ReportHero";
+import { KpiCards } from "../analytics-ui";
 import styles from "../../styles/lead-reports.module.css";
 import analytics from "../../styles/sales-analytics.module.css";
 
@@ -133,7 +141,8 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
   const people: MultiOption[] = (options?.people ?? []).map((p) => ({ value: p.id, label: p.name }));
   const owners: MultiOption[] = [...people, { value: "none", label: "Unassigned" }];
   // Contact Report: every stage in the system order (the defaults leave Hold, Closed and Invalid unticked), then any other stage in use.
-  const stages: MultiOption[] = (slug === "first-contact"
+  // Leads with No Task: only a lead still at Created can have no task, so Created is the one stage offered.
+  const stages: MultiOption[] = (slug === "leads-no-task" ? ["Created"] : slug === "first-contact"
     ? [...STAGE_ORDER, ...(options?.stages ?? []).filter((s) => !(STAGE_ORDER as readonly string[]).includes(s))]
     : options?.stages ?? []).map((s) => ({ value: s, label: s }));
   const types: MultiOption[] = (options?.activityTypes ?? []).map((s) => ({ value: s, label: s }));
@@ -164,13 +173,13 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
           {keys.map((key) => {
             switch (key) {
               case "created":
-                return slug === "leads-no-information" || slug === "first-contact"
+                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity" || slug === "new-leads"
                   ? <DateField key={key} label="Created At" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
                   : slug === "stage-changes"
                   ? <DateField key={key} label="Lead Created" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
                   : <DateField key={key} label={createdLabel(slug)} value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />;
               case "activity":
-                return slug === "leads-no-information" || slug === "first-contact"
+                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity"
                   ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
                   : slug === "stage-changes"
                   ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
@@ -195,6 +204,8 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
                 return <MultiSelect key={key} label="Data Fields" options={LEAD_DATA_FIELD_OPTIONS} selected={draft.dataFields} onChange={(dataFields) => set({ dataFields })} error={shownErrors.dataFields} />;
               case "activityTypes":
                 return <MultiSelect key={key} label="Activity Type" options={types} selected={draft.activityTypes} onChange={(activityTypes) => set({ activityTypes })} disabled={loadingOptions} error={shownErrors.activityTypes} />;
+              case "activityKinds":
+                return <MultiSelect key={key} label="Activity Type" options={ACTIVITY_KIND_OPTIONS} selected={draft.activityKinds} onChange={(activityKinds) => set({ activityKinds: activityKinds as LeadReportFilters["activityKinds"] })} error={shownErrors.activityKinds} />;
               case "sources":
                 return <MultiSelect key={key} label="Source" options={sources} selected={draft.sources} onChange={(next) => set({ sources: next })} disabled={loadingOptions} error={shownErrors.sources} />;
               case "leadName":
@@ -247,6 +258,8 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
         {showErrors && hasErrors && <span className={styles.fieldError} role="alert">Check the highlighted filters.</span>}
         {changed && !buildQuery.isFetching && <p className={styles.notice} role="status">Filters changed. Build Report to update.</p>}
       </form>
+      {/* Activity Report (owner 2026-12-10): the totals sit inside the header, under the filters. Each card opens its records. */}
+      {slug === "activity" && result && <div className={analytics.heroKpis}><ActivityCards data={result as ActivityReportResult} onOpen={open} /></div>}
       </ReportHero>
 
       {message && <p className={styles.errorBox} role="alert">{message}</p>}
@@ -295,6 +308,15 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
     </main>
   );
 
+}
+
+function ActivityCards({ data, onOpen }: { data: ActivityReportResult; onOpen: (request: RecordsRequest) => void }) {
+  return (
+    <KpiCards label="Activity totals" layout="default" items={[
+      { key: "activities", label: "Activities", value: n(data.totals.activities), onOpen: () => onOpen({ title: "All activities", metric: "all" }) },
+      { key: "leads", label: "Leads", value: n(data.totals.leads), onOpen: () => onOpen({ title: "Leads with activity", metric: "leads" }) },
+    ]} />
+  );
 }
 
 function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, offset, onOffset, onOpen, onGroup }: {
@@ -458,6 +480,84 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
               { key: "created", label: "Lead Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
               { key: "missing", label: "Missing Data Fields", render: (r) => <span className={styles.chips}>{r.missing.map((field) => <span key={field} className={styles.chip}>{field}</span>)}</span> },
               { key: "last", label: "Last Activity", render: (r) => (r.lastActivity ? <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> : "—") },
+              { key: "source", label: "Source", render: (r) => r.source || "—" },
+            ]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "leads-no-task": {
+      const data = result as NoTaskResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label="leads with no task" onOpen={() => onOpen({ title: "Leads with No Task", metric: "leads" })} /></p>
+          <ReportTable<NoTaskRecord>
+            caption="Leads with No Task"
+            rows={data.records}
+            rowKey={(row) => row.key}
+            empty="Every lead in this view has been worked on."
+            columns={[
+              // Owner 2026-12-10: Person, Number of Leads with No Task (unique leads, opens the list), Created At, Last Activity.
+              { key: "person", label: "Person", render: (r) => r.label },
+              { key: "leads", label: "Number of Leads with No Task", render: (r) => <CountButton value={r.leads} label={`leads with no task for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads with No Task`, metric: "leads", row: r.key })} /> },
+              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
+            ]}
+          />
+          <Pager label="People" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "activity": {
+      // Owner 2026-12-10: User, Leads (unique leads, opens the list), Total Activity (every kind of work, opens the list), Created (work done
+      // while the lead was still at Created, opens the list) and Last Activity (name, date and time). No Created At (owner 2026-12-10).
+      const data = result as ActivityReportResult;
+      return (
+        <>
+          <ReportTable<ActivityReportRow>
+            caption="Activities by user"
+            rows={data.records}
+            rowKey={(row) => row.key}
+            empty="No activity matches these filters."
+            columns={[
+              { key: "user", label: "User", render: (r) => r.label },
+              { key: "leads", label: "Leads", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads`, metric: "leads", row: r.key })} /> },
+              { key: "activities", label: "Total Activity", numeric: true, render: (r) => <CountButton value={r.activities} label={`activities for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities`, metric: "all", row: r.key })} /> },
+              { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`activities at Created for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities at Created`, metric: "created", row: r.key })} /> },
+              { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
+            ]}
+            footer={(
+              <tr>
+                <td>Total</td>
+                <td className={styles.num}><CountButton value={data.totals.leads} label="leads for everyone" onOpen={() => onOpen({ title: "All leads", metric: "leads" })} /></td>
+                <td className={styles.num}><CountButton value={data.totals.activities} label="activities for everyone" onOpen={() => onOpen({ title: "All activities", metric: "all" })} /></td>
+                <td className={styles.num}><CountButton value={data.totals.created} label="activities at Created for everyone" onOpen={() => onOpen({ title: "All activities at Created", metric: "created" })} /></td>
+                <td />
+              </tr>
+            )}
+          />
+          <Pager label="Users" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "new-leads": {
+      // Owner 2026-12-10: Lead (POC), Company, Created At (date and time), Created By, Stage, Source; newest first.
+      const data = result as NewLeadsResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label="leads added" onOpen={() => onOpen({ title: "New leads", metric: "leads" })} /></p>
+          <ReportTable<NewLeadRecord>
+            caption="New leads"
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty="No leads were added in this period."
+            columns={[
+              { key: "lead", label: "Lead", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
+              { key: "company", label: "Company", render: (r) => r.company || "—" },
+              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "by", label: "Created By", render: (r) => r.createdBy },
+              { key: "stage", label: "Stage", render: (r) => r.stage || "—" },
               { key: "source", label: "Source", render: (r) => r.source || "—" },
             ]}
           />

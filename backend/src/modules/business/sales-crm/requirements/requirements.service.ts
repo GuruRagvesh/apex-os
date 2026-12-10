@@ -10,7 +10,6 @@ import { RequirementCreationService } from './requirement-creation.service';
 import { ChangeRequirementOwnerDto, CreatePipelineRequirementDto, CreateRequirementActivityDto, CreateRequirementNoteDto, RequirementListQueryDto, UpdateFulfilledStatusDto, UpdateRequirementDto } from './dto/requirement.dto';
 import { DEFAULT_REQUIREMENT_NOTE_VISIBILITY, FULFILLED_REQUIREMENT_STATUSES, FULFILMENT_READY_STATUSES } from './requirement.constants';
 import { accessFlags, REQUIREMENT_INCLUDE, toRequirementBase } from './requirement-view';
-import { optionalOccurredAt } from '../common/occurred-at';
 
 const PERSON = { select: { id: true, name: true } } as const;
 
@@ -174,11 +173,9 @@ export class RequirementsService {
   async addActivity(id: string, dto: CreateRequirementActivityDto, actor: any) {
     const requirement = await this.findVisible(id, actor);
     await this.policy.assertCanContribute(actor, requirement);
-    // The Date & time picker: now or any later time; an earlier one is 400. Not sent: the column default (now).
-    const occurredAt = optionalOccurredAt(dto.occurredAt);
     const outcome = await this.prisma.$transaction(async (tx) => {
       const activity = await tx.salesCrmRequirementActivity.create({
-        data: { requirementId: id, activityType: dto.activityType, comment: dto.comment.trim(), occurredAt, createdById: actor.id },
+        data: { requirementId: id, activityType: dto.activityType, comment: dto.comment.trim(), occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined, createdById: actor.id },
         include: { createdBy: PERSON },
       });
       const envelopes = await this.events.record(tx, {

@@ -1,11 +1,10 @@
 "use client";
 
 import { Select } from "@apex/shared-ui";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { X, PhoneCall } from "lucide-react";
 import { Lead, crmErrorMessage } from "@apex/sales-crm-shared";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
-import { getLocalTodayISO } from "../../shared/types/date-utils";
+import { isFutureDateTime, minTimeForDate, getLocalTodayISO } from "../../shared/types/date-utils";
 import type { CallLogInput } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -39,11 +38,8 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const hasPartialFollowupSchedule = Boolean(followupDate || followupTime) && !(followupDate && followupTime);
-  const canSave = Boolean(phoneUsed && notes.trim() && !hasPartialFollowupSchedule);
-  // Date & time: opens on now each time the dialog opens, may be moved to any later date and time (never an earlier one).
-  const occurred = useOccurredAt();
-  const resetOccurred = occurred.reset;
-  useEffect(() => { if (isOpen) resetOccurred(); }, [isOpen, resetOccurred]);
+  const followupInPast = Boolean(followupDate && followupTime) && !isFutureDateTime(followupDate, followupTime);
+  const canSave = Boolean(phoneUsed && notes.trim() && !hasPartialFollowupSchedule && !followupInPast);
 
   if (!isOpen) return null;
 
@@ -68,13 +64,11 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSave || isSubmitting) return;
-    const when = occurred.resolve();
-    if (!when.ok) return;
     setSubmitError("");
     setIsSubmitting(true);
     try {
       await onLogCall(
-        { phoneUsed, callOutcome, durationMinutes, notes, followupDate: followupDate || undefined, followupTime: followupTime || undefined, nextAction: nextAction || undefined, occurredAt: when.occurredAt },
+        { phoneUsed, callOutcome, durationMinutes, notes, followupDate: followupDate || undefined, followupTime: followupTime || undefined, nextAction: nextAction || undefined },
         idempotencyKey,
       );
       setIsSubmitting(false);
@@ -111,8 +105,6 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
                 </Select>
               </div>
 
-              <OccurredAtPicker id="call-occurred-at" state={occurred} disabled={isSubmitting} />
-
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-outcome">Call Outcome</label>
                 <Select id="call-outcome" className="w-full" triggerClassName={ui["ui-select"]} value={callOutcome} onChange={(e) => setCallOutcome(e.target.value as CallData["callOutcome"])} required>
@@ -142,7 +134,8 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
               </div>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-followup-time">Follow-up Time (Optional)</label>
-                <input id="call-followup-time" type="time" className={ui["ui-input"]} value={followupTime} onChange={(e) => setFollowupTime(e.target.value)} />
+                <input id="call-followup-time" type="time" className={ui["ui-input"]} min={minTimeForDate(followupDate)} value={followupTime} onChange={(e) => setFollowupTime(e.target.value)} aria-invalid={followupInPast || undefined} />
+                {followupInPast && <div role="alert" className={styles["lead-field-error-text"]}>Pick a time later than now</div>}
               </div>
 
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>

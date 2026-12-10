@@ -486,11 +486,111 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         // l3 is at Created but has stage changes (Cold back to Created), so it was worked on.
         expect(result.records.map((r: any) => r.leadId).sort()).toEqual(['n1', 'n2']);
         expect(result.count).toBe(2);
+        // The report page (lead-report layout, 2026-12-10) lists the same leads, with its filters.
+        const built = await build('leads-no-task', {});
+        // One row per person: Bo Owner owns both; Created At is the newer lead, Last Activity the newest entry (n2's creation entry).
+        expect(built.totals.leads).toBe(2);
+        expect(built.records).toEqual([{ key: u('b'), label: 'Bo Owner', leads: 2, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Lead Created', at: ist('2026-12-01').toISOString() } }]);
+        expect((await records('leads-no-task', {}, 'leads', { row: u('b') })).total).toBe(2);
+        expect((await records('leads-no-task', {}, 'leads', { row: u('c') })).total).toBe(0);
+        expect((await build('leads-no-task', { stages: ['Cold'] })).totals.leads).toBe(0);
+        expect((await build('leads-no-task', { ownerIds: [u('c')] })).totals.leads).toBe(0);
+        expect((await build('leads-no-task', { created: { preset: 'custom', from: '2026-12-01', to: '2026-12-01' } })).totals.leads).toBe(2);
+        expect((await build('leads-no-task', { activity: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } })).totals.leads).toBe(0);
+        expect((await records('leads-no-task', {}, 'leads')).total).toBe(2);
       } finally {
         await prisma.requirement.deleteMany({ where: { id: 'n3r' } });
         await prisma.followUp.deleteMany({ where: { leadId: { in: NEW } } });
         await prisma.leadActivity.deleteMany({ where: { leadId: { in: NEW } } });
         await prisma.lead.deleteMany({ where: { id: { in: NEW } } });
+      }
+    });
+  });
+
+  describe('Activity Report (owner 2026-12-10)', () => {
+    // Every kind of work in the Date Range, by the person who did it. A window of its own (Jan 2027) keeps the other fixtures out.
+    const IDS = ['ar1', 'ar2'];
+    const range = { activity: { preset: 'custom', from: '2027-01-05', to: '2027-01-06' } };
+    it('counts every kind of work on a lead, per user, with leads, total activity, created at and last activity', async () => {
+      const lead = (id: string, stage: string, source: string, created: Date, by?: string) => prisma.lead.create({ data: { id, company: 'Act ' + id, poc: id, email: '', ownerId: u('b'), leadStage: stage, leadSource: source, createdAt: created, ...(by ? { createdById: u(by) } : {}) } as any });
+      await lead('ar1', 'Level 1', 'Website', ist('2026-12-01'));
+      await lead('ar2', 'Level 0', 'Referral', ist('2027-01-05', '09:00'), 'c');                 // Lead Created (c) inside the range
+      const act = (id: string, leadId: string, type: string, by: string, day = '2027-01-05', hhmm = '10:00') => prisma.leadActivity.create({ data: { id, leadId, activityType: type, occurredAt: ist(day, hhmm), createdById: u(by) } as any });
+      await act('ara1', 'ar1', 'Status Changed', 'b');
+      await act('ara2', 'ar1', 'Call', 'b');
+      await act('ara3', 'ar1', 'Follow-up Done', 'c');
+      await act('ara4', 'ar2', 'Ringing / No Response', 'c', '2027-01-06', '11:00');
+      await act('ara5', 'ar2', 'Lead Updated', 'c');                                              // Lead Edited
+      await act('ara6', 'ar2', 'Call', 'c', '2027-02-01');                                        // outside the Date Range
+      await act('ara7', 'ar1', 'Note', 'b');                                                      // Add Note
+      await act('ara8', 'ar1', 'Owner Changed', 'b');                                             // Owner Changed
+      await act('ara9', 'ar2', 'Lead Created', 'c', '2027-01-05', '09:00');                       // the automatic entry: not counted twice
+      await prisma.followUp.create({ data: { id: 'arf1', leadId: 'ar2', type: 'Call Back', status: 'Pending', followupDate: '2027-01-07', createdById: u('c'), createdAt: ist('2027-01-05') } as any });
+      await prisma.requirement.create({ data: { id: 'arr1', leadId: 'ar1', title: 'Training', createdById: u('b'), createdAt: ist('2027-01-06', '12:00') } as any });
+      await prisma.salesCrmRequirementActivity.create({ data: { id: 'arra1', requirementId: 'arr1', activityType: 'STATUS_CHANGED', comment: 'x', createdById: u('b'), occurredAt: ist('2027-01-06', '13:00') } as any });
+      try {
+        const built = await build('activity', range);
+        expect(built.kinds).toHaveLength(12);
+        // b: stage change, call, note, owner changed, requirement, requirement status = 6 on ar1. c: follow-up done (ar1), ringing,
+        // lead edited, follow-up added and lead created (ar2) = 5.
+        expect(built.totals).toEqual({ activities: 11, leads: 2, created: 5 });
+        const row = (key: string) => built.records.find((r: any) => r.key === u(key));
+        expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, created: 4, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
+        expect(row('c')).toMatchObject({ leads: 2, activities: 5, created: 1, createdAt: ist('2027-01-05', '09:00').toISOString(), lastActivity: { type: 'Ringing / No Response', at: ist('2027-01-06', '11:00').toISOString() } });
+        expect(built.records[0].key).toBe(u('b'));                                                 // most activity first
+        // Activity Type: only the kinds picked are counted.
+        const picked = await build('activity', { ...range, activityKinds: ['follow-up', 'requirement', 'lead-created'] });
+        expect(picked.totals.activities).toBe(3);
+        expect((await build('activity', { ...range, activityKinds: ['note', 'owner-changed', 'lead-edited', 'requirement-edited'] })).totals.activities).toBe(4);
+        // Lead filters: Source, Stage, Lead Owner.
+        expect((await build('activity', { ...range, sources: ['Referral'] })).totals.activities).toBe(4);
+        expect((await build('activity', { ...range, stages: ['Level 1'] })).totals.activities).toBe(7);
+        expect((await build('activity', { ...range, ownerIds: [u('c')] })).totals.activities).toBe(0);
+        // Every count opens exactly its records.
+        expect((await records('activity', range, 'all')).total).toBe(11);
+        expect((await records('activity', range, 'leads', { row: u('c') })).total).toBe(2);
+        // Created: work done up to and including the move out of Created. ar1 moved at 01-05 10:00, so b's four entries at that time
+        // count and the requirement work on 01-06 does not; c's Follow-up Done on ar1 at 10:00 counts. ar2 was never moved and is at
+        // Level 0 now, so none of its work counts.
+        expect((await records('activity', range, 'created', { row: u('b') })).total).toBe(4);
+        expect((await records('activity', range, 'created', { row: u('c') })).records.map((r: any) => r.activityType)).toEqual(['Follow-up Done']);
+        const own = await records('activity', range, 'all', { row: u('c') });
+        expect(own.records.map((r: any) => r.activityType)).toEqual(['Ringing / No Response', 'Follow-up Done', 'Lead Edited', 'Add Follow-up: Call Back', 'Lead Created']);
+        await expect(records('activity', range, 'bogus')).rejects.toThrow();
+      } finally {
+        await prisma.salesCrmRequirementActivity.deleteMany({ where: { requirementId: 'arr1' } });
+        await prisma.requirement.deleteMany({ where: { id: 'arr1' } });
+        await prisma.followUp.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.leadActivity.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.lead.deleteMany({ where: { id: { in: IDS } } });
+      }
+    });
+  });
+
+  describe('New Lead Addition Report (owner 2026-12-10)', () => {
+    const IDS = ['nl1', 'nl2', 'nl3'];
+    const created = { created: { preset: 'custom', from: '2027-03-01', to: '2027-03-02' } };
+    it('lists the leads added in Created At, newest first, with Created By (the creation entry when the column is empty), Stage and Source', async () => {
+      const lead = (id: string, at: Date, extra: Record<string, unknown>) => prisma.lead.create({ data: { id, company: 'Co ' + id, poc: 'Poc ' + id, email: '', ownerId: u('b'), leadStage: 'Created', leadSource: 'Website', createdAt: at, ...extra } as any });
+      await lead('nl1', ist('2027-03-01', '09:00'), { createdById: u('b') });
+      await lead('nl2', ist('2027-03-02', '15:30'), { leadStage: 'Level 1', leadSource: 'Referral' });
+      await prisma.leadActivity.create({ data: { id: 'nl2a', leadId: 'nl2', activityType: 'Lead Created', occurredAt: ist('2027-03-02', '15:30'), createdById: u('c') } as any });
+      await lead('nl3', ist('2027-03-05'), { createdById: u('b') });                              // outside Created At
+      try {
+        const built = await build('new-leads', created);
+        expect(built.totals.leads).toBe(2);
+        expect(built.records).toEqual([
+          { leadId: 'nl2', lead: 'Poc nl2', company: 'Co nl2', createdAt: ist('2027-03-02', '15:30').toISOString(), createdBy: expect.any(String), stage: 'Level 1', source: 'Referral' },
+          { leadId: 'nl1', lead: 'Poc nl1', company: 'Co nl1', createdAt: ist('2027-03-01', '09:00').toISOString(), createdBy: 'Bo Owner', stage: 'Created', source: 'Website' },
+        ]);
+        expect(built.records[0].createdBy).not.toBe('Not recorded');
+        expect((await build('new-leads', { ...created, stages: ['Level 1'] })).totals.leads).toBe(1);
+        expect((await build('new-leads', { ...created, sources: ['Website'] })).totals.leads).toBe(1);
+        expect((await build('new-leads', { ...created, ownerIds: [u('c')] })).totals.leads).toBe(0);
+        expect((await records('new-leads', created, 'leads')).total).toBe(2);
+      } finally {
+        await prisma.leadActivity.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.lead.deleteMany({ where: { id: { in: IDS } } });
       }
     });
   });

@@ -23,7 +23,7 @@ export interface ReportDefinition {
 
 export const ANALYTICS_REPORTS: readonly ReportDefinition[] = [
   { slug: 'activity', title: 'Activity Report', status: 'ready', person: 'The person who recorded the activity',
-    definition: 'Manually recorded activities (calls, emails, meetings, messages and other free-text types) by person, lead, type and date. System entries such as stage changes and edits are not activities.',
+    definition: 'Work on leads by person: stage changes, activities recorded (Add Activity and Log Call), follow-ups added, follow-ups marked done and requirements added. Filter by Activity Type to count only some of these.',
     dateBasis: 'Activity time (when the activity happened)', openQuestions: [] },
   { slug: 'follow-up-analysis', title: 'Lead Follow-up Analysis by User', status: 'ready', person: 'The person who created the lead (email figures: the sender)',
     definition: 'Per lead creator: leads created, leads with activity, activities and leads not contacted. Email figures need confirmed sends.',

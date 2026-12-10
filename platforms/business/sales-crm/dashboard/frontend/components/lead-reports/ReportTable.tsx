@@ -9,7 +9,8 @@ export interface ReportColumn<T> { key: string; label: string; numeric?: boolean
 
 /**
  * One table: aligned headers, numeric columns right-aligned, a single horizontal scroll container when it is wider than the page
- * (never its own vertical scroll), and an optional totals row.
+ * (never its own vertical scroll), and an optional totals row. With no rows the headers still show, with the empty message under them
+ * (owner 2026-12-10: the table's columns are visible even when the period has nothing).
  */
 export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }: {
   caption: string;
@@ -19,7 +20,6 @@ export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }
   empty: string;
   footer?: ReactNode;
 }) {
-  if (!rows.length) return <p className={styles.state} role="status">{empty}</p>;
   return (
     <div className={styles.tableScroll} role="region" aria-label={caption} tabIndex={0}>
       <table className={styles.table}>
@@ -28,13 +28,16 @@ export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }
           <tr>{columns.map((column) => <th key={column.key} scope="col" className={column.numeric ? styles.num : undefined}>{column.label}</th>)}</tr>
         </thead>
         <tbody>
+          {!rows.length && (
+            <tr><td colSpan={columns.length} className={styles.state} role="status">{empty}</td></tr>
+          )}
           {rows.map((row, index) => (
             <tr key={rowKey(row, index)}>
               {columns.map((column) => <td key={column.key} className={column.numeric ? styles.num : undefined}>{column.render(row)}</td>)}
             </tr>
           ))}
         </tbody>
-        {footer ? <tfoot>{footer}</tfoot> : null}
+        {footer && rows.length ? <tfoot>{footer}</tfoot> : null}
       </table>
     </div>
   );

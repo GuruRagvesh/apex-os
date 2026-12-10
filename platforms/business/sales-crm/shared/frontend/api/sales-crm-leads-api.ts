@@ -139,7 +139,7 @@ export const salesCrmLeadsApi = {
   getOwnerFilterOptions: () => r<Array<{ id: string; name: string }>>(api.get('/sales-crm/lead-owners/filter-options')),
 
   // ── stage, activities, calls, notes ─────────────────────────────────────
-  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string; occurredAt?: string }) =>
+  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string }) =>
     r(api.post(`/sales-crm/leads/${id}/stage-change`, data)),
   addActivity: (id: string, data: any) => r(api.post(`/sales-crm/leads/${id}/activities`, data)),
   updateActivity: (id: string, activityId: string, data: any) => r(api.patch(`/sales-crm/leads/${id}/activities/${activityId}`, data)),

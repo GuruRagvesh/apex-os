@@ -16,5 +16,9 @@ export {
   getLocalTomorrowISO,
   getLocalDateString,
   isStrictFutureDate,
+  isTodayOrFutureDate,
+  isFutureDateTime,
+  minTimeForDate,
+  getLocalTimeHHMM,
   isTodayOrPastDate,
 } from './types/date-utils';
