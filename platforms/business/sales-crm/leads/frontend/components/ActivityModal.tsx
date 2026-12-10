@@ -6,7 +6,6 @@ import { Activity, LeadStage } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
 import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
 import { X } from "lucide-react";
 import styles from "../styles/leads.module.css";
@@ -44,8 +43,6 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
   const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
-  // Date & time: opens on now, may be moved to any later date and time (never an earlier one; the server checks too).
-  const occurred = useOccurredAt();
   const [normalActivityType, setNormalActivityType] = useState(DEFAULT_ACTIVITY_TYPE);
   const [customActivityName, setCustomActivityName] = useState("");
   const [includeFollowup, setIncludeFollowup] = useState(false);
@@ -95,17 +92,15 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       else if (!isStrictFutureDate(followupDate)) { newErr.followupDate = "Date must be in the future"; hasErr = true; }
       if (!followupTime) { newErr.followupTime = "Time is required"; hasErr = true; }
     }
-    const when = occurred.resolve();
 
-    if (hasErr || !when.ok) {
+    if (hasErr) {
       setErrors(newErr);
       return;
     }
 
     onSave({
       id: "a-temp-modal-id",
-      dateTime: when.occurredAt ?? systemDateTime,
-      occurredAt: when.occurredAt,
+      dateTime: systemDateTime,
       activityType: isCustom ? customName : normalActivityType,
       comment: comment.trim(),
       stage: currentStage,
@@ -171,9 +166,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       else if (title.length > REQUIREMENT_TITLE_MAX) { newErrors.requirementTitle = `Use ${REQUIREMENT_TITLE_MAX} characters or fewer`; hasErrors = true; }
     }
 
-    // The stage-change time (not asked in Add Note, which saves a note rather than an activity).
-    const when = noteOnlyMode ? { ok: true as const, occurredAt: undefined } : occurred.resolve();
-    if (hasErrors || !when.ok) {
+    if (hasErrors) {
       setErrors(newErrors);
       return;
     }
@@ -194,8 +187,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
     onSave({
       id: "a-temp-modal-id",
-      dateTime: when.occurredAt ?? new Date().toISOString(),
-      occurredAt: when.occurredAt,
+      dateTime: new Date().toISOString(),
       activityType: activityType === "Custom" ? (initialStage || "Created") : activityType,
       comment: commentField ? (stageDetails[commentField] || "").trim() : comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
@@ -207,6 +199,14 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       followupNote: fNote
     });
   };
+
+  const systemDateLabel = new Date(systemDateTime).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   if (isNormalActivity) {
     return (
@@ -226,7 +226,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 <input className={`${ui["ui-input"]} ${styles["lead-readonly-field"]}`} value={STAGE_FORMS[currentStage].title} readOnly />
               </div>
 
-              <OccurredAtPicker id="activity-occurred-at" state={occurred} />
+              <div className={ui["ui-form-group"]}>
+                <label className={ui["ui-label"]}>Date & time</label>
+                <input className={`${ui["ui-input"]} ${styles["lead-readonly-field"]}`} value={systemDateLabel} readOnly />
+              </div>
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="activityType">Type of activity</label>
@@ -437,8 +440,6 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 </select>
               </div>
             )}
-
-            {!noteOnlyMode && <OccurredAtPicker id="stage-occurred-at" state={occurred} className={styles["lead-activity-full-span"]} />}
 
             {activeConfig.fields.filter(field => !field.captures).map(renderStageField)}
 

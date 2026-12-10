@@ -165,7 +165,7 @@ describe("FollowupTab: completing", () => {
     fireEvent.change(within(dialog).getByLabelText(/Completion note/), { target: { value: "  All done  " } });
     expect(save).toBeEnabled();
     fireEvent.click(save);
-    await waitFor(() => expect(mockApi.complete).toHaveBeenCalledWith("l1", "f1", "All done", undefined));
+    await waitFor(() => expect(mockApi.complete).toHaveBeenCalledWith("l1", "f1", "All done"));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(lead));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

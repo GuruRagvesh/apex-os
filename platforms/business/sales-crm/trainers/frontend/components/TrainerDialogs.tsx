@@ -5,7 +5,6 @@ import { useRef, useState } from "react";
 import { classifyCrmError, type TrainerActivity, type TrainerDocument, type TrainerDocumentCategory, type TrainerFeedback } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
 import { blankToUndefined, newRequestKey } from "@apex/sales-crm-shared/lib/crm-format";
 import TrainerField from "./TrainerField";
 import styles from "../styles/trainers.module.css";
@@ -37,8 +36,6 @@ interface TrainerActivityDialogProps {
 /** Log an activity on a trainer (leads.activity.create + trainers.view). One key per opened dialog: a retry is one record. */
 export function TrainerActivityDialog({ trainerId, onClose, onSaved }: TrainerActivityDialogProps) {
   const requestKey = useRef(newRequestKey());
-  // Date & time: opens on now, may be moved to any later date and time (never an earlier one; the server checks too).
-  const occurred = useOccurredAt();
   const [activityType, setActivityType] = useState("");
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -51,12 +48,11 @@ export function TrainerActivityDialog({ trainerId, onClose, onSaved }: TrainerAc
     if (!activityType.trim()) found.type = "Say what kind of activity it was";
     if (!comment.trim()) found.comment = "Describe what happened";
     setErrors(found);
-    const when = occurred.resolve();
-    if (Object.keys(found).length || !when.ok) return;
+    if (Object.keys(found).length) return;
     setSaving(true);
     setServerError("");
     try {
-      onSaved(await salesCrmTrainersApi.addActivity(trainerId, { activityType: activityType.trim(), comment: comment.trim(), occurredAt: when.occurredAt }, requestKey.current));
+      onSaved(await salesCrmTrainersApi.addActivity(trainerId, { activityType: activityType.trim(), comment: comment.trim() }, requestKey.current));
     } catch (failure) {
       const classified = classifyCrmError(failure);
       if (classified.kind !== "cancelled") setServerError(classified.message);
@@ -68,7 +64,7 @@ export function TrainerActivityDialog({ trainerId, onClose, onSaved }: TrainerAc
     <CrmDialog
       id="trainer-activity"
       title="Log activity"
-      subtitle="Recorded on the trainer with your name and the date and time you choose"
+      subtitle="Recorded on the trainer with your name and the time"
       onClose={onClose}
       busy={saving}
       requiredAction="leads.activity.create"
@@ -88,7 +84,6 @@ export function TrainerActivityDialog({ trainerId, onClose, onSaved }: TrainerAc
           </>
         )}
       </TrainerField>
-      <OccurredAtPicker id="trainer-activity-occurred-at" state={occurred} disabled={saving} />
       <TrainerField id="trainer-activity-comment" label="What happened" required error={errors.comment}>
         {(props) => <textarea {...props} className={ui["ui-textarea"]} rows={4} maxLength={10000} value={comment} onChange={(e) => { setComment(e.target.value); setErrors((c) => ({ ...c, comment: "" })); }} disabled={saving} />}
       </TrainerField>

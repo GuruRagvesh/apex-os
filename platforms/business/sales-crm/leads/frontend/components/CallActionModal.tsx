@@ -1,10 +1,9 @@
 "use client";
 
 import { Select } from "@apex/shared-ui";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { X, PhoneCall } from "lucide-react";
 import { Lead, crmErrorMessage } from "@apex/sales-crm-shared";
-import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
 import { getLocalTodayISO } from "../../shared/types/date-utils";
 import type { CallLogInput } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
@@ -40,10 +39,6 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
   const [submitError, setSubmitError] = useState("");
   const hasPartialFollowupSchedule = Boolean(followupDate || followupTime) && !(followupDate && followupTime);
   const canSave = Boolean(phoneUsed && notes.trim() && !hasPartialFollowupSchedule);
-  // Date & time: opens on now each time the dialog opens, may be moved to any later date and time (never an earlier one).
-  const occurred = useOccurredAt();
-  const resetOccurred = occurred.reset;
-  useEffect(() => { if (isOpen) resetOccurred(); }, [isOpen, resetOccurred]);
 
   if (!isOpen) return null;
 
@@ -68,13 +63,11 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSave || isSubmitting) return;
-    const when = occurred.resolve();
-    if (!when.ok) return;
     setSubmitError("");
     setIsSubmitting(true);
     try {
       await onLogCall(
-        { phoneUsed, callOutcome, durationMinutes, notes, followupDate: followupDate || undefined, followupTime: followupTime || undefined, nextAction: nextAction || undefined, occurredAt: when.occurredAt },
+        { phoneUsed, callOutcome, durationMinutes, notes, followupDate: followupDate || undefined, followupTime: followupTime || undefined, nextAction: nextAction || undefined },
         idempotencyKey,
       );
       setIsSubmitting(false);
@@ -110,8 +103,6 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
                   {!lead.phone && !lead.alternateNumber && <option value="">No phone number available</option>}
                 </Select>
               </div>
-
-              <OccurredAtPicker id="call-occurred-at" state={occurred} disabled={isSubmitting} />
 
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-outcome">Call Outcome</label>

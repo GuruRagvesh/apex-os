@@ -30,7 +30,7 @@ describe("lead action bodies", () => {
 
   it("builds an ordinary activity body, scheduling a follow-up only when both date and time are given", () => {
     const withFollowup = buildActivityBody({ id: "t", dateTime: "2026-11-05T05:00:00Z", activityType: "Call", comment: "Spoke", stage: "Cold", createdBy: "me", followupDate: "2026-11-06", followupTime: "10:00", followupNote: "Ring" });
-    expect(withFollowup).toEqual({ activityType: "Call", comment: "Spoke", followupDueAt: "2026-11-06T10:00:00+05:30", followupType: "Call", followupNote: "Ring" });
+    expect(withFollowup).toEqual({ activityType: "Call", comment: "Spoke", occurredAt: "2026-11-05T05:00:00Z", followupDueAt: "2026-11-06T10:00:00+05:30", followupType: "Call", followupNote: "Ring" });
     const without = buildActivityBody({ id: "t", dateTime: "x", activityType: "Email", comment: "Sent", stage: "Cold", createdBy: "me", followupDate: "2026-11-06" });
     expect(without.followupDueAt).toBeUndefined();
     expect(without.followupType).toBeUndefined();
@@ -41,21 +41,5 @@ describe("lead action bodies", () => {
       phoneUsed: "+91900", callOutcome: "Connected", durationMinutes: 5, notes: "ok", followupDueAt: "2026-11-06T10:00:00+05:30", nextAction: "Send deck",
     });
     expect(buildCallLogBody({ phoneUsed: "+91900", callOutcome: "Busy", durationMinutes: 0, notes: "n" }).followupDueAt).toBeUndefined();
-  });
-});
-
-describe("lead action bodies: the Date & time picker", () => {
-  it("sends the chosen time with a stage change and a call log, and nothing while the picker was left on now", () => {
-    const stage = { id: "t", dateTime: "2026-11-20T10:30:00+05:30", occurredAt: "2026-11-20T10:30:00+05:30", activityType: "Cold", comment: "c", stage: "Cold" as const, createdBy: "me" };
-    expect(buildStageChangeBody(stage, "req-3").occurredAt).toBe("2026-11-20T10:30:00+05:30");
-    expect(buildStageChangeBody({ ...stage, occurredAt: undefined }, "req-4").occurredAt).toBeUndefined();
-    expect(buildCallLogBody({ phoneUsed: "+91900", callOutcome: "Busy", durationMinutes: 0, notes: "n", occurredAt: "2026-11-20T10:30:00+05:30" }).occurredAt).toBe("2026-11-20T10:30:00+05:30");
-    expect(buildCallLogBody({ phoneUsed: "+91900", callOutcome: "Busy", durationMinutes: 0, notes: "n" }).occurredAt).toBeUndefined();
-  });
-  it("an ordinary activity sends the chosen time as occurredAt", () => {
-    const body = buildActivityBody({ id: "t", dateTime: "2026-11-20T10:30:00+05:30", occurredAt: "2026-11-20T10:30:00+05:30", activityType: "Call", comment: "c", stage: "Cold", createdBy: "me" });
-    expect(body.occurredAt).toBe("2026-11-20T10:30:00+05:30");
-    // Left on now: no time is sent and the server uses its own clock.
-    expect(buildActivityBody({ id: "t", dateTime: "2026-11-20T10:30:00Z", activityType: "Call", comment: "c", stage: "Cold", createdBy: "me" }).occurredAt).toBeUndefined();
   });
 });

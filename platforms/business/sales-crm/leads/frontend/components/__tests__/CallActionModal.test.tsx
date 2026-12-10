@@ -86,23 +86,3 @@ describe("CallActionModal", () => {
     expect(onStartCall).toHaveBeenCalledWith("+919000000001");
   });
 });
-
-describe("CallActionModal: Date & time picker", () => {
-  it("sends no time while the picker was left on now (the server stamps it)", async () => {
-    const first = setup();
-    fillNotes();
-    save();
-    await waitFor(() => expect(first.onClose).toHaveBeenCalled());
-    expect((first.onLogCall.mock.calls[0] as any)[0].occurredAt).toBeUndefined();
-  });
-  it("sends the chosen later time", async () => {
-    const tomorrow = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
-    const { onLogCall, onClose } = setup();
-    fireEvent.change(screen.getByLabelText("Date & time: date"), { target: { value: tomorrow } });
-    fireEvent.change(screen.getByLabelText("Date & time: time"), { target: { value: "18:20" } });
-    fillNotes();
-    save();
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect((onLogCall.mock.calls[0] as any)[0].occurredAt).toBe(`${tomorrow}T18:20:00+05:30`);
-  });
-});

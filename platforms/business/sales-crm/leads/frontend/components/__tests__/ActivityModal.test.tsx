@@ -2,7 +2,6 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityModal from "../ActivityModal";
 import { STAGE_FORMS } from "../../../shared/types/stage-forms";
 import { chooseOption, optionLabels } from "../../__tests__/select-helpers";
-import { istParts } from "@apex/sales-crm-shared/lib/occurred-at";
 
 let mockActions: string[] = [];
 const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);
@@ -230,67 +229,5 @@ describe("ActivityModal: Add Activity types", () => {
     fireEvent.change(screen.getByLabelText(/Activity name/), { target: { value: "  Webinar   invite " } });
     save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ activityType: "Webinar invite" }));
-  });
-});
-
-describe("ActivityModal: Date & time picker", () => {
-  const yesterday = () => istParts(new Date(Date.now() - 86_400_000)).date;
-  const tomorrow = () => istParts(new Date(Date.now() + 86_400_000)).date;
-  const dateInput = () => screen.getByLabelText("Date & time: date") as HTMLInputElement;
-  const timeInput = () => screen.getByLabelText("Date & time: time") as HTMLInputElement;
-  const addComment = (text: string) => fireEvent.change(screen.getByPlaceholderText(/activity note/), { target: { value: text } });
-  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
-
-  it("Add Activity opens on the current date and time (IST), with no earlier date offered", () => {
-    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" />);
-    const now = istParts();
-    expect(dateInput().value).toBe(now.date);
-    expect(dateInput()).toHaveAttribute("min", now.date);
-    expect(timeInput().value).toMatch(/^\d{2}:\d{2}$/);
-    expect(timeInput()).toHaveAttribute("min");
-  });
-
-  it("left on now, the activity is saved without a chosen time (the server stamps it)", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    addComment("Rang them");
-    save();
-    expect(onSave.mock.calls[0][0].occurredAt).toBeUndefined();
-  });
-
-  it("a later-dated activity is saved with the chosen date and time", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    fireEvent.change(dateInput(), { target: { value: tomorrow() } });
-    fireEvent.change(timeInput(), { target: { value: "16:45" } });
-    addComment("Meeting booked for tomorrow");
-    save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ occurredAt: `${tomorrow()}T16:45:00+05:30`, dateTime: `${tomorrow()}T16:45:00+05:30` }));
-  });
-
-  it("a past date is refused in the form and nothing is saved", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" />);
-    fireEvent.change(dateInput(), { target: { value: yesterday() } });
-    addComment("Too late");
-    save();
-    expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("Date & time cannot be in the past");
-  });
-
-  it("the stage form has the same picker and sends the chosen time with the stage change", () => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 3(A)");
-    fireEvent.change(dateInput(), { target: { value: tomorrow() } });
-    fireEvent.change(timeInput(), { target: { value: "09:15" } });
-    comment("Requirement call set for tomorrow");
-    saveStage();
-    expect((onSave.mock.calls[0][0] as any).occurredAt).toBe(`${tomorrow()}T09:15:00+05:30`);
-  });
-
-  it("Add Note (a note, not an activity) has no Date & time picker", () => {
-    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode noteOnlyMode />);
-    expect(screen.queryByLabelText("Date & time: date")).toBeNull();
   });
 });

@@ -1,4 +1,0 @@
-/* The shared Date & time picker (components/OccurredAtPicker.tsx): a date and a time side by side, wrapping on narrow screens. */
-.occurred-at-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.occurred-at-row > input { flex: 1 1 140px; min-width: 0; }
-.occurred-at-error { color: var(--color-danger, var(--color-warning)); font-size: var(--text-sm); margin-top: var(--space-1); }

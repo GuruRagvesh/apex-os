@@ -110,11 +110,11 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
   const [notice, setNotice] = useState("");
   // The canonical completion: the Leads screen's dialog (note required, one submission at a time) and the same endpoint the
   // lead's Follow-up tab uses (POST /sales-crm/leads/:id/followups/:followupId/complete). No completion rule lives here.
-  const complete = async (row: ActionBoardRow, note: string, occurredAt?: string) => {
+  const complete = async (row: ActionBoardRow, note: string) => {
     if (!row.leadId) throw new Error("This follow-up is not linked to a lead.");
     const category = completingCategory.current ?? active;
     try {
-      await salesCrmFollowupsApi.complete(row.leadId, row.id, note, occurredAt);
+      await salesCrmFollowupsApi.complete(row.leadId, row.id, note);
     } catch (err) {
       const failure = classifyCrmError(err);
       // Completed elsewhere first (409), or gone (404): the item is no longer actionable. Drop it and reload the figures.
@@ -195,7 +195,7 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
       )}
       {completing && (
         <Suspense fallback={null}>
-          <FollowupCompleteDialog summary={`${completing.title} for ${leadName(completing.poc)}`} onClose={() => setCompleting(null)} onComplete={(note: string, occurredAt?: string) => complete(completing, note, occurredAt)} />
+          <FollowupCompleteDialog summary={`${completing.title} for ${leadName(completing.poc)}`} onClose={() => setCompleting(null)} onComplete={(note: string) => complete(completing, note)} />
         </Suspense>
       )}
     </section>
