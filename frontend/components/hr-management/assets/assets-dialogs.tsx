@@ -505,6 +505,50 @@ export function DecideDialog({ row, action, onClose, onDone }: { row: AssetReque
   );
 }
 
+/** The manager's name as a row carries it ("Not recorded" when the request has none). */
+export const managerLabel = (name: string | null | undefined) => (name && name !== NOT_RECORDED ? name : 'the manager');
+export const ON_BEHALF_REASON_MAX = 500;
+
+/**
+ * Admins only: decide the manager step on the manager's behalf (owner's default rule, 8 Dec 2026).
+ * The reason is required; the server records "Approved by you on behalf of manager X" in the
+ * manager note and the audit trail, and tells the employee and the manager.
+ */
+export function OnBehalfDialog({ row, action, onClose, onDone }: { row: AssetRequestRow; action: 'ok' | 'no'; onClose: () => void; onDone: (msg: string) => void }) {
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [e, setE] = useState('');
+  const manager = managerLabel(row.waitingForManager);
+  const verb = action === 'ok' ? 'Approve' : 'Reject';
+  const go = async () => {
+    if (!reason.trim()) return setE(`Give the reason for deciding on behalf of ${manager}.`);
+    setBusy(true);
+    setE('');
+    try {
+      await assetsApi.managerOnBehalf(row.id, { decision: action === 'ok' ? 'APPROVED' : 'REJECTED', reason: reason.trim(), note: note.trim() || undefined });
+      onDone(action === 'ok' ? `Approved ${row.code} on behalf of ${manager}. It is with HR now.` : `Rejected ${row.code} on behalf of ${manager}. The request is closed.`);
+    } catch (x) {
+      setE(err(x, 'Could not save the decision. Try again.'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`${verb} ${row.code} on behalf of ${manager}`} id="as-behalf-title" busy={busy} onClose={onClose} foot={<Foot err={e} busy={busy} onClose={onClose} label={`${verb} on behalf`} red={action === 'no'} onGo={go} />}>
+      <p style={{ margin: '0 0 10px' }}><b>{row.person.name}</b> · {row.items || row.kindLabel || row.kind} · {row.reason}</p>
+      <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--muted)' }}>
+        This request is waiting for {manager}. It will be recorded as {action === 'ok' ? 'approved' : 'not approved'} by you on behalf of {manager}, with your reason. The employee and {manager} are told.
+      </p>
+      <Field label="Reason for deciding on behalf" required>
+        <textarea rows={2} maxLength={ON_BEHALF_REASON_MAX} value={reason} onChange={(x) => setReason(x.target.value)} />
+      </Field>
+      <Field label="Note (optional)">
+        <textarea rows={2} maxLength={1000} value={note} onChange={(x) => setNote(x.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
 /** The register fields of one item; anything missing reads "Not recorded". */
 export function ItemDetails({ row }: { row: RegisterAssetRow }) {
   const spec = specsLine(row.specs) ?? row.specification;

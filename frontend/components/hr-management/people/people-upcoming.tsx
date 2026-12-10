@@ -43,7 +43,7 @@ export function PeopleUpcoming({ data }: { data: PeopleTabData }) {
           if (gap) {
             const why = c.key === 'probationEnds' ? `${gap.reason} Probation length ${probation.value} months (to confirm).` : gap.reason;
             return (
-              <button key={c.key} type="button" className={s.chip} disabled aria-disabled="true" {...tipProps(tipText(c.label, why))}>
+              <button key={c.key} type="button" className={s.chip} aria-disabled="true" title={why} {...tipProps(tipText(c.label, why))}>
                 {c.label}<b className={s.num}>—</b>
               </button>
             );

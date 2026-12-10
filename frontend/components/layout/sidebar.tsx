@@ -9,12 +9,8 @@ import { cn } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { workdayApi } from '@/lib/api';
 import {
-  LayoutDashboard, Ticket, Kanban, FolderKanban,
-  Users, Building2, LogOut, Settings,
-  Activity, ChevronDown, Handshake, BarChart3,
-  CalendarCheck,
+  LayoutDashboard, Users, LogOut, ChevronDown, Handshake,
   PanelLeftClose, PanelLeftOpen, X,
-  Package,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
@@ -22,7 +18,9 @@ import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess, useMyAssetsWaitingCount } from '@/components/hr-management/use-hr-access';
-import { HR_BASE, MY_ASSETS_HREF, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
+import { roleFlags, sidebarGroups } from './sidebar-nav';
+import { SidebarMenu } from './sidebar-groups';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -63,34 +61,7 @@ function SidebarSkeleton() {
 }
 
 // ── Nav definitions ───────────────────────────────────────────────────────────
-const BASE_NAV = [
-  { href: '/dashboard', label: 'Home',          icon: LayoutDashboard },
-  { href: '/tickets',   label: 'Tickets',       icon: Ticket          },
-  { href: '/kanban',    label: 'Kanban Board',  icon: Kanban          },
-  { href: '/projects',  label: 'Projects',      icon: FolderKanban    },
-  // Manage Teams is gone (QC): teams are created and managed inside their
-  // department. Managers and HR, who used Manage Teams, reach their own
-  // departments here; admins have Departments in the Admin section.
-  { href: '/departments', label: 'Departments', icon: Building2       },
-  { href: '/attendance', label: 'My Attendance', icon: CalendarCheck  },
-];
-
-// My Team is removed from the menu (owner, 7 Dec 2026).
-// Departments is its own item right below Users & Roles for admins (owner, 7 Dec 2026), no
-// longer a branch under it. Managers and HR keep it in the main group.
-// Analytics, Attendance Console (monthly report download) and Insights stay in the menu until
-// the HR Management switch retires them; never hard-removed (staging's switch rule).
-const MANAGER_NAV   = [
-  { href: '/analytics',        label: 'Analytics',          icon: BarChart3     },
-  { href: '/attendance/admin', label: 'Attendance Console', icon: CalendarCheck },
-];
-const ADMIN_NAV     = [
-  { href: '/users',       label: 'Users & Roles',  icon: Users     },
-  { href: '/departments', label: 'Departments',    icon: Building2 },
-  { href: '/assets',      label: 'Inventory Management', icon: Package  },
-];
-
-const SETTINGS_NAV  = [{ href: '/settings', label: 'Settings',      icon: Settings  }];
+// The menu's items and who sees them live in sidebar-nav.ts (tested per role and switch).
 
 // Below Tailwind's md breakpoint (768px). False on the server and first render.
 function useIsPhone(): boolean {
@@ -148,7 +119,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const hrAccess = useHrAccess().data;
   // Asset requests waiting for my decision as a manager: a count on My assets (only while it is switched on).
   const myAssetsWaiting = useMyAssetsWaitingCount(hrAccess?.selfService?.myAssets === true);
-  const hrItem = hrManagementNavItem(hrAccess);
   // Insights: one Main-section item for anyone whose role may open at least one tab.
   const insightsItem = insightsNavItem(useInsightsAccess().data);
 
@@ -224,30 +194,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   if (!hasHydrated) return <SidebarSkeleton />;
 
   const role        = (user?.role as any)?.name ?? (typeof user?.role === 'string' ? user.role : '');
-  const isSuperAdmin = role === 'SUPER_ADMIN';
-  const isAdmin      = role === 'ADMIN' || isSuperAdmin;
-  const isManager    = role === 'MANAGER' || isAdmin;
+  const { isAdmin } = roleFlags(role);
   // isHR is a separate boolean flag on the user, not a role — same pattern already
   // used on the team/leave/users pages ((user as any)?.isHR).
   const isHR         = Boolean((user as any)?.isHR);
-
-  // Nav items based on role / mode
-  // Departments in the main section is for Managers and HR only (their own
-  // departments and teams), never Employee/Intern/plain Team Lead. Admins see it
-  // in the Admin section, so it is not listed twice. Filtered out of the array
-  // entirely (not just visually hidden) for roles that shouldn't see it.
-  const showScopedDepartments = (isManager || isHR) && !isAdmin;
-  const scopedMainNav = BASE_NAV.filter((item) => item.href !== '/departments' || showScopedDepartments);
-  // My assets switched on: My attendance moves from Main to Self-service. Off: Main is unchanged.
-  const { main: mainNav, selfService: selfServiceNav } = splitSelfService(scopedMainNav, hrAccess);
-  // analytics.hrManagement on: Inventory Management leaves the Admin section (its URL redirects). Off: unchanged.
-  const adminNav      = withoutRetired(ADMIN_NAV, hrAccess);
-  // analytics.hrManagement on: Analytics, Attendance Console and Insights leave the sidebar (their URLs redirect). Off: unchanged.
-  const isTeamLead    = role === 'TEAM_LEAD' || isManager;
-  const managerNav    = withoutRetired(MANAGER_NAV, hrAccess);
-  const mainExtra     = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
-  const showReports   = isTeamLead && managerNav.length > 0;
-  const showAdminSect = isAdmin;
 
   // Workspace module switcher (HRMS / Sales CRM) — separate "rooms" from the main
   // Apex OS execution workspace, gated independently of the main nav above.
@@ -259,6 +209,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // SALES role exists and none is inferred here; the backend still authorizes
   // every CRM request on its own.
   const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
+  // MAIN · MY WORK · ANALYTICS · SALES · ADMIN, then Settings; empty groups are left out.
+  const menu = sidebarGroups({ role, isHR, hrAccess, insightsItem, salesCrm: showCRM });
   const showModuleSwitcher = showHRMS || showCRM;
 
   const moduleItems = [
@@ -266,60 +218,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
     ...(showHRMS ? [{ href: '/hrms', label: 'HRMS', icon: Users }] : []),
     ...(showCRM ? [{ href: '/sales-crm', label: 'Sales CRM', icon: Handshake }] : []),
   ];
-
-  // ── Intern-style animated nav button ──────────────────────────────────────
-  function NavItem({ href, label, icon: Icon, count }: { href: string; label: string; icon: any; count?: number | null }) {
-    const badge = count && count > 0 ? (count > 99 ? '99+' : String(count)) : null;
-    const badgeTitle = badge ? `${label}: ${count} waiting for your decision` : label;
-    // HR Management lives under /analytics/hr; there the ticket "Analytics" item is not the current page.
-    const active = pathname === href
-      || (pathname.startsWith(href + '/') && !(href === '/analytics' && pathname.startsWith(HR_BASE)))
-      || (href === '/attendance' && pathname.startsWith('/leave'));
-
-    // Blue & white design: the selected page is a white rounded strip with navy
-    // text; other items are light text on the navy rail.
-    if (collapsed) {
-      return (
-        <Link href={href} title={badgeTitle} aria-current={active ? 'page' : undefined}>
-          <div
-            className={cn(
-              'relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer',
-              active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/70 hover:bg-white/10 hover:text-white',
-            )}
-          >
-            <Icon size={18} className="flex-shrink-0" />
-            {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} aria-hidden="true">{badge}</span>}
-          </div>
-        </Link>
-      );
-    }
-
-    return (
-      <Link href={href} aria-current={active ? 'page' : undefined}>
-        <div
-          className={cn(
-            'flex items-center gap-3 h-10 px-3 rounded-[12px] text-[14px] transition-colors cursor-pointer',
-            active ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] text-[var(--apex-nav-active-text,#0A1B42)] font-bold' : 'text-white/85 font-medium hover:bg-white/10 hover:text-white',
-          )}
-        >
-          <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />
-          <span className="flex-1 leading-none">{label}</span>
-          {badge && (
-            <span className={cn('ml-auto min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-bold leading-5', active ? 'bg-[var(--apex-nav-active-text,#0A1B42)] text-[var(--apex-nav-active-bg,#FFFFFF)]' : 'bg-white text-[#0A1B42]')} title={badgeTitle}>
-              {badge}<span className="sr-only"> waiting for your decision</span>
-            </span>
-          )}
-        </div>
-      </Link>
-    );
-  }
-
-  // Groups are separated by a thin divider line instead of a text label. The
-  // first group ("Main") needs no divider above it.
-  function SectionLabel({ children }: { children: React.ReactNode }) {
-    if (children === 'Main') return null;
-    return <div role="separator" aria-label={String(children)} className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
-  }
 
   return (
     <>
@@ -443,52 +341,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         )}
       </div>
 
-      {/* Navigation */}
+      {/* Navigation: labelled groups that open and close (sidebar-groups.tsx); who sees what is in sidebar-nav.ts. */}
       <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
-        <SectionLabel>Main</SectionLabel>
-
-        {[...mainNav, ...mainExtra].map((item) => <NavItem key={item.href} {...item} />)}
-
-        {/* Analytics — team leads and above; HR Management when its feature switch is on */}
-        {(showReports || hrItem) && (
-          <>
-            <SectionLabel>Analytics</SectionLabel>
-            {hrItem && <NavItem key={hrItem.href} {...hrItem} />}
-            {showReports && managerNav.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* Self-service — everyone, only when My assets is switched on */}
-        {selfServiceNav.length > 0 && (
-          <>
-            <SectionLabel>Self-service</SectionLabel>
-            {selfServiceNav.map((item) => <NavItem key={item.href} {...item} count={item.href === MY_ASSETS_HREF ? myAssetsWaiting : undefined} />)}
-          </>
-        )}
-
-        {/* Admin section */}
-        {showAdminSect && (
-          <>
-            <SectionLabel>Admin</SectionLabel>
-            {adminNav.map((item) => <NavItem key={item.href} {...item} />)}
-          </>
-        )}
-
-        {/* HR (a flag, not a role) sends asset forms from Inventory Management.
-            Retired with the other Inventory link once the Assets tab is on too. */}
-        {isHR && !isAdmin && !retiringInventory(hrAccess) && (
-          <>
-            <SectionLabel>HR</SectionLabel>
-            <NavItem href="/assets" label="Inventory Management" icon={Package} />
-          </>
-        )}
-
-        {/* Activity Log moved into Settings (owner, 2026-11-26): Organization › Activity log
-            for Admin / Super Admin / Manager, Team › Activity log for Team Lead. */}
-
-        {/* Settings — everyone */}
-        <div className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />
-        {SETTINGS_NAV.map((item) => <NavItem key={item.href} {...item} />)}
+        <SidebarMenu
+          groups={menu.groups}
+          settings={menu.settings}
+          pathname={pathname ?? ''}
+          userId={user?.id ?? null}
+          rail={collapsed}
+          counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }}
+        />
       </nav>
 
       {/* Footer area */}

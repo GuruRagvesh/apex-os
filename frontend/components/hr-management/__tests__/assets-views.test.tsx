@@ -4,6 +4,7 @@ jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__d
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
 import { ADMIN_ONLY, AssetsRegister, rowActions } from '../assets/assets-register';
 import { AssetsRequests, FORM_STATUS, WAITING_FORM_STATUSES, decideLock } from '../assets/assets-requests';
@@ -19,6 +20,7 @@ const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
   acquiredOn: null, cost: null, rent: null, status: 'AVAILABLE', state: 'SPARE', holder: null, since: null, allocationId: null, openRepairId: null,
   unclear: false, attention: false, chargerIncluded: false, notes: null, ...over,
 });
+const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 const kinds = (r: RegisterAssetRow, can: AssetsCan) => rowActions(r, can).map((a) => `${a.kind}${a.locked ? '!' : ''}`);
 
 describe('register row actions', () => {
@@ -94,17 +96,72 @@ describe('requests', () => {
     expect(screen.getByRole('button', { name: 'Approve AR-1' })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: `Approve (${ADMIN_ONLY})` })[0]).toBeDisabled();
   });
-  it('waiting for the manager (Block 7 item 8): Approve and Reject wait, with who in the reason; never red', () => {
+  it('waiting for the manager (Block 7 item 8): HR cannot skip the step; Approve and Reject wait, with who on hover and under the buttons; never red', () => {
     const data: AssetsRequestsData = {
       requests: [req({ id: 'rq-m', code: 'AR-M', next: null, waitingForManager: 'Mira Testname', waitingDays: 9 })],
       counts: { waiting: 0, toHandOver: 0 }, forms: [], movements: [], can: HR, alertDays: 3,
     };
     render(<AssetsRequests data={data} onDone={jest.fn()} />);
-    const why = 'Waiting for the manager (Mira Testname) first';
+    const why = 'Waiting for Mira Testname';
     expect(screen.getByRole('button', { name: `Approve (${why})` })).toBeDisabled();
     expect(screen.getByRole('button', { name: `Reject (${why})` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Approve (${why})` })).toHaveAttribute('title', why);
+    // Visible, not only on hover.
+    expect(screen.getByText(why, { selector: 'div' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /on behalf/ })).not.toBeInTheDocument();
     expect(screen.getByText('Waiting for manager')).toBeInTheDocument();
     expect(screen.getByText('9 days').tagName).not.toBe('B');
+  });
+  it('waiting for the manager: an admin approves or rejects ON BEHALF of the manager, and must give a reason', async () => {
+    const post = api.post as jest.Mock;
+    post.mockReset().mockResolvedValue({});
+    const done = jest.fn();
+    const data: AssetsRequestsData = {
+      requests: [req({ id: 'rq-m', code: 'AR-M', next: null, waitingForManager: 'Mira Testname' })],
+      counts: { waiting: 0, toHandOver: 0 }, forms: [], movements: [], can: ADMIN, alertDays: 3,
+    };
+    render(<AssetsRequests data={data} onDone={done} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve AR-M on behalf of Mira Testname' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Approve AR-M on behalf of Mira Testname/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve on behalf' }));
+    expect(await within(dialog).findByText('Give the reason for deciding on behalf of Mira Testname.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Manager on long leave' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve on behalf' }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith('Approved AR-M on behalf of Mira Testname. It is with HR now.'));
+    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-m/manager-decision', { decision: 'APPROVED', reason: 'Manager on long leave' });
+    expect(screen.getByRole('button', { name: 'Reject AR-M on behalf of Mira Testname' })).toBeEnabled();
+  });
+  it('the Form button: opens the linked form, sends one when it fits, or says why not', () => {
+    const data: AssetsRequestsData = {
+      requests: [
+        req({ id: 'rq-o', code: 'AR-O', open: false, decision: 'ACCEPTED', next: null, form: { kind: 'open', id: 'form-1', code: 'AF-7', status: 'SENT' } }),
+        req({ id: 'rq-s', code: 'AR-S', open: false, decision: 'ACCEPTED', next: null, form: { kind: 'send', purposes: ['ASSIGN'] } }),
+        req({ id: 'rq-n', code: 'AR-N', form: { kind: 'none', why: 'Approve the request first' } }),
+      ],
+      forms: [], movements: [], can: HR, alertDays: 3,
+    };
+    withQuery(<AssetsRequests data={data} onDone={noop} />);
+    expect(screen.getByRole('link', { name: 'Form AF-7 for AR-O' })).toHaveAttribute('href', '/asset-forms/form-1');
+    expect(screen.getByRole('button', { name: 'Form (Approve the request first)' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send a form for AR-S' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Send asset form')).toBeInTheDocument();
+    expect(within(dialog).getByText('Asha Test')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Handover')).not.toBeInTheDocument();
+  });
+  it('+ New asset forms opens the forms builder: one person or several (batch)', () => {
+    (api.get as jest.Mock).mockReset().mockResolvedValue([]);
+    const data: AssetsRequestsData = { requests: [], forms: [{ id: 'form-9', code: 'AF-9', purpose: 'ASSIGN', status: 'SENT', recipient: 'Asha Testname', sentOn: '2026-12-01', items: 1 }], movements: [], can: HR, alertDays: 3 };
+    withQuery(<AssetsRequests data={data} onDone={noop} />);
+    expect(screen.getByRole('link', { name: 'AF-9' })).toHaveAttribute('href', '/asset-forms/form-9');
+    const open = screen.getByRole('button', { name: '+ New asset forms' });
+    expect(open).toBeEnabled();
+    fireEvent.click(open);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('radio', { name: 'One person' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: 'Several people' })).toBeInTheDocument();
   });
   it('a request with photos shows a "Photo" tag; one without does not (Block 7 item 3b)', () => {
     const data: AssetsRequestsData = {
@@ -138,6 +195,8 @@ describe('requests', () => {
     expect(screen.getByText(/Last seen/)).toBeInTheDocument();
     expect(screen.getByText('Cancelled: Found it')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark ready AR-4' })).not.toBeInTheDocument();
+    // New items reach the person's record through their asset form; Handed over says so.
+    expect(screen.getByRole('button', { name: 'Handed over AR-4' })).toHaveAttribute('title', expect.stringContaining('asset form'));
     fireEvent.click(screen.getByRole('button', { name: 'Mark ready AR-3' }));
     await waitFor(() => expect(done).toHaveBeenCalledWith('AR-3 ready to collect'));
     expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-3/ready', {});

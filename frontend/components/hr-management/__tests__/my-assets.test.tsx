@@ -33,6 +33,8 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText('What’s wrong?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    // A disabled Next says why (owner rule: every disabled control shows its reason).
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('title', expect.stringMatching(/what is wrong/i));
     fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Screen' }));
     fireEvent.change(screen.getByPlaceholderText(/shuts down/), { target: { value: 'Drains in an hour' } });

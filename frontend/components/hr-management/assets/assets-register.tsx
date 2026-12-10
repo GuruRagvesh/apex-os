@@ -7,6 +7,7 @@
 // viewer's role would be refused are greyed out with the reason, never hidden.
 import { Fragment, useState } from 'react';
 import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
+import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, FoundDialog, IssueDialog, MissingDialog, RepairDialog, RetireDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
 import { DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
@@ -18,6 +19,19 @@ const STOCK_ONLY = 'HR or admins only';
 export const RETURN_FIRST = 'Return it first';
 export const FORM_FIRST = 'On an asset form: finish or cancel it first';
 export const FORMS_LATER = 'Asset forms need the approved schema change';
+/** Why a register row's Form / Return cannot open: the holder written on the item matches no Apex person. */
+export const NOT_MATCHED = 'Not matched to an Apex person, so a form cannot be sent';
+
+/**
+ * The form a By person row offers: Form = assign form (a current holder records what they have),
+ * Return = handover form (a leaver records what they give back). The person is filled in; the
+ * employee lists the items on the form (the server picks items only for forms sent from a ticket).
+ */
+export function personForm(p: { person: { id: string | null; name: string }; left: boolean }): { label: string; preset?: SendFormPreset; why?: string } {
+  const label = p.left ? 'Return' : 'Form';
+  if (!p.person.id) return { label, why: NOT_MATCHED };
+  return { label, preset: { recipientId: p.person.id, recipientName: p.person.name, purposes: [p.left ? 'HANDOVER' : 'ASSIGN'], scope: 'MULTIPLE' } };
+}
 
 type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story' | 'missing' | 'found' | 'retire'; row: RegisterAssetRow };
 
@@ -71,7 +85,14 @@ function Toggle<T extends string>({ label, value, options, onChange }: { label: 
 const sub = (t: string | null | undefined) => <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t ?? DASH}</div>;
 const COMPUTER = /laptop|desktop/i;
 /** The person matrix drops the company prefix, as the design does (the full code is in the item's story). */
-const short = (code: string) => code.replace(/^TE-/, '');
+const short = (code: string) => (!code || code === DASH ? 'No tag' : code.replace(/^TE-/, ''));
+/** A computer's chip line, as the design writes it: "Dell · i5 12G · 16GB" (null without a brand and processor). */
+export function chipSpec(row: RegisterAssetRow | undefined): string | null {
+  if (!row?.brand || !row.specs?.cpu) return null;
+  const cpu = row.specs.cpu.replace(/\b(\d+)(st|nd|rd|th) gen\b/i, '$1G');
+  const ram = row.specs.ramGb ? `${row.specs.ramGb}${/^\d+(\.\d+)?$/.test(row.specs.ramGb) ? 'GB' : ''}` : null;
+  return [row.brand, cpu, ram].filter(Boolean).join(' · ');
+}
 
 /** Age in years from the date bought or rented. */
 function ageOf(acquiredOn: string | null, today: string): string {
@@ -96,6 +117,7 @@ export function AssetsRegister({
   onDone: (msg: string) => void;
 }) {
   const [act, setAct] = useState<Act | null>(null);
+  const [sending, setSending] = useState<SendFormPreset | null>(null);
   const close = () => setAct(null);
   const done = (msg: string) => { setAct(null); onDone(msg); };
   const byId = new Map(data.assets.map((a) => [a.id, a]));
@@ -138,8 +160,8 @@ export function AssetsRegister({
                         <td key={c}>
                           {mine.length ? mine.map((i) => {
                             const row = byId.get(i.assetId);
-                            const cls = cx('ac', row?.state === 'IN_REPAIR' && 'rp');
-                            const body = <>{short(i.code)}{COMPUTER.test(c) ? <small>{i.brandModel}</small> : null}</>;
+                            const cls = cx('ac', row?.state === 'IN_REPAIR' ? 'rp' : row?.condition === 'DAMAGED' && 'dm');
+                            const body = <>{short(i.code)}{COMPUTER.test(c) ? <small>{chipSpec(row) ?? i.brandModel}</small> : null}</>;
                             return row
                               ? <button key={i.allocationId} type="button" className={cls} onClick={() => setAct({ kind: 'story', row })} aria-label={`Story ${i.code}`}>{body}</button>
                               : <span key={i.allocationId} className={cls}>{body}</span>;
@@ -149,7 +171,12 @@ export function AssetsRegister({
                     })}
                     <td className={cx('n')}><b>{p.items.length}</b></td>
                     <td className={cx('n')}>{rent ? inr(rent) : DASH}</td>
-                    <td><Locked label={p.left ? 'Return' : 'Form'} why={FORMS_LATER} /></td>
+                    <td>{(() => {
+                      const f = personForm(p);
+                      return f.preset
+                        ? <button type="button" className={cx('afb')} aria-label={`${f.label} form for ${p.person.name}`} title={p.left ? 'Send a handover form' : 'Send an assign form'} onClick={() => setSending(f.preset!)}>{f.label}</button>
+                        : <Locked label={f.label} why={f.why!} />;
+                    })()}</td>
                   </tr>
                 );
               })}
@@ -215,6 +242,7 @@ export function AssetsRegister({
       )}
 
       {act?.kind === 'story' && <StoryPanel id={act.row.id} onClose={close} />}
+      {sending && <SendAssetFormDialog preset={sending} onClose={() => setSending(null)} onSent={(form) => { setSending(null); onDone(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
       {act?.kind === 'edit' && <AssetFormDialog row={act.row} types={data.types} onClose={close} onDone={done} />}
       {act?.kind === 'issue' && <IssueDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'return' && <ReturnDialog row={act.row} onClose={close} onDone={done} />}

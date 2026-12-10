@@ -135,7 +135,7 @@ export function AttendanceDaily({
         <div className={cx('stp')}>
           <button type="button" className={cx('ib')} aria-label="Previous" onClick={onPrev}><IconPrev /></button>
           <b>{weekdayDate(data.date)}</b>
-          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.date >= data.today} onClick={onNext}><IconNext /></button>
+          <button type="button" className={cx('ib')} aria-label="Next" disabled={data.date >= data.today} title={data.date >= data.today ? 'This is today: there are no later days yet' : undefined} onClick={onNext}><IconNext /></button>
         </div>
         {data.live && <span className={cx('live')}>Live</span>}
         <span className={cx('sub')} style={{ fontSize: 12, color: 'var(--muted)' }}>{shifts}</span>

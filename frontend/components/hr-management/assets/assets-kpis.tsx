@@ -59,15 +59,24 @@ const whole = (v: number) => IN(v);
 const pct1 = (v: number) => `${v.toFixed(1)}%`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export function AssetsKpis({ data }: { data: AssetsTabData }) {
+/** "₹1.2L", or "—" when nothing is written down. */
+const money = (v: number | null | undefined) => (v == null ? DASH : inrShort(v));
+const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+
+/** `onRentMissing`: open the register on the rented items with no rent (the sub-line's link). */
+export function AssetsKpis({ data, onRentMissing }: { data: AssetsTabData; onRentMissing?: () => void }) {
   const k = data.kpis;
   const na = k.needsAttention;
   const n = k.total;
   const inUsePct = n ? (k.inUse / n) * 100 : null;
   const laptopsReady = data.available.find((a) => a.type.toLowerCase() === 'laptop')?.ready;
-  const repairs = data.repairsByMonth.reduce((s, m) => s + m.count, 0);
+  const rc = k.repairCost;
+  const repairs = rc.count ?? data.repairsByMonth.reduce((s, m) => s + m.count, 0);
   const rentMonth = MONTHS[Number(data.range.today.slice(5, 7)) - 1];
-  const D = <b>{DASH}</b>;
+  const rent = k.monthlyRent;
+  const rentMissing = rent.missing ?? 0;
+  const worth = k.unassignedValue;
+  const notWorking = k.healthRate.total - k.healthRate.healthy;
   // A figure the server did not send (an older response) reads "—", never 0.
   const num = (v: number | null | undefined) => <b>{v ?? DASH}</b>;
   return (
@@ -82,10 +91,10 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
         />
         <Card
           label="In use"
-          tip={tipText('In use', 'Share of items given to a current employee. The rest are spare, in repair or still with leavers.')}
+          tip={tipText('In use', 'Share of items given to a current employee. The rest are spare, in repair or still with leavers. People = distinct current holders, counted by person; a holder written on the item who matches no one in Apex is counted once by name.')}
           value={<Count value={inUsePct} format={pct1} />}
           viz={<Ring pct={inUsePct} />}
-          sub={<><b>{k.inUse}</b> items · held by {D} people</>}
+          sub={<><b>{k.inUse}</b> items · held by {num(k.inUseHolders)} {k.inUseHolders === 1 ? 'person' : 'people'}</>}
         />
         <Card
           label="Spare"
@@ -112,30 +121,33 @@ export function AssetsKpis({ data }: { data: AssetsTabData }) {
           tip={tipText('Health rate', 'Items needing nothing ÷ all items. Not healthy: in repair, with a leaver, unclear record, damaged or missing.')}
           value={<Count value={k.healthRate.pct} format={pct1} />}
           viz={<Ring pct={k.healthRate.pct} />}
-          sub={k.healthRate.total ? <>working or spare · <b>{k.healthRate.total - k.healthRate.healthy}</b> not</> : DASH}
+          sub={k.healthRate.total ? <><b>{k.healthRate.healthy}</b> working or spare · <b>{notWorking}</b> not working</> : DASH}
         />
         <Card
           label={`Unassigned ${data.assumptions.unassignedDays}+ days`}
-          tip={tipText(`Unassigned ${data.assumptions.unassignedDays}+ days`, `Spare items nobody has used for more than ${data.assumptions.unassignedDays} days (since their last return, or since they were registered). Stock we may not need.`)}
+          tip={tipText(`Unassigned ${data.assumptions.unassignedDays}+ days`, `Spare items nobody has used for more than ${data.assumptions.unassignedDays} days (since their last return, or since they were registered). Stock we may not need. Worth = purchase price of the owned ones; rented items have no price to add${worth?.rented ? ` (${items(worth.rented)} rented)` : ''}.`)}
           value={<Count value={k.unassigned90} format={whole} />}
           viz={<Dots on={Math.round((k.unassigned90 / Math.max(1, k.spare)) * 10)} />}
-          sub={<>of <b>{k.spare}</b> spare · worth {D}</>}
+          sub={<>of <b>{k.spare}</b> spare · worth <b>{money(worth?.amount)}</b>{worth?.missing ? <> · not recorded for <b>{worth.missing}</b></> : null}{worth && worth.amount == null && !worth.missing && k.unassigned90 ? ' (rented, no price)' : ''}</>}
         />
       </Group>
       <Group title="Money" d={2}>
         <Card
           label="Monthly rent"
-          tip={tipText('Monthly rent', 'Rent recorded for this month for rented items; "—" until this month is recorded. Bars = last 6 months.')}
-          value={<Count value={k.monthlyRent.amount} format={inrShort} />}
-          viz={<Bars values={k.monthlyRent.bars.map((b) => b.amount)} colors={k.monthlyRent.bars.map(() => 'var(--s4)')} />}
-          sub={<><b>{k.byOwnership.rented}</b> rented items · {rentMonth}</>}
+          tip={tipText('Monthly rent', `The monthly rent written on each rented item in stock, added up (retired items left out). "—" when no rented item has a rent written down. Bars = rent paid in the last 6 months (to ${rentMonth}).`)}
+          value={<Count value={rent.amount} format={inrShort} />}
+          viz={<Bars values={rent.bars.map((b) => b.amount)} colors={rent.bars.map(() => 'var(--s4)')} />}
+          sub={<>
+            <b>{rent.items ?? k.byOwnership.rented}</b> rented items
+            {rentMissing ? <> · {onRentMissing ? <button type="button" className={cx('lnk')} onClick={onRentMissing}>Rent not recorded for {items(rentMissing)}</button> : <>Rent not recorded for {items(rentMissing)}</>}</> : null}
+          </>}
         />
         <Card
           label="Repair cost"
-          tip={tipText('Repair cost', 'Final cost (or the estimate, when there is no final cost) of repairs reported in the dates picked. Bars = by month.')}
-          value={<Count value={k.repairCost.amount} format={inrShort} />}
-          viz={<Bars values={k.repairCost.bars.slice(-6).map((b) => b.amount)} colors={k.repairCost.bars.slice(-6).map(() => 'var(--s2)')} />}
-          sub={repairs ? <><b>{repairs}</b> repairs · avg {D} days out</> : 'No repairs in these dates'}
+          tip={tipText('Repair cost', `Final cost (or the estimate, when there is no final cost) of repairs reported in the dates picked, on the items shown. Days out = back from repair minus reported, for ${rc.completed ?? 0} back; ${rc.open ?? 0} still open counted to today; cancelled repairs left out. Bars = by month.`)}
+          value={<Count value={rc.amount} format={inrShort} />}
+          viz={<Bars values={rc.bars.slice(-6).map((b) => b.amount)} colors={rc.bars.slice(-6).map(() => 'var(--s2)')} />}
+          sub={repairs ? <><b>{repairs}</b> repair{repairs === 1 ? '' : 's'} · avg <b>{rc.avgDaysOut == null ? DASH : rc.avgDaysOut}</b> days out{rc.missingCost ? <> · cost not recorded for <b>{rc.missingCost}</b></> : null}</> : 'No repairs in these dates'}
         />
       </Group>
     </section>
