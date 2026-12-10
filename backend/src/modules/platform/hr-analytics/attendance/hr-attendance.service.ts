@@ -7,6 +7,7 @@ import { OperationalHierarchyScopeService } from '../../../../common/services/op
 import { OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly } from '../../insights/insights-period';
 import { MonthlyAttendanceReportService } from '../../attendance/console/export/monthly-attendance-report.service';
+import { AttendanceConsoleService } from '../../attendance/console/attendance-console.service';
 import { AttendanceProcessingService } from '../../attendance/processing/attendance-processing.service';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
@@ -126,6 +127,8 @@ export class HrAttendanceService {
     private readonly monthlyReport: MonthlyAttendanceReportService,
     // Optional so tests can leave it out; "Setup incomplete" then reads "not worked out yet".
     @Optional() private readonly processing?: AttendanceProcessingService,
+    // Paid leave left per person (the same balance the employee's Leave page shows). Optional for tests.
+    @Optional() private readonly consoleService?: AttendanceConsoleService,
   ) {}
 
   async analytics(viewer: any, query: AttendanceQueryDto = {}): Promise<AttendanceTabData> {
@@ -283,7 +286,7 @@ export class HrAttendanceService {
     // HR scope and filters list (owner decision of 7 Dec 2026: HR matches the report).
     const population = monthlyPopulation({ month, today, people, exits, filters });
     const report = await this.monthlyReport.buildForPopulation(month, population, scope.kind);
-    return computeMonthlyRegister({
+    const register = computeMonthlyRegister({
       scope: scope.kind,
       month,
       today,
@@ -299,6 +302,11 @@ export class HrAttendanceService {
       canDownloadReport: true,
       generatedAt: this.tva.now().toISOString(),
     });
+    if (this.consoleService && register.rows.length) {
+      const left = await this.consoleService.leaveBalances(register.rows.map((r) => r.personId), `${month}-01`).catch(() => null);
+      if (left) for (const row of register.rows) row.leaveLeft = left.byUser.get(row.personId) ?? null;
+    }
+    return register;
   }
 
   async requests(viewer: any, query: RequestsQueryDto = {}): Promise<RequestsData> {

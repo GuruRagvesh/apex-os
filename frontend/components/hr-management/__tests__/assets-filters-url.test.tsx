@@ -24,10 +24,10 @@ function data(total?: number): AssetsTabData {
     ...d.filters,
     categories: [{ id: 'Computers', label: 'Computers' }, { id: 'none', label: 'No category' }],
     entities: [{ id: 'Company', label: 'Company' }, { id: 'VRN', label: 'VRN' }],
-    models: [{ id: 'Dell 5420', label: 'Dell 5420' }],
+    models: [{ id: 'Dell 5420', label: 'Dell 5420' }, { id: 'HP 840', label: 'HP 840' }],
     statuses: [{ id: 'IN_USE', label: 'Working (in use)' }, { id: 'MISSING', label: 'Missing' }],
     ownerships: [{ id: 'OWNED', label: 'Owned' }, { id: 'RENTED', label: 'Rented' }],
-    years: [{ id: 'fy2025', label: 'Added FY 25–26' }],
+    years: [{ id: 'fy2025', label: 'Added FY 25–26' }, { id: 'fy2026', label: 'Added FY 26–27' }],
     warranties: [{ id: 'active', label: 'Warranty active' }, { id: 'soon', label: 'Ending in 60 days' }],
     ages: [{ id: '0', label: 'Age Under 1 y' }, { id: 'unk', label: 'Age not recorded' }],
   };
@@ -61,6 +61,21 @@ describe('the address bar helpers', () => {
   });
   it('drops values the server would refuse', () => {
     expect(filtersFromSearch('?status=LEFT&age=9&entity=Other&year=2025&ownership=OWNED')).toEqual({ ...EMPTY_FILTERS, ownership: 'OWNED' });
+  });
+});
+
+describe('Reset', () => {
+  it('is off with a reason while nothing is set, and on once a filter is set', async () => {
+    renderTab();
+    const bar = await screen.findByRole('search', { name: 'Assets filters' });
+    const reset = within(bar).getByRole('button', { name: 'Reset' });
+    expect(reset).toBeDisabled();
+    expect(reset).toHaveAttribute('title', expect.stringMatching(/nothing to reset/i));
+    fireEvent.change(within(bar).getByRole('textbox', { name: /Search by person/ }), { target: { value: 'dell' } });
+    await waitFor(() => expect(reset).toBeEnabled());
+    expect(reset).not.toHaveAttribute('title');
+    fireEvent.click(reset);
+    await waitFor(() => expect(reset).toBeDisabled());
   });
 });
 

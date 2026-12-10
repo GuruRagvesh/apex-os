@@ -38,7 +38,7 @@ export type SettlementReason =
  * them the same authority would mean either blocking HR from work they are
  * supposed to do, or letting one click rewrite a closed quarter.
  */
-export type CorrectionAuthority = 'INDIVIDUAL_REVIEW' | 'BULK_IMPORT';
+export type CorrectionAuthority = 'INDIVIDUAL_REVIEW' | 'BULK_IMPORT' | 'APPROVED_SHEET_IMPORT';
 
 export interface SettlementFacts {
   /** The official record, or null when the day has never been evaluated. */
@@ -109,6 +109,15 @@ export function settlementBlocking(
   // BULK_IMPORT is refused", so that a caller which grows a third authority and
   // forgets to classify it is refused rather than quietly waved through. The
   // permissive branch is the one that has to be asked for by name.
+  //
+  // APPROVED_SHEET_IMPORT (owner decision, 9 Dec 2026): HR's own attendance
+  // sheet, imported by an Admin or Super Admin, may fill in or correct days that
+  // are already locked or finalized -- every day before today is locked at
+  // 02:00, so a past month could otherwise never be imported. It may NOT touch
+  // a month closed for payroll (FINALIZED_MONTH) or sent to Finance.
+  if (authority === 'APPROVED_SHEET_IMPORT') {
+    return reasons.filter((reason) => reason === 'FINALIZED_MONTH' || reason === 'SENT_MONTH');
+  }
   if (authority !== 'INDIVIDUAL_REVIEW') return reasons;
 
   // Delivery is the line. Everything short of it stays correctable.

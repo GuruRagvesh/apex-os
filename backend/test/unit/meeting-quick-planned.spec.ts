@@ -18,8 +18,12 @@ const user = (id: string, role: string, departmentId: string | null = 'd1') => (
 const START = new Date('2026-11-25T05:00:00.000Z'); // 10:30 IST
 const RESUMED = new Date('2026-11-25T05:40:00.000Z'); // 11:10 IST
 
-function build(opts: { chain?: any[]; breakLog?: any; people?: any[] } = {}) {
-  const people = [user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE'), user('boss', 'SUPER_ADMIN', null), ...(opts.people ?? [])];
+function build(opts: { chain?: any[]; meetingChain?: any[]; away?: string[]; breakLog?: any; people?: any[]; existing?: any; otherBreaks?: Record<string, any> } = {}) {
+  const created: any[] = [];
+  const people = [user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE'), user('head', 'MANAGER'), user('boss', 'SUPER_ADMIN', null), ...(opts.people ?? [])];
+  // Who approves is worked out by HierarchyApprovalService.resolveMeetingApprovers (owner, 9 Dec 2026;
+  // see meeting-approver-chain.spec.ts); here it is a double.
+  const meetingChain = opts.meetingChain ?? [{ id: 'head', name: 'HEAD', tier: 'MANAGER' }];
   const byId = new Map(people.map((p) => [p.id, p]));
   const chain = opts.chain ?? [{ id: 'tl', name: 'TL', tier: 'TEAM_LEAD' }, { id: 'mgr', name: 'MGR', tier: 'MANAGER' }];
   const meetings: any[] = [];
@@ -30,10 +34,17 @@ function build(opts: { chain?: any[]; breakLog?: any; people?: any[] } = {}) {
   const prisma: any = {
     user: {
       findUnique: jest.fn(async ({ where }) => byId.get(where.id) ?? null),
-      findMany: jest.fn(async ({ where }) => (where?.id?.in ?? []).map((id: string) => byId.get(id)).filter(Boolean)),
+      findMany: jest.fn(async ({ where }) => where?.id?.in ? where.id.in.map((id: string) => byId.get(id)).filter(Boolean) : people),
     },
+    leaveRequest: { findMany: jest.fn(async () => (opts.away ?? []).map((userId) => ({ userId }))) },
     breakLog: {
-      findFirst: jest.fn(async () => breakLog),
+      // The organizer's quick meeting; other people's breaks come from opts.otherBreaks.
+      findFirst: jest.fn(async ({ where }: any = {}) => {
+        if (where?.userId && breakLog && where.userId !== breakLog.userId) return (opts.otherBreaks ?? {})[where.userId] ?? null;
+        return breakLog;
+      }),
+      count: jest.fn(async () => 0),
+      create: jest.fn(async ({ data }) => { created.push(data); return data; }),
       findMany: jest.fn(async () => (breakLog ? [breakLog] : [])),
       update: jest.fn(async ({ data }) => ({ ...breakLog, ...data })),
       updateMany: jest.fn(async ({ where, data }) => {
@@ -46,26 +57,37 @@ function build(opts: { chain?: any[]; breakLog?: any; people?: any[] } = {}) {
       create: jest.fn(async ({ data }) => { const row = { id: `m${meetings.length + 1}`, ticketId: null, ...data }; meetings.push(row); return row; }),
       findUnique: jest.fn(async ({ where }) => meetings.find((m) => m.id === where.id) ?? null),
       findMany: jest.fn(async () => []),
+      findFirst: jest.fn(async () => opts.existing ?? null),
       update: jest.fn(async ({ where, data }) => Object.assign(meetings.find((m) => m.id === where.id) ?? {}, data)),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    meetingParticipant: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })), findMany: jest.fn(async () => []) },
+    meetingParticipant: {
+      update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })), findMany: jest.fn(async () => []),
+      create: jest.fn(async ({ data }) => data), upsert: jest.fn(async ({ create }) => create),
+    },
     workSession: { findFirst: jest.fn(async () => ({ id: 's1', status: 'WORKING', breakLogs: [] })) },
     ticket: {
       create: jest.fn(async ({ data }) => { const row = { id: `t${tickets.length + 1}`, ...data }; tickets.push(row); return row; }),
       update: jest.fn(async ({ where, data }) => Object.assign(tickets.find((t) => t.id === where.id) ?? {}, data)),
     },
+    notification: { updateMany: jest.fn(async () => ({ count: 0 })) },
     $queryRaw: jest.fn(async () => [{ max: 41 }]),
+    $executeRaw: jest.fn(async () => 1),
   };
   prisma.$transaction = jest.fn(async (work: any) => typeof work === 'function' ? work(prisma) : Promise.all(work));
-  const hierarchy: any = { resolveApproverChainFor: jest.fn(async () => chain) };
+  const hierarchy: any = {
+    resolveApproverChainFor: jest.fn(async () => chain),
+    resolveMeetingApprovers: jest.fn(async () => meetingChain),
+    canApproveMeetingOf: jest.fn(async (_organizer: string, candidate: string) => ['head', 'boss', 'tl', 'mgr'].includes(candidate)),
+    effectiveRank: jest.fn(async () => 1),
+  };
   const notifications: any = { create: jest.fn(async () => ({})) };
   const workday: any = {
     startBreak: jest.fn(async () => ({ breakLog: { id: 'b-new', startAt: START } })),
     endBreak: jest.fn(async () => ({})),
   };
   const service = new MeetingV2Service(prisma, hierarchy, notifications, workday);
-  return { service, prisma, meetings, tickets, workday, notifications, getBreak: () => breakLog };
+  return { service, prisma, meetings, tickets, workday, notifications, hierarchy, created, getBreak: () => breakLog };
 }
 
 describe('Quick meeting', () => {
@@ -85,12 +107,12 @@ describe('Quick meeting', () => {
     }));
   });
 
-  it('records the details, creates one ticket for the person and sends it to their Team Lead', async () => {
+  it('records the details, creates one ticket for the person and sends it to their Department Head', async () => {
     const { service, meetings, tickets, notifications, getBreak } = build();
 
     const result = await service.saveQuickDetails('me', 'b1', { agenda: 'Client call about invoice', type: 'EXTERNAL', participantIds: ['p1'] });
 
-    expect(meetings[0]).toEqual(expect.objectContaining({ kind: 'QUICK', status: 'COMPLETED', approverIds: ['tl'], approvalStatus: 'PENDING', startedAt: START, endedAt: RESUMED }));
+    expect(meetings[0]).toEqual(expect.objectContaining({ kind: 'QUICK', status: 'COMPLETED', approverIds: ['head'], approvalStatus: 'PENDING', startedAt: START, endedAt: RESUMED }));
     expect(getBreak()).toEqual(expect.objectContaining({ meetingId: 'm1', source: QUICK_MEETING_RECORDED_SOURCE, durationMinutes: 40 }));
     expect(tickets).toHaveLength(1);
     expect(tickets[0]).toEqual(expect.objectContaining({
@@ -98,19 +120,58 @@ describe('Quick meeting', () => {
       title: 'Meeting: Client call about invoice',
       status: TicketStatus.DONE,
       approvalState: ApprovalState.PENDING,
-      approverId: 'tl',
+      approverId: 'head',
       assignedToId: 'me',
     }));
     expect(tickets[0].assignees.create).toEqual([{ userId: 'me' }]);
     expect(tickets[0].description).toContain('With: P1');
-    expect(notifications.create).toHaveBeenCalledWith('tl', 'Quick meeting waiting for your approval', expect.stringContaining('40-minute'), expect.anything(), '/dashboard?meetingApproval=m1', 'm1', 'Meeting');
-    expect(result).toEqual(expect.objectContaining({ ticketId: 't1', approverName: 'TL' }));
+    expect(notifications.create).toHaveBeenCalledWith('head', 'Quick meeting waiting for your approval', expect.stringContaining('40-minute'), expect.anything(), '/dashboard?meetingApproval=m1', 'm1', 'Meeting');
+    expect(result).toEqual(expect.objectContaining({ ticketId: 't1', approverName: 'HEAD' }));
   });
 
-  it('goes to the Manager when there is no Team Lead', async () => {
-    const { service, meetings } = build({ chain: [{ id: 'mgr', name: 'MGR', tier: 'MANAGER' }] });
+  it('asks the meeting rule about everyone added to the quick meeting', async () => {
+    const { service, hierarchy } = build();
+    await service.saveQuickDetails('me', 'b1', { agenda: 'Urgent fix', type: 'INTERNAL', participantIds: ['p1'] });
+    expect(hierarchy.resolveMeetingApprovers).toHaveBeenCalledWith('me', ['p1']);
+  });
+
+  it('records the meeting time in the day of someone added who was at work', async () => {
+    const { service, created, prisma } = build();
+    await service.saveQuickDetails('me', 'b1', { agenda: 'Urgent fix', type: 'INTERNAL', participantIds: ['p1'] });
+    expect(created).toEqual([expect.objectContaining({ userId: 'p1', workSessionId: 's1', breakType: 'MEETING', meetingId: 'm1', startAt: START, endAt: RESUMED, durationMinutes: 40, source: QUICK_MEETING_RECORDED_SOURCE })]);
+    expect(prisma.meetingParticipant.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'p1', joinedAt: START, leftAt: RESUMED }) });
+  });
+
+  it('only names someone added who has other time recorded then (no double counting)', async () => {
+    const { service, created, prisma } = build();
+    prisma.breakLog.count.mockResolvedValue(1);
+    await service.saveQuickDetails('me', 'b1', { agenda: 'Urgent fix', type: 'INTERNAL', participantIds: ['p1'] });
+    expect(created).toEqual([]);
+    expect(prisma.meetingParticipant.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 'p1', joinedAt: null }) });
+  });
+
+  it("joins an added person's own unfilled quick meeting at the same time, so there is one meeting", async () => {
+    const own = { id: 'b-p1', userId: 'p1', breakType: 'MEETING', source: QUICK_MEETING_SOURCE, meetingId: null, startAt: START, endAt: RESUMED };
+    const { service, prisma, created } = build({ otherBreaks: { p1: own } });
+    await service.saveQuickDetails('me', 'b1', { agenda: 'Urgent fix', type: 'INTERNAL', participantIds: ['p1'] });
+    expect(prisma.breakLog.update).toHaveBeenCalledWith({ where: { id: 'b-p1' }, data: { meetingId: 'm1', source: QUICK_MEETING_RECORDED_SOURCE } });
+    expect(created).toEqual([]);
+  });
+
+  it('first to send wins: a second person filling the same meeting joins the first one', async () => {
+    const existing = { id: 'm7', kind: 'QUICK', status: 'COMPLETED', organizerId: 'p1', organizerNameSnapshot: 'P1', ticketId: 't7', approvalStatus: 'PENDING', notes: null };
+    const { service, meetings, getBreak, prisma } = build({ existing });
+    const result = await service.saveQuickDetails('me', 'b1', { agenda: 'Same chat', type: 'INTERNAL', participantIds: ['p1'] });
+    expect(result).toEqual(expect.objectContaining({ meetingId: 'm7', filledByName: 'P1' }));
+    expect(meetings).toHaveLength(0);
+    expect(getBreak()).toEqual(expect.objectContaining({ meetingId: 'm7', source: QUICK_MEETING_RECORDED_SOURCE }));
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+  });
+
+  it('keeps the notes typed during the meeting', async () => {
+    const { service, meetings } = build({ breakLog: { id: 'b1', userId: 'me', breakType: 'MEETING', source: QUICK_MEETING_SOURCE, meetingId: null, startAt: START, endAt: RESUMED, note: 'Agreed the fix' } });
     await service.saveQuickDetails('me', 'b1', { agenda: 'Urgent fix', type: 'INTERNAL' });
-    expect(meetings[0].approverIds).toEqual(['mgr']);
+    expect(meetings[0].notes).toBe('Agreed the fix');
   });
 
   it('records an earlier end when the meeting finished before Resume', async () => {

@@ -18,6 +18,7 @@
 //   Decide an old row  PATCH /assets/requests/:id {status} (admins)
 //   Mark ready         POST  /asset-tickets/:id/ready       (the same people who decide; after approval)
 //   Handed over        POST  /asset-tickets/:id/handed-over (after Mark ready; a transfer moves the item)
+//   Import workbook    POST  /assets/import/analyze, then /assets/import (admins; Inventory's import)
 //   On behalf of mgr   POST  /asset-tickets/:id/manager-decision {decision, reason} (admins only, while it waits for the manager)
 //   Request photos     GET/POST /asset-tickets/:id/attachments, GET/DELETE .../attachments/:photoId
 //                      (the requester and HR; downloads are fetched as a blob, never a URL)
@@ -91,8 +92,8 @@ export function searchWithFilters(search: string, f: AssetsFilters): string {
   return s ? `?${s}` : '';
 }
 
-/** Any filter picked (the dates do not count). */
-export const anyFilter = (f: AssetsFilters) => NARROWING.some((k) => f[k].trim() !== '');
+/** Any filter picked, the dates included (they narrow the items to those added in them). */
+export const anyFilter = (f: AssetsFilters) => [...NARROWING, 'from', 'to'].some((k) => f[k as keyof AssetsFilters].trim() !== '');
 
 export function params(f: Record<string, string | undefined>): Record<string, string> {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => typeof v === 'string' && v.trim() !== '').map(([k, v]) => [k, (v as string).trim()]));
@@ -197,15 +198,73 @@ export interface RepairFields {
 
 const blank = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as Partial<T>;
 
+/** What an import would do to who-has-what (backend asset-workbook-merge MergeReport). */
+export interface WorkbookAssignments {
+  created: number; updated: number; closed: number; unchanged: number; statusChanged: number;
+  newAssets: string[]; checkWithHr: string[]; keptApexChanges: string[]; skippedAssets: string[];
+  namesNotInApex: Record<string, number>; ambiguousNames: Record<string, number>; employeeIdsNotInApex?: Record<string, number>;
+  datesToCheck?: string[]; changes: string[]; notes: string[];
+  /** The same report, one plain-words line per asset and person. */
+  items?: WorkbookItem[];
+}
+export interface WorkbookItem {
+  kind: 'GIVEN' | 'RETURNED' | 'UPDATED' | 'STATUS' | 'CHECK' | 'KEPT' | 'SKIPPED' | 'DATES';
+  code: string;
+  person: string | null;
+  text: string;
+  fields?: Array<{ label: string; before: string; after: string }>;
+}
+/** POST /assets/import/analyze: nothing is saved. `category` is the sheet kind Apex read it as. */
+export interface WorkbookAnalysis {
+  canImport: boolean;
+  sheets: Array<{ name: string; category: string; rows: number }>;
+  ignoredSheets: string[];
+  errorCount: number;
+  errors: string[];
+  assignments?: WorkbookAssignments | null;
+}
+export interface WorkbookImportResult {
+  alreadyImported?: boolean;
+  importedAt?: string | null;
+  importedByName?: string | null;
+  summary: Record<string, number>;
+  ignoredSheets?: string[];
+  /** What the import did to who-has-what (absent when this file was already imported). */
+  assignments?: WorkbookAssignments | null;
+}
+
+const workbookBody = (file: File) => {
+  const body = new FormData();
+  body.append('file', file);
+  return body;
+};
+
 export const assetsApi = {
   analytics: (f: AssetsFilters) => r<AssetsTabData>(api.get('/hr-analytics/assets', { params: params({ from: f.from, to: f.to, ...narrow(f) }) })),
   register: (f: AssetsFilters, view: 'asset' | 'person', attention: boolean, retired = false) =>
-    r<AssetsRegisterData>(api.get('/hr-analytics/assets/register', { params: params({ ...narrow(f), view, attention: attention ? '1' : undefined, retired: retired ? '1' : undefined }) })),
+    r<AssetsRegisterData>(api.get('/hr-analytics/assets/register', { params: params({ from: f.from, to: f.to, ...narrow(f), view, attention: attention ? '1' : undefined, retired: retired ? '1' : undefined }) })),
   requests: (f: AssetsFilters) => r<AssetsRequestsData>(api.get('/hr-analytics/assets/requests', { params: params(narrow(f)) })),
   story: (id: string) => r<AssetStory>(api.get(`/hr-analytics/assets/items/${encodeURIComponent(id)}/story`)),
+  /** HR's asset workbook, the same import as Inventory (admins only on the server): check first, then import. */
+  analyzeWorkbook: (file: File) => r<WorkbookAnalysis>(api.post('/assets/import/analyze', workbookBody(file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })),
+  importWorkbook: (file: File) => r<WorkbookImportResult>(api.post('/assets/import', workbookBody(file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })),
+  downloadWorkbookTemplate: async () => {
+    const blob = await r<Blob>(api.get('/assets/import/template.xlsx', { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'apex-asset-import-template.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
   /** The register as CSV (the rows shown). Authenticated, so not a plain link. */
   downloadCsv: async (f: AssetsFilters, attention: boolean) => {
-    const blob = await r<Blob>(api.get('/hr-analytics/assets/register/export.csv', { params: params({ ...narrow(f), attention: attention ? '1' : undefined }), responseType: 'blob' }));
+    const blob = await r<Blob>(api.get('/hr-analytics/assets/register/export.csv', { params: params({ from: f.from, to: f.to, ...narrow(f), attention: attention ? '1' : undefined }), responseType: 'blob' }));
     const url = URL.createObjectURL(blob);
     try {
       const link = document.createElement('a');

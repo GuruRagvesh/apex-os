@@ -182,6 +182,9 @@ export class RegularizationService {
       where: {
         userId,
         date: { gte: monthStart, lt: monthEnd },
+        // Days HR imported from a sheet are not the employee's requests and
+        // never use up the employee's monthly allowance.
+        entrySource: { notIn: ['BULK_IMPORT', 'HISTORICAL_IMPORT'] as any },
         OR: bucket === 'status'
           ? [{ policyCorrectionType: 'INCORRECT_ATTENDANCE_STATUS' }, { policyCorrectionType: null, requestType: 'OTHER' }]
           : [

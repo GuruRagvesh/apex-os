@@ -5,7 +5,7 @@ import { FEATURE_FLAGS, type FeatureFlag } from './feature-flags.definitions';
 export const REASON_MIN = 3;
 export const REASON_MAX = 500;
 
-/** PATCH /feature-flags/:flag: one of the five switches, exactly as written. */
+/** PATCH /feature-flags/:flag: one of the known switches, exactly as written. */
 export class FeatureFlagParamDto {
   @IsIn(FEATURE_FLAGS)
   flag!: FeatureFlag;

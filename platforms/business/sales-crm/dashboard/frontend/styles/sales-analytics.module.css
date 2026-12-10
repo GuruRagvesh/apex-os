@@ -191,7 +191,9 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--nb-radius-card);
 }
-.filters label {
+.filters > label,
+.filters > .filterField > label,
+.filterLabel {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -201,7 +203,7 @@
   color: var(--nb-hero-eyebrow);
 }
 .filters select,
-.filters input,
+.filters input:not([data-multiselect]),
 .filters .teamSelect {
   min-width: 0;
   width: 100%;
@@ -624,7 +626,7 @@ a.kpi:hover {
 }
 @media (max-width: 1023px) {
   .tab, .heroButton, .segment button { min-height: 44px; }
-  .filters select, .filters input, .filters .teamSelect, .dateTrigger { min-height: 44px; }
+  .filters select, .filters input:not([data-multiselect]), .filters .teamSelect, .dateTrigger { min-height: 44px; }
   .filters :global(.apex-dropdown-panel) input { min-height: 0; }
 }
 @media (max-width: 560px) {
@@ -2357,3 +2359,26 @@ button.achButton {
   --nb-ach-icon: #0B7A58;
   --nb-ach-accent: #0B7A58;
 }
+
+/* Report pages (2026-12-09): Build Report and Reset under the filters, as on the lead reports. */
+.reportActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.reportDirty {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+/* A thin line between columns on every report table (owner 2026-12-09). currentColor at low strength shows on every theme:
+   light, dark, green and blue. */
+.table th + th,
+.table td + td { border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+/* The same thin line on the header (top and bottom) and down the table's left and right sides; rows keep their own dividers
+   (owner 2026-12-09). The colour is set on the table so every line matches. */
+.table { --report-rule: color-mix(in srgb, var(--nb-text, currentColor) 18%, transparent); border-left: 1px solid var(--report-rule); border-right: 1px solid var(--report-rule); }
+.table th + th,
+.table td + td { border-left-color: var(--report-rule); }
+.table thead th { border-top: 1px solid var(--report-rule); border-bottom: 1px solid var(--report-rule); }

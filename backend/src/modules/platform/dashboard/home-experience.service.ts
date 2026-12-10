@@ -19,6 +19,18 @@ const WORKSPACE_ESSENTIALS_LIMIT = 5;
 const WORKSPACE_NOTES_LIMIT = 6;
 
 type WorkspaceEssential = { id: string; label: string; url: string };
+/** "This line of this note became that ticket" (note-to-ticket, 9 Dec 2026). Kept in the notes bundle, no table. */
+type NoteTicketLink = { source: string; line: string; ticketId: string; code: string; at: string };
+const NOTE_TICKET_LINKS_LIMIT = 300;
+const NOTE_LINK_SOURCE = /^(note|meeting|break):[A-Za-z0-9_-]{1,64}$/;
+function readTicketLinks(raw: string | null | undefined): NoteTicketLink[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.ticketLinks) ? parsed.ticketLinks.filter((l: any) => l && typeof l.source === 'string' && typeof l.line === 'string' && typeof l.ticketId === 'string' && typeof l.code === 'string') : [];
+  } catch { return []; }
+}
+
 type WorkspaceNote = { id: string; title: string; content: string; createdAt: string | null; updatedAt: string | null };
 
 function defaultEssentials(): WorkspaceEssential[] {
@@ -124,6 +136,7 @@ export class HomeExperienceService {
     const checklist = Array.isArray(row?.checklist) ? row.checklist as any[] : [];
     return {
       notes: this.workspaceNotes(row?.notes, row?.updatedAt),
+      ticketLinks: readTicketLinks(row?.notes).map(({ source, line, ticketId, code }) => ({ source, line, ticketId, code })),
       checklist: checklist.map((item) => ({
         id: item.id,
         text: item.text,
@@ -223,11 +236,82 @@ export class HomeExperienceService {
       }
       data.shortcuts = shortcuts;
     }
+    if (data.notes) {
+      // Saving notes must not drop the record of which lines already became tickets.
+      const keptLinks = readTicketLinks((await this.prisma.dashboardWorkspace.findUnique({ where: { userId }, select: { notes: true } }))?.notes);
+      if (keptLinks.length) data.notes = JSON.stringify({ ...JSON.parse(data.notes), ticketLinks: keptLinks });
+    }
     await this.prisma.dashboardWorkspace.upsert({
       where: { userId },
       create: { userId, ...data },
       update: data,
     });
+    return this.getWorkspace(userId);
+  }
+
+  /**
+   * Remembers which note lines became which tickets, so the note shows the ticket
+   * number next to each line. The tickets are made first, through the normal
+   * ticket creation; only tickets this person created can be linked.
+   */
+  async addNoteTicketLinks(userId: string, input: unknown) {
+    const body = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+    const source = typeof body.source === 'string' ? body.source : '';
+    if (!NOTE_LINK_SOURCE.test(source)) throw new BadRequestException('Unknown note');
+    if (!Array.isArray(body.links) || !body.links.length || body.links.length > 50) throw new BadRequestException('Nothing to link');
+    const links = body.links.map((link: any) => {
+      if (!link || typeof link.line !== 'string' || !link.line.trim() || link.line.length > 1600 || typeof link.ticketId !== 'string') {
+        throw new BadRequestException('Invalid note line');
+      }
+      return { line: link.line.trim(), ticketId: link.ticketId };
+    });
+    const tickets = await this.prisma.ticket.findMany({
+      where: { id: { in: [...new Set(links.map((l) => l.ticketId))] }, createdById: userId },
+      select: { id: true, ticketId: true },
+    });
+    const codeOf = new Map(tickets.map((t) => [t.id, t.ticketId]));
+    if (links.some((l) => !codeOf.has(l.ticketId))) throw new BadRequestException('Only tickets you created can be linked');
+    const row = await this.prisma.dashboardWorkspace.findUnique({ where: { userId }, select: { notes: true } });
+    let bundle: any;
+    try { bundle = row?.notes ? JSON.parse(row.notes) : null; } catch { bundle = null; }
+    if (!bundle || bundle.version !== 2 || !Array.isArray(bundle.items)) {
+      bundle = { version: 2, items: this.workspaceNotes(row?.notes) };
+    }
+    const at = new Date().toISOString();
+    const existing = readTicketLinks(row?.notes);
+    const added = links
+      .filter((l) => !existing.some((e) => e.source === source && e.line === l.line && e.ticketId === l.ticketId))
+      .map((l) => ({ source, line: l.line, ticketId: l.ticketId, code: codeOf.get(l.ticketId)!, at }));
+    bundle.ticketLinks = [...existing, ...added].slice(-NOTE_TICKET_LINKS_LIMIT);
+    const notes = JSON.stringify(bundle);
+    await this.prisma.dashboardWorkspace.upsert({ where: { userId }, create: { userId, notes }, update: { notes } });
+    return this.getWorkspace(userId);
+  }
+
+  /**
+   * A note line that has a ticket was edited (owner, 10 Dec 2026): its ticket stays on the
+   * edited line. `changes` maps the old wording to the new one; the ticket itself is not touched.
+   */
+  async relinkNoteTicketLinks(userId: string, input: unknown) {
+    const body = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+    const source = typeof body.source === 'string' ? body.source : '';
+    if (!NOTE_LINK_SOURCE.test(source)) throw new BadRequestException('Unknown note');
+    if (!Array.isArray(body.changes) || !body.changes.length || body.changes.length > 50) throw new BadRequestException('Nothing to change');
+    const changes = new Map<string, string>();
+    for (const change of body.changes as any[]) {
+      const ok = (v: unknown) => typeof v === 'string' && !!v.trim() && v.length <= 1600;
+      if (!change || !ok(change.from) || !ok(change.to)) throw new BadRequestException('Invalid note line');
+      changes.set(change.from.trim(), change.to.trim());
+    }
+    const row = await this.prisma.dashboardWorkspace.findUnique({ where: { userId }, select: { notes: true } });
+    const existing = readTicketLinks(row?.notes);
+    if (!row || !existing.some((l) => l.source === source && changes.has(l.line))) return this.getWorkspace(userId);
+    let bundle: any;
+    try { bundle = JSON.parse(row.notes!); } catch { bundle = null; }
+    if (!bundle || bundle.version !== 2 || !Array.isArray(bundle.items)) bundle = { version: 2, items: this.workspaceNotes(row.notes) };
+    bundle.ticketLinks = existing.map((l) => (l.source === source && changes.has(l.line) ? { ...l, line: changes.get(l.line)! } : l));
+    const notes = JSON.stringify(bundle);
+    await this.prisma.dashboardWorkspace.update({ where: { userId }, data: { notes } });
     return this.getWorkspace(userId);
   }
 

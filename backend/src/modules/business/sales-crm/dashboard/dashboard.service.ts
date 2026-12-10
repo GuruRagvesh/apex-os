@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
-import { NO_RECORDS, SalesAccessService } from '../../../../common/services/sales-access.service';
+import { NO_RECORDS, SalesAccessService, narrowToReporting, peerTeamUserIds } from '../../../../common/services/sales-access.service';
 import { CURRENT_DUPLICATE_ATTEMPT_ACTION, DashboardMode, LEGACY_DUPLICATE_ATTEMPT_ACTION } from './dashboard.constants';
 import {
   DashDeal,
@@ -130,7 +130,7 @@ export class DashboardService {
    * that same scope, grants included.
    */
   private async leadWhere(mode: DashboardMode, user: any, options: { start?: Date; authored?: boolean } = {}): Promise<Prisma.LeadWhereInput> {
-    const effective = await this.access.buildLeadWhereForUser({}, user, { includeGrants: false });
+    const effective = narrowToReporting(await this.access.buildLeadWhereForUser({}, user, { includeGrants: false }), user, await peerTeamUserIds(this.prisma, user));
     if (this.isNoRecords(effective)) return NO_RECORDS as Prisma.LeadWhereInput;
     const clauses: Prisma.LeadWhereInput[] = [effective];
     if (mode === 'personal') {

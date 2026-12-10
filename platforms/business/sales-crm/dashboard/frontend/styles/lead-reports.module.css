@@ -1,0 +1,432 @@
+/* The six lead reports (2026-12-08). Theme tokens only (--nb-*, which the TechnoEdge Green palette re-points). The page keeps one
+   vertical scrollbar: tables scroll sideways inside their own region, never vertically; a dialog scrolls only in its body. */
+
+.page { gap: 14px; }
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.crumb {
+  margin: 0;
+  font-size: var(--crm-fs-12, 12px);
+  font-weight: 600;
+}
+.crumb a { color: var(--nb-brand); text-decoration: none; }
+.crumb a:hover { text-decoration: underline; }
+.crumb a:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: 4px; }
+.title {
+  margin: 2px 0 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--nb-text);
+}
+.switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+  background: var(--nb-card);
+}
+.switch button {
+  min-height: 34px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--nb-text);
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--nb-radius-control, 8px) - 2px);
+  cursor: pointer;
+}
+.switch button[aria-pressed="true"] { color: var(--nb-on-brand); background: var(--nb-brand); }
+.switch button:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }
+
+/* ── filters ──────────────────────────────────────────────────────────── */
+.filters {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+}
+.filterGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  align-items: flex-end;
+}
+.filterGrid > .field { flex: 1 1 0; min-width: 140px; max-width: 260px; }
+.field {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.filterGrid > .fieldWide { flex: 2 1 0; min-width: 300px; max-width: 420px; }
+.fieldLabel {
+  font-size: var(--crm-fs-12, 12px);
+  font-weight: 600;
+  color: var(--nb-muted);
+}
+.fieldError {
+  font-size: var(--crm-fs-12, 12px);
+  font-weight: 600;
+  color: var(--nb-alert-ink, #B42328);
+}
+.control,
+.multiTrigger {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--nb-text);
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+}
+.control:focus-visible,
+.multiTrigger:focus-visible,
+.multiSearch input:focus-visible {
+  outline: none;
+  border-color: var(--nb-brand);
+  box-shadow: var(--nb-focus-ring);
+}
+.control[aria-invalid="true"],
+.multiTrigger[data-invalid="true"] { border-color: var(--nb-alert-ink, #B42328); }
+.dateRow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+.notice {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--nb-text);
+}
+
+/* ── multi-select ─────────────────────────────────────────────────────── */
+.multiTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+.multiTrigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.multiValue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multiPanel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  gap: 6px;
+  width: max(100%, 260px);
+  padding: 8px;
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 14%);
+}
+.multiSearch { position: relative; display: flex; align-items: center; }
+.multiSearch svg { position: absolute; left: 8px; color: var(--nb-muted); pointer-events: none; }
+.multiSearch input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px 6px 28px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--nb-text);
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+}
+/* The option list is the only scroll area of the open list (the page itself does not scroll inside the panel). */
+.multiList {
+  display: grid;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.multiOption,
+.multiAll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 0.86rem;
+  color: var(--nb-text);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.multiAll { font-weight: 600; border-bottom: 1px solid var(--nb-line); border-radius: 0; }
+.multiOption:hover,
+.multiAll:hover { background: var(--nb-brand-soft); }
+.multiOption input,
+.multiAll input { accent-color: var(--nb-brand); }
+.multiOption:focus-within,
+.multiAll:focus-within { box-shadow: var(--nb-focus-ring); }
+.multiEmpty { margin: 0; padding: 6px; font-size: 0.85rem; color: var(--nb-muted); }
+.multiFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  font-size: var(--crm-fs-12, 12px);
+  color: var(--nb-muted);
+  border-top: 1px solid var(--nb-line);
+}
+.textButton {
+  padding: 4px 6px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--nb-brand);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.textButton:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }
+
+/* ── buttons (the CRM primitives) ─────────────────────────────────────── */
+.primary { composes: ui-btn ui-btn-primary from "../../../shared/frontend/styles/primitives.module.css"; }
+.secondary { composes: ui-btn ui-btn-secondary from "../../../shared/frontend/styles/primitives.module.css"; }
+.danger { composes: ui-btn ui-btn-danger from "../../../shared/frontend/styles/primitives.module.css"; }
+
+/* ── results ──────────────────────────────────────────────────────────── */
+.results {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-card, 12px);
+  background: var(--nb-card);
+}
+.resultsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.resultsMeta { margin: 0; font-size: var(--crm-fs-12, 12px); color: var(--nb-muted); }
+.state { margin: 0; padding: 12px 0; font-size: 0.9rem; color: var(--nb-muted); }
+.errorBox {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--nb-alert-ink, #B42328);
+  background: var(--nb-alert-soft, #FDECEC);
+  border-radius: var(--nb-radius-control, 8px);
+}
+.success {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--nb-text);
+  background: var(--nb-brand-soft);
+  border-radius: var(--nb-radius-control, 8px);
+}
+
+/* One horizontal scroll container; it never scrolls vertically. */
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.tableScroll:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: 6px; }
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  color: var(--nb-text);
+}
+.table th,
+.table td {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--nb-line);
+  white-space: nowrap;
+}
+.table th {
+  font-size: var(--crm-fs-12, 12px);
+  font-weight: 700;
+  color: var(--nb-muted);
+  background: var(--nb-table-head, transparent);
+}
+.table tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--nb-line); }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.unavailable { color: var(--nb-muted); font-style: italic; }
+.zero { color: var(--nb-muted); }
+.count {
+  min-width: 32px;
+  padding: 2px 8px;
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--nb-brand);
+  background: var(--nb-brand-soft);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.count:hover { text-decoration: underline; }
+.count:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }
+.leadLink { font-weight: 600; color: var(--nb-brand); text-decoration: none; }
+.leadLink:hover { text-decoration: underline; }
+.leadLink:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); border-radius: 4px; }
+.stack { display: grid; gap: 2px; }
+.muted { font-size: var(--crm-fs-12, 12px); color: var(--nb-muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  padding: 1px 8px;
+  font-size: var(--crm-fs-12, 12px);
+  font-weight: 600;
+  color: var(--nb-text);
+  background: var(--nb-brand-soft);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.rowActions { display: inline-flex; gap: 6px; }
+.rowButton { composes: ui-btn ui-btn-secondary ui-btn-sm from "../../../shared/frontend/styles/primitives.module.css"; }
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: var(--crm-fs-12, 12px);
+  color: var(--nb-muted);
+}
+
+/* ── dialogs ──────────────────────────────────────────────────────────── */
+.dialog { max-width: min(1040px, 96vw); }
+.dialog .tableScroll { overflow-y: visible; }
+.preview { display: grid; gap: 8px; margin-top: 12px; font-size: 0.88rem; }
+.preview h3 { margin: 0; font-size: 0.95rem; }
+.preview p { margin: 0; }
+.plainList { margin: 0; padding-left: 18px; }
+
+@media (max-width: 640px) {
+  .filterGrid > .fieldWide { max-width: none; min-width: 0; flex-basis: auto; }
+  .dateRow { grid-auto-flow: row; }
+  .filterGrid { flex-direction: column; align-items: stretch; }
+  .filterGrid > .field { max-width: none; min-width: 0; flex-basis: auto; }
+  .actions > button { flex: 1 1 auto; }
+}
+
+/* 2026-12-09: the filters sit inside the blue report header, as on every other report. */
+.heroFilters {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  color: var(--nb-hero-ink);
+  background: var(--nb-hero-field);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--nb-radius-card, 12px);
+}
+.heroFilters .fieldLabel {
+  font-size: var(--crm-fs-12, 10.5px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nb-hero-eyebrow);
+}
+.heroFilters .notice { color: var(--nb-hero-ink); }
+.heroFilters .fieldError { color: #FFC9C9; }
+
+/* ── Lead Stage Change Report: Custom range calendar and Stage From → To (2026-12-09) ── */
+.rangeRoot { position: relative; min-width: 0; }
+.rangeTrigger { display: inline-flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; background: var(--nb-card); border: 1px solid var(--nb-line); border-radius: var(--nb-radius-control, 8px); }
+.rangeTrigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rangePanel {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0;
+  display: grid; gap: 10px; width: max-content; max-width: min(640px, 92vw); padding: 12px 14px;
+  color: var(--nb-text); background: var(--nb-card); border: 1px solid var(--nb-line); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+  font-weight: 400; letter-spacing: normal; text-transform: none;
+}
+.rangeHead { display: flex; align-items: center; gap: 14px; font-size: 0.88rem; font-weight: 600; }
+.rangeHead > span:not([aria-hidden]) { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 4px; border-bottom: 3px solid transparent; }
+.rangeHead > .rangeActive { border-bottom-color: var(--nb-brand); }
+.rangeMonths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+@media (max-width: 640px) { .rangeMonths { grid-template-columns: 1fr; } }
+.rangeMonth { display: grid; gap: 8px; align-content: start; }
+.rangeMonthHead { display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; text-align: center; font-size: 0.95rem; }
+.rangeYear { font-weight: 400; color: var(--nb-muted); }
+.rangeNav { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--nb-brand); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.rangeNav:hover { background: var(--nb-brand-soft); }
+.rangeGrid { display: grid; grid-template-columns: repeat(7, 34px); gap: 2px; }
+.rangeWeekday { display: grid; place-items: center; height: 24px; font-size: 0.72rem; font-weight: 600; color: var(--nb-muted); }
+.rangeDay { width: 34px; height: 32px; padding: 0; font: inherit; font-size: 0.85rem; color: var(--nb-text); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.rangeDay:hover { background: var(--nb-brand-soft); }
+.rangeDay:focus-visible { outline: 2px solid var(--nb-brand); outline-offset: 1px; }
+.rangeToday { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.rangeInside { background: var(--nb-brand-soft); border-radius: 0; }
+.rangeEdge, .rangeEdge:hover { color: #FFFFFF; background: var(--nb-brand); font-weight: 700; }
+.stageRange { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 6px; }
+.stageRangeArrow { padding-bottom: 10px; color: var(--nb-hero-eyebrow, var(--nb-muted)); }
+.filterGrid > .stageRangeField { flex: 1 1 0; min-width: 140px; max-width: 260px; } /* as narrow as the other filters (owner 2026-12-09) */
+.stageChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.stageChip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; font: inherit; font-size: 0.8rem; color: var(--nb-text); background: var(--nb-brand-soft); border: 1px solid transparent; border-radius: 999px; cursor: pointer; }
+.stageChip:hover { border-color: var(--nb-brand); }
+.stageChip:focus-visible { outline: 2px solid var(--nb-brand); outline-offset: 1px; }
+.stageChip strong { font-variant-numeric: tabular-nums; }
+/* Date choice with the calendar in the same pop-up (2026-12-09). */
+.rangeChevron { margin-left: auto; flex: 0 0 auto; opacity: 0.7; }
+.rangeTrigger span { flex: 1 1 auto; min-width: 0; }
+.rangeList { width: 100%; min-width: 200px; max-height: 420px; overflow-y: auto; gap: 2px; padding: 6px; }
+.rangeOption { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; font: inherit; font-size: 0.88rem; text-align: left; color: var(--nb-text); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.rangeOption:hover, .rangeOption[aria-selected="true"] { background: var(--nb-brand-soft); }
+.rangeOption:focus-visible { outline: 2px solid var(--nb-brand); outline-offset: -2px; }
+.rangeBack { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; font: inherit; font-size: 0.8rem; color: var(--nb-brand); background: transparent; border: 0; cursor: pointer; }
+.rangeCalendar { display: grid; gap: 10px; }
+.rangeDates { font-size: 0.8rem; letter-spacing: -0.01em; }
+/* Lead Stage From → To in one pop-up (2026-12-09). */
+.stagePickPanel { width: min(440px, calc(100vw - 32px)); gap: 10px; left: auto; right: 0; } /* opens toward the left: the field is narrower than the lists */
+.stagePickColumns { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.stagePickArrow { align-self: center; color: var(--nb-brand); }
+.stagePickColumn { display: grid; gap: 1px; margin: 0; padding: 0; border: 0; min-width: 0; max-height: 360px; overflow-y: auto; }
+.stagePickLegend { padding: 0 6px 6px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nb-muted); }
+.stagePickOption { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 0.86rem; color: var(--nb-text); cursor: pointer; }
+.stagePickOption:hover { background: var(--nb-brand-soft); }
+.stagePickOption input { width: 15px; height: 15px; margin: 0; accent-color: var(--nb-brand); }
+.stagePickFoot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--nb-border); padding-top: 8px; }
+.stagePickDone { padding: 6px 16px; font: inherit; font-size: 0.85rem; font-weight: 600; color: #fff; background: var(--nb-brand); border: 0; border-radius: 8px; cursor: pointer; }
+.stagePickShown { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A thin line between columns on every report table (owner 2026-12-09). currentColor at low strength shows on every theme:
+   light, dark, green and blue. */
+.table th + th,
+.table td + td { border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+/* The same thin line on the header (top and bottom) and down the table's left and right sides; rows keep their own dividers
+   (owner 2026-12-09). The colour is set on the table so every line matches. */
+.table { --report-rule: color-mix(in srgb, var(--nb-text, currentColor) 18%, transparent); border-left: 1px solid var(--report-rule); border-right: 1px solid var(--report-rule); }
+.table th + th,
+.table td + td { border-left-color: var(--report-rule); }
+.table thead th { border-top: 1px solid var(--report-rule); border-bottom: 1px solid var(--report-rule); }

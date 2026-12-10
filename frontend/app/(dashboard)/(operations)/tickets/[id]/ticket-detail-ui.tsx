@@ -119,7 +119,7 @@ export function Banner({ tone, icon, children, action }: { tone: 'danger' | 'war
 export type StepView = {
   key: string;
   label: string;
-  state: 'done' | 'current' | 'todo' | 'closed';
+  state: 'done' | 'current' | 'todo' | 'closed' | 'rejected';
   date?: string | null;
   clickable: boolean;
   onClick?: () => void;
@@ -137,7 +137,7 @@ export function ProgressStepper({ steps }: { steps: StepView[] }) {
               <span
                 aria-hidden="true"
                 className="absolute top-[11px] h-0.5"
-                style={{ left: 'calc(50% + 16px)', right: 'calc(-50% + 16px)', background: s.state === 'done' && steps[i + 1]?.state !== 'closed' ? 'var(--accent)' : 'var(--border-primary)' }}
+                style={{ left: 'calc(50% + 16px)', right: 'calc(-50% + 16px)', background: s.state === 'done' && steps[i + 1]?.state !== 'closed' && steps[i + 1]?.state !== 'rejected' ? 'var(--accent)' : 'var(--border-primary)' }}
               />
             )}
             <span
@@ -148,15 +148,16 @@ export function ProgressStepper({ steps }: { steps: StepView[] }) {
                 s.state === 'current' && 'border-2 border-[var(--accent)] bg-[var(--surface-card)]',
                 s.state === 'todo' && 'border-[1.5px] border-[var(--border-primary)] bg-[var(--surface-card)]',
                 s.state === 'closed' && 'bg-[var(--text-secondary)] text-white',
+                s.state === 'rejected' && 'bg-[#B91C1C] text-white',
               )}
             >
               {s.state === 'done' && <Check size={14} strokeWidth={1.8} />}
-              {s.state === 'closed' && <X size={14} strokeWidth={1.8} />}
+              {(s.state === 'closed' || s.state === 'rejected') && <X size={14} strokeWidth={1.8} />}
             </span>
             <span
               className={cn(
                 'text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]',
-                s.state === 'current' ? 'text-[var(--accent)]' : s.state === 'todo' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]',
+                s.state === 'current' ? 'text-[var(--accent)]' : s.state === 'rejected' ? 'text-[#B91C1C]' : s.state === 'todo' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]',
                 s.clickable && 'underline-offset-2 group-hover:underline',
               )}
             >

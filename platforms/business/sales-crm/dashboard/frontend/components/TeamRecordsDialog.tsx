@@ -33,12 +33,12 @@ export default function TeamRecordsDialog({ request, filters, userId, canOpenLea
   });
   const lead: Column<Row> = { key: "lead", label: "Lead", render: (row) => (canOpenLeads && row.leadId ? <Link className={styles.link} href={leadHref(String(row.leadId))}>{text(row.lead)}</Link> : text(row.lead)) };
   const columns: Record<TeamPanelId, Column<Row>[]> = {
-    "leads-by-person": [lead, { key: "stage", label: "Current stage", render: (r) => text(r.stage) }, { key: "creator", label: "Created by", render: (r) => text(r.creator) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
-    funnel: [lead, { key: "stage", label: "Current stage", render: (r) => text(r.stage) }, { key: "owner", label: "Owner", render: (r) => text(r.owner) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
-    "calls-by-person": [lead, { key: "what", label: "Call", render: (r) => text(r.description) }, { key: "at", label: "Scheduled", render: (r) => when(r.scheduledAt) }, { key: "status", label: "Status", render: (r) => text(r.status) }, { key: "done", label: "Completed", render: (r) => when(r.completedAt) }],
+    "leads-by-person": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "stage", label: "Current stage", render: (r) => text(r.stage) }, { key: "creator", label: "Created by", render: (r) => text(r.creator) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
+    funnel: [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "stage", label: "Current stage", render: (r) => text(r.stage) }, { key: "owner", label: "Owner", render: (r) => text(r.owner) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
+    "calls-by-person": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "what", label: "Call", render: (r) => text(r.description) }, { key: "at", label: "Scheduled", render: (r) => when(r.scheduledAt) }, { key: "status", label: "Status", render: (r) => text(r.status) }, { key: "done", label: "Completed", render: (r) => when(r.completedAt) }],
     "new-leads": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }, { key: "creator", label: "Created by", render: (r) => text(r.creator) }],
-    "stage-changes": [lead, { key: "from", label: "From", render: (r) => text(r.previousStage) }, { key: "to", label: "To", render: (r) => text(r.newStage) }, { key: "now", label: "Current stage", render: (r) => text(r.currentStage) }, { key: "at", label: "Changed", render: (r) => when(r.changedAt) }],
-    activities: [lead, { key: "type", label: "Activity", render: (r) => text(r.activityType) }, { key: "at", label: "When", render: (r) => when(r.occurredAt) }],
+    "stage-changes": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "from", label: "From", render: (r) => text(r.previousStage) }, { key: "to", label: "To", render: (r) => text(r.newStage) }, { key: "now", label: "Current stage", render: (r) => text(r.currentStage) }, { key: "at", label: "Changed", render: (r) => when(r.changedAt) }],
+    activities: [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "type", label: "Activity", render: (r) => text(r.activityType) }, { key: "at", label: "When", render: (r) => when(r.occurredAt) }],
   };
   const failure = query.isError ? classifyCrmError(query.error) : null;
   const data = query.data;

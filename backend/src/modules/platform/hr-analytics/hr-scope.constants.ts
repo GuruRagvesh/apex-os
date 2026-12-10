@@ -1,7 +1,6 @@
 /**
- * Departments whose people are never counted in HR Management (owner decision,
- * 4 Dec 2026: test accounts sit in the "Testing" department). Exact department
- * names. A proper test-account flag comes later; until then this is the one
- * place to change.
+ * Moved to src/common/analytics/excluded-departments.ts so every analytics page
+ * uses the same list (Work and Productivity, Team). Re-exported here so existing
+ * imports keep working.
  */
-export const EXCLUDED_DEPARTMENT_NAMES: readonly string[] = Object.freeze(['Testing']);
+export { EXCLUDED_DEPARTMENT_NAMES } from '../../../common/analytics/excluded-departments';

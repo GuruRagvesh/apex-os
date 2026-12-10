@@ -20,6 +20,7 @@ import { insightsNavItem } from '@/components/insights/insights-nav';
 import { useHrAccess, useMyAssetsWaitingCount } from '@/components/hr-management/use-hr-access';
 import { MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
 import { roleFlags, sidebarGroups } from './sidebar-nav';
+import { useWorkAccess } from '@/components/work-analytics/use-work-access';
 import { SidebarMenu } from './sidebar-groups';
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
@@ -121,6 +122,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   const myAssetsWaiting = useMyAssetsWaitingCount(hrAccess?.selfService?.myAssets === true);
   // Insights: one Main-section item for anyone whose role may open at least one tab.
   const insightsItem = insightsNavItem(useInsightsAccess().data);
+  // Work and Productivity and Team: shown only when their switches are on (GET /work-analytics/access).
+  const workAccess = useWorkAccess().data;
 
   const handleLogout = () => {
     if (['WORKING', 'ON_BREAK', 'IDLE'].includes(workStatus)) {
@@ -210,7 +213,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // every CRM request on its own.
   const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
   // MAIN · MY WORK · ANALYTICS · SALES · ADMIN, then Settings; empty groups are left out.
-  const menu = sidebarGroups({ role, isHR, hrAccess, insightsItem, salesCrm: showCRM });
+  const menu = sidebarGroups({ role, isHR, hrAccess, workAccess, insightsItem, salesCrm: showCRM });
   const showModuleSwitcher = showHRMS || showCRM;
 
   const moduleItems = [

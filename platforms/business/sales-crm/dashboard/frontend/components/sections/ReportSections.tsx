@@ -30,6 +30,7 @@ import type { DashboardView, GroupedVisual, VisualGroupings } from "../../lib/da
 import { sectionQueryOptions } from "../../lib/dashboard-queries";
 import { DashboardLinks } from "../../lib/dashboard-view";
 import { REQUIREMENTS_HREF, leadHref, leadsHref, ownerHref } from "../../lib/dashboard-url";
+import { leadName } from "../../lib/lead-name";
 import styles from "../../styles/sales-analytics.module.css";
 
 /**
@@ -555,7 +556,8 @@ export function DataHealthSection({ data, links, onPerson, onCompany }: Common &
         </Card>
         <Card title="Leads with no task" wide note="Active leads with only the automatic creation event: no follow-up and no other activity yet.">
           <DataTable caption="Leads with no task" empty="Every active lead has work planned or done." rowKey={(row) => row.leadId} rows={data.leadsWithNoTask} columns={[
-            { key: "company", label: "Lead", render: (row) => (links.leads ? <Link className={styles.link} href={leadHref(row.leadId)}>{row.company}</Link> : row.company) },
+            { key: "lead", label: "Lead", render: (row) => (links.leads ? <Link className={styles.link} href={leadHref(row.leadId)}>{leadName(row.poc)}</Link> : leadName(row.poc)) },
+            { key: "company", label: "Company", render: (row) => row.company },
             { key: "owner", label: "Owner", render: (row) => row.owner },
             { key: "stage", label: "Stage", render: (row) => row.stage },
           ]} />

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { MeetingV2Service, QuickMeetingDetailsInput, StartMeetingInput } from './meeting-v2.service';
@@ -18,6 +18,12 @@ export class MeetingV2Controller {
   @Get('options')
   options(@Request() req: any) {
     return this.meetings.options(this.uid(req));
+  }
+
+  /** Who the meeting would go to for approval, for the people picked so far. */
+  @Get('approvers')
+  approvers(@Request() req: any, @Query('participantIds') participantIds?: string) {
+    return this.meetings.suggestApprovers(this.uid(req), String(participantIds ?? '').split(',').filter(Boolean));
   }
 
   @Post('start')
@@ -41,6 +47,12 @@ export class MeetingV2Controller {
     return this.meetings.saveQuickDetails(this.uid(req), breakLogId, body);
   }
 
+  /** Notes typed on the frozen screen during a quick meeting, before it has details. */
+  @Post('quick/:breakLogId/notes')
+  saveQuickNotes(@Request() req: any, @Param('breakLogId') breakLogId: string, @Body() body: { notes?: string }) {
+    return this.meetings.saveQuickNotes(this.uid(req), breakLogId, body?.notes ?? '');
+  }
+
   @Get('active')
   active(@Request() req: any) {
     return this.meetings.active(this.uid(req));
@@ -56,6 +68,12 @@ export class MeetingV2Controller {
     return this.meetings.invites(this.uid(req));
   }
 
+  /** Every meeting note this person wrote or can read, newest first (Quick access › Meeting notes). */
+  @Get('my-notes')
+  myNotes(@Request() req: any) {
+    return this.meetings.myNotes(this.uid(req));
+  }
+
   @Get('approvals')
   approvals(@Request() req: any) {
     return this.meetings.approvals(this.uid(req));
@@ -69,6 +87,12 @@ export class MeetingV2Controller {
   @Post(':id/leave')
   leave(@Request() req: any, @Param('id') id: string) {
     return this.meetings.leave(this.uid(req), id);
+  }
+
+  /** The meeting's shared notes (minutes): anyone in the meeting can write them. */
+  @Post(':id/notes')
+  saveNotes(@Request() req: any, @Param('id') id: string, @Body() body: { notes?: string }) {
+    return this.meetings.saveNotes(this.uid(req), id, body?.notes ?? '');
   }
 
   @Post(':id/cancel')

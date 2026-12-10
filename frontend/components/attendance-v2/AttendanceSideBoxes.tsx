@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarRange, Plus } from 'lucide-react';
-import { getMyCompOffCredits, getMyLeaveBalance } from '../attendance/leave-balance-api';
+import { countedOnLabel, getMyCompOffCredits, getMyLeaveBalance } from '../attendance/leave-balance-api';
 import s from './my-attendance.module.css';
 
 /**
@@ -26,8 +26,9 @@ export function LeaveBox() {
   });
   const known = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
   const balance = annual.data;
+  const countedOn = countedOnLabel(balance);
   const annualCaption = balance && known(balance.allocation)
-    ? [`of ${balance.allocation}`, known(balance.approved) ? `${balance.approved} used` : null, known(balance.pending) ? `${balance.pending} pending` : null]
+    ? [countedOn ? `${balance.allocation} on ${countedOn}` : `of ${balance.allocation}`, known(balance.approved) ? `${balance.approved} used${countedOn ? ' since' : ''}` : null, known(balance.pending) ? `${balance.pending} pending` : null]
       .filter(Boolean).join(' · ')
     : undefined;
 

@@ -4,18 +4,24 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfirmDialog } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
-import { CalendarClock, X, Zap } from 'lucide-react';
+import { CalendarClock, ClipboardPen, Plus, X, Zap } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 import { MeetingStartModal } from './MeetingStartModal';
+import { openQuickMeetingDetails, usePendingQuickMeetings } from './quick-meeting-store';
 
 /**
  * The Meeting button's first step: a quick meeting (work pauses now, details
  * after) or a planned meeting (people and approvers first, now or later today).
  */
-export function MeetingChooser({ onClose, onStarted }: { onClose: () => void; onStarted: () => void }) {
+export function MeetingChooser({ onClose, onStarted, canStartNew = true }: { onClose: () => void; onStarted: () => void; canStartNew?: boolean }) {
   const queryClient = useQueryClient();
   const [planned, setPlanned] = useState(false);
+  // Quick meetings still waiting for details (owner, 10 Dec 2026): the menu first asks
+  // "Past meeting details" or "New meeting"; New meeting then offers Quick or Planned.
+  const pendingCount = usePendingQuickMeetings().length;
+  const [newMeeting, setNewMeeting] = useState(false);
+  const askFirst = pendingCount > 0 && !newMeeting;
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const { confirm, dialog } = useConfirmDialog();
@@ -72,7 +78,24 @@ export function MeetingChooser({ onClose, onStarted }: { onClose: () => void; on
             <h2 id="meeting-chooser-title" className="text-xl font-bold text-[var(--text-primary)]">Meeting</h2>
             <button type="button" onClick={onClose} aria-label="Close" className="apex-btn apex-btn-ghost apex-btn-icon rounded-control"><X size={16} /></button>
           </header>
-          <div className="space-y-3 px-6 py-5">
+          {askFirst ? <div className="space-y-3 px-6 py-5">
+            <button type="button" onClick={() => { onClose(); openQuickMeetingDetails(); }} className={option} autoFocus>
+              <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-[var(--accent)] text-white"><ClipboardPen size={18} aria-hidden="true" />
+                <span className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#B91C1C] px-1 text-[11px] font-bold leading-none text-white ring-2 ring-[var(--surface-card)]">{pendingCount > 9 ? '9+' : pendingCount}</span>
+              </span>
+              <span>
+                <strong className="block text-base text-[var(--text-primary)]">Past meeting details</strong>
+                <span className="mt-0.5 block text-sm text-[var(--text-secondary)]">{pendingCount === 1 ? '1 quick meeting needs details' : `${pendingCount} quick meetings need details`}</span>
+              </span>
+            </button>
+            {canStartNew && <button type="button" onClick={() => setNewMeeting(true)} className={option}>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-[var(--accent)] text-[var(--accent)]"><Plus size={18} aria-hidden="true" /></span>
+              <span>
+                <strong className="block text-base text-[var(--text-primary)]">New meeting</strong>
+                <span className="mt-0.5 block text-sm text-[var(--text-secondary)]">Quick or planned</span>
+              </span>
+            </button>}
+          </div> : <div className="space-y-3 px-6 py-5">
             <button type="button" onClick={startQuick} disabled={starting} className={option} autoFocus>
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-[var(--accent)] text-white"><Zap size={18} aria-hidden="true" /></span>
               <span>
@@ -103,7 +126,7 @@ export function MeetingChooser({ onClose, onStarted }: { onClose: () => void; on
                 </div>;
               })}
             </div>}
-          </div>
+          </div>}
           {dialog}
         </section>
       </div>

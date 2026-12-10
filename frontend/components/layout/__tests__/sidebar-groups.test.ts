@@ -43,11 +43,11 @@ const HRM = 'HR Management [People · Attendance · Assets]';
 
 describe('switches off: the old items in their groups, as before HR Management', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
-    ADMIN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
+    SUPER_ADMIN: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
+    ADMIN: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
     HR: { MAIN: MAIN_SCOPED, 'MY WORK': MY_WORK_OFF, ANALYTICS: ['Insights'], ADMIN: ['Inventory Management'], bottom: ['Settings'] },
-    MANAGER: { MAIN: MAIN_SCOPED, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
-    TEAM_LEAD: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
+    MANAGER: { MAIN: [...MAIN_SCOPED, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
+    TEAM_LEAD: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
     EMPLOYEE: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, bottom: ['Settings'] },
     INTERN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, bottom: ['Settings'] },
   };
@@ -108,5 +108,37 @@ describe('activeHref: the one item to highlight', () => {
   });
   it('the ticket Analytics item is never active inside HR Management', () => {
     expect(activeHref('/analytics/hr/assets', ['/analytics'])).toBeNull();
+  });
+});
+
+describe('Work and Productivity and Team (owner, 9 Dec 2026)', () => {
+  const WORK_ON = {
+    workProductivity: { visible: true, scope: 'COMPANY' as const, tabs: { tickets: true, workday: true, productivity: false } },
+    team: { visible: true, scope: 'COMPANY' as const },
+  };
+  const WORK_OFF = {
+    workProductivity: { visible: false, scope: 'COMPANY' as const, tabs: { tickets: false, workday: false, productivity: false } },
+    team: { visible: false, scope: 'COMPANY' as const },
+  };
+
+  it.each(Object.keys(PEOPLE))('%s: switches off adds nothing', (who) => {
+    expect(view({ ...input(who, OFF), workAccess: WORK_OFF })).toEqual(view(input(who, OFF)));
+    expect(view({ ...input(who, ON), workAccess: null })).toEqual(view(input(who, ON)));
+  });
+
+  it('switches on: right under HR Management, with the allowed tabs, then Team', () => {
+    expect(view({ ...input('ADMIN', ON), workAccess: WORK_ON }).ANALYTICS).toEqual([HRM, 'Work and Productivity [Tickets · Workday]', 'Team']);
+  });
+
+  it('the server decides per person: an HR employee may get Team alone', () => {
+    const hrOnly = { ...WORK_OFF, team: { visible: true, scope: 'COMPANY' as const } };
+    expect(view({ ...input('HR', ON), workAccess: hrOnly }).ANALYTICS).toEqual([HRM, 'Team']);
+  });
+
+  it('the old Analytics item never lights up inside the new pages', () => {
+    const hrefs = ['/analytics', '/analytics/work', '/analytics/work/tickets', '/analytics/team'];
+    expect(activeHref('/analytics/work/tickets', hrefs)).toBe('/analytics/work/tickets');
+    expect(activeHref('/analytics/team', ['/analytics'])).toBeNull();
+    expect(activeHref('/analytics/work', ['/analytics'])).toBeNull();
   });
 });

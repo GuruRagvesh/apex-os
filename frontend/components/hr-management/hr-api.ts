@@ -29,7 +29,12 @@ export type FeatureFlagKey =
   | 'analytics.hrManagement.people'
   | 'analytics.hrManagement.attendance'
   | 'analytics.hrManagement.assets'
-  | 'selfService.myAssets';
+  | 'selfService.myAssets'
+  | 'analytics.workProductivity'
+  | 'analytics.workProductivity.tickets'
+  | 'analytics.workProductivity.workday'
+  | 'analytics.workProductivity.productivity'
+  | 'analytics.team';
 
 export interface FeatureFlagRow {
   key: FeatureFlagKey;

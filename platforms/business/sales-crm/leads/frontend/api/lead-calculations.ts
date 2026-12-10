@@ -53,6 +53,14 @@ export const getLeadsStats = (leads: Lead[]): LeadsStatsData => {
   };
 };
 
+/**
+ * The Leads page Owner and Source filters are multi-selects (2026-12-09). Their choices travel in the existing string fields: owners
+ * comma separated (ids never hold a comma), sources separated by "|" (a stored source may itself hold commas, like "Website, Referral").
+ */
+export const SOURCE_SEPARATOR = "|";
+export const ownerList = (owner: string | undefined): string[] => (owner ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+export const sourceList = (source: string | undefined): string[] => (source ?? "").split(SOURCE_SEPARATOR).map((value) => value.trim()).filter(Boolean);
+
 export interface LeadFilterState {
   owner?: string;
   stage?: string;
@@ -111,10 +119,10 @@ export const filterLeadsByDropdowns = (
     }
 
     // 2. Dropdown Filters
-    if (filters.owner && lead.leadOwner !== filters.owner) return false;
+    if (filters.owner && !ownerList(filters.owner).includes(String(lead.leadOwner))) return false;
     if (filters.stage && lead.leadStage !== filters.stage) return false;
     if (filters.stages?.length && !filters.stages.includes(lead.leadStage)) return false;
-    if (filters.source && lead.leadSource !== filters.source) return false;
+    if (filters.source && !sourceList(filters.source).includes(String(lead.leadSource ?? ""))) return false;
     if (!matchesLeadKpiFilter(lead, filters.kpi)) return false;
 
     // 3. Alert / Needs Attention Filter
@@ -234,10 +242,14 @@ export const filterAndSearchLeads = (
 export const leadSummaryFilters = (filters: LeadFilterState, overdueOnly: boolean, search = ""): SalesCrmLeadSummaryFilters => {
   const next: SalesCrmLeadSummaryFilters = {};
   if (search.trim()) next.search = search.trim();
-  if (filters.owner) next.ownerId = filters.owner;
+  const owners = ownerList(filters.owner);
+  if (owners.length === 1) next.ownerId = owners[0];
+  else if (owners.length > 1) next.ownerIds = owners;
   if (filters.stages?.length) next.leadStages = [...filters.stages];
   else if (filters.stage) next.leadStage = filters.stage;
-  if (filters.source) next.leadSource = filters.source;
+  const sources = sourceList(filters.source);
+  if (sources.length === 1) next.leadSource = sources[0];
+  else if (sources.length > 1) next.leadSources = sources;
   if (filters.alert) next.leadId = filters.alert;
   if (filters.dateFrom) next.createdOn = filters.dateFrom;
   if (overdueOnly) next.overdueOnly = true;

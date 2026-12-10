@@ -1085,8 +1085,31 @@ export default function TicketDetailPage() {
       title: canClick ? (s === 'REVIEW' ? 'Submit for review' : `Move to ${STEP_LABEL[s]}`) : undefined,
     };
   });
+  // A meeting ticket follows the meeting, not the ticket steps (owner, 9 Dec 2026):
+  // Open (booked) → In progress (running, then waiting for approval) → Approved, or a red Rejected.
+  const meeting = (ticket as any).meeting as any | null;
+  const meetingSteps: StepView[] | null = meeting ? (() => {
+    const approved = meeting.approvalStatus === 'APPROVED' || meeting.approvalStatus === 'NOT_REQUIRED';
+    const rejected = meeting.approvalStatus === 'REJECTED';
+    const cancelled = meeting.status === 'CANCELLED';
+    const started = Boolean(meeting.startedAt) || meeting.status === 'IN_PROGRESS' || meeting.status === 'COMPLETED';
+    const decider = (meeting.approvalResponses ?? []).find((r: any) => r.approverId === meeting.decidedById)?.approverNameSnapshot;
+    const waiting = (meeting.approvalResponses ?? []).filter((r: any) => r.status === 'PENDING').map((r: any) => r.approverNameSnapshot);
+    const decidedLine = [decider ? `by ${decider}` : null, meeting.decidedAt ? shortStamp(meeting.decidedAt) : null].filter(Boolean).join(' · ') || null;
+    const openDate = meeting.scheduledStartAt && !started ? `For ${shortStamp(meeting.scheduledStartAt)}` : shortStamp(meeting.createdAt ?? ticket.createdAt);
+    const progressDate = meeting.status === 'COMPLETED' && !approved && !rejected
+      ? (waiting.length ? `Waiting for ${waiting.join(', ')}` : 'Waiting for approval')
+      : meeting.startedAt ? `Started ${shortStamp(meeting.startedAt)}` : null;
+    const step = (key: string, label: string, state: StepView['state'], date: string | null): StepView => ({ key, label, state, date, clickable: false });
+    if (cancelled) return [step('OPEN', 'Open', 'done', openDate), step('CANCELLED', 'Cancelled', 'closed', null)];
+    return [
+      step('OPEN', 'Open', started ? 'done' : 'current', openDate),
+      step('IN_PROGRESS', 'In progress', approved || rejected ? 'done' : started ? 'current' : 'todo', started ? progressDate : null),
+      rejected ? step('REJECTED', 'Rejected', 'rejected', decidedLine) : step('APPROVED', 'Approved', approved ? 'done' : 'todo', approved ? decidedLine : null),
+    ];
+  })() : null;
   // Submit for review = the old "advance" click on Under review (IN_PROGRESS → REVIEW).
-  const canSubmitForReview = canEdit && ticket.status === 'IN_PROGRESS';
+  const canSubmitForReview = !meeting && canEdit && ticket.status === 'IN_PROGRESS';
   const statusBusy = updateStatus.isPending || pocUploading;
   const showProgress = ticket.status !== 'PENDING_APPROVAL';
   const hasDescriptionPart = Boolean(ticket.description) || Boolean(ticket.taskType);
@@ -1210,8 +1233,10 @@ export default function TicketDetailPage() {
     detailCells.push({ key: 'note', label: 'Schedule note', value: <span className="font-normal italic">{ticket.scheduledNote}</span> });
   }
   if (ticket.scheduledStartAt) {
-    // Planning metadata — the SCHEDULED start, never the actual start.
-    detailCells.push({
+    // Planning metadata — the SCHEDULED start, never the actual start. Shown right
+    // under "Started" (owner, 10 Dec 2026): the grid has two cells a row, so two places on.
+    const startedAt = detailCells.findIndex((cell) => cell.key === 'started');
+    detailCells.splice(startedAt >= 0 ? startedAt + 2 : detailCells.length, 0, {
       key: 'sstart', label: 'Scheduled start',
       value: `${shortStamp(ticket.scheduledStartAt)}${ticket.scheduledEndAt ? ` → ${new Date(ticket.scheduledEndAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`,
     });
@@ -1996,7 +2021,7 @@ export default function TicketDetailPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <BoxTitle id="ticket-progress-title">Progress</BoxTitle>
                       <span className="flex flex-wrap items-center gap-2">
-                        {isClosed ? (
+                        {meeting ? null : isClosed ? (
                           <TicketStatus status="CLOSED" />
                         ) : ticket.viewerCanClose && (
                           <button type="button" onClick={handleCloseTicket} disabled={statusBusy} className={cn(BTN_TEXT, BTN_SM, '!px-1')}>
@@ -2011,8 +2036,14 @@ export default function TicketDetailPage() {
                       </span>
                     </div>
                     <div className="mt-4">
-                      <ProgressStepper steps={stepViews} />
+                      <ProgressStepper steps={meetingSteps ?? stepViews} />
                     </div>
+                    {meeting?.notes && (
+                      <div className="mt-4 rounded-[14px] bg-[var(--bg-primary)] px-3 py-2">
+                        <p className="text-[12px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">Meeting notes</p>
+                        <p className="mt-1 whitespace-pre-wrap text-[14px] leading-6 text-[var(--text-primary)]">{meeting.notes}</p>
+                      </div>
+                    )}
                   </>
                 )}
               </Box>

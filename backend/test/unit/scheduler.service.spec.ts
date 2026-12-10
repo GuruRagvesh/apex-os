@@ -219,6 +219,29 @@ describe('SchedulerService - FP-19A Workday Auto-Close', () => {
       jest.useRealTimers();
     }
   });
+
+  it.each(['2026-06-10T18:45:00.000Z', '2026-06-10T21:00:00.000Z', '2026-06-10T23:59:00.000Z'])(
+    '13. at %s UTC the cutoff uses the company timezone even when policy.timezone says UTC',
+    async (iso) => {
+      // Company timezone stays Asia/Kolkata (the default here); the policy field disagrees.
+      settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '00:01', timezone: 'UTC' });
+      jest.useFakeTimers({ now: new Date(iso), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'clearImmediate'] });
+      const loginAt = new Date(new Date(iso).getTime() - 5 * 60000);
+      prisma.workSession.findMany.mockResolvedValue([
+        { id: 's13', userId: 'u13', loginAt, createdAt: loginAt, logoutAt: null, status: 'IDLE', breakLogs: [], user: { role: { name: 'EMPLOYEE' } } },
+      ]);
+      try {
+        await service.autoCloseMidnightSessions();
+        expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalledWith(
+          's13',
+          expect.objectContaining({ closureReason: 'POLICY_AUTO_STOP', effectiveEndAt: new Date('2026-06-10T18:31:00.000Z') }),
+          'LOGGED_OUT',
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
 });
 
 // autoLogoutInactive (path D) had zero existing coverage — it previously set

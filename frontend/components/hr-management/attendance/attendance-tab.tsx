@@ -10,6 +10,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
+import { useAuthStore } from '@apex/core-identity';
 import p from '../people/people.module.css';
 import { HrHero } from '../hr-shell';
 import { httpStatus } from '../http-error';
@@ -34,9 +35,20 @@ import { PersonDayPanel } from '../../attendance/analytics/PersonDayPanel';
 import { RegisterEmployeeDaysDrawer } from '../../attendance/RegisterEmployeeDaysDrawer';
 import a from './attendance.module.css';
 import { addDays, cx } from './attendance-ui';
+import { AttendanceImportDialog } from './attendance-import-dialog';
+import { LeaveBalances } from './leave-balances';
+
+const IMPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v3h16v-3" /></svg>;
+
+/** HR's own attendance sheet is imported by an Admin or Super Admin (the server's rule too). */
+function isAdminRole(user: unknown): boolean {
+  const role = (user as { role?: unknown } | null)?.role;
+  const name = typeof role === 'string' ? role : (role as { name?: string } | undefined)?.name;
+  return name === 'ADMIN' || name === 'SUPER_ADMIN';
+}
 
 const EMPTY: AttendanceFilters = { from: '', to: '', departmentId: '', type: '', search: '' };
-const VIEWS = ['analytics', 'daily', 'requests', 'monthly'] as const;
+const VIEWS = ['analytics', 'daily', 'requests', 'monthly', 'balances'] as const;
 type View = (typeof VIEWS)[number];
 /** How far back the monthly register steps (the server allows the same ten years). */
 const MONTHS_BACK = 119;
@@ -72,6 +84,12 @@ const VIEW_CARDS: Array<{ key: View; title: string; text: string; icon: React.Re
     title: 'Monthly register',
     text: "The month's final data, used for salary",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>,
+  },
+  {
+    key: 'balances',
+    title: 'Leave balances',
+    text: "Days left per person, from HR's sheet",
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 20h16" /><path d="M7 16V9M12 16V5M17 16v-4" /></svg>,
   },
 ];
 
@@ -129,6 +147,15 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
   const [note, setNote] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [toast, setToast] = useState('');
+  const { user } = useAuthStore();
+  const canImport = isAdminRole(user);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 3000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   // The shown view lives in the URL hash, so a link or a reload opens the same view.
   const view = useSyncExternalStore(onHashChange, viewFromHash, () => 'analytics' as View);
@@ -249,13 +276,26 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         <section className={cx('card')}><p className={p.empty}>No one reports to you yet, so there is nothing to show.</p></section>
       ) : (
         <div aria-busy={analytics.isFetching}>
-          <nav className={cx('vsw')} aria-label="Attendance views">
-            {VIEW_CARDS.map((v) => (
+          <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
+            {VIEW_CARDS.filter((v) => v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture)).map((v) => (
               <button key={v.key} type="button" data-v={v.key} className={cx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
                 <i>{v.icon}</i>
                 <span><b>{v.title}</b><small>{v.text}</small></span>
               </button>
             ))}
+            {data.scope === 'COMPANY' && (
+              <button
+                type="button"
+                data-v="import"
+                className={cx('act')}
+                disabled={!canImport || !!fixture}
+                title={canImport ? undefined : 'Admin or Super Admin only'}
+                onClick={() => setImporting(true)}
+              >
+                <i>{IMPORT_ICON}</i>
+                <span><b>Import sheet</b><small>HR's attendance Excel, any layout</small></span>
+              </button>
+            )}
           </nav>
 
           {view === 'analytics' && <AttendanceAnalytics data={data} />}
@@ -305,13 +345,17 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
               />
             ) : monthly.isError ? failed(monthly.error, 'the monthly register') : loading('the monthly register'))}
 
+          {view === 'balances' && data.scope === 'COMPANY' && !fixture && <LeaveBalances onToast={setToast} />}
+
           {note && <p className={p.sub} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
           <div className={p.foot}>
-            Four views share the same filters: the date picker drives the cards and Analytics; Department, Employment type and Search also filter the registers and requests. Decisions, transfers and the monthly report download use the existing actions, unchanged. Click a name to open that person's day or month.
+            The first four views share the same filters: the date picker drives the cards and Analytics; Department, Employment type and Search also filter the registers and requests. Decisions, transfers and the monthly report download use the existing actions, unchanged. Click a name to open that person's day or month.
           </div>
         </div>
       )}
       {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); setRq({ ...rq, kind: 'cor', state: 'p' }); show('requests'); }} />}
+      {importing && <AttendanceImportDialog onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setToast(m); }} />}
+      {toast && <div className={cx('toast')} role="status">{toast}</div>}
       <RegisterEmployeeDaysDrawer employee={monthPerson} from={`${mon}-01`} to={monthEndOf(mon)} onClose={() => setMonthPerson(null)} />
     </TipProvider>
   );
