@@ -9,6 +9,7 @@ import { syncLeadAfterMutation } from "@apex/sales-crm-leads";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import RequirementDrawer from "./RequirementDrawer";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
+import { leadName } from "../lib/lead-name";
 import styles from "../styles/sales-analytics.module.css";
 
 // The Leads screen's own completion dialog (note required), loaded only when someone completes an item from the board.
@@ -34,17 +35,17 @@ interface RowActions { canComplete: boolean; onComplete: (row: ActionBoardRow) =
 function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowActions & { row: ActionBoardRow }) {
   const href = actionHref(row);
   const name = row.kind === "requirement" && onOpenRequirement
-    ? <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => onOpenRequirement(row)}>{row.company}</button>
-    : href ? <Link className={styles.link} href={href}>{row.company}</Link> : <strong>{row.company}</strong>;
+    ? <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => onOpenRequirement(row)}>{leadName(row.poc)}</button>
+    : href ? <Link className={styles.link} href={href}>{leadName(row.poc)}</Link> : <strong>{leadName(row.poc)}</strong>;
   return (
     <li className={styles.actionRow}>
       <span className={styles.actionWhen}>{row.kind === "requirement" ? day(row.createdAt) : time(row.dueAt)}</span>
       <span className={styles.actionMain}>
         {name}
-        <small>{row.title}{row.detail ? ` · ${row.detail}` : ""}{row.kind === "requirement" ? ` · ${row.status}` : ""}</small>
+        <small>{row.company ? `${row.company} · ` : ""}{row.title}{row.detail ? ` · ${row.detail}` : ""}{row.kind === "requirement" ? ` · ${row.status}` : ""}</small>
       </span>
       {row.kind === "followup" && canComplete && (
-        <button type="button" className={styles.segmentButton} onClick={() => onComplete(row)} aria-label={`Mark done: ${row.title} for ${row.company}`}>Mark done</button>
+        <button type="button" className={styles.segmentButton} onClick={() => onComplete(row)} aria-label={`Mark done: ${row.title} for ${leadName(row.poc)}`}>Mark done</button>
       )}
     </li>
   );
@@ -190,11 +191,11 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
         />
       )}
       {requirement && (
-        <RequirementDrawer requirementId={requirement.id} summary={`${requirement.company} · ${requirement.title}`} onClose={closeRequirement} />
+        <RequirementDrawer requirementId={requirement.id} summary={`${leadName(requirement.poc)} · ${requirement.title}`} onClose={closeRequirement} />
       )}
       {completing && (
         <Suspense fallback={null}>
-          <FollowupCompleteDialog summary={`${completing.title} for ${completing.company}`} onClose={() => setCompleting(null)} onComplete={(note: string, occurredAt?: string) => complete(completing, note, occurredAt)} />
+          <FollowupCompleteDialog summary={`${completing.title} for ${leadName(completing.poc)}`} onClose={() => setCompleting(null)} onComplete={(note: string, occurredAt?: string) => complete(completing, note, occurredAt)} />
         </Suspense>
       )}
     </section>

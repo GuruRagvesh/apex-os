@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
+import { useState } from "react";
 import LeadFilters from "../LeadFilters";
-import { chooseOption, optionLabels } from "../../__tests__/select-helpers";
+import { msOptions, msPick, msSelected } from "../../__tests__/select-helpers";
 // The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
 // it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
 jest.mock("@apex/shared-ui", () => {
@@ -19,44 +20,61 @@ function setup(over: Partial<React.ComponentProps<typeof LeadFilters>> = {}) {
 }
 
 describe("LeadFilters", () => {
+  // 2026-12-09: Owner, Stage and Source are multi-selects (searchable checkbox lists with Select All).
   it("offers only the owners it is given (no sample users) and all 17 server stages", () => {
     setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }] });
-    const owner = screen.getByLabelText("Owner") as HTMLSelectElement;
-    expect([...owner.options].map((o) => o.textContent)).toEqual(["All Owners", "Omar Owner", "Olivia Other"]);
-    // Stage uses the shared Select (not mocked above); its option labels are the stage values.
-    const stage = screen.getByLabelText("Stage");
-    expect(optionLabels(stage)).toHaveLength(18); // "All Stages" + 17
-    expect(optionLabels(stage)).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(B)", "Hold"]));
+    expect(msOptions("Owner")).toEqual(["Omar Owner", "Olivia Other"]);
+    expect(msOptions("Stage")).toHaveLength(17);
+    expect(msOptions("Stage")).toEqual(expect.arrayContaining(["Level 3(A)", "Level 4(B)", "Hold"]));
   });
 
   it("keeps a selected owner that is not (or no longer) offered visible and selected, without naming anyone", () => {
     setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }], filters: { ...base.filters, owner: "u9" } });
-    const owner = screen.getByLabelText("Owner") as HTMLSelectElement;
-    expect(owner.value).toBe("u9");
-    expect([...owner.options].map((o) => o.textContent)).toEqual(["All Owners", "Selected owner", "Omar Owner"]);
+    expect(msSelected("Owner")).toBe("u9");
+    expect(msOptions("Owner")).toEqual(["Selected owner", "Omar Owner"]);
   });
 
   it("does not add a placeholder when the selected owner is offered", () => {
-    setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }], filters: { ...base.filters, owner: "u1" } });
-    expect([...(screen.getByLabelText("Owner") as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["All Owners", "Omar Owner"]);
+    setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }], filters: { ...base.filters, owner: "u1" } });
+    expect(msOptions("Owner")).toEqual(["Omar Owner", "Olivia Other"]);
   });
 
   it("shows no owners when none are given instead of falling back to sample data", () => {
     setup();
-    expect((screen.getByLabelText("Owner") as HTMLSelectElement).options).toHaveLength(1);
+    expect(msOptions("Owner")).toEqual([]);
   });
 
   it("adds sources seen in the loaded leads to the standard list, without duplicates", () => {
     setup({ extraSources: ["Referral", "Meta Ad's"] });
-    const labels = [...(screen.getByLabelText("Source") as HTMLSelectElement).options].map((o) => o.textContent);
+    const labels = msOptions("Source");
     expect(labels).toContain("Meta Ad's");
     expect(labels.filter((l) => l === "Referral")).toHaveLength(1);
   });
 
   it("reports filter changes", () => {
-    const props = setup();
-    chooseOption(screen.getByLabelText("Stage"), "Level 3");
-    expect(props.setFilters).toHaveBeenCalledWith(expect.objectContaining({ stage: "Level 3" }));
+    const props = setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }] });
+    msPick("Stage", "Level 3");
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ stage: "Level 3", stages: undefined }));
+    msPick("Owner", "u2");
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ owner: "u2" }));
+    msPick("Source", "Website");
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ source: "Website" }));
+  });
+
+  it("chooses several stages, owners and sources at once", () => {
+    const seen: Array<Record<string, unknown>> = [];
+    function Harness() {
+      const [filters, setFilters] = useState<React.ComponentProps<typeof LeadFilters>["filters"]>(base.filters);
+      return <LeadFilters filters={filters} setFilters={(next) => { seen.push(next as Record<string, unknown>); setFilters(next); }} onClear={() => undefined}
+        assignableUsers={[{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }, { id: "u3", name: "Uma Third" }]} />;
+    }
+    render(<Harness />);
+    msPick("Stage", "Level 3", "Cold");
+    expect(msSelected("Stage").split(",").sort()).toEqual(["Cold", "Level 3"]);
+    msPick("Owner", "u1", "u3");
+    expect(msSelected("Owner")).toBe("u1,u3");
+    msPick("Source", "Referral", "Website");
+    expect(seen.at(-1)).toEqual(expect.objectContaining({ owner: "u1,u3", source: "Referral|Website" }));
   });
 
   it("has no sort field or sort direction control", () => {

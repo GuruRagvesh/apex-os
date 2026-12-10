@@ -13,6 +13,7 @@ import { fromZonedTime, toZonedTime } from 'date-fns-tz';
  * start they coincide with calendar quarters (Apr-Jun, Jul-Sep, Oct-Dec, Jan-Mar).
  */
 export const DATE_PRESETS = [
+  'all-time',
   'today',
   'yesterday',
   'last-week',
@@ -29,6 +30,7 @@ export const DATE_PRESETS = [
 export type DatePreset = (typeof DATE_PRESETS)[number];
 
 export const DATE_PRESET_LABELS: Record<DatePreset, string> = {
+  'all-time': 'All time',
   today: 'Today',
   yesterday: 'Yesterday',
   'last-week': 'Last week',
@@ -52,6 +54,12 @@ export const DEFAULT_DATE_PRESET: DatePreset = 'today';
  * CALENDAR periods (see `presetDays`). Kept so a future unconfirmed preset can be isolated the same way.
  */
 export const PENDING_DATE_PRESETS: ReadonlySet<DatePreset> = new Set<DatePreset>([]);
+
+/**
+ * All time (owner 2026-12-10, the default of every report page): from this day to today. It is earlier than any CRM record, so
+ * nothing is cut off; the five-year limit below is for hand-picked ranges and does not apply to it.
+ */
+export const ALL_TIME_START = '2000-01-01';
 
 /** The longest custom range accepted (about five years), so a hand-edited address cannot ask for an unbounded scan. */
 export const MAX_RANGE_DAYS = 1830;
@@ -97,6 +105,7 @@ export function financialQuarterStart(today: Date, fyStartMonth: number): Date {
 /** Inclusive local [from, to] days of a confirmed preset. */
 function presetDays(preset: DatePreset, today: Date, fyStartMonth: number, input: DateFilterInput): { from: Date; to: Date } {
   switch (preset) {
+    case 'all-time': return { from: localDate(ALL_TIME_START), to: today };
     case 'today': return { from: today, to: today };
     case 'yesterday': { const y = addDays(today, -1); return { from: y, to: y }; }
     // Today and the nine days before it.
@@ -137,13 +146,13 @@ export function resolveDateFilter(input: DateFilterInput, timezone: string, fySt
   const today = new Date(zonedNow.getFullYear(), zonedNow.getMonth(), zonedNow.getDate());
   const { from, to } = presetDays(preset, today, fyStartMonth, input);
   const span = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
-  if (span > MAX_RANGE_DAYS) throw new DateFilterError('Choose a range of five years or less');
+  if (preset !== 'all-time' && span > MAX_RANGE_DAYS) throw new DateFilterError('Choose a range of five years or less');
   const fromDay = day(from);
   const toDay = day(to);
   return {
     status: 'ok',
     preset,
-    label: fromDay === toDay ? `${DATE_PRESET_LABELS[preset]} · ${fromDay}` : `${DATE_PRESET_LABELS[preset]} · ${fromDay} to ${toDay}`,
+    label: preset === 'all-time' ? `${DATE_PRESET_LABELS[preset]} · to ${toDay}` : fromDay === toDay ? `${DATE_PRESET_LABELS[preset]} · ${fromDay}` : `${DATE_PRESET_LABELS[preset]} · ${fromDay} to ${toDay}`,
     from: fromDay,
     to: toDay,
     fromInstant: fromZonedTime(from, timezone),

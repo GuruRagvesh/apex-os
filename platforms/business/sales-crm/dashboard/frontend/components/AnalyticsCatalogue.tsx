@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, EyeOff, FilePlus, Heart, LayoutDashboard, Pencil, Pin, Search, Settings, Share2, Trash2 } from "lucide-react";
+import { CalendarClock, EyeOff, FilePlus, Heart, Pencil, Search, Settings, Share2, Trash2 } from "lucide-react";
 import { ForbiddenPanel, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
 import { salesCrmTeamDashboardApi, useSalesCrmAccess, type AnalyticsDirectoryResponse } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -97,8 +97,6 @@ function ReportDirectory({ userId }: { userId: string }) {
     { key: "schedule", label: "Schedule Reports", icon: CalendarClock, onSelect: () => setDialog({ mode: "schedule" }) },
     { key: "share", label: "Share Reports", icon: Share2, onSelect: () => setDialog({ mode: "share" }) },
     { key: "like", label: "Like Reports", icon: Heart, onSelect: () => setDialog({ mode: "like" }) },
-    { key: "pin", label: "Pin Reports", icon: Pin, onSelect: () => setDialog({ mode: "pin" }) },
-    { key: "dashboard", label: "Convert to Dashboard", icon: LayoutDashboard, onSelect: () => setDialog({ mode: "dashboard" }) },
     { key: "hide", label: "Hide Reports", icon: EyeOff, onSelect: () => setDialog({ mode: "hide" }) },
     { key: "delete", label: "Delete Reports", icon: Trash2, onSelect: () => setDialog({ mode: "delete" }) },
   ];

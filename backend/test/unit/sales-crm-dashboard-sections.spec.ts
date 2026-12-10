@@ -85,7 +85,7 @@ describe('approved role matrix', () => {
 });
 
 describe('Leads with No Task: exact rule', () => {
-  const base = { stage: 'Level 1', activityTypes: ['Lead Created'], followupCount: 0 };
+  const base = { stage: 'Created', activityTypes: ['Lead Created'], followupCount: 0 };
   it('creation event only qualifies (both creation vocabularies)', () => {
     expect(isLeadWithNoTask(base)).toBe(true);
     expect(isLeadWithNoTask({ ...base, activityTypes: ['Created'] })).toBe(true);
@@ -100,13 +100,17 @@ describe('Leads with No Task: exact rule', () => {
     expect(isLeadWithNoTask({ ...base, followupCount: 3 })).toBe(false);
   });
   it('an old lead with meaningful activity does not qualify, however long ago the work happened', () => {
-    expect(isLeadWithNoTask({ stage: 'Level 2', activityTypes: ['Created', 'Call'], followupCount: 0 })).toBe(false);
+    expect(isLeadWithNoTask({ stage: 'Created', activityTypes: ['Created', 'Call'], followupCount: 0 })).toBe(false);
+  });
+  it('a requirement of any status means the lead was worked on (owner 2026-12-09)', () => {
+    expect(isLeadWithNoTask({ ...base, requirementCount: 1 })).toBe(false);
   });
   it('a legacy lead with no creation event and no work qualifies (documented safe treatment)', () => {
-    expect(isLeadWithNoTask({ stage: 'Cold', activityTypes: [], followupCount: 0 })).toBe(true);
+    expect(isLeadWithNoTask({ stage: 'Created', activityTypes: [], followupCount: 0 })).toBe(true);
   });
-  it('only active stages count (Closed, Invalid and Hold never do)', () => {
-    for (const stage of ['Closed', 'Invalid', 'Hold']) expect(isLeadWithNoTask({ ...base, stage })).toBe(false);
+  it('only leads still at Created count (owner 2026-12-09): any other stage, Level 0 to Closed, Invalid or Hold, never does', () => {
+    for (const stage of ['Cold', 'Level 0', 'Level 1', 'Level 6', 'Closed', 'Invalid', 'Hold']) expect(isLeadWithNoTask({ ...base, stage })).toBe(false);
+    expect(isLeadWithNoTask({ ...base, stage: 'created' })).toBe(true);
   });
 
   it('the database query applies the same rule inside the caller scope, with the owner as the person', async () => {
@@ -122,9 +126,10 @@ describe('Leads with No Task: exact rule', () => {
     expect(where).toContainEqual(effective);
     expect(where).toContainEqual({ ownerId: 'u2' });
     expect(where).toContainEqual({ followups: { none: {} } });
+    expect(where).toContainEqual({ requirements: { none: {} } });
+    expect(where).toContainEqual({ leadStage: { equals: 'Created', mode: 'insensitive' } });
     expect(where).toContainEqual({ activities: { none: { activityType: { notIn: ['Lead Created', 'Created'] } } } });
-    expect(JSON.stringify(where)).toContain('Level 1');
-    expect(JSON.stringify(where)).not.toContain('"Closed"');
+    expect(JSON.stringify(where)).not.toContain('Level 1');
   });
 });
 
@@ -720,7 +725,7 @@ describe('AnalyticsService record lists stay inside the caller scope', () => {
     expect(where).toContain(JSON.stringify(effective));
     expect(where).toContain('"companyId":"acme"');
     expect(where).toContain('"createdById":{"in":["u1"]}');
-    expect(Object.keys(result.records[0]).sort()).toEqual(['actor', 'changedAt', 'company', 'id', 'leadId', 'newStage', 'previousStage']);
+    expect(Object.keys(result.records[0]).sort()).toEqual(['actor', 'changedAt', 'company', 'id', 'leadId', 'newStage', 'poc', 'previousStage']);
     await expect(service.drilldownRecords('stage-movement', query, user, {})).rejects.toBeInstanceOf(BadRequestException);
   });
 

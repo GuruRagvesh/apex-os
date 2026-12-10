@@ -97,6 +97,8 @@ function rowMatchesFilters(row: Row | null, userId: string, filters: Record<stri
   if (filters.leadStage && row.leadStage !== filters.leadStage) return false;
   if (Array.isArray(filters.leadStages) && filters.leadStages.length && !filters.leadStages.includes(row.leadStage)) return false;
   if (filters.leadSource && row.leadSource !== filters.leadSource) return false;
+  if (Array.isArray(filters.ownerIds) && filters.ownerIds.length && !filters.ownerIds.includes(row.ownerId)) return false;
+  if (Array.isArray(filters.leadSources) && filters.leadSources.length && !filters.leadSources.includes(row.leadSource)) return false;
   if (filters.leadId && row.id !== filters.leadId) return false;
   if (filters.createdOn) {
     const created = new Date(String(row.createdAt ?? row.createdDate ?? ""));
