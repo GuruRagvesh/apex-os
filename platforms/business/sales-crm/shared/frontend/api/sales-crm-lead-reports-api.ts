@@ -78,10 +78,11 @@ export interface SourceRow { key: string; source: string; totalLeads: number; st
 export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { distinctLeads: number; multiSourceLeads: number }; stageApplied: boolean; detail: Paged<LeadDetailRecord> | null }
 
 /** Activity Report (2026-12-10): the kinds of work it counts. */
-export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-up-done' | 'requirement';
-/** One row per person (who did the work): a count per kind shown, the total and the unique leads. */
-export interface ActivityReportRow { key: string; label: string; byKind: Partial<Record<ActivityKind, number>>; total: number; leads: number }
-export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number; byKind: Partial<Record<ActivityKind, number>> } }
+export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-up-done' | 'requirement'
+  | 'note' | 'follow-up-edited' | 'lead-created' | 'lead-edited' | 'owner-changed' | 'requirement-edited' | 'merged';
+/** One row per user (who did the work): unique leads, all activities, the newest lead's creation and the newest activity. */
+export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
+export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number } }
 export type LeadReportResult = ActivityReportResult | FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
 
 export type LeadReportRecords =

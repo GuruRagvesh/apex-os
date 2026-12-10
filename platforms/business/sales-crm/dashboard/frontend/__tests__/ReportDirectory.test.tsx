@@ -161,7 +161,7 @@ describe("Analytics and Reports page", () => {
     await screen.findByText("Activity Report");
     const activity = card("Activity Report");
     expect(within(activity).getByRole("link", { name: "Activity Report" })).toHaveAttribute("href", "/sales-crm/analytics/reports/activity");
-    expect(within(activity).getByText("Stage changes, activities, follow-ups and requirements by person.")).toBeInTheDocument();
+    expect(within(activity).getByText("All work on leads by user: leads, total activity and last activity.")).toBeInTheDocument();
     expect(within(activity).getByRole("button", { name: "Like Activity Report" })).toHaveAttribute("aria-pressed", "true");
     expect(within(activity).getByRole("button", { name: "Pin Activity Report" })).toHaveAttribute("aria-pressed", "false");
     await user.click(within(activity).getByRole("button", { name: "More actions for Activity Report" }));

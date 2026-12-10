@@ -81,6 +81,13 @@ export const ACTIVITY_KIND_OPTIONS: Array<{ value: ActivityKind; label: string }
   { value: "follow-up", label: "Add Follow-up" },
   { value: "follow-up-done", label: "Follow-up Done" },
   { value: "requirement", label: "Add Requirement" },
+  { value: "note", label: "Add Note" },
+  { value: "follow-up-edited", label: "Follow-up Edited" },
+  { value: "lead-created", label: "Lead Created" },
+  { value: "lead-edited", label: "Lead Edited" },
+  { value: "owner-changed", label: "Owner Changed" },
+  { value: "requirement-edited", label: "Requirement Edited" },
+  { value: "merged", label: "Leads Merged" },
 ];
 
 export const DATE_LABELS: Partial<Record<FilterKey, string>> = { created: "Leads Created", activity: "Activity Time" };

@@ -27,7 +27,7 @@ export class LeadReportFiltersDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stages?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) @MaxLength(150, { each: true }) activityTypes?: string[];
   /** Activity Report: the kinds of work counted (none = all). */
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsIn(ACTIVITY_KINDS as unknown as string[], { each: true }) activityKinds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsIn(ACTIVITY_KINDS as unknown as string[], { each: true }) activityKinds?: string[];
   /** Lead Stage Change Report: the stage range From → To (several ticks: the lowest From, the highest To). */
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stageFrom?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(50, { each: true }) stageTo?: string[];

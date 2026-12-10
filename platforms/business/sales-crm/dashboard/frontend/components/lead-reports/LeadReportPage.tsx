@@ -308,14 +308,11 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
 
 }
 
-const kindLabel = (kind: string) => ACTIVITY_KIND_OPTIONS.find((option) => option.value === kind)?.label ?? kind;
-
 function ActivityCards({ data, onOpen }: { data: ActivityReportResult; onOpen: (request: RecordsRequest) => void }) {
   return (
-    <KpiCards label="Activity totals" layout={data.kinds.length + 2 === 7 ? "seven" : "default"} items={[
+    <KpiCards label="Activity totals" layout="default" items={[
       { key: "activities", label: "Activities", value: n(data.totals.activities), onOpen: () => onOpen({ title: "All activities", metric: "all" }) },
       { key: "leads", label: "Leads", value: n(data.totals.leads), onOpen: () => onOpen({ title: "Leads with activity", metric: "leads" }) },
-      ...data.kinds.map((kind) => ({ key: kind, label: kindLabel(kind), value: n(data.totals.byKind[kind] ?? 0), onOpen: () => onOpen({ title: kindLabel(kind), metric: kind }) })),
     ]} />
   );
 }
@@ -511,34 +508,25 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
       );
     }
     case "activity": {
-      // Owner 2026-12-10: one row per person (who did the work); a column for each Activity Type shown, then Total and Leads.
+      // Owner 2026-12-10: User, Leads (unique leads, opens the list), Total Activity (every kind of work, opens the list), Created At
+      // (the newest of those leads) and Last Activity (name, date and time).
       const data = result as ActivityReportResult;
-      const count = (row: ActivityReportRow | null, metric: string, label: string, value: number) => (
-        <CountButton value={value} label={`${label}${row ? ` for ${row.label}` : ""}`} onOpen={() => onOpen({ title: `${label}${row ? ` · ${row.label}` : ""}`, metric, row: row?.key })} />
-      );
       return (
         <>
           <ReportTable<ActivityReportRow>
-            caption="Activities by person"
+            caption="Activities by user"
             rows={data.records}
             rowKey={(row) => row.key}
             empty="No activity matches these filters."
             columns={[
-              { key: "person", label: "Person", render: (r) => r.label },
-              ...data.kinds.map((kind) => ({ key: kind, label: kindLabel(kind), numeric: true, render: (r: ActivityReportRow) => count(r, kind, kindLabel(kind), r.byKind[kind] ?? 0) })),
-              { key: "total", label: "Total", numeric: true, render: (r) => count(r, "all", "Activities", r.total) },
-              { key: "leads", label: "Leads", numeric: true, render: (r) => count(r, "leads", "Leads", r.leads) },
+              { key: "user", label: "User", render: (r) => r.label },
+              { key: "leads", label: "Leads", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads`, metric: "leads", row: r.key })} /> },
+              { key: "activities", label: "Total Activity", numeric: true, render: (r) => <CountButton value={r.activities} label={`activities for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities`, metric: "all", row: r.key })} /> },
+              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
             ]}
-            footer={(
-              <tr>
-                <td>Total</td>
-                {data.kinds.map((kind) => <td key={kind} className={styles.num}>{count(null, kind, kindLabel(kind), data.totals.byKind[kind] ?? 0)}</td>)}
-                <td className={styles.num}>{count(null, "all", "Activities", data.totals.activities)}</td>
-                <td className={styles.num}>{count(null, "leads", "Leads", data.totals.leads)}</td>
-              </tr>
-            )}
           />
-          <Pager label="People" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+          <Pager label="Users" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
         </>
       );
     }
