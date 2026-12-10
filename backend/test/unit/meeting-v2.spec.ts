@@ -90,9 +90,13 @@ describe('MeetingV2Service.start', () => {
     expect(created[0].clientName).toBe('Acme');
   });
 
-  it('rejects a one-on-one outside the department', async () => {
-    const { service } = build([user('me', 'EMPLOYEE', 'd1'), user('p1', 'EMPLOYEE', 'd2')]);
-    await expect(service.start('me', { agenda: 'Chat', type: 'ONE_ON_ONE', participantIds: ['p1'] })).rejects.toBeInstanceOf(BadRequestException);
+  it('allows a one-on-one with anyone: another department or a Super Admin (owner, 10 Dec 2026)', async () => {
+    const other = build([user('me', 'EMPLOYEE', 'd1'), user('p1', 'EMPLOYEE', 'd2')]);
+    await other.service.start('me', { agenda: 'Chat', type: 'ONE_ON_ONE', participantIds: ['p1'] });
+    expect(other.created).toHaveLength(1);
+    const top = build([user('me', 'EMPLOYEE', 'd1'), user('ceo', 'SUPER_ADMIN', 'd2')]);
+    await top.service.start('me', { agenda: 'Career chat', type: 'ONE_ON_ONE', participantIds: ['ceo'] });
+    expect(top.created).toHaveLength(1);
   });
 
   it('rejects a one-on-one with more than one person', async () => {

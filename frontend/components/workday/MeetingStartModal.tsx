@@ -9,9 +9,8 @@ import { ModalPortal } from '../ui/ModalPortal';
 import { Select } from '@apex/shared-ui';
 import { MeetingApproverPicker } from './MeetingApproverPicker';
 
-/** Apex's shared royal-blue accent; keep this flow visually inside the application. */
-// The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
-const MEETING_ACCENT = '#18468B';
+/** The theme's accent (green in Green, blue in Blue), like every other pop-up (owner, 10 Dec 2026). */
+const MEETING_ACCENT = 'var(--accent)';
 
 type MeetingType = 'ONE_ON_ONE' | 'INTERNAL' | 'EXTERNAL' | 'CUSTOM';
 type Person = { id: string; name: string; role: string; departmentId: string | null; departmentName: string | null; departmentIds?: string[]; inMeeting: boolean };
@@ -29,7 +28,7 @@ type Options = {
 };
 
 const TYPES: { id: MeetingType; title: string; hint: string }[] = [
-  { id: 'ONE_ON_ONE', title: 'One-on-one', hint: 'One person in your department' },
+  { id: 'ONE_ON_ONE', title: 'One-on-one', hint: 'One person, anyone' },
   { id: 'INTERNAL', title: 'Internal', hint: 'People in your department' },
   { id: 'EXTERNAL', title: 'External', hint: 'Other departments or a client' },
   { id: 'CUSTOM', title: 'Custom', hint: 'Any mix of people' },
@@ -110,14 +109,15 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
     const myDepts = me.departmentIds?.length ? me.departmentIds : me.departmentId ? [me.departmentId] : [];
     const theirDepts = p.departmentIds?.length ? p.departmentIds : p.departmentId ? [p.departmentId] : [];
     const sameDept = theirDepts.some((id) => myDepts.includes(id));
+    // One-on-one: anyone in the company, any department or role (owner, 10 Dec 2026).
+    if (type === 'ONE_ON_ONE') return true;
     if (isAdminRole(p.role)) {
-      if (type === 'ONE_ON_ONE') return false;
       if (type === 'INTERNAL') return !isEmployee && includeAdmin;
       return includeAdmin;
     }
     // Admin and Super Admin see everyone for an Internal meeting (owner, 2026-11-26).
     if (type === 'INTERNAL' && isAdminRole(me.role)) return true;
-    if (type === 'ONE_ON_ONE' || type === 'INTERNAL') return sameDept;
+    if (type === 'INTERNAL') return sameDept;
     if (type === 'EXTERNAL') return theirDepts.some((id) => departmentIds.includes(id));
     return true;
   };
@@ -185,7 +185,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
     }
   };
 
-  const inputCls = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/25';
+  const inputCls = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]';
   const labelCls = 'mb-1.5 block font-mono text-xs uppercase tracking-wider text-slate-400';
 
   return (
@@ -197,7 +197,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
         <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">
             <span className="apex-pulse-dot h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: MEETING_ACCENT }} />
-            <div className="flex flex-shrink-0 items-center justify-center text-[#18468B]">
+            <div className="flex flex-shrink-0 items-center justify-center text-[var(--accent)]">
               <UsersRound size={20} strokeWidth={1.8} />
             </div>
             <div className="flex-1">
@@ -239,7 +239,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     <button key={item.id} type="button" onClick={() => chooseType(item.id)} aria-pressed={type === item.id}
                       className="rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-all"
                       style={type === item.id
-                        ? { borderColor: MEETING_ACCENT, backgroundColor: 'rgba(24,70,139,0.08)', color: '#18468B' }
+                        ? { borderColor: MEETING_ACCENT, backgroundColor: 'var(--accent-subtle)', color: MEETING_ACCENT }
                         : { borderColor: '#e2e8f0', color: '#334155' }}>
                       <span className="block font-semibold">{item.title}</span>
                       <span className="mt-0.5 block text-[11px] text-slate-500">{item.id === 'INTERNAL' && isEmployee ? 'Departmental meeting' : item.hint}</span>
@@ -276,10 +276,10 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                   </div>
 
                   <div className="mb-2 flex flex-wrap gap-1.5">
-                    {options.myTeamLeadId && <button type="button" onClick={() => add(options.myTeamLeadId)} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-blue-600 hover:text-blue-700">+ My Team Lead</button>}
-                    {options.myManagerId && <button type="button" onClick={() => add(options.myManagerId)} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-blue-600 hover:text-blue-700">+ My Manager</button>}
-                    {canPickAdmin && adminIds.length > 0 && <button type="button" onClick={() => { setIncludeAdmin(true); setSelected((current) => Array.from(new Set([...current, ...adminIds.filter((id) => !peopleById.get(id)?.inMeeting)]))); }} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-blue-600 hover:text-blue-700">+ Admin</button>}
-                    {type !== 'ONE_ON_ONE' && visible.length > 0 && <button type="button" onClick={() => setSelected((current) => Array.from(new Set([...current, ...visible.filter((p) => !p.inMeeting).map((p) => p.id)])))} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-blue-600 hover:text-blue-700">+ Everyone shown</button>}
+                    {options.myTeamLeadId && <button type="button" onClick={() => add(options.myTeamLeadId)} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[var(--accent)] hover:text-[var(--accent)]">+ My Team Lead</button>}
+                    {options.myManagerId && <button type="button" onClick={() => add(options.myManagerId)} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[var(--accent)] hover:text-[var(--accent)]">+ My Manager</button>}
+                    {canPickAdmin && adminIds.length > 0 && <button type="button" onClick={() => { setIncludeAdmin(true); setSelected((current) => Array.from(new Set([...current, ...adminIds.filter((id) => !peopleById.get(id)?.inMeeting)]))); }} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[var(--accent)] hover:text-[var(--accent)]">+ Admin</button>}
+                    {type !== 'ONE_ON_ONE' && visible.length > 0 && <button type="button" onClick={() => setSelected((current) => Array.from(new Set([...current, ...visible.filter((p) => !p.inMeeting).map((p) => p.id)])))} className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[var(--accent)] hover:text-[var(--accent)]">+ Everyone shown</button>}
                   </div>
 
                   {type === 'EXTERNAL' && <div className="mb-2">
@@ -287,7 +287,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     <div className="flex flex-wrap gap-x-3 gap-y-1">
                       {options.departments.filter((d) => d.id !== me?.departmentId).map((d) => (
                         <label key={d.id} className="inline-flex items-center gap-1.5 text-xs text-slate-700">
-                          <input type="checkbox" checked={departmentIds.includes(d.id)} onChange={(event) => setDepartmentIds((current) => event.target.checked ? [...current, d.id] : current.filter((id) => id !== d.id))} />
+                          <input type="checkbox" className="accent-[var(--accent)]" checked={departmentIds.includes(d.id)} onChange={(event) => setDepartmentIds((current) => event.target.checked ? [...current, d.id] : current.filter((id) => id !== d.id))} />
                           {d.name}
                         </label>
                       ))}
@@ -298,11 +298,11 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     <span className="text-[11px] font-semibold text-slate-500">Roles</span>
                     {FILTER_ROLES.map((role) => (
                       <label key={role} className="inline-flex items-center gap-1.5 text-xs text-slate-700">
-                        <input type="checkbox" checked={roles.includes(role)} onChange={(event) => setRoles((current) => event.target.checked ? [...current, role] : current.filter((r) => r !== role))} />
+                        <input type="checkbox" className="accent-[var(--accent)]" checked={roles.includes(role)} onChange={(event) => setRoles((current) => event.target.checked ? [...current, role] : current.filter((r) => r !== role))} />
                         {ROLE_LABEL[role]}
                       </label>
                     ))}
-                    {canPickAdmin && <label className="inline-flex items-center gap-1.5 text-xs text-slate-700"><input type="checkbox" checked={includeAdmin} onChange={(event) => setIncludeAdmin(event.target.checked)} />Admin</label>}
+                    {canPickAdmin && <label className="inline-flex items-center gap-1.5 text-xs text-slate-700"><input type="checkbox" className="accent-[var(--accent)]" checked={includeAdmin} onChange={(event) => setIncludeAdmin(event.target.checked)} />Admin</label>}
                   </div>
 
                   <div className="relative mb-2">
@@ -318,12 +318,12 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                         : visible.map((person) => (
                           <label key={person.id} role="listitem" className={`flex items-center gap-3 border-b border-slate-100 px-1 py-2 last:border-b-0 ${person.inMeeting ? 'opacity-50' : 'cursor-pointer hover:bg-slate-50'}`}>
                             <input type={type === 'ONE_ON_ONE' ? 'radio' : 'checkbox'} name="meeting-person" checked={selected.includes(person.id)} disabled={person.inMeeting} onChange={() => toggle(person.id)} />
-                            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-700">{initials(person.name)}</span>
+                            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[11px] font-bold text-[var(--accent)]">{initials(person.name)}</span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-medium text-slate-800">{person.name}</span>
                               <span className="block truncate text-[11px] text-slate-500">{ROLE_LABEL[person.role] ?? person.role}{person.departmentName ? ` · ${person.departmentName}` : ''}</span>
                             </span>
-                            {person.inMeeting && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-800">In a meeting</span>}
+                            {person.inMeeting && <span className="rounded-full bg-[var(--accent-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">In a meeting</span>}
                           </label>
                         ))}
                   </div>
@@ -332,9 +332,9 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                     {selected.map((id) => {
                       const person = peopleById.get(id);
                       if (!person) return null;
-                      return <span key={id} className="inline-flex items-center gap-1 rounded-full bg-blue-50 py-1 pl-2.5 pr-1 text-xs font-semibold text-blue-800">
+                      return <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-subtle)] py-1 pl-2.5 pr-1 text-xs font-semibold text-[var(--accent)]">
                         {person.name}
-                        <button type="button" onClick={() => setSelected((current) => current.filter((x) => x !== id))} className="rounded-full px-1 hover:bg-blue-100" aria-label={`Remove ${person.name}`}><X size={12} /></button>
+                        <button type="button" onClick={() => setSelected((current) => current.filter((x) => x !== id))} className="rounded-full px-1 hover:bg-[var(--accent-subtle)]" aria-label={`Remove ${person.name}`}><X size={12} /></button>
                       </span>;
                     })}
                   </div>}
@@ -348,7 +348,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
           <div className="flex items-center justify-between gap-3 rounded-b-3xl border-t border-slate-200 bg-slate-50 px-6 py-4">
             <span className="text-xs text-red-600">{(agenda || type) && problem ? problem : ''}</span>
             <div className="flex flex-shrink-0 gap-2">
-              <button type="button" onClick={onClose} className="rounded-xl border border-[#18468B] bg-white px-4 py-2 text-sm font-semibold text-[#18468B] transition-colors hover:bg-[#F0F7FF]">Cancel</button>
+              <button type="button" onClick={onClose} className="rounded-xl border border-[var(--accent)] bg-white px-4 py-2 text-sm font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)]">Cancel</button>
               <button type="button" onClick={start} disabled={saving || Boolean(problem)} className="rounded-xl px-5 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-50" style={{ backgroundColor: MEETING_ACCENT }}>
                 {saving ? (later ? 'Sending…' : 'Starting…') : later ? 'Send invites' : 'Start Meeting'}
               </button>

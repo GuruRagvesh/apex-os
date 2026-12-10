@@ -40,7 +40,7 @@ function MeetingConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Can
         </div>
         {message && <div className="px-5 pt-2 text-[14px] leading-5 text-[var(--text-secondary)]">{message}</div>}
         <div className="flex justify-end gap-2 px-5 pb-5 pt-5">
-          <button type="button" onClick={onCancel} className="inline-flex h-10 items-center rounded-[12px] border border-[#18468B] bg-transparent px-4 text-[14px] font-semibold text-[#18468B] hover:bg-[rgba(24,70,139,0.08)]">{cancelLabel}</button>
+          <button type="button" onClick={onCancel} className="inline-flex h-10 items-center rounded-[12px] border border-[var(--accent)] bg-transparent px-4 text-[14px] font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]">{cancelLabel}</button>
           <button ref={confirmRef} type="button" onClick={onConfirm} className="inline-flex h-10 items-center rounded-[12px] bg-[#B91C1C] px-4 text-[14px] font-semibold text-white hover:bg-[#991818]">{confirmLabel}</button>
         </div>
       </div>
