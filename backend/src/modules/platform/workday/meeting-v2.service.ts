@@ -286,10 +286,9 @@ export class MeetingV2Service {
     const sameDept = (p: any) => this.departmentIdsOf(p).some((id) => organizerDepts.has(id));
     // Admin and Super Admin run the whole company: an Internal meeting may include anyone.
     const organizerIsAdmin = ADMIN_ROLES.has(role);
-    if (type === 'ONE_ON_ONE') {
-      if (people.length !== 1) throw new BadRequestException('A one-on-one meeting has exactly one other person.');
-      if (!sameDept(people[0])) throw new BadRequestException('A one-on-one is with someone in your department. Use External or Custom for others.');
-    }
+    // A one-on-one can be with anyone in the company: any department, any role, up to the CEO
+    // (owner, 10 Dec 2026). The approver rule still applies (a senior person in it is asked).
+    if (type === 'ONE_ON_ONE' && people.length !== 1) throw new BadRequestException('A one-on-one meeting has exactly one other person.');
     if (type === 'INTERNAL') {
       if (!people.length) throw new BadRequestException('Add at least one person from your department.');
       const outside = organizerIsAdmin ? [] : people.filter((p) => !sameDept(p) && !(ADMIN_ROLES.has(this.roleOf(p)) && LEAD_ROLES.has(role)));

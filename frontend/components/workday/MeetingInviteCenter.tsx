@@ -24,7 +24,7 @@ async function decideMeetings(ids: string[], approve: boolean): Promise<number> 
 }
 
 // The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
-const MEETING_ACCENT = '#18468B';
+const MEETING_ACCENT = 'var(--accent)';
 const TYPE_LABEL: Record<string, string> = { ONE_ON_ONE: 'One-on-one', INTERNAL: 'Internal', EXTERNAL: 'External', CUSTOM: 'Custom' };
 const PURPOSE_LABEL: Record<string, string> = { REVIEW: 'Review', PLANNING: 'Planning', TRAINING: 'Training / knowledge share', CLIENT: 'Client', STATUS_UPDATE: 'Status update', OTHER: 'Other' };
 
