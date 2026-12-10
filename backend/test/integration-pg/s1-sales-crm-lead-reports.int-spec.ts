@@ -533,7 +533,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         expect(built.kinds).toHaveLength(12);
         // b: stage change, call, note, owner changed, requirement, requirement status = 6 on ar1. c: follow-up done (ar1), ringing,
         // lead edited, follow-up added and lead created (ar2) = 5.
-        expect(built.totals).toEqual({ activities: 11, leads: 2 });
+        expect(built.totals).toEqual({ activities: 11, leads: 2, created: 5 });
         const row = (key: string) => built.records.find((r: any) => r.key === u(key));
         expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, created: 4, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
         expect(row('c')).toMatchObject({ leads: 2, activities: 5, created: 1, createdAt: ist('2027-01-05', '09:00').toISOString(), lastActivity: { type: 'Ringing / No Response', at: ist('2027-01-06', '11:00').toISOString() } });

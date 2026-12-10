@@ -82,7 +82,7 @@ export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-u
   | 'note' | 'follow-up-edited' | 'lead-created' | 'lead-edited' | 'owner-changed' | 'requirement-edited' | 'merged';
 /** One row per user (who did the work): unique leads, all activities, the newest lead's creation and the newest activity. */
 export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; created: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
-export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number } }
+export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number; created: number } }
 /** New Lead Addition Report (2026-12-10): one row per lead added, newest first. */
 export interface NewLeadRecord { leadId: string; lead: string; company: string; createdAt: string | null; createdBy: string; stage: string; source: string }
 export interface NewLeadsResult extends BuildBase, Paged<NewLeadRecord> { totals: { leads: number } }

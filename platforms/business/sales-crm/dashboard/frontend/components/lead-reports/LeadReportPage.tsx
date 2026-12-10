@@ -527,6 +527,15 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
               { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`activities at Created for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities at Created`, metric: "created", row: r.key })} /> },
               { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
             ]}
+            footer={(
+              <tr>
+                <td>Total</td>
+                <td className={styles.num}><CountButton value={data.totals.leads} label="leads for everyone" onOpen={() => onOpen({ title: "All leads", metric: "leads" })} /></td>
+                <td className={styles.num}><CountButton value={data.totals.activities} label="activities for everyone" onOpen={() => onOpen({ title: "All activities", metric: "all" })} /></td>
+                <td className={styles.num}><CountButton value={data.totals.created} label="activities at Created for everyone" onOpen={() => onOpen({ title: "All activities at Created", metric: "created" })} /></td>
+                <td />
+              </tr>
+            )}
           />
           <Pager label="Users" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
         </>

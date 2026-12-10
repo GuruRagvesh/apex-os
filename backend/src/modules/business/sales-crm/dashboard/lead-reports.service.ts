@@ -799,7 +799,7 @@ export class LeadReportsService {
   async activityReport(ctx: LeadReportContext, offset: number) {
     const { kinds, events } = await this.activityEvents(ctx);
     const atCreated = await this.atCreated(events);
-    const totals = { activities: events.length, leads: new Set(events.map((e) => e.leadId)).size };
+    const totals = { activities: events.length, leads: new Set(events.map((e) => e.leadId)).size, created: atCreated.size };
     const groups = new Map<string, { leads: Set<string>; activities: number; created: number; createdAt: Date; last: { type: string; at: Date } }>();
     for (const event of events) {
       const key = event.createdById ?? NONE;

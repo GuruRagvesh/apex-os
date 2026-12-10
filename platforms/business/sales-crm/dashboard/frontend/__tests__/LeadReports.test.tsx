@@ -466,7 +466,7 @@ describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
 describe('Activity Report (lead-report layout, 2026-12-10)', () => {
   it('has the six filters in the header, the cards inside the header, and one row per user', async () => {
     const user = userEvent.setup();
-    mockBuild.mockResolvedValue({ ...base('activity'), kinds: ['stage-change', 'activity'], totals: { activities: 6, leads: 2 },
+    mockBuild.mockResolvedValue({ ...base('activity'), kinds: ['stage-change', 'activity'], totals: { activities: 6, leads: 2, created: 4 },
       records: [{ key: 'u2', label: 'Bo Owner', leads: 1, activities: 3, created: 1, createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Add Requirement', at: '2027-01-06T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
     renderUi(<ReportPage slug="activity" />);
     expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
@@ -477,6 +477,10 @@ describe('Activity Report (lead-report layout, 2026-12-10)', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Leads', 'Total Activity', 'Created', 'Last Activity']);
     expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
     expect(within(table).getByText('Add Requirement')).toBeInTheDocument();
+    // Total row: unique leads, every activity and the work at Created, for everyone shown.
+    expect(within(table).getByRole('button', { name: /activities for everyone/ })).toHaveTextContent('6');
+    expect(within(table).getByRole('button', { name: /leads for everyone/ })).toHaveTextContent('2');
+    expect(within(table).getByRole('button', { name: /activities at Created for everyone/ })).toHaveTextContent('4');
     const cards = screen.getByRole('region', { name: 'Activity totals' });
     expect(screen.getByTestId('report-hero')).toContainElement(cards);
     expect(within(cards).getByRole('button', { name: /Activities: 6/ })).toBeInTheDocument();
