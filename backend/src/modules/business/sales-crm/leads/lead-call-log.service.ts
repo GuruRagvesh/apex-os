@@ -15,6 +15,7 @@ import { leadAccessInclude } from './lead-includes';
 import { normalizePhone } from './lead-identity';
 import { toActivityView } from './lead-response.mapper';
 import { CRM_PERSON } from '../common/sales-crm-person';
+import { resolveOccurredAt } from '../common/occurred-at';
 
 /**
  * Call log (ported from the standalone CRM's addCallLog). An optional
@@ -48,7 +49,8 @@ export class LeadCallLogService {
 
     const dueAt = dto.followupDueAt ? this.requireFuture(dto.followupDueAt) : undefined;
     const location = this.locationDetails(dto, user.id);
-    const occurredAt = new Date();
+    // When the call is recorded for (the Date & time picker): now or any later time, never an earlier one; omitted: now.
+    const occurredAt = resolveOccurredAt(dto.occurredAt);
 
     let outcome: { activity: any; envelopes: SalesCrmDeliveryEnvelope[]; replay: boolean };
     try {

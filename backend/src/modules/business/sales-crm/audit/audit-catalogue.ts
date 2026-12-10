@@ -44,6 +44,7 @@ export const APEX_ACTIONS: readonly CatalogueAction[] = [
   apex('crm.import.validated', 'import_batch', 'Import validated'),
   apex('crm.import.failed', 'import_batch', 'Import failed'),
   apex('crm.lead.columns_updated', 'lead_column_preference', 'Lead columns updated'),
+  apex('crm.lead.merged', 'lead', 'Duplicate leads merged'),
   apex('crm.settings.configuration_updated', 'settings', 'CRM configuration updated'),
   apex('crm.settings.configuration_restored', 'settings', 'CRM configuration restored'),
   apex('crm.settings.company_profile_updated', 'settings', 'Company profile updated'),

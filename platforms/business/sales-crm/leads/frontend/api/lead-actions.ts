@@ -39,6 +39,8 @@ export interface StageChangeBody {
   stageChangeRequestId: string;
   /** The stage the person was looking at; the server answers 409 if the lead has moved since. */
   expectedStage?: string;
+  /** When the stage changed (the Date & time picker); omitted while the picker was left on "now". */
+  occurredAt?: string;
 }
 
 /**
@@ -55,15 +57,20 @@ export function buildStageChangeBody(activity: Activity, requestId: string, expe
     followupDueAt: activity.followupDate ? istInstant(activity.followupDate, activity.followupTime) : undefined,
     followupNote: activity.followupNote || undefined,
     stageChangeRequestId: requestId,
+    occurredAt: activity.occurredAt,
   };
 }
 
-/** An ordinary activity (call, email, meeting…), optionally with a scheduled follow-up. */
+/**
+ * An ordinary activity (call, email, meeting…), optionally with a scheduled follow-up. `occurredAt` is sent only when the
+ * person moved the Date & time picker; otherwise the server stamps its own clock (a fast browser clock can never make a
+ * "now" activity look like a past one).
+ */
 export function buildActivityBody(activity: Activity) {
   return {
     activityType: activity.activityType,
     comment: activity.comment,
-    occurredAt: activity.dateTime,
+    occurredAt: activity.occurredAt,
     followupDueAt: activity.followupDate && activity.followupTime ? istInstant(activity.followupDate, activity.followupTime) : undefined,
     followupType: activity.followupDate && activity.followupTime ? activity.activityType : undefined,
     followupNote: activity.followupNote || undefined,
@@ -78,6 +85,8 @@ export interface CallLogInput {
   followupDate?: string;
   followupTime?: string;
   nextAction?: string;
+  /** When the call happened (the Date & time picker); omitted while the picker was left on "now". */
+  occurredAt?: string;
 }
 
 export function buildCallLogBody(call: CallLogInput) {
@@ -88,5 +97,6 @@ export function buildCallLogBody(call: CallLogInput) {
     notes: call.notes,
     followupDueAt: call.followupDate && call.followupTime ? istInstant(call.followupDate, call.followupTime) : undefined,
     nextAction: call.nextAction || undefined,
+    occurredAt: call.occurredAt,
   };
 }

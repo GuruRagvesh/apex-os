@@ -50,7 +50,7 @@ beforeEach(() => {
   };
 });
 
-const row = (id: string, over: Partial<ActionBoardRow> = {}): ActionBoardRow => ({ id, kind: "followup", title: "Callback", detail: "Ring", company: `Company ${id}`, leadId: `lead-${id}`, stage: "Level 1", status: "Pending", dueAt: "2026-11-26T05:00:00.000Z", ...over });
+const row = (id: string, over: Partial<ActionBoardRow> = {}): ActionBoardRow => ({ id, kind: "followup", title: "Callback", detail: "Ring", company: `Company ${id}`, poc: `Person ${id}`, leadId: `lead-${id}`, stage: "Level 1", status: "Pending", dueAt: "2026-11-26T05:00:00.000Z", ...over });
 const data = (over: Partial<DashboardOverviewData> = {}): DashboardOverviewData => ({
   kpis: { totalLeads: 17, activeLeads: 14, newLeads: 9, requirements: 6, overdueFollowups: 2, leadsWithNoTask: 3 },
   person: { id: "u1", isSelf: true },
@@ -140,7 +140,7 @@ describe("Today's Action Board", () => {
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
-    expect(within(panel).getByRole("link", { name: "Company a" })).toHaveAttribute("href", "/sales-crm/leads?leadId=lead-a&tab=followup");
+    expect(within(panel).getByRole("link", { name: "Person a" })).toHaveAttribute("href", "/sales-crm/leads?leadId=lead-a&tab=followup");
     tabs[0].focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getAllByRole("tab")[1]).toHaveAttribute("aria-selected", "true");
@@ -148,8 +148,8 @@ describe("Today's Action Board", () => {
     expect(within(screen.getByRole("tabpanel")).queryByRole("button", { name: /View all/ })).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: /Requirements Pending/ }));
     // A requirement opens over the Dashboard (a button, not a link to the requirement page).
-    expect(within(screen.getByRole("tabpanel")).queryByRole("link", { name: "Company r1" })).toBeNull();
-    expect(within(screen.getByRole("tabpanel")).getByRole("button", { name: "Company r1" })).toHaveAttribute("aria-haspopup", "dialog");
+    expect(within(screen.getByRole("tabpanel")).queryByRole("link", { name: "Person r1" })).toBeNull();
+    expect(within(screen.getByRole("tabpanel")).getByRole("button", { name: "Person r1" })).toHaveAttribute("aria-haspopup", "dialog");
     await userEvent.click(screen.getByRole("tab", { name: /Meetings Scheduled/ }));
     expect(screen.getByText("Nothing in this category for today.")).toBeInTheDocument();
   });
@@ -162,12 +162,12 @@ describe("Today's Action Board", () => {
     const viewAll = screen.getByRole("button", { name: "View all 7" });
     await userEvent.click(viewAll);
     const dialog = await screen.findByRole("dialog", { name: /Calls Due/ });
-    await within(dialog).findByRole("link", { name: "Company d" });
+    await within(dialog).findByRole("link", { name: "Person d" });
     expect(mockPage).toHaveBeenCalledWith("calls", { personId: undefined, companyKey: "acme", cursor: undefined, limit: 20 }, expect.anything());
     expect(document.body.style.overflow).toBe("hidden");
     const visible = [{ isIntersecting: true } as IntersectionObserverEntry];
     act(() => { for (const o of observers) o.cb(visible, o as any); for (const o of observers) o.cb(visible, o as any); });
-    await within(dialog).findByRole("link", { name: "Company g" });
+    await within(dialog).findByRole("link", { name: "Person g" });
     expect(mockPage).toHaveBeenCalledTimes(2);
     expect(mockPage.mock.calls[1][1]).toMatchObject({ cursor: "c1" });
     expect(within(dialog).getByText("End of list")).toBeInTheDocument();
@@ -190,13 +190,13 @@ describe("Today's Action Board", () => {
     mockComplete.mockResolvedValue({});
     const { client } = renderOverview();
     const invalidate = jest.spyOn(client, "invalidateQueries");
-    await userEvent.click(screen.getByRole("button", { name: "Mark done: Callback for Company a" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark done: Callback for Person a" }));
     await userEvent.click(await screen.findByRole("button", { name: "Complete" }));
     await waitFor(() => expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due"));
-    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
+    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them", undefined);
     const panel = screen.getByRole("tabpanel");
-    expect(within(panel).queryByRole("link", { name: "Company a" })).toBeNull();
-    expect(within(panel).getByRole("link", { name: "Company f" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "Person a" })).toBeNull();
+    expect(within(panel).getByRole("link", { name: "Person f" })).toBeInTheDocument();
     expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
   });
@@ -215,12 +215,12 @@ describe("requirements open over the Dashboard", () => {
     const { client } = renderOverview({ data: withRequirements() });
     const invalidate = jest.spyOn(client, "invalidateQueries");
     await userEvent.click(screen.getByRole("tab", { name: /Requirements Pending/ }));
-    const opener = within(screen.getByRole("tabpanel")).getByRole("button", { name: "Company r2" });
+    const opener = within(screen.getByRole("tabpanel")).getByRole("button", { name: "Person r2" });
     await userEvent.click(opener);
     const drawer = await screen.findByRole("dialog", { name: "Requirement" });
     expect(await within(drawer).findByTestId("requirement-detail")).toHaveTextContent("Requirement r2");
     expect(within(drawer).getByTestId("requirement-detail")).toHaveAttribute("data-embedded", "true");
-    expect(within(drawer).getByText("Company r2 · Need r2")).toBeInTheDocument();
+    expect(within(drawer).getByText("Person r2 · Need r2")).toBeInTheDocument();
     expect(document.body.style.overflow).toBe("hidden");
     // The Dashboard is still there underneath: nothing navigated.
     expect(screen.getByRole("region", { name: "Dashboard headline figures" })).toBeInTheDocument();
@@ -237,22 +237,22 @@ describe("requirements open over the Dashboard", () => {
     await userEvent.click(screen.getByRole("tab", { name: /Requirements Pending/ }));
     await userEvent.click(screen.getByRole("button", { name: "View all 6" }));
     const list = await screen.findByRole("dialog", { name: /Requirements Pending/ });
-    await userEvent.click(await within(list).findByRole("button", { name: "Company r6" }));
+    await userEvent.click(await within(list).findByRole("button", { name: "Person r6" }));
     const drawer = await screen.findByRole("dialog", { name: "Requirement" });
     expect(await within(drawer).findByTestId("requirement-detail")).toHaveTextContent("Requirement r6");
     await userEvent.click(within(drawer).getByRole("button", { name: "Close requirement" }));
     expect(screen.queryByRole("dialog", { name: "Requirement" })).toBeNull();
     expect(screen.getByRole("dialog", { name: /Requirements Pending/ })).toBeInTheDocument();
-    expect(document.activeElement).toBe(within(list).getByRole("button", { name: "Company r6" }));
+    expect(document.activeElement).toBe(within(list).getByRole("button", { name: "Person r6" }));
   });
 
   it("without requirement rights the company is plain text and nothing opens", async () => {
     renderOverview({ data: withRequirements(), links: linksFor(["crm.workspace.open", "leads.view"]) });
     await userEvent.click(screen.getByRole("tab", { name: /Requirements Pending/ }));
     const panel = screen.getByRole("tabpanel");
-    expect(within(panel).queryByRole("button", { name: "Company r1" })).toBeNull();
-    expect(within(panel).queryByRole("link", { name: "Company r1" })).toBeNull();
-    expect(within(panel).getByText("Company r1")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Person r1" })).toBeNull();
+    expect(within(panel).queryByRole("link", { name: "Person r1" })).toBeNull();
+    expect(within(panel).getByText("Person r1")).toBeInTheDocument();
   });
 });
 

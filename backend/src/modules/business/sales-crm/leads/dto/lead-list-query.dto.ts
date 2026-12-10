@@ -27,6 +27,16 @@ export class LeadListQueryDto {
   /** The Leads page "Created date" filter: one Asia/Kolkata calendar day, YYYY-MM-DD. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdOn must be YYYY-MM-DD' }) createdOn?: string;
   @IsOptional() @IsString() leadSource?: string;
+  /** Several owners (the Leads page Owner multi-select), comma separated. */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',').map((id) => id.trim()).filter(Boolean) : value))
+  @IsArray() @ArrayMaxSize(200) @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
+  ownerIds?: string[];
+  /** Several exact sources (the Leads page Source multi-select), a JSON array (a stored source may itself hold commas). */
+  @IsOptional()
+  @Transform(({ value }) => { if (typeof value !== 'string') return value; try { return JSON.parse(value); } catch { return [value]; } })
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  leadSources?: string[];
   @IsOptional() @IsIn(LEAD_PRIORITIES) priority?: string;
   @IsOptional() @IsDateString() dateFrom?: string;
   @IsOptional() @IsDateString() dateTo?: string;

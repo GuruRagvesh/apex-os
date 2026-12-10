@@ -1966,3 +1966,17 @@
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(12, 15, 14, 0.2);
 }
+/* Report tables (owner 2026-12-09): a thin line between columns, on the header (top and bottom) and down the left and right
+   sides; rows keep their own dividers. Visible on every theme. Heatmaps keep their own grid. */
+.numberTable,
+.tableScroll table:not(.heatmap) {
+  --report-rule: color-mix(in srgb, var(--an-text, currentColor) 18%, transparent);
+  border-left: 1px solid var(--report-rule);
+  border-right: 1px solid var(--report-rule);
+}
+.numberTable th + th,
+.numberTable td + td,
+.tableScroll table:not(.heatmap) th + th,
+.tableScroll table:not(.heatmap) td + td { border-left: 1px solid var(--report-rule); }
+.numberTable thead th,
+.tableScroll table:not(.heatmap) thead th { border-top: 1px solid var(--report-rule); border-bottom: 1px solid var(--report-rule); }

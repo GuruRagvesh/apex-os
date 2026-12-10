@@ -15,6 +15,8 @@ export class StageChangeDto {
   @IsOptional() @IsString() @MaxLength(500) followupAction?: string;
   @IsOptional() @IsString() @MaxLength(5000) followupNote?: string;
   @IsOptional() @IsCrmId() completedFollowupId?: string;
+  /** When the stage changed (the Date & time picker). Omitted: now. Now or any later time is accepted; an earlier one is 400. */
+  @IsOptional() @IsDateString() @Matches(ZONED_DATE_TIME_PATTERN, { message: `occurredAt ${ZONED_DATE_TIME_MESSAGE}` }) occurredAt?: string;
   @IsOptional()
   @IsString()
   @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, { message: 'stageChangeRequestId must be a valid UUID' })

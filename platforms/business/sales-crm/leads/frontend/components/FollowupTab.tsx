@@ -341,9 +341,9 @@ export default function FollowupTab({ lead, onUpdate }: { lead: Lead; onUpdate: 
         <FollowupCompleteDialog
           summary={summaryOf(completing)}
           onClose={() => setCompleting(null)}
-          onComplete={async (note) => {
+          onComplete={async (note, occurredAt) => {
             try {
-              await salesCrmFollowupsApi.complete(lead.id, completing.id, note);
+              await salesCrmFollowupsApi.complete(lead.id, completing.id, note, occurredAt);
             } catch (err) {
               const e = classifyCrmError(err);
               if (e.kind === "conflict" || e.kind === "not-found" || /already completed|no longer pending/i.test(e.message)) void qc.invalidateQueries({ queryKey: followupsKey });

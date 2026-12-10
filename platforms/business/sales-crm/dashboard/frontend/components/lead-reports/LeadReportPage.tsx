@@ -1,0 +1,538 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Select } from "@apex/shared-ui";
+import { ErrorPanel, ForbiddenPanel, classifyCrmError } from "@apex/sales-crm-shared";
+import {
+  salesCrmLeadReportsApi,
+  useSalesCrmAccess,
+  type DuplicatesResult,
+  type FollowUpAnalysisResult,
+  type FollowUpAnalysisRow,
+  type ContactRecord,
+  type ContactResult,
+  type IncompleteRecord,
+  type IncompleteResult,
+  type LeadReportFilters,
+  type LeadReportResult,
+  type LeadReportSlug,
+  type NoContactRecord,
+  type NoContactResult,
+  type SourceResult,
+  type SourceRow,
+  type StageChangeResult,
+  type StageChangeRow,
+  type DuplicateRow,
+} from "@apex/sales-crm-shared/api";
+import { dashboardAccess } from "../../lib/dashboard-access";
+import { linksFor } from "../../lib/dashboard-view";
+import {
+  DUPLICATE_FIELD_OPTIONS,
+  REPORT_FILTERS,
+  STAGE_CHANGE_CREATED_PRESETS,
+  STAGE_ORDER,
+  LEAD_DATA_FIELD_OPTIONS,
+  createdLabel,
+  defaultFilters,
+  filterErrors,
+  formatDateTime,
+  requestFilters,
+  sameFilters,
+} from "../../lib/lead-reports";
+import DateField from "./DateField";
+import StageRangePicker from "./StageRangePicker";
+import MultiSelect, { type MultiOption } from "./MultiSelect";
+import RecordsDialog, { LeadDetailTable, type RecordsRequest } from "./RecordsDialog";
+import DuplicateGroupDialog, { type DuplicateMode } from "./DuplicateGroupDialog";
+import { CountButton, LeadName, Pager, ReportTable } from "./ReportTable";
+import ReportHero from "../ReportHero";
+import styles from "../../styles/lead-reports.module.css";
+import analytics from "../../styles/sales-analytics.module.css";
+
+const n = (value: number) => value.toLocaleString("en-IN");
+
+/**
+ * One of the six lead reports: its filters (a draft until Build Report), the result of the last build and the popups behind every
+ * count. The result is keyed by the exact filters that were built and by a build counter, so a slower earlier response is never
+ * shown for later filters; while filters differ from the built ones the page says so.
+ */
+export default function LeadReportPage({ slug, title, userId }: { slug: LeadReportSlug; title: string; userId: string }) {
+  const entitlement = useSalesCrmAccess((state) => state.entitlement);
+  const access = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
+  const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
+
+  const [draft, setDraft] = useState<LeadReportFilters>(() => defaultFilters(slug));
+  const [applied, setApplied] = useState<LeadReportFilters | null>(null);
+  const [buildId, setBuildId] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [showErrors, setShowErrors] = useState(false);
+  const [popup, setPopup] = useState<RecordsRequest | null>(null);
+  const [group, setGroup] = useState<{ groupId: string; mode: DuplicateMode } | null>(null);
+  const [message, setMessage] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState("");
+  const returnFocus = useRef<HTMLElement | null>(null);
+
+  const optionsQuery = useQuery({
+    queryKey: ["sales-crm", "lead-reports", userId, "options"],
+    enabled: Boolean(userId) && access.filters,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) => salesCrmLeadReportsApi.options(signal),
+  });
+  const buildQuery = useQuery({
+    queryKey: ["sales-crm", "lead-reports", userId, slug, "build", JSON.stringify(applied), offset, buildId],
+    enabled: Boolean(userId) && access.filters && applied !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => salesCrmLeadReportsApi.build<LeadReportResult>(slug, { ...applied!, offset }, signal),
+  });
+
+  if (!access.filters) return <main className={analytics.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need the team reports." /></main>;
+
+  const options = optionsQuery.data;
+  const keys = REPORT_FILTERS[slug];
+  const errors = filterErrors(slug, draft);
+  const hasErrors = Object.keys(errors).length > 0;
+  const shownErrors = showErrors ? errors : {};
+  const changed = applied !== null && !sameFilters(slug, draft, applied);
+  const result = buildQuery.data && buildQuery.data.report === slug ? buildQuery.data : null;
+  const failure = buildQuery.isError ? classifyCrmError(buildQuery.error) : null;
+  const timeZone = result?.applied.timezone ?? "Asia/Kolkata";
+
+  const set = (patch: Partial<LeadReportFilters>) => setDraft((current) => ({ ...current, ...patch }));
+  const build = (event?: FormEvent) => {
+    event?.preventDefault();
+    setShowErrors(true);
+    if (hasErrors) return;
+    setMessage(""); setNotice("");
+    setApplied(requestFilters(slug, draft));
+    setOffset(0);
+    setBuildId((id) => id + 1);
+  };
+  const reset = () => { setDraft(defaultFilters(slug)); setShowErrors(false); };
+  // Contact Report: First Contact / Last Contact switch. It changes the view at once: a built report is rebuilt with its filters.
+  const contactView = draft.contact === "last" ? "last" : "first";
+  const switchContact = (contact: "first" | "last") => {
+    setDraft((current) => ({ ...current, contact }));
+    if (applied) { setApplied({ ...applied, contact }); setOffset(0); setBuildId((id) => id + 1); }
+  };
+  const contactSwitch = slug === "first-contact" ? (
+    <div className={styles.switch} role="group" aria-label="Contact view">
+      <button type="button" aria-pressed={contactView === "first"} onClick={() => switchContact("first")}>First Contact</button>
+      <button type="button" aria-pressed={contactView === "last"} onClick={() => switchContact("last")}>Last Contact Report by Days</button>
+    </div>
+  ) : undefined;
+  const open = (request: RecordsRequest) => { returnFocus.current = document.activeElement as HTMLElement | null; setPopup(request); };
+  const openGroup = (groupId: string, mode: DuplicateMode) => { returnFocus.current = document.activeElement as HTMLElement | null; setGroup({ groupId, mode }); };
+  const restoreFocus = () => { const target = returnFocus.current; returnFocus.current = null; if (target && document.contains(target)) target.focus(); };
+
+  const people: MultiOption[] = (options?.people ?? []).map((p) => ({ value: p.id, label: p.name }));
+  const owners: MultiOption[] = [...people, { value: "none", label: "Unassigned" }];
+  // Contact Report: every stage in the system order (the defaults leave Hold, Closed and Invalid unticked), then any other stage in use.
+  const stages: MultiOption[] = (slug === "first-contact"
+    ? [...STAGE_ORDER, ...(options?.stages ?? []).filter((s) => !(STAGE_ORDER as readonly string[]).includes(s))]
+    : options?.stages ?? []).map((s) => ({ value: s, label: s }));
+  const types: MultiOption[] = (options?.activityTypes ?? []).map((s) => ({ value: s, label: s }));
+  const sources: MultiOption[] = (options?.sources ?? []).map((s) => ({ value: s, label: s }));
+  const loadingOptions = !options;
+
+  const exportDuplicates = async () => {
+    if (!applied?.field) return;
+    setExporting(true); setMessage("");
+    try {
+      const file = await salesCrmLeadReportsApi.exportDuplicates(applied.field);
+      const url = URL.createObjectURL(new Blob([file.csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = file.fileName;
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      const e = classifyCrmError(err);
+      if (e.kind !== "cancelled") setMessage(e.message || "The export could not be created.");
+    } finally { setExporting(false); }
+  };
+
+  return (
+    <main className={`${analytics.workspace} ${styles.page}`}>
+      <ReportHero title={title} aside={contactSwitch}>
+      <form className={styles.heroFilters} onSubmit={build} noValidate aria-label={`${title} filters`}>
+        <div className={styles.filterGrid}>
+          {keys.map((key) => {
+            switch (key) {
+              case "created":
+                return slug === "leads-no-information" || slug === "first-contact"
+                  ? <DateField key={key} label="Created At" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
+                  : slug === "stage-changes"
+                  ? <DateField key={key} label="Lead Created" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
+                  : <DateField key={key} label={createdLabel(slug)} value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />;
+              case "activity":
+                return slug === "leads-no-information" || slug === "first-contact"
+                  ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
+                  : slug === "stage-changes"
+                  ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
+                  : <DateField key={key} label="Activity Time" value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />;
+              case "stageRange": {
+                // Stage From → To (owner 2026-12-09): one pop-up with both lists; every stage between the lowest From and the highest To.
+                return (
+                  <div key={key} className={`${styles.field} ${styles.stageRangeField}`}>
+                    <span className={styles.fieldLabel} aria-hidden="true">Lead Stage</span>
+                    <StageRangePicker stages={STAGE_ORDER} from={draft.stageFrom} to={draft.stageTo} onChange={(next) => set(next)} error={shownErrors.stageRange} />
+                    {shownErrors.stageRange && <span className={styles.fieldError} role="alert">{shownErrors.stageRange}</span>}
+                  </div>
+                );
+              }
+              case "personIds":
+                return <MultiSelect key={key} label="Person" options={people} selected={draft.personIds} onChange={(personIds) => set({ personIds })} disabled={loadingOptions} error={shownErrors.personIds} />;
+              case "ownerIds":
+                return <MultiSelect key={key} label="Lead Owner" options={owners} selected={draft.ownerIds} onChange={(ownerIds) => set({ ownerIds })} disabled={loadingOptions} error={shownErrors.ownerIds} />;
+              case "stages":
+                return <MultiSelect key={key} label={slug === "stage-changes" ? "Lead Stage" : "Stage"} options={stages} selected={draft.stages} onChange={(next) => set({ stages: next })} disabled={loadingOptions} error={shownErrors.stages} />;
+              case "dataFields":
+                return <MultiSelect key={key} label="Data Fields" options={LEAD_DATA_FIELD_OPTIONS} selected={draft.dataFields} onChange={(dataFields) => set({ dataFields })} error={shownErrors.dataFields} />;
+              case "activityTypes":
+                return <MultiSelect key={key} label="Activity Type" options={types} selected={draft.activityTypes} onChange={(activityTypes) => set({ activityTypes })} disabled={loadingOptions} error={shownErrors.activityTypes} />;
+              case "sources":
+                return <MultiSelect key={key} label="Source" options={sources} selected={draft.sources} onChange={(next) => set({ sources: next })} disabled={loadingOptions} error={shownErrors.sources} />;
+              case "leadName":
+                return (
+                  <div key={key} className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="lead-report-lead-name">Lead Name</label>
+                    <input id="lead-report-lead-name" type="search" className={styles.control} value={draft.leadName ?? ""} maxLength={120} onChange={(event) => set({ leadName: event.target.value })} />
+                  </div>
+                );
+              case "status":
+                return (
+                  <div key={key} className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="lead-report-status">Status</label>
+                    <Select id="lead-report-status" className="min-w-0" triggerClassName={styles.control} value={draft.status ?? "not-contacted"} onChange={(event) => set({ status: event.target.value as LeadReportFilters["status"] })}>
+                      <option value="not-contacted">Not Contacted</option>
+                      <option value="contacted">Contacted</option>
+                      <option value="all">All</option>
+                    </Select>
+                  </div>
+                );
+              case "sort":
+                return (
+                  <div key={key} className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="lead-report-sort">Sort Order</label>
+                    <Select id="lead-report-sort" className="min-w-0" triggerClassName={styles.control} value={draft.sort ?? "asc"} onChange={(event) => set({ sort: event.target.value as "asc" | "desc" })}>
+                      {slug === "stage-changes"
+                        ? <><option value="asc">Ascending (fewest changes first)</option><option value="desc">Descending (most changes first)</option></>
+                        : <><option value="asc">Ascending (A–Z)</option><option value="desc">Descending (Z–A)</option></>}
+                    </Select>
+                  </div>
+                );
+              case "field":
+                return (
+                  <div key={key} className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="lead-report-field">Select Lead Field</label>
+                    <Select id="lead-report-field" className="min-w-0" triggerClassName={styles.control} value={draft.field ?? "poc"} onChange={(event) => set({ field: event.target.value as LeadReportFilters["field"] })}>
+                      {DUPLICATE_FIELD_OPTIONS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+                    </Select>
+                  </div>
+                );
+              default:
+                return null;
+            }
+          })}
+          <div className={styles.actions}>
+            <button type="submit" className={styles.primary} disabled={buildQuery.isFetching}>{buildQuery.isFetching ? "Building…" : "Build Report"}</button>
+            <button type="button" className={styles.secondary} onClick={reset}>Reset</button>
+          </div>
+        </div>
+        {showErrors && hasErrors && <span className={styles.fieldError} role="alert">Check the highlighted filters.</span>}
+        {changed && !buildQuery.isFetching && <p className={styles.notice} role="status">Filters changed. Build Report to update.</p>}
+      </form>
+      </ReportHero>
+
+      {message && <p className={styles.errorBox} role="alert">{message}</p>}
+      {notice && <p className={styles.success} role="status">{notice}</p>}
+      {applied && (
+        <section className={styles.results} aria-label={`${title} results`} aria-busy={buildQuery.isFetching || undefined}>
+          {failure && failure.kind !== "cancelled" && (failure.kind === "forbidden"
+            ? <ForbiddenPanel message={failure.message} />
+            : <ErrorPanel title="This report could not be built" message={failure.message} onRetry={() => void buildQuery.refetch()} />)}
+          {!result && !failure && <p className={styles.state} role="status">Building report…</p>}
+          {result && (
+            <>
+              <div className={styles.resultsHead}>
+                {/* Owner 2026-12-09: no summary line of the applied filters and build time above the results. */}
+                {slug === "duplicates" && options?.capabilities.export && (
+                  <button type="button" className={styles.secondary} onClick={() => void exportDuplicates()} disabled={exporting}>{exporting ? "Exporting…" : "Export CSV"}</button>
+                )}
+              </div>
+              <Result
+                slug={slug}
+                result={result}
+                timeZone={timeZone}
+                canOpenLeads={links.leads}
+                canMerge={Boolean(options?.capabilities.merge)}
+                canDelete={Boolean(options?.capabilities.delete)}
+                offset={offset}
+                onOffset={setOffset}
+                onOpen={open}
+                onGroup={openGroup}
+              />
+            </>
+          )}
+        </section>
+      )}
+
+      {popup && applied && (
+        <RecordsDialog slug={slug} filters={applied} request={popup} userId={userId} timeZone={timeZone} canOpenLeads={links.leads}
+          onClose={() => { setPopup(null); restoreFocus(); }} />
+      )}
+      {group && applied?.field && (
+        <DuplicateGroupDialog field={applied.field} groupId={group.groupId} initialMode={group.mode} userId={userId} timeZone={timeZone} canOpenLeads={links.leads}
+          canMerge={Boolean(options?.capabilities.merge)} canDelete={Boolean(options?.capabilities.delete)}
+          onClose={() => { setGroup(null); restoreFocus(); }}
+          onChanged={(text) => { setGroup(null); setMessage(""); setBuildId((id) => id + 1); setOffset(0); setNotice(text); restoreFocus(); }} />
+      )}
+    </main>
+  );
+
+}
+
+function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, offset, onOffset, onOpen, onGroup }: {
+  slug: LeadReportSlug;
+  result: LeadReportResult;
+  timeZone: string;
+  canOpenLeads: boolean;
+  canMerge: boolean;
+  canDelete: boolean;
+  offset: number;
+  onOffset: (offset: number) => void;
+  onOpen: (request: RecordsRequest) => void;
+  onGroup: (groupId: string, mode: DuplicateMode) => void;
+}) {
+  switch (slug) {
+    case "follow-up-analysis": {
+      const data = result as FollowUpAnalysisResult;
+      const cell = (row: FollowUpAnalysisRow | null, metric: string, label: string, value: number | null) => (
+        <CountButton value={value} label={`${label}${row ? ` for ${row.name}` : ""}`} onOpen={() => onOpen({ title: `${label}${row ? ` · ${row.name}` : ""}`, metric, row: row?.personId })} />
+      );
+      const t = data.totals;
+      return (
+        <ReportTable<FollowUpAnalysisRow>
+          caption="Lead follow-up analysis by user"
+          rows={data.rows}
+          rowKey={(row) => row.personId}
+          empty="No leads match these filters."
+          columns={[
+            { key: "name", label: "Name", render: (r) => r.name },
+            { key: "total", label: "Total Leads", numeric: true, render: (r) => cell(r, "totalLeads", "Total Leads", r.totalLeads) },
+            { key: "withActivity", label: "Leads with Activity", numeric: true, render: (r) => cell(r, "leadsWithActivity", "Leads with Activity", r.leadsWithActivity) },
+            { key: "activities", label: "Activities", numeric: true, render: (r) => cell(r, "activities", "Activities", r.activities) },
+            { key: "emailLeads", label: "Leads Contacted by Email", numeric: true, render: (r) => cell(r, "emailLeads", "Leads Contacted by Email", r.leadsContactedByEmail) },
+            { key: "emails", label: "Emails", numeric: true, render: (r) => cell(r, "emails", "Emails", r.emails) },
+            { key: "notContacted", label: "Total Leads Not Contacted", numeric: true, render: (r) => cell(r, "notContacted", "Total Leads Not Contacted", r.notContacted) },
+          ]}
+          footer={(
+            <tr>
+              <td>Total</td>
+              <td className={styles.num}>{cell(null, "totalLeads", "Total Leads", t.totalLeads)}</td>
+              <td className={styles.num}>{cell(null, "leadsWithActivity", "Leads with Activity", t.leadsWithActivity)}</td>
+              <td className={styles.num}>{cell(null, "activities", "Activities", t.activities)}</td>
+              <td className={styles.num}>{cell(null, "emailLeads", "Leads Contacted by Email", t.leadsContactedByEmail)}</td>
+              <td className={styles.num}>{cell(null, "emails", "Emails", t.emails)}</td>
+              <td className={styles.num}>{cell(null, "notContacted", "Total Leads Not Contacted", t.notContacted)}</td>
+            </tr>
+          )}
+        />
+      );
+    }
+    case "leads-no-contact": {
+      const data = result as NoContactResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>
+            Not Contacted <CountButton value={data.counts.notContacted} label="leads not contacted" onOpen={() => onOpen({ title: "Not Contacted", metric: "notContacted" })} />
+            {" · "}Contacted <CountButton value={data.counts.contacted} label="leads contacted" onOpen={() => onOpen({ title: "Contacted", metric: "contacted" })} />
+            {" · "}All <CountButton value={data.counts.all} label="leads" onOpen={() => onOpen({ title: "All leads", metric: "all" })} />
+          </p>
+          <ReportTable<NoContactRecord>
+            caption="Leads with no contact"
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty="No leads match these filters."
+            columns={[
+              { key: "lead", label: "Lead Name", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
+              { key: "status", label: "Status", render: (r) => r.status },
+              { key: "stage", label: "Stage", render: (r) => (
+                <span className={styles.stack}>
+                  <span>{r.stage}</span>
+                  <span className={styles.muted}>Stage changed: {formatDateTime(r.lastStageChangeAt, timeZone)}</span>
+                  <span className={styles.muted}>Activity added: {formatDateTime(r.lastActivityAt, timeZone)}</span>
+                </span>
+              ) },
+              { key: "source", label: "Source", render: (r) => r.source || "—" },
+            ]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "stage-changes": {
+      // Lead Stage Change Report (owner 2026-12-09): one row per lead owner. Stages lists only the stages moved into (count above 0).
+      const data = result as StageChangeResult;
+      const chips = (list: StageChangeResult["totals"]["stages"], key: string | undefined, who: string) => (list.length
+        ? <span className={styles.stageChips}>{list.map((item) => (
+            <button key={item.stage} type="button" className={styles.stageChip} aria-label={`${item.count} changes to ${item.stage} for ${who}`}
+              onClick={() => onOpen({ title: `Changes to ${item.stage} · ${who}`, metric: "stage", row: key, stage: item.stage })}>
+              <span>{item.stage}</span><strong>{n(item.count)}</strong>
+            </button>
+          ))}</span>
+        : <span className={styles.muted}>—</span>);
+      return (
+        <ReportTable<StageChangeRow>
+          caption="Stage changes by lead owner"
+          rows={data.rows}
+          rowKey={(row) => row.key}
+          empty="No lead owners in this view."
+          columns={[
+            { key: "label", label: "Lead Owner", render: (r) => r.label },
+            { key: "leads", label: "Lead", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads with a stage change for ${r.label}`} onOpen={() => onOpen({ title: `Leads · ${r.label}`, metric: "leads", row: r.key })} /> },
+            { key: "changes", label: "Total Stage Change", numeric: true, render: (r) => <CountButton value={r.changes} label={`stage changes for ${r.label}`} onOpen={() => onOpen({ title: `Stage changes · ${r.label}`, metric: "changes", row: r.key })} /> },
+            { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`leads at Created for ${r.label}`} onOpen={() => onOpen({ title: `Leads at Created · ${r.label}`, metric: "created", row: r.key })} /> },
+            { key: "stages", label: "Stages", render: (r) => chips(r.stages, r.key, r.label) },
+          ]}
+          footer={(
+            <tr>
+              <td>Total</td>
+              <td className={styles.num}><CountButton value={data.totals.leads} label="leads with a stage change" onOpen={() => onOpen({ title: "All leads with a stage change", metric: "leads" })} /></td>
+              <td className={styles.num}><CountButton value={data.totals.changes} label="stage changes" onOpen={() => onOpen({ title: "All stage changes", metric: "changes" })} /></td>
+              <td className={styles.num}><CountButton value={data.totals.created} label="leads at Created" onOpen={() => onOpen({ title: "All leads at Created", metric: "created" })} /></td>
+              <td>{chips(data.totals.stages, undefined, "everyone")}</td>
+            </tr>
+          )}
+        />
+      );
+    }
+    case "duplicates": {
+      const data = result as DuplicatesResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>{n(data.totals.groups)} groups · {n(data.totals.leads)} leads</p>
+          <ReportTable<DuplicateRow>
+            caption={`Duplicate leads by ${data.fieldLabel}`}
+            rows={data.records}
+            rowKey={(row) => row.groupId}
+            empty="No duplicates found."
+            columns={[
+              { key: "value", label: data.fieldLabel, render: (r) => (r.restricted ? <span className={styles.muted}>Restricted</span> : r.value) },
+              { key: "count", label: "Number of Duplicates", numeric: true, render: (r) => <CountButton value={r.count} label={`leads with this ${data.fieldLabel}`} onOpen={() => onGroup(r.groupId, "view")} /> },
+              ...(canMerge || canDelete ? [{
+                key: "actions",
+                label: "Actions",
+                render: (r: DuplicateRow) => (
+                  <span className={styles.rowActions}>
+                    {canMerge && <button type="button" className={styles.rowButton} aria-haspopup="dialog" onClick={() => onGroup(r.groupId, "merge")}>Merge</button>}
+                    {canDelete && <button type="button" className={styles.rowButton} aria-haspopup="dialog" onClick={() => onGroup(r.groupId, "delete")}>Delete</button>}
+                  </span>
+                ),
+              }] : []),
+            ]}
+          />
+          <Pager label="Groups" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "leads-no-information": {
+      const data = result as IncompleteResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label="leads with incomplete information" onOpen={() => onOpen({ title: "Leads with Incomplete Information", metric: "leads" })} /></p>
+          <ReportTable<IncompleteRecord>
+            caption="Leads with incomplete information"
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty="No leads match these filters."
+            columns={[
+              { key: "lead", label: "Lead Name", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
+              // Owner 2026-12-09: Lead Name, Lead Owner, Lead Created At (date and time), Missing Data Fields, Last Activity, Source.
+              { key: "owner", label: "Lead Owner", render: (r) => r.owner },
+              { key: "created", label: "Lead Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "missing", label: "Missing Data Fields", render: (r) => <span className={styles.chips}>{r.missing.map((field) => <span key={field} className={styles.chip}>{field}</span>)}</span> },
+              { key: "last", label: "Last Activity", render: (r) => (r.lastActivity ? <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> : "—") },
+              { key: "source", label: "Source", render: (r) => r.source || "—" },
+            ]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "first-contact": {
+      const data = result as ContactResult;
+      // Owner 2026-12-09: First Contact = Lead, Lead Owner, Created, Level, Last Activity, Last Activity Date & Time;
+      // Last Contact = Lead, Created At, Last Activity Date & Time, Last Activity, Level, Lead Owner.
+      const lead = { key: "lead", label: "Lead", render: (r: ContactRecord) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> };
+      const owner = { key: "owner", label: "Lead Owner", render: (r: ContactRecord) => r.owner };
+      const created = { key: "created", label: data.view === "last" ? "Created At" : "Created", render: (r: ContactRecord) => formatDateTime(r.createdAt, timeZone) };
+      const level = { key: "level", label: "Level", render: (r: ContactRecord) => r.stage || "—" };
+      const activity = { key: "activity", label: "Last Activity", render: (r: ContactRecord) => r.lastActivity.type };
+      const activityAt = { key: "activity-at", label: "Last Activity Date & Time", render: (r: ContactRecord) => formatDateTime(r.lastActivity.at, timeZone) };
+      const title = data.view === "last" ? "Last Contact Report by Days" : "First Contact";
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label={`leads in ${title}`} onOpen={() => onOpen({ title: `${title} · Leads`, metric: "leads" })} /></p>
+          <ReportTable<ContactRecord>
+            caption={title}
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty={data.view === "last" ? "No leads match these filters." : "No lead was moved out of Created in this period."}
+            columns={data.view === "last" ? [lead, created, activityAt, activity, level, owner] : [lead, owner, created, level, activity, activityAt]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "sources": {
+      const data = result as SourceResult;
+      return (
+        <>
+          <ReportTable<SourceRow>
+            caption="Leads by source"
+            rows={data.rows}
+            rowKey={(row) => row.key}
+            empty="No leads match these filters."
+            columns={[
+              { key: "source", label: "Lead Source", render: (r) => r.source },
+              { key: "total", label: "Total Leads", numeric: true, render: (r) => <CountButton value={r.totalLeads} label={`leads from ${r.source}`} onOpen={() => onOpen({ title: `Leads · ${r.source}`, metric: "source", row: r.key })} /> },
+              ...(data.stageApplied ? [{
+                key: "stage",
+                label: "Stage",
+                render: (r: SourceRow) => (
+                  <span className={styles.chips}>
+                    {(r.stages ?? []).map((s) => (
+                      <span key={s.stage} className={styles.chip}>
+                        {s.stage}: <CountButton value={s.leads} label={`${s.stage} leads from ${r.source}`} onOpen={() => onOpen({ title: `${r.source} · ${s.stage}`, metric: "source-stage", row: r.key, stage: s.stage })} />
+                      </span>
+                    ))}
+                  </span>
+                ),
+              }] : []),
+            ]}
+            footer={(
+              <tr>
+                <td>Distinct leads</td>
+                <td className={styles.num}><CountButton value={data.totals.distinctLeads} label="distinct leads" onOpen={() => onOpen({ title: "All leads", metric: "source" })} /></td>
+                {data.stageApplied && <td />}
+              </tr>
+            )}
+          />
+          {data.totals.multiSourceLeads > 0 && <p className={styles.resultsMeta}>{n(data.totals.multiSourceLeads)} leads have more than one source and appear in each of them.</p>}
+          {data.detail && (
+            <>
+              <LeadDetailTable caption="Matching leads" rows={data.detail.records} canOpenLeads={canOpenLeads} timeZone={timeZone} />
+              <Pager label="Leads" total={data.detail.total} offset={offset} pageSize={data.detail.pageSize} onOffset={onOffset} />
+            </>
+          )}
+        </>
+      );
+    }
+  }
+}

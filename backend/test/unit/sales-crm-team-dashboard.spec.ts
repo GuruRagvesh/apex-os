@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
   DATE_PRESETS,
   DEFAULT_DATE_PRESET,
@@ -103,15 +103,23 @@ describe('Shared Date filter: presets, boundaries and time zone', () => {
   });
 
   it('refuses invalid input: unknown preset, impossible day, reversed or oversized range', () => {
-    expect(() => resolve({ datePreset: 'all-time' }, NOON_IST)).toThrow(DateFilterError);
+    expect(() => resolve({ datePreset: 'forever' }, NOON_IST)).toThrow(DateFilterError);
     expect(() => resolve({ datePreset: 'date', date: '2026-02-31' }, NOON_IST)).toThrow(DateFilterError);
     expect(() => resolve({ datePreset: 'custom', from: '2026-11-30', to: '2026-11-01' }, NOON_IST)).toThrow(DateFilterError);
     expect(() => resolve({ datePreset: 'custom', from: '2015-01-01', to: '2026-11-01' }, NOON_IST)).toThrow(DateFilterError);
   });
 
+  it('All time (owner 2026-12-10) runs from 2000-01-01 to today, past the five-year limit for hand-picked ranges', () => {
+    const all = ok({ datePreset: 'all-time' }, NOON_IST);
+    expect(all.from).toBe('2000-01-01');
+    expect(all.fromInstant.toISOString()).toBe('1999-12-31T18:30:00.000Z');
+    expect(all.toExclusive.getTime()).toBe(ok({ datePreset: 'today' }, NOON_IST).toExclusive.getTime());
+    expect(all.label.startsWith('All time')).toBe(true);
+  });
+
   it('every preset is confirmed now: none answers pending', () => {
     expect([...PENDING_DATE_PRESETS]).toEqual([]);
-    expect(DATE_PRESETS).toHaveLength(12);
+    expect(DATE_PRESETS).toHaveLength(13);
     for (const preset of DATE_PRESETS.filter((p) => p !== 'date' && p !== 'custom')) expect(resolve({ datePreset: preset }, NOON_IST).status).toBe('ok');
   });
 
@@ -300,12 +308,9 @@ describe('TeamDashboardService: authority and filters on the server', () => {
     await expect(service.records('activities', { subjectId: 'u2' } as any, lead)).resolves.toMatchObject({ status: 'ok' });
   });
 
-  it('pending reports return their open questions and no figures', async () => {
+  it('the removed Last Connect report is not found and reads nothing (owner 2026-12-09: the Contact Report replaces it)', async () => {
     const { service, calls } = makeService();
-    const result: any = await service.report('duplicates', {} as any, lead);
-    expect(result.status).toBe('pending');
-    expect(result.report.openQuestions.length).toBeGreaterThan(0);
-    expect(result.records).toBeUndefined();
+    await expect(service.report('last-connect', {} as any, lead)).rejects.toBeInstanceOf(NotFoundException);
     expect(calls.filter((call) => call.model !== 'user')).toHaveLength(0);
   });
 });
@@ -345,10 +350,10 @@ describe('Leads page drill-through filters (shared with the KPI cards)', () => {
 });
 
 describe('Report catalogue', () => {
-  it('has the 13 spec reports; the browser catalogue lists the same slugs, titles and statuses', () => {
+  it('has the 12 spec reports (Last Connect removed 2026-12-09); the browser catalogue lists the same slugs, titles and statuses', () => {
     expect(ANALYTICS_REPORTS.map((report) => report.slug)).toEqual([
-      'activity', 'leads-no-contact', 'leads-no-task', 'last-connect', 'stage-changes', 'leads-no-information', 'new-leads',
-      'first-contact', 'lead-stages', 'pipeline', 'follow-ups', 'duplicates', 'sources',
+      'activity', 'follow-up-analysis', 'leads-no-contact', 'leads-no-task', 'stage-changes', 'leads-no-information', 'new-leads',
+      'first-contact', 'pipeline', 'follow-ups', 'duplicates', 'sources',
     ]);
     const source = fs.readFileSync(path.join(__dirname, '../../../platforms/business/sales-crm/dashboard/frontend/lib/report-catalogue.ts'), 'utf8');
     const browser = [...source.matchAll(/\{ slug: "([^"]+)", title: "([^"]+)", status: "([^"]+)"/g)].map((m) => [m[1], m[2], m[3]]);
@@ -383,7 +388,7 @@ describe('Confirmed live dashboard rules', () => {
     const popup = calls.find(c => c.model === 'lead' && c.op === 'findMany' && c.args.take === 100)!;
     for (const where of [count.args.where, popup.args.where]) {
       expect(where.AND).toContainEqual({ leadStage: { notIn: ['Invalid', 'Closed'] } });
-      expect(where.AND).toContainEqual({ createdById: 'u2' });
+      expect(where.AND).toContainEqual({ createdById: { in: ['u2'] } }); // the Person filter is a list (multi-select, 2026-12-09)
       expect(JSON.stringify(where)).not.toContain('ownerId');
     }
   });

@@ -39,9 +39,13 @@ export interface SalesCrmLeadSummary {
 export interface SalesCrmLeadSummaryFilters {
   search?: string;
   ownerId?: string;
+  /** Several owners (the Owner multi-select). */
+  ownerIds?: string[];
   leadStage?: string;
   leadStages?: string[];
   leadSource?: string;
+  /** Several exact sources (the Source multi-select). */
+  leadSources?: string[];
   leadId?: string;
   /** One Asia/Kolkata calendar day, YYYY-MM-DD. */
   createdOn?: string;
@@ -60,9 +64,11 @@ export function leadSummaryParams(filters: SalesCrmLeadSummaryFilters): Record<s
   const params: Record<string, string | boolean> = {};
   if (filters.search) params.search = filters.search;
   if (filters.ownerId) params.ownerId = filters.ownerId;
+  if (filters.ownerIds?.length) params.ownerIds = filters.ownerIds.join(',');
   if (filters.leadStage) params.leadStage = filters.leadStage;
   else if (filters.leadStages?.length) params.leadStages = filters.leadStages.join(',');
   if (filters.leadSource) params.leadSource = filters.leadSource;
+  if (filters.leadSources?.length) params.leadSources = JSON.stringify(filters.leadSources);
   if (filters.leadId) params.leadId = filters.leadId;
   if (filters.createdOn) params.createdOn = filters.createdOn;
   if (filters.overdueOnly) params.overdueOnly = true;
@@ -133,7 +139,7 @@ export const salesCrmLeadsApi = {
   getOwnerFilterOptions: () => r<Array<{ id: string; name: string }>>(api.get('/sales-crm/lead-owners/filter-options')),
 
   // ── stage, activities, calls, notes ─────────────────────────────────────
-  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string }) =>
+  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string; occurredAt?: string }) =>
     r(api.post(`/sales-crm/leads/${id}/stage-change`, data)),
   addActivity: (id: string, data: any) => r(api.post(`/sales-crm/leads/${id}/activities`, data)),
   updateActivity: (id: string, activityId: string, data: any) => r(api.patch(`/sales-crm/leads/${id}/activities/${activityId}`, data)),

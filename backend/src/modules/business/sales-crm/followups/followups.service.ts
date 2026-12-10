@@ -17,6 +17,7 @@ import { FollowupLifecycleService } from './followup-lifecycle.service';
 import { recalculateNextFollowUpAt } from './followup-recalculate';
 import { istDate, istTime, parseIstDateTime } from './followup-time';
 import { CRM_PERSON } from '../common/sales-crm-person';
+import { resolveOccurredAt } from '../common/occurred-at';
 
 const CREATED_BY = CRM_PERSON;
 const FOLLOWUP_INCLUDE = { createdBy: CREATED_BY, voiceNoteFile: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } };
@@ -208,7 +209,9 @@ export class FollowupsService {
     if (!seen || seen.leadId !== leadId) throw new NotFoundException('Follow-up not found on this lead');
     if (seen.status !== 'Pending') throw new BadRequestException('Follow-up is already completed');
 
-    const now = new Date();
+    // When the follow-up was done (the Date & time picker): now or any later time, never an earlier one; omitted: now.
+    // It dates the "Follow-up Done" activity; the follow-up's own completedAt stays the time it was marked.
+    const occurredAt = resolveOccurredAt(dto.occurredAt);
     const outcome = await this.prisma.$transaction(async (tx) => {
       const locked = await lockLead(tx, leadId);
       if (!locked || locked.deletedAt) throw new NotFoundException('Lead not found');
@@ -218,7 +221,7 @@ export class FollowupsService {
       if (row.status !== 'Pending') {
         throw new ConflictException({ code: SALES_CRM_ERROR.FOLLOWUP_CONFLICT, message: 'Follow-up was already completed by another request' });
       }
-      await recordActivityMonotonically(tx, leadId, now);
+      await recordActivityMonotonically(tx, leadId, occurredAt);
       const result = await this.lifecycle.processLifecycle(tx, {
         leadId,
         actor: { id: user.id, name: user.name },
@@ -228,7 +231,7 @@ export class FollowupsService {
         activityType: 'Follow-up Done',
         activityComment: dto.completionNote,
         activityStageDetails: { completedFollowupId: followupId },
-        activityOccurredAt: now,
+        activityOccurredAt: occurredAt,
         containsSensitiveData: containsSensitiveText(dto.completionNote),
       });
       const envelopes = await this.events.record(tx, {

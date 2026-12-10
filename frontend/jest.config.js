@@ -31,4 +31,7 @@ module.exports = createJestConfig({
   testMatch: ['**/__tests__/**/*.test.{ts,tsx}'],
   testPathIgnorePatterns: ['/node_modules/', '/.next/'],
   moduleNameMapper: aliasMapper(),
+  // A local run with no limit starts a worker per CPU thread (~400 MB each), which froze
+  // a 16 GB laptop. Cap local runs at 2; CI keeps the default. --maxWorkers overrides.
+  ...(process.env.CI ? {} : { maxWorkers: 2 }),
 });
