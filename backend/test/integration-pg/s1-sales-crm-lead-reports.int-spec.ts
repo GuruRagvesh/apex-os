@@ -488,8 +488,11 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         expect(result.count).toBe(2);
         // The report page (lead-report layout, 2026-12-10) lists the same leads, with its filters.
         const built = await build('leads-no-task', {});
-        expect(built.records.map((r: any) => r.leadId)).toEqual(['n1', 'n2']);
-        expect(built.records[0]).toMatchObject({ lead: 'n1', owner: 'Bo Owner' });
+        // One row per person: Bo Owner owns both; Created At is the newer lead, Last Activity the newest entry (n2's creation entry).
+        expect(built.totals.leads).toBe(2);
+        expect(built.records).toEqual([{ key: u('b'), label: 'Bo Owner', leads: 2, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Lead Created', at: ist('2026-12-01').toISOString() } }]);
+        expect((await records('leads-no-task', {}, 'leads', { row: u('b') })).total).toBe(2);
+        expect((await records('leads-no-task', {}, 'leads', { row: u('c') })).total).toBe(0);
         expect((await build('leads-no-task', { stages: ['Cold'] })).totals.leads).toBe(0);
         expect((await build('leads-no-task', { ownerIds: [u('c')] })).totals.leads).toBe(0);
         expect((await build('leads-no-task', { created: { preset: 'custom', from: '2026-12-01', to: '2026-12-01' } })).totals.leads).toBe(2);

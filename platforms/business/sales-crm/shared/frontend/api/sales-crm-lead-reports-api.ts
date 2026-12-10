@@ -65,7 +65,8 @@ export interface DuplicateRow { groupId: string; value: string; restricted: bool
 export interface DuplicatesResult extends BuildBase, Paged<DuplicateRow> { field: DuplicateField; fieldLabel: string; totals: { groups: number; leads: number } }
 export interface IncompleteRecord { leadId: string; lead: string; createdAt: string | null; missing: string[]; owner: string; lastActivity: { type: string; at: string | null } | null; source: string }
 /** Leads with No Task (2026-12-10): leads still at Created that nobody has worked on. */
-export interface NoTaskRecord { leadId: string; lead: string; owner: string; source: string; createdAt: string | null }
+/** One row per person (lead owner): the count of leads with no task, the newest one's creation and the newest activity on them. */
+export interface NoTaskRecord { key: string; label: string; leads: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
 export interface NoTaskResult extends BuildBase, Paged<NoTaskRecord> { totals: { leads: number } }
 /** Contact Report (2026-12-09): one row per lead. */
 export interface ContactRecord { leadId: string; lead: string; owner: string; createdAt: string | null; stage: string; lastActivity: { type: string; at: string | null }; firstContactAt: string | null }

@@ -446,15 +446,19 @@ describe("Contact Report", () => {
 describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
   it('shows Date Range, Created At, Lead Owner, Stage and Source with Build Report and Reset, then the bordered lead table', async () => {
     const user = userEvent.setup();
-    mockBuild.mockResolvedValue({ ...base('leads-no-task'), totals: { leads: 1 }, records: [{ leadId: 'n1', lead: 'Neha', owner: 'Bo Owner', source: 'Website', createdAt: '2026-12-01T04:30:00.000Z' }], total: 1, offset: 0, pageSize: 100 });
+    mockBuild.mockResolvedValue({ ...base('leads-no-task'), totals: { leads: 1 }, records: [{ key: 'u2', label: 'Bo Owner', leads: 3, createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Lead Created', at: '2026-12-01T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
     renderUi(<ReportPage slug="leads-no-task" />);
     expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Created At: All time' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
     await user.click(build());
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Lead', 'Lead Owner', 'Source', 'Created At']);
-    expect(within(table).getByText('Neha')).toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Person', 'Number of Leads with No Task', 'Created At', 'Last Activity']);
+    expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
+    expect(within(table).getByText('Lead Created')).toBeInTheDocument();
+    mockRecords.mockResolvedValue({ kind: 'leads', total: 0, offset: 0, pageSize: 100, records: [] });
+    await user.click(within(table).getByRole('button', { name: /leads with no task for Bo Owner/ }));
+    await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('leads-no-task', expect.anything(), expect.objectContaining({ metric: 'leads', row: 'u2' }), expect.anything()));
     expect(mockBuild).toHaveBeenLastCalledWith('leads-no-task', expect.objectContaining({ activity: { preset: 'all-time' }, created: { preset: 'all-time' } }), expect.anything());
   });
 });

@@ -476,16 +476,17 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
           <ReportTable<NoTaskRecord>
             caption="Leads with No Task"
             rows={data.records}
-            rowKey={(row) => row.leadId}
+            rowKey={(row) => row.key}
             empty="Every lead in this view has been worked on."
             columns={[
-              { key: "lead", label: "Lead", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
-              { key: "owner", label: "Lead Owner", render: (r) => r.owner },
-              { key: "source", label: "Source", render: (r) => r.source || "—" },
+              // Owner 2026-12-10: Person, Number of Leads with No Task (unique leads, opens the list), Created At, Last Activity.
+              { key: "person", label: "Person", render: (r) => r.label },
+              { key: "leads", label: "Number of Leads with No Task", render: (r) => <CountButton value={r.leads} label={`leads with no task for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads with No Task`, metric: "leads", row: r.key })} /> },
               { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
             ]}
           />
-          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+          <Pager label="People" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
         </>
       );
     }

@@ -666,18 +666,39 @@ export class LeadReportsService {
     return rows.filter((lead) => sources.matches(lead.leadSource)).sort(comparePoc('asc'));
   }
 
+  /**
+   * Table (owner 2026-12-10): one row per Person (the lead owner) with the number of unique leads with no task, Created At (the newest
+   * of those leads) and Last Activity (name, date and time: the newest activity of any kind on those leads; with none, the creation).
+   * The count opens the list of those leads.
+   */
   async noTask(ctx: LeadReportContext, offset: number) {
     const rows = await this.noTaskData(ctx);
-    const cut = page(rows, offset);
-    const names = await this.names(cut.records.map((lead) => lead.ownerId));
-    return {
-      totals: { leads: rows.length },
-      ...cut,
-      records: cut.records.map((lead) => ({
-        leadId: lead.id, lead: pocName(lead.poc), owner: lead.ownerId ? names.get(lead.ownerId) ?? 'Former member' : UNASSIGNED,
-        source: sourceGroups(lead.leadSource).map((group) => group.label).join(', '), createdAt: iso(lead.createdAt),
-      })),
-    };
+    const last = new Map<string, { type: string; at: Date }>();
+    const ids = rows.map((lead) => lead.id);
+    for (let i = 0; i < ids.length; i += 5000) {
+      const activities = await this.prisma.leadActivity.findMany({ where: { leadId: { in: ids.slice(i, i + 5000) } }, select: { leadId: true, activityType: true, occurredAt: true } });
+      for (const row of activities) {
+        const prior = last.get(row.leadId);
+        if (!prior || row.occurredAt > prior.at) last.set(row.leadId, { type: row.activityType.trim(), at: row.occurredAt });
+      }
+    }
+    const groups = new Map<string, { leads: number; createdAt: Date; lastActivity: { type: string; at: Date } }>();
+    for (const lead of rows) {
+      const key = lead.ownerId ?? NONE;
+      const activity = last.get(lead.id) ?? { type: 'Lead Created', at: lead.createdAt };
+      const entry = groups.get(key);
+      if (!entry) { groups.set(key, { leads: 1, createdAt: lead.createdAt, lastActivity: activity }); continue; }
+      entry.leads++;
+      if (lead.createdAt > entry.createdAt) entry.createdAt = lead.createdAt;
+      if (activity.at > entry.lastActivity.at) entry.lastActivity = activity;
+    }
+    const names = await this.names([...groups.keys()].filter((key) => key !== NONE));
+    const people = [...groups].map(([key, value]) => ({
+      key, label: this.personName(ctx, names, key, UNASSIGNED), leads: value.leads, createdAt: iso(value.createdAt),
+      lastActivity: { type: value.lastActivity.type, at: iso(value.lastActivity.at) },
+    })).sort((a, b) => b.leads - a.leads || a.label.localeCompare(b.label));
+    const cut = page(people, offset);
+    return { totals: { leads: rows.length }, ...cut };
   }
 
   async incomplete(ctx: LeadReportContext, offset: number) {
@@ -841,7 +862,7 @@ export class LeadReportsService {
       }
       case 'leads-no-task': {
         if (body.metric !== 'leads') return refused();
-        return leads((await this.noTaskData(ctx)).map((lead) => lead.id));
+        return leads((await this.noTaskData(ctx)).filter((lead) => row === undefined || (lead.ownerId ?? NONE) === row).map((lead) => lead.id));
       }
       case 'sources': {
         const { sources, leads: cohort } = await this.sourceData(ctx);
