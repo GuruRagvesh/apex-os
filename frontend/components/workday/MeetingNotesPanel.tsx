@@ -1,6 +1,6 @@
 'use client';
 
-import { NoteTicketList } from './NoteTickets';
+import { NoteTicketList, useNoteRelink } from './NoteTickets';
 import { useEffect, useRef, useState } from 'react';
 import { NotebookPen } from 'lucide-react';
 import styles from './WorkPauseOverlay.module.css';
@@ -50,10 +50,13 @@ export function MeetingNotesPanel({ notes, onSave, open, draftKey }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(text);
   latest.current = text;
+  // The text as last saved: an edited line that has a ticket keeps it (owner, 10 Dec 2026).
+  const saved = useRef(notes ?? '');
+  const relink = useNoteRelink(draftKey);
 
   // Someone else's edits arrive with the meeting; never overwrite what is being typed.
   useEffect(() => {
-    if (!dirty.current) setText(notes ?? '');
+    if (!dirty.current) { setText(notes ?? ''); saved.current = notes ?? ''; }
   }, [notes]);
 
   const save = async () => {
@@ -63,6 +66,8 @@ export function MeetingNotesPanel({ notes, onSave, open, draftKey }: Props) {
     setState('saving');
     try {
       await onSave(sent);
+      void relink(saved.current, sent);
+      saved.current = sent;
       // Typed more while saving: keep it marked unsaved.
       if (latest.current === sent) {
         dirty.current = false;

@@ -5,11 +5,12 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 
 const createBulk = jest.fn();
 const post = jest.fn();
+const getWorkspace = jest.fn();
 jest.mock('@apex/core-identity', () => ({
   useAuthStore: (pick: any) => pick({ user: { id: 'u1', role: 'EMPLOYEE', department: { id: 'd1', name: 'Engineering' } } }),
 }));
 jest.mock('@apex/shared-auth', () => ({
-  api: { get: jest.fn(async () => ({ data: { ticketLinks: [] } })), post: (...args: any[]) => post(...args) },
+  api: { get: (...args: any[]) => getWorkspace(...args), post: (...args: any[]) => post(...args) },
   unwrap: async (p: any) => { const res = await p; return res?.data ?? res; },
 }));
 jest.mock('@apex/operations-tickets-lifecycle/api', () => ({ ticketsApi: { createBulk: (rows: any) => createBulk(rows), getCreationAssignees: async () => [] } }));
@@ -25,7 +26,7 @@ jest.mock('@apex/shared-ui', () => ({
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NoteTicketList, noteLines } from '../NoteTickets';
+import { NoteTicketList, editedLines, noteLines } from '../NoteTickets';
 
 /** Note-to-ticket (owner, 9 Dec 2026): tick points, make one ticket or one each. */
 function renderList(text: string) {
@@ -39,6 +40,42 @@ beforeEach(() => {
   createBulk.mockReset();
   post.mockReset();
   post.mockResolvedValue({ data: { ticketLinks: [] } });
+  getWorkspace.mockReset();
+  getWorkspace.mockResolvedValue({ data: { ticketLinks: [] } });
+});
+
+describe('edited lines keep their tickets (owner, 10 Dec 2026)', () => {
+  it('pairs a line edited in place with its new wording', () => {
+    expect(editedLines('Create asset workflows\nBuy chargers', 'Create asset management workflows\nBuy chargers'))
+      .toEqual([{ from: 'Create asset workflows', to: 'Create asset management workflows' }]);
+  });
+  it('keeps pairing right when other lines are added or moved around it', () => {
+    expect(editedLines('A\nCreate asset workflows\nB', 'New first line\nA\nCreate asset management workflows\nB\nC'))
+      .toEqual([{ from: 'Create asset workflows', to: 'Create asset management workflows' }]);
+  });
+  it('a line simply removed has no pair (its ticket stays, listed under Removed lines)', () => {
+    expect(editedLines('A\nCreate asset workflows\nB', 'A\nB')).toEqual([]);
+  });
+});
+
+it('warns before making a ticket again for a line that already has one', async () => {
+  getWorkspace.mockResolvedValue({ data: { ticketLinks: [{ source: 'note:note-1', line: 'Finish the asset workflow', ticketId: 't9', code: 'TKT-1201' }] } });
+  renderList(NOTE);
+  await screen.findByText('TKT-1201');
+  fireEvent.click(screen.getByRole('button', { name: 'Make tickets' }));
+  fireEvent.click(await screen.findByLabelText('Select Finish the asset workflow'));
+  fireEvent.click(screen.getByRole('button', { name: 'One ticket' }));
+  expect(await screen.findByText('This line already has a ticket')).toBeTruthy();
+  expect(screen.queryByLabelText('Task type')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Make anyway' }));
+  expect(await screen.findByLabelText('Task type')).toBeTruthy();
+});
+
+it('shows the ticket of a line taken out of the note under Removed lines', async () => {
+  getWorkspace.mockResolvedValue({ data: { ticketLinks: [{ source: 'note:note-1', line: 'An old point', ticketId: 't9', code: 'TKT-1300' }] } });
+  renderList(NOTE);
+  expect(await screen.findByText('Removed lines')).toBeTruthy();
+  expect(screen.getByText('TKT-1300').getAttribute('href')).toBe('/tickets/t9');
 });
 
 it('reads one point per line, without bullets or numbers', () => {

@@ -7,11 +7,12 @@ import Link from 'next/link';
 import { CalendarPlus, ClipboardList, ExternalLink, FolderPlus, Pencil, Plus, StickyNote, Ticket } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
+import { useConfirmDialog } from '@apex/shared-ui';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import { dashboardApi } from '../api';
 import type { HomeWorkspace } from './home-types';
 import { SectionFrame } from './home-ui';
-import { NoteTicketList } from '@/components/workday/NoteTickets';
+import { NoteTicketList, relinkNoteTickets, removedTicketCodes } from '@/components/workday/NoteTickets';
 
 type MeetingNote = { id: string; agenda: string; kind: string; notes: string; startedAt: string | null; ticketId: string | null; organizerName: string | null };
 
@@ -89,7 +90,28 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: 
   const effectiveActive = activeKey;
   const toggleNote = (key: string) => setActiveKey((current) => (current === key ? null : key));
 
-  const saveNotes = async () => { try { await mutation.mutateAsync({ notes }); toast.success('Personal notes saved'); } catch {} };
+  const { confirm, dialog } = useConfirmDialog();
+  // A line with a ticket: edited, it keeps its ticket; taken out, the ticket stays and the note
+  // says so first (owner, 10 Dec 2026). Saving a note never deletes a ticket.
+  const saveNotes = async (): Promise<boolean> => {
+    const before = data?.notes ?? [];
+    const contentBefore = (id: string) => before.find((n) => n.id === id)?.content ?? '';
+    const removed = notes.flatMap((n) => removedTicketCodes(queryClient, userId, `note:${n.id}`, contentBefore(n.id), n.content));
+    if (removed.length && !(await confirm({
+      title: removed.length === 1 ? 'This line has a ticket' : 'These lines have tickets',
+      message: `${removed.join(', ')} ${removed.length === 1 ? 'stays' : 'stay'}; only the ${removed.length === 1 ? 'line is' : 'lines are'} removed from your note.`,
+      confirmLabel: removed.length === 1 ? 'Remove line' : 'Remove lines',
+    }))) return false;
+    try {
+      await mutation.mutateAsync({ notes });
+      for (const n of notes) {
+        const old = contentBefore(n.id);
+        if (old !== n.content) await relinkNoteTickets(queryClient, userId, `note:${n.id}`, old, n.content);
+      }
+      toast.success('Personal notes saved');
+      return true;
+    } catch { return false; }
+  };
   const updateNote = (index: number, key: 'title' | 'content', value: string) => setNotes((current) => current.map((note, itemIndex) => {
     if (itemIndex !== index) return note;
     const now = new Date().toISOString();
@@ -100,6 +122,7 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: 
   const editEssential = (index: number) => { setActiveEssential(index); setEditingEssentials(true); };
 
   const content = <>
+    {dialog}
     {isPending && <p className="text-sm text-slate-500">Loading your workspace…</p>}
     {isError && <p className="text-sm text-rose-600">Your workspace could not be loaded. <button onClick={() => refetch()} className="underline">Retry</button></p>}
     {data && <div className={drawer || notesOnly ? 'flex flex-1 flex-col gap-4' : 'grid gap-3 lg:grid-cols-3'}>
@@ -171,7 +194,7 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: 
                     text={note.content}
                     source={`note:${note.id}`}
                     noteTitle={note.title || `Note ${index + 1}`}
-                    beforeMake={async () => { if (notesChanged) await saveNotes(); }}
+                    beforeMake={async () => (notesChanged ? saveNotes() : true)}
                     editor={<textarea value={note.content} maxLength={1600} onChange={(event) => updateNote(index, 'content', event.target.value)} aria-label={`Note ${index + 1} content`} placeholder="Write your note…" className="min-h-32 w-full resize-y border-0 bg-transparent p-0 text-sm leading-6 text-slate-800 outline-none" />}
                   /></div>
                 </div>}
@@ -200,7 +223,7 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: 
           })}
           {!shown.length && firstEmpty < 0 && <p className="text-sm text-slate-500">No notes yet</p>}
         </div>
-        <div className="mt-3 flex items-center justify-between gap-2"><span /><button type="button" disabled={mutation.isPending || !notesChanged} onClick={saveNotes} className="rounded-lg bg-[var(--apex-brand,#18468B)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Save notes</button></div>
+        <div className="mt-3 flex items-center justify-between gap-2"><span /><button type="button" disabled={mutation.isPending || !notesChanged} onClick={() => void saveNotes()} className="rounded-lg bg-[var(--apex-brand,#18468B)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Save notes</button></div>
       </section>
 
 

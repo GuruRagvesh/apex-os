@@ -3,18 +3,17 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Search, UsersRound, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 import {
   closeQuickMeetingDetails,
-  openQuickMeetingDetails,
+
   PENDING_QUICK_MEETINGS_KEY,
   useQuickMeetingDetailsOpen,
   usePendingQuickMeetings,
   type PendingQuickMeeting,
 } from './quick-meeting-store';
-import styles from './quick-meeting.module.css';
 import { MeetingApproverPicker } from './MeetingApproverPicker';
 
 const TYPES = [
@@ -33,29 +32,17 @@ const hhmm = (value: string | Date) => {
 };
 
 /**
- * Quick meetings, on every Apex page: the details form asked on Resume, and a
- * shaking reminder while any quick meeting is still waiting for its details.
+ * Quick meetings, on every Apex page: the details form asked on Resume. While any is
+ * still waiting, only the Meeting button pulses with its count; its menu offers
+ * "Past meeting details" (owner, 10 Dec 2026: the separate green reminder is gone).
  */
 export function QuickMeetingCenter() {
   const pending = usePendingQuickMeetings();
   const isOpen = useQuickMeetingDetailsOpen();
   const current = pending[0] ?? null;
 
-  if (!current) return null;
-  return (
-    <>
-      {isOpen
-        ? <QuickMeetingDetailsModal key={current.id} meeting={current} remaining={pending.length} />
-        : (
-          <ModalPortal>
-            <button type="button" onClick={openQuickMeetingDetails} className={`${styles.reminder} apex-btn apex-btn-primary`} aria-label="Add your quick meeting details">
-              <UsersRound size={16} aria-hidden="true" />
-              {pending.length > 1 ? `${pending.length} quick meetings need details` : 'Add quick meeting details'}
-            </button>
-          </ModalPortal>
-        )}
-    </>
-  );
+  if (!current || !isOpen) return null;
+  return <QuickMeetingDetailsModal key={current.id} meeting={current} remaining={pending.length} />;
 }
 
 function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuickMeeting; remaining: number }) {

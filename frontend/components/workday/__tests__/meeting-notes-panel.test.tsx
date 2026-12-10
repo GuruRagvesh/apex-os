@@ -3,7 +3,7 @@ jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..'
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 // The ticket list around the box is tested in note-tickets.test.tsx; here only the box matters.
-jest.mock('../NoteTickets', () => ({ NoteTicketList: ({ editor }: any) => editor }));
+jest.mock('../NoteTickets', () => ({ NoteTicketList: ({ editor }: any) => editor, useNoteRelink: () => () => Promise.resolve() }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { MeetingNotesButton, MeetingNotesPanel } from '../MeetingNotesPanel';
