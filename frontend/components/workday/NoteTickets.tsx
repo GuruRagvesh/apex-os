@@ -9,12 +9,12 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Pencil, Ticket, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
 import { api, unwrap } from '@apex/shared-auth';
-import { PeoplePopup, Select } from '@apex/shared-ui';
+import { PeoplePopup, Select, useConfirmDialog } from '@apex/shared-ui';
 import { MultiSelect } from '@apex/shared-ui/components/multi-select';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
 import { departmentsApi } from '@apex/core-organization-departments/api';
@@ -43,6 +43,72 @@ export function noteLines(text: string): string[] {
   return text.split('\n').map((line) => line.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, '').trim()).filter(Boolean);
 }
 
+/**
+ * Lines edited in place between two versions of a note (owner, 10 Dec 2026): old wording → new.
+ * The two versions are lined up (longest common run of unchanged lines); where a run of old
+ * lines was replaced by new ones, they are paired in order. A line simply removed has no pair.
+ */
+export function editedLines(oldText: string, newText: string): { from: string; to: string }[] {
+  const a = noteLines(oldText);
+  const b = noteLines(newText);
+  const inA = new Set(a);
+  const inB = new Set(b);
+  const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  }
+  const out: { from: string; to: string }[] = [];
+  let removed: string[] = [];
+  let added: string[] = [];
+  const flush = () => {
+    for (let k = 0; k < Math.min(removed.length, added.length); k++) {
+      if (!inB.has(removed[k]) && !inA.has(added[k])) out.push({ from: removed[k], to: added[k] });
+    }
+    removed = [];
+    added = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { flush(); i++; j++; }
+    else if (j < b.length && (i === a.length || dp[i][j + 1] >= dp[i + 1][j])) { added.push(b[j]); j++; }
+    else { removed.push(a[i]); i++; }
+  }
+  flush();
+  return out;
+}
+
+function linksOf(qc: QueryClient, userId: string | undefined, source: string): NoteTicketLink[] {
+  const data = qc.getQueryData<any>(['home-workspace', userId]);
+  return ((data?.ticketLinks ?? []) as NoteTicketLink[]).filter((link) => link.source === source);
+}
+
+/** Ticket numbers of lines that were taken out of a note (not edited): the tickets themselves stay. */
+export function removedTicketCodes(qc: QueryClient, userId: string | undefined, source: string, oldText: string, newText: string): string[] {
+  const now = new Set(noteLines(newText));
+  const edited = new Set(editedLines(oldText, newText).map((c) => c.from));
+  const before = new Set(noteLines(oldText));
+  return linksOf(qc, userId, source).filter((l) => before.has(l.line) && !now.has(l.line) && !edited.has(l.line)).map((l) => l.code);
+}
+
+/** After a note is saved: a line with a ticket that was edited keeps its ticket (owner, 10 Dec 2026). */
+export async function relinkNoteTickets(qc: QueryClient, userId: string | undefined, source: string, oldText: string, newText: string) {
+  const linked = new Set(linksOf(qc, userId, source).map((l) => l.line));
+  const changes = editedLines(oldText, newText).filter((c) => linked.has(c.from));
+  if (!changes.length) return;
+  try {
+    const workspace = await unwrap<any>(api.post('/home/workspace/ticket-links/relink', { source, changes }));
+    qc.setQueryData(['home-workspace', userId], workspace);
+  } catch { /* The note is saved; only the ticket number stays on the old wording. */ }
+}
+
+/** For notes that save as they are typed (meeting notes): call after each save with the text before and after. */
+export function useNoteRelink(source: string) {
+  const qc = useQueryClient();
+  const userId = useAuthStore((state) => state.user?.id);
+  return (oldText: string, newText: string) => relinkNoteTickets(qc, userId, source, oldText, newText);
+}
+
 function shortTitle(line: string) {
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1).trimEnd()}…` : line;
 }
@@ -66,6 +132,18 @@ export function useNoteTicketLinks(userId: string | undefined, source: string) {
   }, [data, source]);
 }
 
+/** Tickets whose line is no longer in the note: the ticket stays, and stays reachable here. */
+function RemovedLineTickets({ links, lines }: { links: Map<string, NoteTicketLink[]>; lines: string[] }) {
+  const present = new Set(lines);
+  // One ticket made from several removed lines is shown once.
+  const orphans = [...new Map([...links.entries()].filter(([line]) => !present.has(line)).flatMap(([, l]) => l).map((l) => [l.ticketId, l] as const)).values()];
+  if (!orphans.length) return null;
+  return <div className="flex flex-wrap items-center gap-1 border-t border-[var(--border-primary)] py-2">
+    <span className="mr-1 text-[12px] text-[var(--text-secondary)]">Removed lines</span>
+    {orphans.map((link) => <a key={link.ticketId} href={`/tickets/${link.ticketId}`} title={link.line} className={CHIP}>{link.code}</a>)}
+  </div>;
+}
+
 function TicketChips({ links }: { links?: NoteTicketLink[] }) {
   if (!links?.length) return null;
   return <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
@@ -87,7 +165,7 @@ export function NoteTicketList({ text, source, noteTitle, editor, startEditing =
   noteTitle: string;
   editor?: ReactNode;
   startEditing?: boolean;
-  /** Runs before ticking starts, e.g. to save unsaved note text. */
+  /** Runs before ticking starts, e.g. to save unsaved note text. `false` stops it. */
   beforeMake?: () => Promise<unknown> | unknown;
   meta?: ReactNode;
 }) {
@@ -98,12 +176,27 @@ export function NoteTicketList({ text, source, noteTitle, editor, startEditing =
   const [mode, setMode] = useState<'view' | 'edit' | 'pick'>(() => (editor && (startEditing || !links.size) ? 'edit' : 'view'));
   const [picked, setPicked] = useState<number[]>([]);
   const [popup, setPopup] = useState<'one' | 'each' | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
+  // Lines that already have tickets: say so before making them again (owner, 10 Dec 2026).
+  const openPopup = async (kind: 'one' | 'each') => {
+    const already = picked.map((i) => lines[i]).filter((line) => links.has(line));
+    if (already.length) {
+      const ok = await confirm({
+        title: already.length === 1 ? 'This line already has a ticket' : 'These lines already have tickets',
+        message: <ul className="grid gap-1">{already.map((line) => <li key={line} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{line}</span><span className="shrink-0 font-semibold text-[var(--accent)]">{links.get(line)!.map((l) => l.code).join(', ')}</span></li>)}</ul>,
+        confirmLabel: 'Make anyway',
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+    setPopup(kind);
+  };
   const rootRef = useRef<HTMLDivElement>(null);
   const BOX = boxed ? 'rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-4 py-2 text-left text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,11,43,.16)]' : '';
 
   const startPicking = async () => {
     if (!gate.allowed) return;
-    await beforeMake?.();
+    if ((await beforeMake?.()) === false) return;
     setPicked([]);
     setMode('pick');
   };
@@ -122,6 +215,7 @@ export function NoteTicketList({ text, source, noteTitle, editor, startEditing =
   if (mode === 'edit') {
     return <div>
       {editor}
+      <RemovedLineTickets links={links} lines={lines} />
       <div className="mt-2 flex items-center justify-end gap-2">{makeButton}</div>
     </div>;
   }
@@ -136,6 +230,7 @@ export function NoteTicketList({ text, source, noteTitle, editor, startEditing =
           </li>;
         })}
       </ul>
+      <RemovedLineTickets links={links} lines={lines} />
       {meta}
       <div className="mt-2 flex items-center justify-end gap-2">
         {editor && <button type="button" onClick={() => setMode('edit')} className={`${BTN} ${OUTLINE} h-8 px-3`}>Edit</button>}
@@ -153,12 +248,14 @@ export function NoteTicketList({ text, source, noteTitle, editor, startEditing =
         </label>
       </li>)}
     </ul>
+    <RemovedLineTickets links={links} lines={lines} />
+    {dialog}
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-primary)] pt-2">
       <span className="text-[14px] font-semibold text-[var(--text-primary)]">{picked.length} selected</span>
       <span className="flex flex-wrap gap-2">
         <button type="button" onClick={stopPicking} className={`${BTN} ${OUTLINE} h-8 px-3`}>Cancel</button>
-        <button type="button" disabled={!picked.length} onClick={() => setPopup('one')} className={`${BTN} ${OUTLINE} h-8 px-3`}>One ticket</button>
-        <button type="button" disabled={picked.length < 2} onClick={() => setPopup('each')} className={`${BTN} ${PRIMARY} h-8 px-3`}>{picked.length > 1 ? `${picked.length} tickets` : 'Separate tickets'}</button>
+        <button type="button" disabled={!picked.length} onClick={() => void openPopup('one')} className={`${BTN} ${OUTLINE} h-8 px-3`}>One ticket</button>
+        <button type="button" disabled={picked.length < 2} onClick={() => void openPopup('each')} className={`${BTN} ${PRIMARY} h-8 px-3`}>{picked.length > 1 ? `${picked.length} tickets` : 'Separate tickets'}</button>
       </span>
     </div>
     {popup && (placement === 'side'

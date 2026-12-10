@@ -288,6 +288,33 @@ export class HomeExperienceService {
     return this.getWorkspace(userId);
   }
 
+  /**
+   * A note line that has a ticket was edited (owner, 10 Dec 2026): its ticket stays on the
+   * edited line. `changes` maps the old wording to the new one; the ticket itself is not touched.
+   */
+  async relinkNoteTicketLinks(userId: string, input: unknown) {
+    const body = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+    const source = typeof body.source === 'string' ? body.source : '';
+    if (!NOTE_LINK_SOURCE.test(source)) throw new BadRequestException('Unknown note');
+    if (!Array.isArray(body.changes) || !body.changes.length || body.changes.length > 50) throw new BadRequestException('Nothing to change');
+    const changes = new Map<string, string>();
+    for (const change of body.changes as any[]) {
+      const ok = (v: unknown) => typeof v === 'string' && !!v.trim() && v.length <= 1600;
+      if (!change || !ok(change.from) || !ok(change.to)) throw new BadRequestException('Invalid note line');
+      changes.set(change.from.trim(), change.to.trim());
+    }
+    const row = await this.prisma.dashboardWorkspace.findUnique({ where: { userId }, select: { notes: true } });
+    const existing = readTicketLinks(row?.notes);
+    if (!row || !existing.some((l) => l.source === source && changes.has(l.line))) return this.getWorkspace(userId);
+    let bundle: any;
+    try { bundle = JSON.parse(row.notes!); } catch { bundle = null; }
+    if (!bundle || bundle.version !== 2 || !Array.isArray(bundle.items)) bundle = { version: 2, items: this.workspaceNotes(row.notes) };
+    bundle.ticketLinks = existing.map((l) => (l.source === source && changes.has(l.line) ? { ...l, line: changes.get(l.line)! } : l));
+    const notes = JSON.stringify(bundle);
+    await this.prisma.dashboardWorkspace.update({ where: { userId }, data: { notes } });
+    return this.getWorkspace(userId);
+  }
+
   /** One scoped read model for the shared Home layout. */
   async getExperience(user: any) {
     const role = this.access.roleName(user);

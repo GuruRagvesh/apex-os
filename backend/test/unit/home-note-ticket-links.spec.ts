@@ -7,6 +7,7 @@ function setup(initialNotes: string | null, tickets: Array<{ id: string; ticketI
     dashboardWorkspace: {
       findUnique: jest.fn(async () => (store.notes === null ? null : { notes: store.notes, checklist: [], shortcuts: [], updatedAt: new Date() })),
       upsert: jest.fn(async ({ create, update }: any) => { store.notes = (update?.notes ?? create?.notes) ?? store.notes; }),
+      update: jest.fn(async ({ data }: any) => { store.notes = data.notes; }),
     },
     ticket: {
       findMany: jest.fn(async ({ where }: any) => tickets
@@ -47,6 +48,25 @@ describe('Note ticket links', () => {
     const links = JSON.parse(store.notes!).ticketLinks;
     expect(links).toHaveLength(1);
     expect(JSON.parse(store.notes!).items[0].content).toBe('Changed');
+  });
+
+  it('an edited line keeps its ticket (10 Dec 2026); other notes and tickets are untouched', async () => {
+    const { service, store } = setup(savedNotes, [{ id: 't1', ticketId: 'TKT-1110', createdById: 'u1' }, { id: 't2', ticketId: 'TKT-1111', createdById: 'u1' }]);
+    await service.addNoteTicketLinks('u1', { source: 'note:note-1', links: [{ line: 'Fix login', ticketId: 't1' }] });
+    await service.addNoteTicketLinks('u1', { source: 'meeting:m1', links: [{ line: 'Fix login', ticketId: 't2' }] });
+    const result: any = await service.relinkNoteTicketLinks('u1', { source: 'note:note-1', changes: [{ from: 'Fix login', to: 'Fix the login page' }] });
+    expect(result.ticketLinks).toEqual([
+      { source: 'note:note-1', line: 'Fix the login page', ticketId: 't1', code: 'TKT-1110' },
+      { source: 'meeting:m1', line: 'Fix login', ticketId: 't2', code: 'TKT-1111' },
+    ]);
+    expect(JSON.parse(store.notes!).items[0].content).toBe('Fix login\nInfo only');
+  });
+
+  it('relink refuses an unknown note and does nothing when no linked line changed', async () => {
+    const { service } = setup(savedNotes, []);
+    await expect(service.relinkNoteTicketLinks('u1', { source: 'chat:x', changes: [{ from: 'a', to: 'b' }] })).rejects.toThrow('Unknown note');
+    const result: any = await service.relinkNoteTicketLinks('u1', { source: 'note:note-1', changes: [{ from: 'a', to: 'b' }] });
+    expect(result.ticketLinks).toEqual([]);
   });
 
   it('works for someone who never saved a note', async () => {
