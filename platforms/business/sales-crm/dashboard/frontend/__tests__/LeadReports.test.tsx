@@ -510,3 +510,15 @@ describe('New Lead Addition Report (lead-report layout, 2026-12-10)', () => {
     expect(mockBuild).toHaveBeenLastCalledWith('new-leads', expect.objectContaining({ created: { preset: 'today' } }), expect.anything());
   });
 });
+
+describe('empty report tables (owner 2026-12-10)', () => {
+  it('New Lead Addition with no leads today still shows its columns, with the message under them', async () => {
+    const user = userEvent.setup();
+    mockBuild.mockResolvedValue({ ...base('new-leads'), totals: { leads: 0 }, records: [], total: 0, offset: 0, pageSize: 100 });
+    renderUi(<ReportPage slug="new-leads" />);
+    await user.click(build());
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Lead', 'Company', 'Created At', 'Created By', 'Stage', 'Source']);
+    expect(within(table).getByText('No leads were added in this period.')).toBeInTheDocument();
+  });
+});
