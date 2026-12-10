@@ -15,13 +15,14 @@ import { HierarchyApprovalService } from '../../src/common/services/hierarchy-ap
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { TicketAccessService } from '../../src/common/services/ticket-access.service';
 import { TicketsService } from '../../src/modules/operations/tickets/tickets.service';
+import { hierarchyPrismaDouble } from '../helpers/hierarchy-prisma-double';
 
-// In-memory user directory. teamLeadName / reportingManager hold an *employeeId*
-// (mirrors the real ChangeRequestsService chain), resolved via User.employeeId.
-function directory() {
+// In-memory user directory (owner rule, 9 Dec 2026): emp1 is in Lead One's team, Mgr One
+// heads department d1. The free-text teamLeadName / reportingManager fields are not used.
+function directory(): any[] {
   return [
-    { id: 'emp1', name: 'Emp One', employeeId: 'E1', teamLeadName: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'EMPLOYEE' } },
-    { id: 'tl1', name: 'Lead One', employeeId: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'TEAM_LEAD' } },
+    { id: 'emp1', name: 'Emp One', employeeId: 'E1', teamLeadName: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'EMPLOYEE' }, teamMemberships: [{ team: { teamLeadId: 'tl1' } }] },
+    { id: 'tl1', name: 'Lead One', employeeId: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'TEAM_LEAD' }, teamMemberships: [{ team: { teamLeadId: 'tl1' } }] },
     { id: 'tlX', name: 'Lead Other', employeeId: 'TLX', isActive: true, departmentId: 'd1', role: { name: 'TEAM_LEAD' } }, // same dept, NOT emp1's TL
     { id: 'mgr1', name: 'Mgr One', employeeId: 'M1', isActive: true, departmentId: 'd1', role: { name: 'MANAGER' } },
     { id: 'admin1', name: 'Admin One', employeeId: 'A1', isActive: true, role: { name: 'ADMIN' } },
@@ -30,16 +31,7 @@ function directory() {
 }
 
 function hierPrisma(users: any[]) {
-  return {
-    user: {
-      findUnique: jest.fn(async ({ where }: any) => users.find((u) => u.id === where.id) ?? null),
-      findFirst: jest.fn(async ({ where }: any) => users.find((u) => u.employeeId === where.employeeId) ?? null),
-      findMany: jest.fn(async ({ where }: any) => {
-        const names = where.role?.name?.in ?? (where.role?.name ? [where.role.name] : []);
-        return users.filter((u) => u.isActive && names.includes(u.role.name));
-      }),
-    },
-  } as any;
+  return hierarchyPrismaDouble(users, { heads: [{ departmentId: 'd1', managerId: 'mgr1' }] });
 }
 
 describe('HierarchyApprovalService — chain resolution', () => {
@@ -80,20 +72,38 @@ describe('HierarchyApprovalService — chain resolution', () => {
     expect(svc.isSelfAssigned({ createdById: 'emp1', assignedToId: 'x', assignees: [{ userId: 'y' }] })).toBe(false);
   });
 
-  it('uses department fallback if teamLeadName is missing', async () => {
-    // Modify emp1 so teamLeadName is missing, and it must fallback to the active department TL (tlX)
+  it('the Team Lead is the lead of their team in Teams, whatever the lead role', async () => {
     const users = directory();
-    const emp = users.find(u => u.id === 'emp1')!;
-    emp.teamLeadName = undefined as any;
-    // For fallback to work, we need to mock the findUnique correctly. hierPrisma does that, but let's just make sure.
-    // The fallback logic queries using 'departmentId' on emp. tlX is in d1.
+    users.find((u) => u.id === 'emp1')!.teamMemberships = [{ team: { teamLeadId: 'super1' } }];
+    users.push({ id: 'super1b', name: 'Super Two', employeeId: 'S2', isActive: true, role: { name: 'SUPER_ADMIN' } } as any);
+    const chain = await new HierarchyApprovalService(hierPrisma(users)).resolveApproverChainFor('emp1');
+    expect(chain[0]).toEqual({ id: 'super1', name: 'Super One', tier: 'TEAM_LEAD' });
+    expect(ids(chain)[1]).toBe('mgr1');
+  });
+
+  it('someone who leads a team counts as a Team Lead for their own requests (Super Admin → Department Head)', async () => {
+    const users = directory();
+    const guru = { id: 'guru', name: 'Guru', employeeId: 'GU', isActive: true, departmentId: 'd1', role: { name: 'SUPER_ADMIN' }, teamMemberships: [{ team: { teamLeadId: 'guru' } }] };
+    users.push(guru as any);
+    users.find((u) => u.id === 'emp1')!.teamMemberships = [{ team: { teamLeadId: 'guru' } }];
     const svc = new HierarchyApprovalService(hierPrisma(users));
-    const chain = ids(await svc.resolveApproverChainFor('emp1'));
-    // Wait, tl1 is also in d1. It will return multiple dept leads if we are not careful?
-    // In our fallback, if there are multiple dept leads, it returns null. Let's make tl1 inactive so it returns tlX.
-    users.find(u => u.id === 'tl1')!.isActive = false;
-    const chainAfter = ids(await svc.resolveApproverChainFor('emp1'));
-    expect(chainAfter).toContain('tlX');
+    expect(ids(await svc.resolveApproverChainFor('emp1'))[0]).toBe('guru');
+    const own = ids(await svc.resolveApproverChainFor('guru'));
+    expect(own[0]).toBe('mgr1');
+    expect(own).not.toContain('guru');
+  });
+
+  it('ignores the free-text teamLeadName field (it holds names, not IDs)', async () => {
+    const users = directory();
+    users.find((u) => u.id === 'emp1')!.teamMemberships = [];
+    const chain = ids(await new HierarchyApprovalService(hierPrisma(users)).resolveApproverChainFor('emp1'));
+    expect(chain).not.toContain('tl1');
+    expect(chain[0]).toBe('mgr1');
+  });
+
+  it('the primary approver skips someone on leave today', async () => {
+    const svc = new HierarchyApprovalService(hierarchyPrismaDouble(directory(), { heads: [{ departmentId: 'd1', managerId: 'mgr1' }], leaveToday: ['tl1'] }));
+    expect((await svc.resolvePrimaryApproverFor('emp1'))?.id).toBe('mgr1');
   });
 });
 
@@ -140,7 +150,6 @@ describe('TicketAccessService.assertCanTransitionTicket — self-assigned gate (
     const prisma: any = {
       ...hierPrisma(users),
       ticket: { findFirst: jest.fn(async () => ({ id: 't1' })), count: jest.fn(async () => 1) },
-      managerDeptAccess: { findMany: jest.fn(async () => []) },
     };
     const policy = new AccessPolicyService(prisma);
     const hierarchy = new HierarchyApprovalService(prisma);
@@ -213,7 +222,7 @@ describe('TicketAccessService.assertCanTransitionTicket — self-assigned gate (
   it('allows the resolved Team Lead to approve REVIEW→DONE for an Intern self-assigned TASK', async () => {
     const internUsers = [
       ...directory(),
-      { id: 'intern1', name: 'Intern One', employeeId: 'I1', teamLeadName: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'INTERN' } },
+      { id: 'intern1', name: 'Intern One', employeeId: 'I1', teamLeadName: 'TL1', reportingManager: 'M1', isActive: true, departmentId: 'd1', role: { name: 'INTERN' }, teamMemberships: [{ team: { teamLeadId: 'tl1' } }] },
     ];
     const internTicket = selfTicket({ createdById: 'intern1', assignedToId: 'intern1' });
     await expect(makeAccess(internUsers).assertCanTransitionTicket(tl, internTicket, TicketStatus.DONE)).resolves.toBeUndefined();
@@ -256,7 +265,6 @@ describe('TicketAccessService.viewerCanApprove — non-self assignee gate', () =
     const prisma: any = {
       ...hierPrisma(users),
       ticket: { findFirst: jest.fn(async () => ({ id: 't1' })), count: jest.fn(async () => 1) },
-      managerDeptAccess: { findMany: jest.fn(async () => []) },
     };
     const policy = new AccessPolicyService(prisma);
     const hierarchy = new HierarchyApprovalService(prisma);
@@ -296,7 +304,6 @@ describe('TicketAccessService.viewerCanApprove — QUERY creator-only gate', () 
     const prisma: any = {
       ...hierPrisma(users),
       ticket: { findFirst: jest.fn(async () => ({ id: 't1' })), count: jest.fn(async () => 1) },
-      managerDeptAccess: { findMany: jest.fn(async () => []) },
     };
     const policy = new AccessPolicyService(prisma);
     const hierarchy = new HierarchyApprovalService(prisma);

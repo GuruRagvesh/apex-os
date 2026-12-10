@@ -9,6 +9,10 @@
 export type AssetState = 'IN_USE' | 'SPARE' | 'RESERVED' | 'IN_REPAIR' | 'WITH_LEAVER' | 'LEFT';
 
 export interface AssetsRange {
+  /** The month the oldest item in stock was added ("All time" starts here). */
+  earliestMonth?: string | null;
+  /** True when dates were picked; false = All time. */
+  datesPicked?: boolean;
   fromMonth: string;
   toMonth: string;
   /** First and last day counted, yyyy-MM-dd (the last is today while the range runs). */

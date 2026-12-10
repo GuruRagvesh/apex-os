@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import NextImage from 'next/image';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
-import { applyAppearanceForUser, readAppearancePreference, resolveTheme, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
+import { applyAppearanceForUser, readAppearancePreference, resolveTheme, THEME_CHOICE_KEY, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
 import { enablePushNotifications, supportsPushNotifications } from '@/lib/push-notifications';
 import { TeamLeadershipSection } from './TeamLeadershipSection';
 import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
@@ -33,6 +33,7 @@ import { PolicyAdministrationSection } from './PolicyAdministrationSection';
 import { InfoTip, SettingsBox, Segmented, UnsavedPopup, btnPrimary, btnOutline, btnDanger, btnSmall, btnText } from './settings-ui';
 import { BackButton, Select, useConfirmDialog } from '@apex/shared-ui';
 import { ActivityLogScreen } from '@apex/system-audit';
+import { ProfileNotes } from '@/components/profile/ProfileNotes';
 
 // ── Shared CSS-variable-aware styles ──────────────────────────────────────────
 const inputCls  = 'apex-input';
@@ -118,7 +119,8 @@ function ProfileFact({ label, value, muted = false, pre = false }: { label: stri
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION: Profile
 // ─────────────────────────────────────────────────────────────────────────────
-function ProfileSection({ user }: { user: any }) {
+/** `aside`: drawn beside the details box (Notes, owner 10 Dec 2026). */
+function ProfileSection({ user, aside }: { user: any; aside?: ReactNode }) {
   const [name, setName]   = useState(user?.name ?? '');
   const [bio, setBio]     = useState(user?.bio ?? '');
   const [color, setColor] = useState(user?.avatar ?? AVATAR_COLORS[0]);
@@ -224,9 +226,11 @@ function ProfileSection({ user }: { user: any }) {
   return (
     <form onSubmit={handleSave}>
       {dialog}
+      {/* Layout (owner, 10 Dec 2026): the header strip on its own; under it the details box
+          (one fact a line) on the left and Notes on the right. */}
       <section aria-label="Your profile" className="overflow-visible rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]">
         {/* Header row, like Organization › Profile: photo or initials, name, title · department, actions. */}
-        <div className="flex flex-wrap items-center gap-4 px-5 pt-5">
+        <div className="flex flex-wrap items-center gap-4 p-5">
           <UserAvatar name={name} avatar={color} photoUrl={user?.photoUrl} size="lg" className="!h-12 !w-12" />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>
@@ -249,9 +253,12 @@ function ProfileSection({ user }: { user: any }) {
             </>}
           </div>
         </div>
+      </section>
 
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+      <section aria-label="Profile details" className="min-w-0 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]">
         {editing ? (
-          <div className="mt-5 space-y-4 border-t p-5" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="space-y-4 p-5">
             <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <label htmlFor="profile-display-name" className={cn(labelCls, 'flex items-center gap-1.5')}>Display name<InfoTip text="This is the name teammates see on tickets and messages." /></label>
@@ -286,19 +293,21 @@ function ProfileSection({ user }: { user: any }) {
             </div>
           </div>
         ) : (
-          <div className="mt-5 grid gap-x-6 gap-y-4 border-t p-5 md:grid-cols-2" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="grid gap-y-4 p-5">
             <ProfileFact label="About" value={bio.trim() || 'Add a short introduction so teammates know what you work on.'} muted={!bio.trim()} pre />
-            <ProfileFact label="Work email" value={user?.email ?? '—'} />
             <ProfileFact label="Display name" value={name.trim() || '—'} />
+            <ProfileFact label="Role" value={roleLabel || '—'} />
+            <ProfileFact label="Work email" value={user?.email ?? '—'} />
             <ProfileFact label="Fallback avatar colour" value={<span className="inline-flex items-center gap-2"><span className="h-5 w-5 rounded-full" style={{ background: avatarBackground(color) }} />{isDefaultAvatarColor(color)
               // Not picked yet: the theme's own colour (green theme → green, blue → stays as it was).
               ? <><span className="apex-only-green">Green</span><span className="apex-only-blue">{color}</span></>
               : (AVATAR_COLOR_NAMES[color] ?? color)}</span>} />
-            <ProfileFact label="Role" value={roleLabel || '—'} />
             <ProfileFact label="Department" value={deptName || '—'} />
           </div>
         )}
       </section>
+      {aside && <div className="min-w-0">{aside}</div>}
+      </div>
       {crop && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" role="presentation">
         <div role="dialog" aria-modal="true" aria-labelledby="photo-crop-title" className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl" style={{ backgroundColor: 'var(--surface-elevated)', borderColor: 'var(--border-primary)', color: 'var(--text-primary)' }}>
           <h3 id="photo-crop-title" className="text-lg font-semibold">Adjust your photo</h3>
@@ -1595,7 +1604,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
 
   const applyDraft = () => {
     if (!userId || !draft) return;
-    writeAppearancePreference(userId, 'theme', draft.theme);
+    writeAppearancePreference(userId, THEME_CHOICE_KEY, draft.theme);
     writeAppearancePreference(userId, 'accent', draft.accent);
     writeAppearancePreference(userId, 'font-size', draft.fontSize);
     writeAppearancePreference(userId, 'compact', String(draft.compact));
@@ -1896,7 +1905,8 @@ export function SettingsCenter() {
           </div>)}
         </nav>
         <main className="min-w-0 flex-1" id="settings-content">
-          {active === 'profile' && <ProfileSection user={user} />}
+          {/* Every note lives here, under the profile (owner, 10 Dec 2026); Quick access shows the newest five. */}
+          {active === 'profile' && <ProfileSection user={user} aside={<ProfileNotes />} />}
           {active === 'appearance' && <AppearanceSettings mode="personal" />}
           {active === 'notifications' && <NotificationsSection isManager={isLead} />}
           {active === 'security' && <SecuritySection user={user} />}

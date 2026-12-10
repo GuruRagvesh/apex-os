@@ -11,7 +11,7 @@ import { notificationsApi } from '@/lib/api';
 import { formatRelativeTime } from '@apex/shared-utilities';
 import { useSocket } from '@/hooks/useSocket';
 import { CommandPalette } from '@apex/apps-web/components/command-palette';
-import { AchievementsList, QuickAccessTopbar } from '@apex/intelligence-dashboard';
+import { QuickAccessTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
@@ -39,7 +39,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
   const qc = useQueryClient();
   const [showNotifs,      setShowNotifs]      = useState(false);
   const [paletteOpen,     setPaletteOpen]     = useState(false);
-  const [notifTab,        setNotifTab]        = useState<'notifications' | 'approvals' | 'achievements'>('notifications');
+  const [notifTab,        setNotifTab]        = useState<'notifications' | 'approvals'>('notifications');
   // Meetings to approve live in the bell (owner, 2026-11-26); the tab shows only when some are waiting.
   const { data: meetingApprovals = [] } = useMeetingApprovals();
   const approvalCount = meetingApprovals.length;
@@ -182,11 +182,11 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         <DepartmentFilter />
         {user?.id && <QuickAccessTopbar userId={user.id} />}
 
-        {/* Notifications bell (with the Achievements tab) */}
+        {/* Notifications bell (Achievements tab removed for now) */}
         <div className="relative">
           <button
             onClick={() => { setShowNotifs(!showNotifs); setNotifTab('notifications'); }}
-            aria-label="Notifications and achievements"
+            aria-label="Notifications"
             className="relative grid h-10 w-10 place-items-center rounded-[12px] transition-colors"
             style={{ color: 'var(--accent)' }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
@@ -212,8 +212,8 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
                 className="flex items-center justify-between gap-2 p-3"
                 style={{ borderBottom: '1px solid var(--border-subtle)' }}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Notifications and achievements">
-                  {(approvalCount > 0 ? ['notifications', 'approvals', 'achievements'] as const : ['notifications', 'achievements'] as const).map((tab) => (
+                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Notifications">
+                  {(approvalCount > 0 ? ['notifications', 'approvals'] as const : ['notifications'] as const).map((tab) => (
                     <button
                       key={tab}
                       type="button"
@@ -225,7 +225,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
                         ? { backgroundColor: 'var(--accent)', color: '#FFFFFF' }
                         : { color: 'var(--text-secondary)' }}
                     >
-                      {tab === 'notifications' ? 'Notifications' : tab === 'approvals' ? `To approve · ${approvalCount}` : 'Achievements'}
+                      {tab === 'notifications' ? 'Notifications' : `To approve · ${approvalCount}`}
                     </button>
                   ))}
                 </div>
@@ -257,9 +257,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
                 className="max-h-[min(65vh,420px)] space-y-2 overflow-y-auto overscroll-contain p-2"
                 style={{ scrollbarWidth: 'thin', scrollbarColor: 'var(--border-primary) transparent' }}
               >
-                {notifTab === 'achievements' ? (
-                  <AchievementsList />
-                ) : notifTab === 'approvals' ? (
+                {notifTab === 'approvals' ? (
                   <MeetingApprovalsList onOpenTicket={(href) => { router.push(href); setShowNotifs(false); }} />
                 ) : notifsLoading ? (
                   <div className="flex items-center justify-center py-8">

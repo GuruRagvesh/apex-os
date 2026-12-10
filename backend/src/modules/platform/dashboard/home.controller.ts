@@ -105,6 +105,11 @@ export class HomeController {
     return this.homeExperience.getWorkspace(user.id);
   }
 
+  @Post('workspace/ticket-links')
+  addNoteTicketLinks(@CurrentUser() user: any, @Body() body: unknown) {
+    return this.homeExperience.addNoteTicketLinks(user.id, body);
+  }
+
   @Put('workspace')
   updateWorkspace(@CurrentUser() user: any, @Body() body: unknown) {
     return this.homeExperience.updateWorkspace(user.id, body);

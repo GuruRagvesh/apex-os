@@ -20,6 +20,8 @@ import { AssetsAnalytics } from './assets-analytics';
 import { AssetsRegister } from './assets-register';
 import { AssetsRequests } from './assets-requests';
 import { AssetFormDialog } from './assets-dialogs';
+import { AssetsImportDialog } from './assets-import-dialog';
+import { AssetsSummaryDialog } from './assets-summary-dialog';
 import type { AssetsFilterOptions, AssetsRegisterData, AssetsRequestsData, AssetsTabData, FilterOption } from './assets-types';
 import { AS_ROOT, cx } from './assets-ui';
 
@@ -37,11 +39,13 @@ const EMPTY = EMPTY_FILTERS;
 const VIEWS = ['analytics', 'register', 'requests'] as const;
 type View = (typeof VIEWS)[number];
 
-const VIEW_CARDS: Array<{ key: View | 'add'; title: string; text: string; icon: React.ReactNode }> = [
+const VIEW_CARDS: Array<{ key: View | 'summary' | 'add' | 'import'; title: string; text: string; icon: React.ReactNode }> = [
   { key: 'analytics', title: 'Asset analytics', text: 'Inventory, health, specs, lifecycle, cost', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg> },
   { key: 'register', title: 'Asset register', text: 'Who has what · every item', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg> },
   { key: 'requests', title: 'Requests and movements', text: 'Requests, asset forms, given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg> },
+  { key: 'summary', title: 'Asset summary', text: 'Free, in use, in repair by type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 10v10" /></svg> },
   { key: 'add', title: 'Add asset', text: 'New item or type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
+  { key: 'import', title: 'Import sheet', text: "HR's Excel workbook", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14" /></svg> },
 ];
 
 type ListKey = Exclude<keyof AssetsFilterOptions, 'departments' | 'types'>;
@@ -87,6 +91,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   // Retired items (sold, lost, scrapped, returned to the vendor) are out of the register unless asked for.
   const [retired, setRetired] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [summary, setSummary] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [toast, setToast] = useState('');
   const [note, setNote] = useState('');
@@ -150,7 +156,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   if (!data) return wrap('Loading Assets…');
 
   const range = { from: filters.from || data.range.fromMonth, to: filters.to || data.range.toMonth };
-  const shownPreset = preset ?? pickOf(range.from, range.to, data.range.today.slice(0, 7), data.range.fyStartMonth);
+  // No dates in the filters = All time (every item).
+  const shownPreset = preset ?? (filters.from || filters.to ? pickOf(range.from, range.to, data.range.today.slice(0, 7), data.range.fyStartMonth) : 'all');
   const reset = () => {
     setFilters(EMPTY);
     setPreset(null);
@@ -182,6 +189,14 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
         </div>
       );
     }
+    if (list.length <= 1 && !value) {
+      const why = list.length ? `Every item is "${list[0].label}" today, so there is nothing to narrow.` : `No item has a ${h.label.toLowerCase()} today.`;
+      return (
+        <div key={h.key} className={cx('sel', 'later')} title={why}>
+          <Select aria-label={h.label} title={why} disabled value="" style={{ ['--w' as string]: `${h.w}px` }}><option value="">{h.all}</option></Select>
+        </div>
+      );
+    }
     // A value from the address bar that no item has today still shows as picked.
     const options = value && !list.some((o) => o.id === value) ? [...list, { id: value, label: value }] : list;
     return (
@@ -207,7 +222,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
       <HrHero>
         <div className={AS_ROOT}>
           <div className={cx('fr')} role="search" aria-label="Assets filters">
-            <DatePicker data={{ range: { ...data.range, earliestMonth: null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...r }); setPreset(pr); }} />
+            <DatePicker data={{ range: { ...data.range, earliestMonth: data.range.earliestMonth ?? null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...(pr === 'all' ? { from: '', to: '' } : r) }); setPreset(pr); }} />
             <div className={cx('sel')}>
               <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
                 <option value="">All departments</option>
@@ -242,17 +257,19 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
         <nav className={cx('vsw', 'av')} aria-label="Asset views">
           {VIEW_CARDS.map((v) => {
             const on = v.key === view;
-            const locked = v.key === 'add' && !data.can.register;
+            const action = v.key === 'summary' || v.key === 'add' || v.key === 'import';
+            // The import is Admin / Super Admin only on the server (Inventory's rule).
+            const why = v.key === 'add' && !data.can.register ? 'HR or admins only' : v.key === 'import' && !data.can.adminActions ? 'Admin or Super Admin only' : '';
             return (
               <button
                 key={v.key}
                 type="button"
                 data-v={v.key}
-                className={cx(on && 'on', v.key === 'add' && 'act')}
-                aria-pressed={v.key === 'add' ? undefined : on}
-                disabled={locked}
-                title={locked ? 'HR or admins only' : undefined}
-                onClick={() => (v.key === 'add' ? setAdding(true) : show(v.key))}
+                className={cx(on && 'on', action && 'act')}
+                aria-pressed={action ? undefined : on}
+                disabled={!!why}
+                title={why || undefined}
+                onClick={() => (v.key === 'summary' ? setSummary(true) : v.key === 'add' ? setAdding(true) : v.key === 'import' ? setImporting(true) : show(v.key))}
               >
                 <i>{v.icon}</i>
                 <span><b>{v.title}</b><small>{v.text}</small></span>
@@ -293,13 +310,15 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
 
         {note && <p className={cx('sub')} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
         <div className={cx('foot')}>
-          &ldquo;Today&rdquo; cards and tables are live; repairs, movement, purchases and rent follow the dates picked. Every header filter narrows the cards, charts, the register, its CSV and the given / returned list, and is kept in the address bar; requests and asset forms follow Department and Search. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged.
+          The dates narrow everything to the items added (bought or rented) in them; All time shows every item. &ldquo;Today&rdquo; cards show where those items are now. Every header filter narrows the cards, charts, the register, its CSV and the given / returned list, and is kept in the address bar; requests and asset forms follow Department and Search. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged.
         </div>
 
         {adding && (registerData ? (
           <AssetFormDialog types={registerData.types} initialTypeId={fixture?.addTypeId} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />
         ) : null)}
-        {toast && <div className={cx('toast', 'on')} role="status">{toast}</div>}
+        {summary && <AssetsSummaryDialog data={data} filtered={filtered} onClose={() => setSummary(false)} />}
+        {importing && <AssetsImportDialog onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); void done(m); }} />}
+        {toast &&<div className={cx('toast', 'on')} role="status">{toast}</div>}
       </div>
     </TipProvider>
   );

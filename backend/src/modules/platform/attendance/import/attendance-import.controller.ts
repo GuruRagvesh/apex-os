@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Param,
@@ -21,6 +22,30 @@ import { buildImportTemplate, IMPORT_TEMPLATE_FILENAME } from './import-template
 import { MAX_IMPORT_BYTES } from './import-rows';
 import type { ImportMode } from './import-normalize';
 import { parseUploadMode } from './import-mode';
+import { parseSetup } from './sheet-layout';
+
+const SHEET_UPLOAD = FileInterceptor('file', {
+  limits: { fileSize: MAX_IMPORT_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const ALLOWED = [
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/csv',
+      'application/csv',
+      'application/vnd.ms-excel',
+      'application/octet-stream',
+    ];
+    if (ALLOWED.includes(file.mimetype)) cb(null, true);
+    else cb(new BadRequestException('Upload an .xlsx or .csv file.'), false);
+  },
+});
+
+function setupOf(raw: unknown, partial: boolean) {
+  try {
+    return partial ? parseSetup(raw, true) : parseSetup(raw, false);
+  } catch (error: any) {
+    throw new BadRequestException(error?.message ?? 'The sheet setup could not be read.');
+  }
+}
 
 /**
  * Attendance Data Control — preparation and review only.
@@ -102,6 +127,34 @@ export class AttendanceImportController {
     });
   }
 
+  /**
+   * HR's own sheet, step 1: how Apex reads it (layout, columns, codes, people).
+   * Writes nothing. Admin or Super Admin only. Sent again with `setup` after
+   * HR changes a match.
+   */
+  @Post('read')
+  @UseInterceptors(SHEET_UPLOAD)
+  readSheet(@CurrentUser() user: any, @UploadedFile() file: Express.Multer.File, @Body('setup') setup?: string) {
+    if (!file) throw new BadRequestException('No file was uploaded.');
+    return this.imports.readSheet(user, { buffer: file.buffer, fileName: file.originalname, setup: setupOf(setup, true) });
+  }
+
+  /**
+   * HR's own sheet, step 2: stores the batch with every row (kept rows too) for
+   * the preview. Writes no attendance. Always a historical import.
+   */
+  @Post('sheet')
+  @UseInterceptors(SHEET_UPLOAD)
+  uploadSheet(@CurrentUser() user: any, @UploadedFile() file: Express.Multer.File, @Body('setup') setup?: string) {
+    if (!file) throw new BadRequestException('No file was uploaded.');
+    return this.imports.upload(user, {
+      buffer: file.buffer,
+      fileName: file.originalname,
+      mode: 'HISTORICAL_MIGRATION',
+      setup: setupOf(setup, false) as any,
+    });
+  }
+
   @Get()
   list(@CurrentUser() user: any, @Query('limit') limit?: string) {
     return this.imports.list(user, limit ? Number(limit) : undefined);
@@ -129,6 +182,12 @@ export class AttendanceImportController {
   }
 
   /** Records the decision. Creates no correction and writes no attendance. */
+  /** HR decided not to import: the batch stays as the record, nothing is applied. */
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.apply.cancel(user, id);
+  }
+
   @Post(':id/approve')
   approve(@CurrentUser() user: any, @Param('id') id: string) {
     return this.apply.approve(user, id);

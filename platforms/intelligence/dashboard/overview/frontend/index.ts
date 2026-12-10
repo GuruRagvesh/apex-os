@@ -6,5 +6,6 @@
 export { default as DashboardScreen } from './screens/DashboardScreen';
 export { AchievementsList } from './screens/AchievementsList';
 export { QuickAccessTopbar } from './screens/QuickAccessTopbar';
+export { WorkspaceSection } from './screens/WorkspaceSection';
 export { DEFAULT_TEAM_PREFERENCES, readTeamPreferences } from '../team-preferences';
 export type { TeamPreferences } from '../team-preferences';

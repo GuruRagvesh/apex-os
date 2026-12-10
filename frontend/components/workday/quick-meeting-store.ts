@@ -31,7 +31,7 @@ export function useQuickMeetingDetailsOpen(): boolean {
   );
 }
 
-export type PendingQuickMeeting = { id: string; startAt: string; endAt: string; durationMinutes: number | null };
+export type PendingQuickMeeting = { id: string; startAt: string; endAt: string; durationMinutes: number | null; note?: string | null };
 
 export const PENDING_QUICK_MEETINGS_KEY = ['quick-meetings-pending'];
 

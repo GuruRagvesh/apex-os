@@ -1,4 +1,4 @@
-export type AppearanceKey = 'theme' | 'accent' | 'palette' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
+export type AppearanceKey = 'theme' | 'theme-choice' | 'accent' | 'palette' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
   | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
 
 /**
@@ -20,6 +20,14 @@ export const GREEN_THEME = 'technoedge-green' as const;
  * 'technoedge-light', kept so saved choices still work). Dark and Follow device were removed, so
  * anything other than a saved Blue choice — nothing saved, an old Dark or Follow device — is Green.
  */
+/**
+ * Where a person's theme choice is kept (owner, 8 Dec 2026). Choices saved before Green became the
+ * default sit under the old 'theme' key: mostly TechnoEdge Light (now Blue) saved automatically while it
+ * was the default, so they are ignored and everyone starts on Green. A Blue picked in Settings from now
+ * on is saved here and kept. The pre-paint script in app/layout.tsx reads the same key.
+ */
+export const THEME_CHOICE_KEY = 'theme-choice' as const;
+
 export function normalizeThemeChoice(preference: string | null | undefined): 'technoedge-light' | typeof GREEN_THEME {
   return preference === 'technoedge-light' ? 'technoedge-light' : GREEN_THEME;
 }
@@ -94,7 +102,7 @@ export function applyDisplayPreferences(userId: string | null | undefined): void
 
 export function applyAppearanceForUser(userId: string | null | undefined): void {
   if (typeof document === 'undefined' || typeof localStorage === 'undefined') return;
-  const theme = normalizeThemeChoice(readAppearancePreference(userId, 'theme'));
+  const theme = normalizeThemeChoice(readAppearancePreference(userId, THEME_CHOICE_KEY));
   const accent = readAppearancePreference(userId, 'accent') || localStorage.getItem('apex-company-accent');
   document.documentElement.setAttribute('data-theme', resolveTheme(theme));
   applyPalette(theme);

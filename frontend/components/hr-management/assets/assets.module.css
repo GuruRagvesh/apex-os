@@ -149,6 +149,16 @@
   background:#096B4D;
 }
 
+/* Not in the design: a button that cannot be used yet looks it (e.g. Import before a sheet is checked). */
+.as .btn:disabled {
+  opacity:.45;
+  cursor:not-allowed;
+}
+
+.as .btn.p:disabled:hover {
+  background:var(--brand);
+}
+
 .as .kpis {
   margin:14px 0 0;
   position:relative;
@@ -1097,22 +1107,54 @@
 
 .as .kr {
   display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
   margin-top:4px;
 }
 
 .as .k2 .kv {
   margin:0;
-  font-size:clamp(20px,1.7vw,24px);
+  font-size: clamp(18px, 17cqi, 24px);
+  max-width: 100%;
   white-space:nowrap;
 }
 
+/* Every card shows its little chart on its own line under the number, at every width,
+   so the number and the chart never fight for room and nothing pokes out of the card. */
+.as .kc.k2 {
+  container-type: inline-size;
+}
+
 .as .kvz {
-  flex:0 0 auto;
-  display:flex;
-  align-items:center;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  max-width: 100%;
+}
+
+.as .kvz svg {
+  max-height: 24px;
+  max-width: 100%;
+}
+
+.as .kvz .ring {
+  width: 24px;
+  height: 24px;
+}
+
+/* Total assets: owned vs rented split bar (same look as the Attendance split bar). */
+.as .sbar {
+  display: flex;
+  width: 46px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #e3eee8;
+}
+
+.as .sbar i {
+  height: 100%;
 }
 
 .as .k2 .ks {
@@ -1556,7 +1598,7 @@
 }
 
 .as .vsw.av {
-  grid-template-columns:1.2fr 1.2fr 1fr 1fr;
+  grid-template-columns:1.2fr 1.2fr 1fr 1fr 1fr;
 }
 
 .as .vsw.av button.act {
@@ -1923,7 +1965,19 @@
 }
 
 .as .vsw.av {
-  grid-template-columns:1.1fr 1fr 1.1fr .9fr;
+  grid-template-columns:1.1fr 1fr 1.1fr .9fr .9fr .9fr;
+}
+
+@media (max-width:1024px) {
+  .as .vsw.av {
+    grid-template-columns:1fr 1fr 1fr;
+  }
+}
+
+@media (max-width:480px) {
+  .as .vsw.av {
+    grid-template-columns:1fr 1fr;
+  }
 }
 
 .as .fchips {

@@ -24,10 +24,10 @@ function data(total?: number): AssetsTabData {
     ...d.filters,
     categories: [{ id: 'Computers', label: 'Computers' }, { id: 'none', label: 'No category' }],
     entities: [{ id: 'Company', label: 'Company' }, { id: 'VRN', label: 'VRN' }],
-    models: [{ id: 'Dell 5420', label: 'Dell 5420' }],
+    models: [{ id: 'Dell 5420', label: 'Dell 5420' }, { id: 'HP 840', label: 'HP 840' }],
     statuses: [{ id: 'IN_USE', label: 'Working (in use)' }, { id: 'MISSING', label: 'Missing' }],
     ownerships: [{ id: 'OWNED', label: 'Owned' }, { id: 'RENTED', label: 'Rented' }],
-    years: [{ id: 'fy2025', label: 'Added FY 25–26' }],
+    years: [{ id: 'fy2025', label: 'Added FY 25–26' }, { id: 'fy2026', label: 'Added FY 26–27' }],
     warranties: [{ id: 'active', label: 'Warranty active' }, { id: 'soon', label: 'Ending in 60 days' }],
     ages: [{ id: '0', label: 'Age Under 1 y' }, { id: 'unk', label: 'Age not recorded' }],
   };

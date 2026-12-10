@@ -667,7 +667,6 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
           </section>
         )}
 
-        <p className={c('efoot')}>Requests sent here appear for HR in Assets → Requests and movements; HR’s decisions show up here under My requests.</p>
       </div>
       {photoNotice && (
         <div role="alert" className={c('eToast', 'on')} style={{ bottom: 72, pointerEvents: 'auto', maxWidth: 520 }}>
