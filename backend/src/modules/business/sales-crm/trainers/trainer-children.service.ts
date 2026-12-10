@@ -13,6 +13,7 @@ import { CreateTrainerFeedbackDto } from './dto/create-trainer-feedback.dto';
 import { RegisterTrainerDocumentDto } from './dto/register-trainer-document.dto';
 import { TrainerAccessPolicy } from './trainer-access.policy';
 import { CRM_PERSON } from '../common/sales-crm-person';
+import { optionalOccurredAt } from '../common/occurred-at';
 
 const CREATED_BY = CRM_PERSON;
 
@@ -37,6 +38,8 @@ export class TrainerChildrenService {
 
   async addActivity(trainerId: string, dto: CreateTrainerActivityDto, actor: any, idempotencyKey?: string) {
     const rawKey = parseIdempotencyKey(idempotencyKey);
+    // The Date & time picker: now or any later time; an earlier one is 400. Not sent: the column default (now).
+    const occurredAt = optionalOccurredAt(dto.occurredAt);
     await this.requireTrainer(trainerId);
     return this.idempotently({
       scope: 'trainer-activity',
@@ -56,7 +59,7 @@ export class TrainerChildrenService {
             trainerId,
             activityType: dto.activityType,
             comment: dto.comment,
-            occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
+            occurredAt,
             createdById: actor.id,
             metadata: rawKey ? { idempotencyKey: rawKey } : {},
           },

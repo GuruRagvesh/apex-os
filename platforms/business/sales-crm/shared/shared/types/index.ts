@@ -74,6 +74,8 @@ export interface Activity {
   followupTime?: string;
   followupNote?: string;
   stageDetails?: Record<string, string>;
+  /** Set by the activity form when the person moved the Date & time picker (zoned ISO); sent to the server as `occurredAt`. */
+  occurredAt?: string;
 }
 
 /** What the server says the signed-in person may do with this lead (WP-09). The browser never computes this itself. */

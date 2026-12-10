@@ -46,7 +46,7 @@ export const salesCrmRequirementsApi = {
   update: (id: string, data: UpdateRequirementInput) => r<RequirementDetail>(api.patch(`${base}/${id}`, data)),
   /** PATCH /requirements/fulfilled/:id/status (delivery.work). */
   setFulfilledStatus: (id: string, status: string) => r<RequirementDetail>(api.patch(`${base}/fulfilled/${id}/status`, { status })),
-  addActivity: (id: string, data: { activityType: string; comment: string }) => r<RequirementActivity>(api.post(`${base}/${id}/activities`, data)),
+  addActivity: (id: string, data: { activityType: string; comment: string; occurredAt?: string }) => r<RequirementActivity>(api.post(`${base}/${id}/activities`, data)),
   addNote: (id: string, data: { body: string; category?: string; visibility?: 'OWNER' | 'ALL_AUTHORIZED_USERS' }) => r<RequirementNote>(api.post(`${base}/${id}/notes`, data)),
   /** GET /requirements/:id/trainer-matches (sourcing.work): the stored top 10. */
   matches: (id: string, signal?: AbortSignal) => r<RequirementMatch[]>(api.get(`${base}/${id}/trainer-matches`, { signal })),

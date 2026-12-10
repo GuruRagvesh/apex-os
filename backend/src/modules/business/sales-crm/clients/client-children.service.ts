@@ -12,6 +12,7 @@ import { CreateClientActivityDto } from './dto/create-client-activity.dto';
 import { CreateClientFollowupDto } from './dto/create-client-followup.dto';
 import { CreateClientNoteDto } from './dto/create-client-note.dto';
 import { CRM_PERSON } from '../common/sales-crm-person';
+import { optionalOccurredAt } from '../common/occurred-at';
 
 const CREATED_BY = CRM_PERSON;
 
@@ -34,6 +35,8 @@ export class ClientChildrenService {
 
   async addActivity(clientId: string, dto: CreateClientActivityDto, actor: any, idempotencyKey?: string) {
     const rawKey = parseIdempotencyKey(idempotencyKey);
+    // The Date & time picker: now or any later time; an earlier one is 400. Not sent: the column default (now).
+    const occurredAt = optionalOccurredAt(dto.occurredAt);
     await this.requireClient(clientId);
     return this.idempotently({
       scope: 'client-activity',
@@ -53,7 +56,7 @@ export class ClientChildrenService {
             clientId,
             activityType: dto.activityType,
             comment: dto.comment.trim(),
-            occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
+            occurredAt,
             createdById: actor.id,
             metadata: rawKey ? { idempotencyKey: rawKey } : {},
           },

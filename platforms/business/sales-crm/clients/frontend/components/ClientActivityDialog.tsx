@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { classifyCrmError, type ClientActivity } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
+import OccurredAtPicker, { useOccurredAt } from "@apex/sales-crm-shared/components/OccurredAtPicker";
 import ClientField from "./ClientField";
 import { newRequestKey } from "../lib/client-view";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -30,14 +31,18 @@ export default function ClientActivityDialog({ clientId, onClose, onSaved }: Cli
   const [error, setError] = useState("");
   const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
+  // Date & time: opens on now, may be moved to any later date and time (never an earlier one; the server checks too).
+  const occurred = useOccurredAt();
 
   const submit = async () => {
     if (saving) return;
     if (!comment.trim()) { setError("Describe what happened"); return; }
+    const when = occurred.resolve();
+    if (!when.ok) return;
     setSaving(true);
     setServerError("");
     try {
-      onSaved(await salesCrmClientsApi.addActivity(clientId, { activityType, comment: comment.trim() }, requestKey.current));
+      onSaved(await salesCrmClientsApi.addActivity(clientId, { activityType, comment: comment.trim(), occurredAt: when.occurredAt }, requestKey.current));
     } catch (failure) {
       const classified = classifyCrmError(failure);
       if (classified.kind !== "cancelled") setServerError(classified.message);
@@ -49,7 +54,7 @@ export default function ClientActivityDialog({ clientId, onClose, onSaved }: Cli
     <CrmDialog
       id="client-activity"
       title="Log activity"
-      subtitle="Recorded on the client with your name and the time"
+      subtitle="Recorded on the client with your name and the date and time you choose"
       onClose={onClose}
       busy={saving}
       requiredAction="leads.activity.create"
@@ -68,6 +73,7 @@ export default function ClientActivityDialog({ clientId, onClose, onSaved }: Cli
           </Select>
         )}
       </ClientField>
+      <OccurredAtPicker id="client-activity-occurred-at" state={occurred} disabled={saving} />
       <ClientField id="client-activity-comment" label="What happened" required error={error}>
         {(props) => (
           <textarea {...props} className={ui["ui-textarea"]} rows={4} maxLength={10000} value={comment} onChange={(e) => { setComment(e.target.value); setError(""); }} disabled={saving} />

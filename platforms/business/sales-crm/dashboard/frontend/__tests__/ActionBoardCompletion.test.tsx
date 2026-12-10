@@ -76,7 +76,7 @@ describe("Dashboard quick completion", () => {
     await userEvent.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /completed/i })).toBeNull());
     expect(mockComplete).toHaveBeenCalledTimes(1);
-    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
+    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them", undefined);
     expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due");
     expect(within(screen.getByRole("tabpanel")).queryByRole("link", { name: "Company a" })).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
@@ -92,7 +92,7 @@ describe("Dashboard quick completion", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mark done: Meeting for Company m1" }));
     await userEvent.click((await completeWith("Met them")).save);
     await waitFor(() => expect(screen.getAllByRole("tab")[2]).toHaveTextContent("0Meetings Scheduled"));
-    expect(mockComplete).toHaveBeenCalledWith("lead-m1", "m1", "Met them");
+    expect(mockComplete).toHaveBeenCalledWith("lead-m1", "m1", "Met them", undefined);
   });
 
   it("prevents a double submission while the request is in flight", async () => {

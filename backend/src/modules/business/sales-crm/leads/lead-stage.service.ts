@@ -20,6 +20,7 @@ import { recordActivityMonotonically } from './lead-activity-clock';
 import { leadAccessInclude, leadDetailInclude } from './lead-includes';
 import { toLeadDetailView } from './lead-response.mapper';
 import { containsSensitiveText } from './lead-response.mapper';
+import { resolveOccurredAt } from '../common/occurred-at';
 
 /**
  * Lead stage change (ported from the standalone CRM's changeStage).
@@ -117,7 +118,9 @@ export class LeadStageService {
     // A retried or repeated submission with the same stageChangeRequestId replays above; the derived creationRequestId is the
     // database-level backstop (unique column), so one stage change can never leave two generated follow-ups.
     const followupCreationRequestId = dueAt && requestId ? `stage-followup-${createHash('sha256').update(requestId).digest('hex').slice(0, 40)}` : undefined;
-    const now = new Date();
+    // When the stage change is dated: the Date & time picker's value (now or any later time, never an earlier one), else now.
+    // Last Activity takes it but never moves back and never past now (lead-activity-clock.ts).
+    const occurredAt = resolveOccurredAt(dto.occurredAt);
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       if (key) {
@@ -136,7 +139,7 @@ export class LeadStageService {
       if (moved.count !== 1) {
         throw new ConflictException({ code: SALES_CRM_ERROR.STAGE_CONFLICT, message: 'The lead stage changed while you were saving. Reload the lead and try again.' });
       }
-      await recordActivityMonotonically(tx, id, now);
+      await recordActivityMonotonically(tx, id, occurredAt);
 
       const result = await this.lifecycle.processLifecycle(tx, {
         leadId: id,
@@ -154,7 +157,7 @@ export class LeadStageService {
         activityPreviousStage: lead.leadStage,
         activityNewStage: dto.stage,
         activityStageDetails: dto.stageDetails,
-        activityOccurredAt: now,
+        activityOccurredAt: occurredAt,
         containsSensitiveData: containsSensitiveText(dto.comment),
       });
 
