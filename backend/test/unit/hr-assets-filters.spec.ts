@@ -164,6 +164,35 @@ describe('filter options come from the data', () => {
     expect(t.filters.categories.length).toBe(3);
     expect(t.filters.models.length).toBe(3);
   });
+  it('lists only choices that match at least one item, so no choice leads to an empty page', () => {
+    const t = computeAssetsTab({ ...WORLD, fyStartMonth: 4, fromMonth: '2026-04', toMonth: '2026-12', filters: {}, can: CAN, repairs: [], rents: [], audit: [], generatedAt: 'x' });
+    const lists: Array<[keyof typeof t.filters, keyof Filters]> = [['departments', 'departmentId'], ['types', 'typeId'], ['categories', 'category'], ['entities', 'entity'], ['models', 'model'], ['statuses', 'status'], ['ownerships', 'ownership'], ['years', 'year'], ['warranties', 'warranty'], ['ages', 'age']];
+    for (const [list, key] of lists) {
+      for (const o of t.filters[list] as Array<{ id: string }>) expect([list, o.id, codes({ [key]: o.id } as Filters).length > 0]).toEqual([list, o.id, true]);
+    }
+    // Reserved: no item is reserved here, so it is not offered; nor is Age under 1 y (no item that new).
+    expect(t.filters.statuses.map((s) => s.id)).not.toContain('RESERVED');
+    expect(t.filters.ages.map((a) => a.id)).toEqual(['1', '2', '3', '4', 'unk']);
+    // A type with no item in stock is not offered.
+    const withEmptyType = computeAssetsTab({ ...WORLD, types: [...WORLD.types, { id: 'tx', name: 'Projector', codePrefix: 'X', category: null }], fyStartMonth: 4, fromMonth: '2026-04', toMonth: '2026-12', filters: {}, can: CAN, repairs: [], rents: [], audit: [], generatedAt: 'x' });
+    expect(withEmptyType.filters.types.map((x) => x.label)).toEqual(['Laptop', 'Monitor', 'Phone']);
+  });
+});
+
+describe('the dates picked narrow the items to those added in them', () => {
+  it('added = date bought or rented, else the day registered; both ends count', () => {
+    expect(codes({ addedFrom: '2025-01-01', addedTo: '2025-12-31' })).toEqual(['L-1']);
+    expect(codes({ addedFrom: '2026-02-01', addedTo: '2026-02-28' })).toEqual(['M-1']);
+    expect(codes({ addedFrom: '2021-01-01', addedTo: '2026-12-31' })).toEqual(['L-1', 'L-2', 'M-1', 'M-2', 'P-1']);
+  });
+  it('the cards count only those items, and say dates were picked', () => {
+    const t = computeAssetsTab({ ...WORLD, fyStartMonth: 4, fromMonth: '2025-01', toMonth: '2025-12', filters: { addedFrom: '2025-01-01', addedTo: '2025-12-31' }, can: CAN, repairs: [], rents: [], audit: [], generatedAt: 'x' });
+    expect(t.kpis.total).toBe(1);
+    expect(t.range.datesPicked).toBe(true);
+    expect(t.range.earliestMonth).toBe('2021-03');
+    // The choices offered are those with items in the dates picked.
+    expect(t.filters.types.map((x) => x.label)).toEqual(['Laptop']);
+  });
 });
 
 describe('filter validation (the same pipe options as main.ts)', () => {

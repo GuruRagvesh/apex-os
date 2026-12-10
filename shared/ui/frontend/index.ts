@@ -33,7 +33,7 @@ export { MultiSelect } from './components/multi-select';
 export { SearchableSelect, Select, type SearchableSelectProps, type SearchableSelectChange } from './components/searchable-select';
 export { StatusBadge, PriorityBadge } from './components/status-badge';
 export {
-  TicketStatus, TicketPriority, TicketTag, ConfirmDialog, useConfirmDialog, ticketStatusLabel, ticketTypeLabel,
+  TicketStatus, TicketPriority, TicketTag, ConfirmDialog, useConfirmDialog, ticketStatusLabel, ticketTypeLabel, meetingTicketStatus,
   TicketStatusBadge, TicketsHero, TICKET_STATUS_TONE, type HeroKpi, type HeroTone,
 } from './components/ticket-ui';
 export {

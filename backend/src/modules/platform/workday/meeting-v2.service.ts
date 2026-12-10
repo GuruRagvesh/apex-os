@@ -12,10 +12,10 @@ import { NotificationType } from '@prisma/client';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
-import { HierarchyApprovalService, type ApproverCandidate } from '../../../common/services/hierarchy-approval.service';
+import { HierarchyApprovalService, ROLE_RANK } from '../../../common/services/hierarchy-approval.service';
 import { NotificationsService } from '../../operations/notifications/notifications.service';
 import { WorkdayService } from './workday.service';
-import { createMeetingTicket, createPlannedMeetingTicket, meetingApprovalLink, syncMeetingTicketApproval, type MeetingForTicket } from './meeting-tickets';
+import { closeCancelledMeetingTicket, createMeetingTicket, createPlannedMeetingTicket, meetingApprovalLink, syncMeetingTicketApproval, type MeetingForTicket } from './meeting-tickets';
 
 /**
  * Meeting v2.
@@ -32,7 +32,6 @@ export const MEETING_TYPES = ['ONE_ON_ONE', 'INTERNAL', 'EXTERNAL', 'CUSTOM'] as
 export const MEETING_PURPOSES = ['REVIEW', 'PLANNING', 'TRAINING', 'CLIENT', 'STATUS_UPDATE', 'OTHER'] as const;
 type MeetingType = typeof MEETING_TYPES[number];
 
-const RANK: Record<string, number> = { SUPER_ADMIN: 5, ADMIN: 4, MANAGER: 3, TEAM_LEAD: 2, EMPLOYEE: 1, INTERN: 0 };
 const LEAD_ROLES = new Set(['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']);
 const ADMIN_ROLES = new Set(['ADMIN', 'SUPER_ADMIN']);
 export const MEETING_V2_SOURCE = 'MEETING_V2';
@@ -58,6 +57,10 @@ export interface QuickMeetingDetailsInput {
   guestNames?: string;
   /** When the meeting really ended, if earlier than "Resume". */
   endedAt?: string;
+  /** Approvers picked in the form (pre-filled from the rule, can be changed). */
+  approverIds?: string[];
+  /** Notes (minutes) of the meeting. */
+  notes?: string;
 }
 
 export interface StartMeetingInput {
@@ -72,6 +75,7 @@ export interface StartMeetingInput {
   isDepartmental?: boolean;
   approverId?: string;
   approverIds?: string[];
+  notes?: string;
 }
 
 type MeetingApprovalCandidate = {
@@ -82,12 +86,7 @@ type MeetingApprovalCandidate = {
   onLeave: boolean;
 };
 
-type MeetingApprovalPlan = {
-  candidates: MeetingApprovalCandidate[];
-  mandatoryIds: string[];
-  groups: { departmentId: string | null; departmentName: string; candidateIds: string[] }[];
-  recommendedIds: string[];
-};
+const MAX_NOTES = 5000;
 
 @Injectable()
 export class MeetingV2Service {
@@ -143,7 +142,7 @@ export class MeetingV2Service {
   async options(userId: string) {
     const me = await this.actor(userId);
     const role = this.roleOf(me);
-    const [people, departments, chain] = await Promise.all([
+    const [people, departments, chain, defaultApprovers] = await Promise.all([
       this.prisma.user.findMany({
         where: { isActive: true, id: { not: userId } },
         include: { role: true, department: true, departmentMemberships: { select: { departmentId: true } } },
@@ -151,10 +150,12 @@ export class MeetingV2Service {
       }),
       this.prisma.department.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       this.hierarchy.resolveApproverChainFor(userId),
+      this.hierarchy.resolveMeetingApprovers(userId, []),
     ]);
-    const [busy, approvalCandidates] = await Promise.all([
+    const [busy, approvalCandidates, myRank] = await Promise.all([
       this.busyUserIds(people.map((p) => p.id)),
       this.approvalCandidates(),
+      this.hierarchy.effectiveRank(me),
     ]);
     return {
       me: this.personShape(me),
@@ -163,6 +164,10 @@ export class MeetingV2Service {
       people: people.map((p) => ({ ...this.personShape(p), inMeeting: busy.has(p.id) })),
       approverChain: chain,
       approvalCandidates,
+      // Who a meeting with nobody else in it goes to (see resolveMeetingApprovers).
+      meetingApproverIds: defaultApprovers.map((entry) => entry.id),
+      // People who may be picked by hand as approvers: only someone above this person.
+      approverChoiceIds: approvalCandidates.filter((c) => this.canPick(myRank, c.role) && c.id !== userId).map((c) => c.id),
       myTeamLeadId: chain.find((c) => c.tier === 'TEAM_LEAD')?.id ?? null,
       myManagerId: chain.find((c) => c.tier === 'MANAGER')?.id ?? null,
     };
@@ -216,127 +221,42 @@ export class MeetingV2Service {
     }));
   }
 
-  /**
-   * One approval plan covers all meeting shapes. Every represented department
-   * gets a senior validator. Senior attendees are mandatory validators; an
-   * uncovered department falls back TL -> Manager -> Admin. The organizer is
-   * never allowed to approve their own meeting.
-   */
-  private async buildApprovalPlan(organizer: any, attendees: any[], type?: MeetingType, input?: StartMeetingInput): Promise<MeetingApprovalPlan> {
-    const allCandidates = await this.approvalCandidates();
-    const available = allCandidates.filter((candidate) => candidate.id !== organizer.id && !candidate.onLeave);
-    const attendeeIds = new Set(attendees.map((person) => person.id));
-    const mandatory = available.filter((candidate) => attendeeIds.has(candidate.id));
-    const mandatoryIds = mandatory.map((candidate) => candidate.id);
-    const departmentMap = new Map<string, string>();
-    for (const person of attendees) {
-      if (person.departmentId) departmentMap.set(person.departmentId, person.department?.name ?? person.departmentId);
-    }
+  /** Someone of role `candidateRole` may approve a meeting of someone of this rank (see effectiveRank). */
+  private canPick(organizerRank: number, candidateRole: string): boolean {
+    const o = organizerRank;
+    const c = ROLE_RANK[candidateRole] ?? 0;
+    return c >= ROLE_RANK.TEAM_LEAD && (c > o || (c >= ROLE_RANK.ADMIN && c >= o));
+  }
 
-    const groups: MeetingApprovalPlan['groups'] = [];
-    for (const [departmentId, departmentName] of departmentMap) {
-      if (mandatory.some((candidate) => candidate.departmentIds.includes(departmentId) || ADMIN_ROLES.has(candidate.role))) continue;
-
-      const organizerRank = organizer.departmentId === departmentId ? (RANK[this.roleOf(organizer)] ?? 0) : 0;
-      const clientOnly = type === 'EXTERNAL' && Boolean(input?.clientName?.trim()) && attendees.length === 1;
-      const minimumRank = Math.max(clientOnly ? RANK.MANAGER : RANK.TEAM_LEAD, organizerRank + 1);
-      let choices = available.filter((candidate) =>
-        candidate.departmentIds.includes(departmentId) && (RANK[candidate.role] ?? 0) >= minimumRank,
-      ).sort((a, b) => (RANK[a.role] ?? 0) - (RANK[b.role] ?? 0) || a.name.localeCompare(b.name));
-      if (!choices.length) {
-        const admins = available.filter((candidate) => ADMIN_ROLES.has(candidate.role));
-        const adminRank = Math.min(Infinity, ...admins.map((candidate) => RANK[candidate.role] ?? 0));
-        choices = admins.filter((candidate) => (RANK[candidate.role] ?? 0) === adminRank);
-      }
-      groups.push({ departmentId, departmentName, candidateIds: choices.map((candidate) => candidate.id) });
-    }
-
-    // A client-only meeting still needs the organizer's hierarchy represented.
-    if (!departmentMap.size) {
-      const chain = await this.hierarchy.resolveApproverChainFor(organizer.id);
-      const firstAvailable = chain.find((entry) => available.some((candidate) => candidate.id === entry.id));
-      groups.push({ departmentId: null, departmentName: 'Company', candidateIds: firstAvailable ? [firstAvailable.id] : [] });
-    }
-
-    const candidateIds = new Set([...mandatoryIds, ...groups.flatMap((group) => group.candidateIds)]);
-    const candidates = allCandidates.filter((candidate) => candidateIds.has(candidate.id));
-    return {
-      candidates,
-      mandatoryIds,
-      groups,
-      recommendedIds: [...new Set([...mandatoryIds, ...groups.map((group) => group.candidateIds[0]).filter(Boolean)])],
-    };
+  /** Who the meeting would go to, for the people picked so far (the form pre-fills this). */
+  async suggestApprovers(userId: string, participantIds: string[]) {
+    await this.actor(userId);
+    const ids = [...new Set(participantIds.map(String))].filter((id) => id && id !== userId).slice(0, 100);
+    const approvers = await this.hierarchy.resolveMeetingApprovers(userId, ids);
+    return { approverIds: approvers.map((a) => a.id), approvers };
   }
 
   /**
-   * Who approves, from the rules agreed with the business:
-   * Custom → the most senior attendees (Admin present → Admin + Managers present;
-   * otherwise the top-ranked attendees, Team Lead or above); Client → the
-   * organizer's direct manager; Departmental → the organizer's Team Lead;
-   * everything else → the organizer's first approver, or a chosen one from
-   * their chain when the usual approver is away.
+   * Approvers (owner, 9 Dec 2026): the ones picked in the form, each of whom must be above
+   * the organizer; otherwise the rule (see HierarchyApprovalService.resolveMeetingApprovers).
+   * Everyone listed is asked and the first decision counts. Never the organizer.
    */
-  private async resolveApprovers(
-    organizer: any,
-    type: MeetingType,
-    attendees: any[],
-    input: StartMeetingInput,
-    chain: ApproverCandidate[],
-  ): Promise<string[]> {
-    const plan = await this.buildApprovalPlan(organizer, attendees, type, input);
-    const requested = [...new Set((input.approverIds ?? (input.approverId ? [input.approverId] : [])).map(String))];
-    if (requested.length) {
-      const eligible = new Set(plan.candidates.filter((candidate) => !candidate.onLeave).map((candidate) => candidate.id));
-      if (requested.some((id) => !eligible.has(id))) {
-        throw new BadRequestException('Choose approvers suggested for the departments in this meeting.');
+  private async pickApprovers(organizer: any, participantIds: string[], requested?: string[]): Promise<string[]> {
+    const ids = [...new Set((requested ?? []).map(String).filter(Boolean))];
+    if (ids.length) {
+      for (const id of ids) {
+        if (!(await this.hierarchy.canApproveMeetingOf(organizer.id, id))) {
+          throw new BadRequestException('Choose approvers above you: a Team Lead, Manager or Admin.');
+        }
       }
-      if (plan.mandatoryIds.some((id) => !requested.includes(id))) {
-        throw new BadRequestException('Every senior person attending this meeting must remain in the approval list.');
-      }
-      const uncovered = plan.groups.find((group) => !group.candidateIds.some((id) => requested.includes(id)));
-      if (uncovered) throw new BadRequestException(`Choose an approver for ${uncovered.departmentName}.`);
-      return requested;
+      return ids;
     }
-    if (plan.recommendedIds.length) return plan.recommendedIds;
+    return (await this.hierarchy.resolveMeetingApprovers(organizer.id, participantIds)).map((c) => c.id);
+  }
 
-    const others = attendees.filter((a) => a.id !== organizer.id);
-    const internalWithoutSenior = type === 'INTERNAL'
-      && others.every((attendee) => (RANK[this.roleOf(attendee)] ?? 0) < RANK.TEAM_LEAD);
-
-    if (internalWithoutSenior) {
-      const eligible = chain.filter((candidate) => candidate.tier === 'TEAM_LEAD' || candidate.tier === 'MANAGER');
-      if (input.approverId) {
-        const chosen = eligible.find((candidate) => candidate.id === input.approverId);
-        if (!chosen) throw new BadRequestException('Choose a Team Leader or Manager from your reporting hierarchy.');
-        return [chosen.id];
-      }
-      const usual = eligible.find((candidate) => candidate.tier === 'TEAM_LEAD')
-        ?? eligible.find((candidate) => candidate.tier === 'MANAGER');
-      if (!usual) throw new BadRequestException('No Team Leader or Manager is assigned to approve this meeting.');
-      return [usual.id];
-    }
-
-    if (type === 'CUSTOM') {
-      const top = Math.max(-1, ...others.map((a) => RANK[this.roleOf(a)] ?? 0));
-      if (top < RANK.TEAM_LEAD) return chain[0] ? [chain[0].id] : [];
-      const picked = top >= RANK.ADMIN
-        ? others.filter((a) => (RANK[this.roleOf(a)] ?? 0) >= RANK.MANAGER)
-        : others.filter((a) => (RANK[this.roleOf(a)] ?? 0) === top);
-      return picked.map((a) => a.id);
-    }
-    if (type === 'EXTERNAL' && input.clientName?.trim()) {
-      const manager = chain.find((c) => c.tier === 'MANAGER') ?? chain.find((c) => c.tier === 'ADMIN');
-      return manager ? [manager.id] : [];
-    }
-    if (input.isDepartmental) {
-      const lead = chain.find((c) => c.tier === 'TEAM_LEAD') ?? chain[0];
-      return lead ? [lead.id] : [];
-    }
-    if (input.approverId) {
-      if (!chain.some((c) => c.id === input.approverId)) throw new BadRequestException('Choose an approver from your reporting line.');
-      return [input.approverId];
-    }
-    return chain[0] ? [chain[0].id] : [];
+  private cleanNotes(...parts: (string | null | undefined)[]): string | null {
+    const text = parts.map((part) => String(part ?? '').trim()).filter(Boolean).join('\n\n');
+    return text ? text.slice(0, MAX_NOTES) : null;
   }
 
   async start(userId: string, input: StartMeetingInput) {
@@ -384,8 +304,7 @@ export class MeetingV2Service {
       throw new ConflictException(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} already in a meeting.`);
     }
 
-    const chain = await this.hierarchy.resolveApproverChainFor(userId);
-    const approverIds = await this.resolveApprovers(organizer, type, [organizer, ...people], { ...input, isDepartmental }, chain);
+    const approverIds = await this.pickApprovers(organizer, ids, input.approverIds ?? (input.approverId ? [input.approverId] : undefined));
     const approverPeople = approverIds.length
       ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { id: true, name: true } })
       : [];
@@ -417,6 +336,7 @@ export class MeetingV2Service {
         isDepartmental,
         approverIds,
         approvalStatus: approverIds.length ? 'PENDING' : 'NOT_REQUIRED',
+        notes: this.cleanNotes(input.notes),
         participants: {
           create: [
             { userId, displayNameSnapshot: organizer.name, status: 'ACCEPTED', respondedAt: now, joinedAt: later ? null : now },
@@ -443,6 +363,9 @@ export class MeetingV2Service {
         throw error;
       }
     }
+
+    // The meeting's ticket exists from booking and shows as Open (owner, 9 Dec 2026).
+    await createMeetingTicket(this.prisma, meeting as unknown as MeetingForTicket, [], people.map((p) => p.name), { booked: true });
 
     const at = startAt ? formatInTimeZone(startAt, COMPANY_CRON_TIMEZONE, 'h:mm a') : null;
     await Promise.all(people.map((p) => this.notifications.create(
@@ -491,6 +414,7 @@ export class MeetingV2Service {
       type: meeting.meetingType,
       scheduledStartAt: meeting.scheduledStartAt,
       ticketId: meeting.ticketId,
+      notes: meeting.notes ?? null,
       purpose: meeting.purpose,
       isDepartmental: meeting.isDepartmental,
       clientName: meeting.clientName,
@@ -503,6 +427,8 @@ export class MeetingV2Service {
       endedAt: meeting.endedAt,
       organizer: { id: meeting.organizerId, name: meeting.organizerNameSnapshot },
       isOrganizer: meeting.organizerId === viewerId,
+      // Listed as an approver (Super Admins also see every pending meeting, but only listed approvers get the pop-up).
+      isApprover: meeting.approverIds.includes(viewerId),
       attendees: meeting.participants.map((p) => ({
         userId: p.userId,
         name: p.displayNameSnapshot,
@@ -683,6 +609,7 @@ export class MeetingV2Service {
         this.prisma.meetingParticipant.updateMany({ where: { meetingId, status: 'INVITED' }, data: { status: 'REJECTED', respondedAt: now } }),
         this.prisma.meeting.update({ where: { id: meetingId }, data: { status: 'CANCELLED', endedAt: now, approvalStatus: 'NOT_REQUIRED' } }),
       ]);
+      await closeCancelledMeetingTicket(this.prisma, meeting.ticketId);
       await Promise.all(invited.filter((p) => p.userId).map((p) => this.notifications.create(
         p.userId!, 'Meeting cancelled', `${meeting.organizerNameSnapshot} cancelled "${meeting.topic}".`,
         NotificationType.INFO, '/dashboard', meeting.id, 'Meeting',
@@ -698,6 +625,7 @@ export class MeetingV2Service {
       this.prisma.meetingParticipant.updateMany({ where: { meetingId, status: 'INVITED' }, data: { status: 'REJECTED', respondedAt: now } }),
       this.prisma.meeting.update({ where: { id: meetingId }, data: { status: 'CANCELLED', endedAt: now, approvalStatus: 'NOT_REQUIRED' } }),
     ]);
+    await closeCancelledMeetingTicket(this.prisma, meeting.ticketId);
     return { cancelled: true };
   }
 
@@ -725,6 +653,7 @@ export class MeetingV2Service {
   async decide(userId: string, meetingId: string, approve: boolean) {
     const meeting = await this.prisma.meeting.findUnique({ where: { id: meetingId } });
     if (!meeting) throw new NotFoundException('Meeting not found.');
+    if (meeting.organizerId === userId) throw new ForbiddenException('You cannot approve your own meeting.');
     const isApprover = meeting.approverIds.includes(userId);
     const superAdmin = !isApprover && this.roleOf(await this.actor(userId)) === 'SUPER_ADMIN';
     if (!isApprover && !superAdmin) throw new ForbiddenException('You are not an approver for this meeting.');
@@ -732,7 +661,7 @@ export class MeetingV2Service {
     const response = isApprover
       ? await this.prisma.meetingApprovalResponse.findUnique({ where: { meetingId_approverId: { meetingId, approverId: userId } } })
       : null;
-    let finalStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+    let finalStatus: 'APPROVED' | 'REJECTED';
     if (!response) {
       // A Super Admin's decision is final; so is one on a meeting from before the per-approver ledger.
       // Compatibility for meetings created before the per-approver ledger.
@@ -750,29 +679,91 @@ export class MeetingV2Service {
           data: { status: approve ? 'APPROVED' : 'REJECTED', decidedAt: new Date() },
         });
         if (changed.count === 0) throw new ConflictException('You have already decided this meeting.');
-        if (!approve) {
-          await tx.meeting.update({ where: { id: meetingId }, data: { approvalStatus: 'REJECTED', decidedById: userId, decidedAt: new Date() } });
-          return 'REJECTED' as const;
-        }
-        const remaining = await tx.meetingApprovalResponse.count({ where: { meetingId, status: 'PENDING' } });
-        if (remaining > 0) return 'PENDING' as const;
-        await tx.meeting.update({ where: { id: meetingId }, data: { approvalStatus: 'APPROVED', decidedById: userId, decidedAt: new Date() } });
-        return 'APPROVED' as const;
+        // The first decision counts (owner, 9 Dec 2026): one approval is enough.
+        const decided = await tx.meeting.updateMany({
+          where: { id: meetingId, approvalStatus: 'PENDING' },
+          data: { approvalStatus: approve ? 'APPROVED' : 'REJECTED', decidedById: userId, decidedAt: new Date() },
+        });
+        if (decided.count === 0) throw new ConflictException('This meeting has already been decided.');
+        return approve ? 'APPROVED' as const : 'REJECTED' as const;
       });
     }
-    if (finalStatus !== 'PENDING') await syncMeetingTicketApproval(this.prisma, meeting.ticketId, finalStatus);
+    await syncMeetingTicketApproval(this.prisma, meeting.ticketId, finalStatus);
+    const deciderName = (await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }).catch(() => null))?.name ?? 'an approver';
+    // The other approvers' "waiting for your approval" notices are done with: one decision closes the meeting.
+    await this.prisma.notification.updateMany({
+      where: { entityType: 'Meeting', entityId: meeting.id, isRead: false, userId: { not: userId }, title: { contains: 'approval' } },
+      data: { isRead: true },
+    }).catch(() => undefined);
     await this.notifications.create(
       meeting.organizerId,
-      finalStatus === 'PENDING' ? 'Meeting approval received' : finalStatus === 'APPROVED' ? 'Meeting approved' : 'Meeting rejected',
-      finalStatus === 'PENDING'
-        ? `One approval was received for "${meeting.topic}". Other department approvals are still pending.`
-        : `"${meeting.topic}" was ${finalStatus.toLowerCase()}.`,
+      finalStatus === 'APPROVED' ? 'Meeting approved' : 'Meeting rejected',
+      `"${meeting.topic}" was ${finalStatus.toLowerCase()} by ${deciderName}.`,
       finalStatus === 'REJECTED' ? NotificationType.WARNING : NotificationType.SUCCESS,
       '/dashboard',
       meeting.id,
       'Meeting',
     ).catch(() => undefined);
     return { approvalStatus: finalStatus };
+  }
+
+  /**
+   * Meeting notes for Quick access (owner, 9 Dec 2026): the shared notes of every
+   * meeting this person ran or joined, plus notes typed in a quick meeting that is
+   * not filled in yet. Read from the meeting itself, so they always match the
+   * meeting and its ticket. Newest first.
+   */
+  async myNotes(userId: string) {
+    const [meetings, quick] = await Promise.all([
+      this.prisma.meeting.findMany({
+        where: {
+          notes: { not: null },
+          NOT: { notes: '' },
+          OR: [
+            { organizerId: userId },
+            { participants: { some: { userId, status: { in: ['ACCEPTED', 'LEFT'] } } } },
+            { kind: 'QUICK', participants: { some: { userId } } },
+          ],
+        },
+        orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }],
+        take: 50,
+        select: { id: true, topic: true, kind: true, status: true, notes: true, startedAt: true, endedAt: true, createdAt: true, ticketId: true, organizerNameSnapshot: true },
+      }),
+      this.prisma.breakLog.findMany({
+        where: { userId, breakType: 'MEETING', meetingId: null, source: QUICK_MEETING_SOURCE, note: { not: null }, NOT: { note: '' } },
+        orderBy: { startAt: 'desc' },
+        take: 10,
+        select: { id: true, note: true, startAt: true, endAt: true },
+      }),
+    ]);
+    return [
+      ...quick.map((b) => ({ id: `break:${b.id}`, meetingId: null, agenda: 'Quick meeting (details not filled in yet)', kind: 'QUICK', notes: b.note!, startedAt: b.startAt, endedAt: b.endAt, ticketId: null, organizerName: null })),
+      ...meetings.map((m) => ({ id: m.id, meetingId: m.id, agenda: m.topic, kind: m.kind, notes: m.notes!, startedAt: m.startedAt ?? m.createdAt, endedAt: m.endedAt, ticketId: m.ticketId, organizerName: m.organizerNameSnapshot })),
+    ];
+  }
+
+  /** The meeting's shared notes: anyone in the meeting (or who organized it) can write them. */
+  async saveNotes(userId: string, meetingId: string, notes: string) {
+    const meeting = await this.prisma.meeting.findUnique({ where: { id: meetingId }, select: { id: true, organizerId: true, status: true } });
+    if (!meeting) throw new NotFoundException('Meeting not found.');
+    const inIt = meeting.organizerId === userId
+      || (await this.prisma.meetingParticipant.count({ where: { meetingId, userId, status: { in: ['ACCEPTED', 'LEFT'] } } })) > 0;
+    if (!inIt) throw new ForbiddenException('Only people in this meeting can write its notes.');
+    if (meeting.status === 'CANCELLED') throw new ConflictException('This meeting was cancelled.');
+    const text = String(notes ?? '').slice(0, MAX_NOTES);
+    await this.prisma.meeting.update({ where: { id: meetingId }, data: { notes: text.trim() ? text : null } });
+    return { notes: text.trim() ? text : null };
+  }
+
+  /** Notes typed during a quick meeting, kept on its break until the details are filled. */
+  async saveQuickNotes(userId: string, breakLogId: string, notes: string) {
+    const text = String(notes ?? '').slice(0, MAX_NOTES);
+    const saved = await this.prisma.breakLog.updateMany({
+      where: { id: breakLogId, userId, breakType: 'MEETING', source: QUICK_MEETING_SOURCE, meetingId: null },
+      data: { note: text.trim() ? text : null },
+    });
+    if (saved.count === 0) throw new NotFoundException('This quick meeting was not found.');
+    return { notes: text.trim() ? text : null };
   }
 
   // ── Quick meeting: pause now, add the details when back ───────────────────
@@ -789,7 +780,7 @@ export class MeetingV2Service {
   async pendingQuick(userId: string) {
     const rows = await this.prisma.breakLog.findMany({
       where: { userId, breakType: 'MEETING', source: QUICK_MEETING_SOURCE, meetingId: null, endAt: { not: null } },
-      select: { id: true, startAt: true, endAt: true, durationMinutes: true },
+      select: { id: true, startAt: true, endAt: true, durationMinutes: true, note: true },
       orderBy: { startAt: 'asc' },
     });
     return rows;
@@ -805,6 +796,13 @@ export class MeetingV2Service {
     const breakLog = await this.prisma.breakLog.findFirst({ where: { id: breakLogId, userId, breakType: 'MEETING' } });
     if (!breakLog) throw new NotFoundException('This quick meeting was not found.');
     if (!breakLog.endAt) throw new ConflictException('Resume work first, then add the meeting details.');
+    if (breakLog.meetingId) {
+      // Someone else in the meeting filled it in first and this one was joined to theirs.
+      const joined = await this.prisma.meeting.findUnique({ where: { id: breakLog.meetingId } });
+      if (joined && joined.organizerId !== userId) {
+        return { meetingId: joined.id, ticketId: joined.ticketId, approvalStatus: joined.approvalStatus, approverName: null, filledByName: joined.organizerNameSnapshot };
+      }
+    }
     if (breakLog.meetingId || breakLog.source !== QUICK_MEETING_SOURCE) throw new ConflictException('This quick meeting already has its details.');
 
     const agenda = String(input.agenda ?? '').trim();
@@ -830,15 +828,61 @@ export class MeetingV2Service {
       : [];
     if (people.length !== ids.length) throw new BadRequestException('One or more selected people are not available.');
     const guestNames = this.cleanList(input.guestNames);
+    const notes = this.cleanNotes(breakLog.note, input.notes && input.notes.trim() !== String(breakLog.note ?? '').trim() ? input.notes : null);
 
-    // Approval goes straight to the person's Team Lead, else their Manager, else the next in line.
-    const chain = await this.hierarchy.resolveApproverChainFor(userId);
-    const approver = chain.find((c) => c.tier === 'TEAM_LEAD') ?? chain.find((c) => c.tier === 'MANAGER') ?? chain[0] ?? null;
+    // Approvers: picked in the form, else the meeting rule for everyone in it (owner, 9 Dec 2026).
+    const approverIds = await this.pickApprovers(organizer, ids, input.approverIds);
+    const approverPeople = approverIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: approverIds } }, select: { id: true, name: true } })
+      : [];
     const durationMinutes = Math.max(0, Math.floor((endedAt.getTime() - breakLog.startAt.getTime()) / 60_000));
     const counterparty = people[0] ?? organizer;
     const now = new Date();
 
-    const meeting = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      // One quick-meeting save at a time, so two people filling in the same meeting at the
+      // same moment can never make two meetings: the first to send wins (owner, 9 Dec 2026).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('apex-quick-meeting-save'))`;
+
+      // Already filled by someone else, with me (or someone I named) in it, at the same time?
+      const existing = await tx.meeting.findFirst({
+        where: {
+          kind: 'QUICK',
+          status: 'COMPLETED',
+          organizerId: { not: userId },
+          startedAt: { lt: endedAt },
+          endedAt: { gt: breakLog.startAt },
+          participants: { some: { userId: { in: [userId, ...ids] } } },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (existing) {
+        const claimed = await tx.breakLog.updateMany({
+          where: { id: breakLog.id, meetingId: null, source: QUICK_MEETING_SOURCE },
+          data: { meetingId: existing.id, endAt: endedAt, durationMinutes, source: QUICK_MEETING_RECORDED_SOURCE },
+        });
+        if (claimed.count === 0) throw new ConflictException('This quick meeting already has its details.');
+        await tx.meetingParticipant.upsert({
+          where: { meetingId_userId: { meetingId: existing.id, userId } },
+          update: { status: 'ACCEPTED', joinedAt: breakLog.startAt, leftAt: endedAt },
+          create: { meetingId: existing.id, userId, displayNameSnapshot: organizer.name, status: 'ACCEPTED', respondedAt: now, joinedAt: breakLog.startAt, leftAt: endedAt },
+        });
+        for (const person of people) {
+          await tx.meetingParticipant.upsert({
+            where: { meetingId_userId: { meetingId: existing.id, userId: person.id } },
+            update: {},
+            create: { meetingId: existing.id, userId: person.id, displayNameSnapshot: person.name, status: 'ACCEPTED', respondedAt: now },
+          });
+        }
+        if (notes) {
+          await tx.meeting.update({
+            where: { id: existing.id },
+            data: { notes: this.cleanNotes(existing.notes, `${organizer.name}: ${notes}`) },
+          });
+        }
+        return { merged: existing, created: null, recorded: [] as { userId: string; mergedOwn: boolean }[] };
+      }
+
       const created = await tx.meeting.create({
         data: {
           topic: agenda,
@@ -850,7 +894,7 @@ export class MeetingV2Service {
           organizerNameSnapshot: organizer.name,
           counterpartyId: counterparty.id,
           counterpartyNameSnapshot: counterparty.name,
-          visibility: 'PERSONAL',
+          visibility: people.length ? 'SHARED' : 'PERSONAL',
           createdByRole: this.roleOf(organizer),
           status: 'COMPLETED',
           requestedAt: breakLog.startAt,
@@ -859,17 +903,14 @@ export class MeetingV2Service {
           plannedMinutes: durationMinutes || 1,
           purpose,
           guestNames,
-          approverIds: approver ? [approver.id] : [],
-          approvalStatus: approver ? 'PENDING' : 'NOT_REQUIRED',
+          notes,
+          approverIds,
+          approvalStatus: approverIds.length ? 'PENDING' : 'NOT_REQUIRED',
           participants: {
-            create: [
-              { userId, displayNameSnapshot: organizer.name, status: 'ACCEPTED', respondedAt: now, joinedAt: breakLog.startAt, leftAt: endedAt },
-              // Named as "who it was with": linked for the approver, no time recorded for them here.
-              ...people.map((p) => ({ userId: p.id, displayNameSnapshot: p.name, status: 'ACCEPTED', respondedAt: now })),
-            ],
+            create: [{ userId, displayNameSnapshot: organizer.name, status: 'ACCEPTED', respondedAt: now, joinedAt: breakLog.startAt, leftAt: endedAt }],
           },
-          approvalResponses: approver ? {
-            create: [{ approverId: approver.id, approverNameSnapshot: approver.name, status: 'PENDING' }],
+          approvalResponses: approverPeople.length ? {
+            create: approverPeople.map((approver) => ({ approverId: approver.id, approverNameSnapshot: approver.name, status: 'PENDING' })),
           } : undefined,
         },
       });
@@ -879,22 +920,116 @@ export class MeetingV2Service {
         data: { meetingId: created.id, endAt: endedAt, durationMinutes, source: QUICK_MEETING_RECORDED_SOURCE },
       });
       if (claimed.count === 0) throw new ConflictException('This quick meeting already has its details.');
-      return created;
+
+      // The people added: the meeting time goes into their day too (owner, 9 Dec 2026).
+      const recorded: { userId: string; mergedOwn: boolean }[] = [];
+      for (const person of people) {
+        const time = await this.recordAddedPerson(tx, person.id, created.id, breakLog.startAt, endedAt);
+        await tx.meetingParticipant.create({
+          data: {
+            meetingId: created.id,
+            userId: person.id,
+            displayNameSnapshot: person.name,
+            status: 'ACCEPTED',
+            respondedAt: now,
+            joinedAt: time?.joinedAt ?? null,
+            leftAt: time?.leftAt ?? null,
+          },
+        });
+        if (time) recorded.push({ userId: person.id, mergedOwn: time.mergedOwn });
+      }
+      return { merged: null, created, recorded };
     });
 
+    if (outcome.merged) {
+      const merged = outcome.merged;
+      return {
+        meetingId: merged.id,
+        ticketId: merged.ticketId,
+        approvalStatus: merged.approvalStatus,
+        approverName: null,
+        filledByName: merged.organizerNameSnapshot,
+      };
+    }
+
+    const meeting = outcome.created!;
     const ticketId = await createMeetingTicket(this.prisma, meeting as MeetingForTicket, [], people.map((p) => p.name));
-    if (approver) {
-      await this.notifications.create(
-        approver.id,
-        'Quick meeting waiting for your approval',
-        `${organizer.name} recorded a ${durationMinutes}-minute quick meeting: "${agenda}". Approve or reject it in Apex.`,
+    await Promise.all(approverIds.map((id) => this.notifications.create(
+      id,
+      'Quick meeting waiting for your approval',
+      `${organizer.name} recorded a ${durationMinutes}-minute quick meeting: "${agenda}". Approve or reject it in Apex.`,
+      NotificationType.INFO,
+      meetingApprovalLink(meeting.id),
+      meeting.id,
+      'Meeting',
+    ).catch(() => undefined)));
+    await Promise.all(people.map((person) => {
+      const entry = outcome.recorded.find((r) => r.userId === person.id);
+      return this.notifications.create(
+        person.id,
+        'Added to a quick meeting',
+        entry?.mergedOwn
+          ? `${organizer.name} already filled in "${agenda}". Your quick meeting was added to it.`
+          : `${organizer.name} added you to the quick meeting "${agenda}" (${durationMinutes} min).`,
         NotificationType.INFO,
-        meetingApprovalLink(meeting.id),
+        '/dashboard',
         meeting.id,
         'Meeting',
       ).catch(() => undefined);
+    }));
+    return {
+      meetingId: meeting.id,
+      ticketId,
+      approvalStatus: meeting.approvalStatus,
+      approverName: approverPeople.map((a) => a.name).join(', ') || null,
+      filledByName: null,
+    };
+  }
+
+  /**
+   * Someone added to a quick meeting: their own unfilled quick meeting at the same time joins
+   * this one; otherwise, if they were at work then with nothing else recorded, the meeting is
+   * recorded in their day. Meeting time counts as work, so their hours do not change. Returns
+   * null when no time is recorded for them (they are only named).
+   */
+  private async recordAddedPerson(tx: any, personId: string, meetingId: string, start: Date, end: Date) {
+    const own = await tx.breakLog.findFirst({
+      where: { userId: personId, breakType: 'MEETING', source: QUICK_MEETING_SOURCE, meetingId: null, endAt: { not: null, gt: start }, startAt: { lt: end } },
+      orderBy: { startAt: 'asc' },
+    });
+    if (own) {
+      await tx.breakLog.update({ where: { id: own.id }, data: { meetingId, source: QUICK_MEETING_RECORDED_SOURCE } });
+      return { joinedAt: own.startAt as Date, leftAt: own.endAt as Date, mergedOwn: true };
     }
-    return { meetingId: meeting.id, ticketId, approvalStatus: meeting.approvalStatus, approverName: approver?.name ?? null };
+    const session = await tx.workSession.findFirst({
+      where: {
+        userId: personId,
+        OR: [{ startWorkAt: { lte: start } }, { startWorkAt: null, loginAt: { lte: start } }],
+        AND: [{ OR: [{ logoutAt: null }, { logoutAt: { gte: end } }] }],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    if (!session) return null;
+    const overlapping = await tx.breakLog.count({
+      where: { userId: personId, startAt: { lt: end }, OR: [{ endAt: null }, { endAt: { gt: start } }] },
+    });
+    if (overlapping > 0) return null;
+    await tx.breakLog.create({
+      data: {
+        userId: personId,
+        workSessionId: session.id,
+        breakType: 'MEETING',
+        startAt: start,
+        endAt: end,
+        durationMinutes: Math.max(0, Math.floor((end.getTime() - start.getTime()) / 60_000)),
+        meetingId,
+        source: QUICK_MEETING_RECORDED_SOURCE,
+        reason: 'Added to a quick meeting',
+        warningStage: 'COMPLETE',
+      },
+    });
+    return { joinedAt: start, leftAt: end, mergedOwn: false };
   }
 
   // ── Planned meetings that start later today ──────────────────────────────
@@ -977,6 +1112,7 @@ export class MeetingV2Service {
           this.prisma.meetingParticipant.updateMany({ where: { meetingId: meeting.id, status: 'INVITED' }, data: { status: 'REJECTED', respondedAt: now } }),
           this.prisma.meeting.update({ where: { id: meeting.id }, data: { status: 'CANCELLED', endedAt: now, approvalStatus: 'NOT_REQUIRED' } }),
         ]);
+        await closeCancelledMeetingTicket(this.prisma, (meeting as any).ticketId ?? null);
         await this.notifications.create(
           meeting.organizerId,
           'Meeting not started',

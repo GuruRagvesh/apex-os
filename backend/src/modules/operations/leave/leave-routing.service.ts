@@ -1,6 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { LeaveStatus, NotificationType, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ROLES } from '../../../shared/constants/roles';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
@@ -77,7 +79,12 @@ export class LeaveRoutingService {
       where: { id: subjectUserId },
       select: { id: true, departmentId: true, teamLeadName: true, role: { select: { name: true, level: true } } },
     });
-    const subjectLevel = subject?.role?.level ?? Number.MAX_SAFE_INTEGER;
+    // Someone who leads a team counts as a Team Lead for their own leave, whatever their
+    // account role (owner, 9 Dec 2026): it goes to their Department Head.
+    const TEAM_LEAD_LEVEL = 3;
+    const leadsTeam = (await client.team?.count?.({ where: { teamLeadId: subjectUserId, isActive: true } })) > 0;
+    const actualLevel = subject?.role?.level ?? Number.MAX_SAFE_INTEGER;
+    const subjectLevel = leadsTeam ? Math.max(actualLevel, TEAM_LEAD_LEVEL) : actualLevel;
     const skipped: string[] = [];
 
     const usable = (u: Candidate | null | undefined, needsSeniority: boolean): u is Candidate =>
@@ -91,15 +98,34 @@ export class LeaveRoutingService {
     });
 
     // 1. Explicit employee Team Lead: a primary assignment, else the legacy
-    //    teamLeadName employee-ID link (also an explicit, per-employee choice).
+    //    lead of their team in Teams.
     const empTl = await client.hierarchyAssignment.findFirst({
       where: { scope: 'EMPLOYEE', role: 'TEAM_LEAD', subjectUserId, ...this.activeAssignmentWhere(now) },
       orderBy: { effectiveFrom: 'desc' },
       include: { assigneeUser: { select: userSelect } },
     });
     let tl: Candidate | null = empTl?.assigneeUser ?? null;
-    if (!tl && subject?.teamLeadName) {
-      tl = await client.user.findFirst({ where: { employeeId: subject.teamLeadName }, select: userSelect });
+    if (!tl) {
+      // The lead of their team in Teams, whatever the lead's role (owner, 9 Dec 2026), skipping
+      // a lead who is on leave today. The free-text teamLeadName field holds names, not IDs.
+      const memberships = (await client.teamMember?.findMany?.({
+        where: { userId: subjectUserId, team: { isActive: true, teamLeadId: { not: null } } },
+        select: { team: { select: { departmentId: true, teamLead: { select: userSelect } } } },
+      })) ?? [];
+      const leads: Candidate[] = memberships
+        .map((m: any) => m.team)
+        .filter((team: any) => team?.teamLead)
+        .sort((a: any, b: any) => Number(b.departmentId === subject?.departmentId) - Number(a.departmentId === subject?.departmentId))
+        .map((team: any) => team.teamLead)
+        .filter((lead: Candidate) => usable(lead, true));
+      if (leads.length) {
+        const away = new Set(((await client.leaveRequest?.findMany?.({
+          where: { userId: { in: leads.map((l) => l.id) }, status: 'APPROVED', startDate: { lte: fromZonedTime(`${formatInTimeZone(now, COMPANY_CRON_TIMEZONE, 'yyyy-MM-dd')}T23:59:59.999`, COMPANY_CRON_TIMEZONE) }, endDate: { gte: fromZonedTime(`${formatInTimeZone(now, COMPANY_CRON_TIMEZONE, 'yyyy-MM-dd')}T00:00:00`, COMPANY_CRON_TIMEZONE) } },
+          select: { userId: true },
+        })) ?? []).map((r: any) => r.userId));
+        tl = leads.find((lead) => !away.has(lead.id)) ?? null;
+        if (!tl) skipped.push('EMPLOYEE_TL_UNAVAILABLE');
+      }
     }
     if (!managerFirst && usable(tl, true)) return route(tl, 'EMPLOYEE_TL');
     if (!managerFirst && tl) skipped.push('EMPLOYEE_TL_UNAVAILABLE');

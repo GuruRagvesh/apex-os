@@ -11,9 +11,11 @@ import { COMPANY_CRON_TIMEZONE as COMPANY_TIMEZONE } from '../../../common/const
  * - A planned meeting gets one shared ticket: the organiser owns it and every
  *   attendee who joined is on it.
  *
- * The meeting has already happened, so the ticket is created as Done with its
- * approval pending. That keeps it out of overdue alerts, the review queue and
- * the work columns, while the approval itself is decided on the meeting.
+ * The ticket's stored status stays Done so it never runs a work clock, never
+ * goes overdue and stays off the board; screens show the meeting's own stage
+ * instead: Open → In progress → Approved / Rejected (owner, 9 Dec 2026).
+ * A planned meeting's ticket is made when it is booked (approval not asked
+ * yet); when the meeting ends it is filled in and sent for approval.
  */
 const logger = new Logger('MeetingTickets');
 
@@ -87,11 +89,13 @@ export async function createMeetingTicket(
   meeting: MeetingForTicket,
   assigneeIds: string[],
   attendeeNames: string[],
+  opts: { booked?: boolean } = {},
 ): Promise<string | null> {
   if (meeting.ticketId) return meeting.ticketId;
   const owners = [...new Set([meeting.organizerId, ...assigneeIds])];
-  const approvalNeeded = meeting.approvalStatus === 'PENDING';
-  const decided = meeting.approvalStatus === 'APPROVED' || meeting.approvalStatus === 'NOT_REQUIRED';
+  // Booked but not held yet: nothing to approve or close.
+  const approvalNeeded = !opts.booked && meeting.approvalStatus === 'PENDING';
+  const decided = !opts.booked && (meeting.approvalStatus === 'APPROVED' || meeting.approvalStatus === 'NOT_REQUIRED');
   const now = new Date();
   const title = `Meeting: ${meeting.topic}`.slice(0, 200);
   const description = meetingTicketDescription(meeting, attendeeNames);
@@ -158,18 +162,51 @@ export async function syncMeetingTicketApproval(prisma: Pick<PrismaClient, 'tick
   }
 }
 
+/** A planned meeting that was cancelled before it ran: its booked ticket is closed, nothing to approve. */
+export async function closeCancelledMeetingTicket(prisma: Pick<PrismaClient, 'ticket'>, ticketId: string | null) {
+  if (!ticketId) return;
+  await prisma.ticket.update({
+    where: { id: ticketId },
+    data: { approvalState: ApprovalState.NONE, approvalRequestedAt: null, closedAt: new Date() },
+  }).catch(() => undefined);
+}
+
 /**
  * Builds the shared ticket for a planned meeting that has just completed:
- * everyone who actually joined is on it.
+ * everyone who actually joined is on it. A ticket made at booking is filled in
+ * (people, time) and sent for approval.
  */
 export async function createPlannedMeetingTicket(prisma: Db & Pick<PrismaClient, 'meetingParticipant'>, meetingId: string) {
   const meeting = await prisma.meeting.findUnique({ where: { id: meetingId } });
-  if (!meeting || meeting.ticketId || meeting.status !== 'COMPLETED') return null;
+  if (!meeting || meeting.status !== 'COMPLETED') return null;
   const joined = await prisma.meetingParticipant.findMany({
     where: { meetingId, joinedAt: { not: null } },
     select: { userId: true, displayNameSnapshot: true },
   });
   const others = joined.filter((p) => p.userId !== meeting.organizerId);
+  if (meeting.ticketId) {
+    const now = new Date();
+    const pending = meeting.approvalStatus === 'PENDING';
+    const decided = meeting.approvalStatus === 'APPROVED' || meeting.approvalStatus === 'NOT_REQUIRED';
+    try {
+      await prisma.ticket.update({
+        where: { id: meeting.ticketId },
+        data: {
+          description: meetingTicketDescription(meeting as MeetingForTicket, others.map((p) => p.displayNameSnapshot)),
+          approvalState: pending ? ApprovalState.PENDING : decided ? ApprovalState.APPROVED : ApprovalState.NONE,
+          approverId: meeting.approverIds[0] ?? null,
+          approvalRequestedAt: pending ? now : null,
+          approvedAt: decided ? now : null,
+          closedAt: decided ? now : null,
+        },
+      });
+      const ids = joined.map((p) => p.userId).filter((id): id is string => Boolean(id));
+      if (ids.length) await prisma.ticketAssignee.createMany({ data: ids.map((userId) => ({ ticketId: meeting.ticketId!, userId })), skipDuplicates: true });
+    } catch (error: any) {
+      logger.warn(`Meeting ticket ${meeting.ticketId} could not be updated: ${error?.message ?? error}`);
+    }
+    return meeting.ticketId;
+  }
   return createMeetingTicket(
     prisma,
     meeting as MeetingForTicket,

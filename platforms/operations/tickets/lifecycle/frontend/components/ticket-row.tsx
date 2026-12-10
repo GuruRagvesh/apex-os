@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { TicketStatus, TicketPriority, TicketTag, ticketStatusLabel, ticketTypeLabel } from '@apex/shared-ui';
+import { TicketStatus, TicketPriority, TicketTag, meetingTicketStatus, ticketStatusLabel, ticketTypeLabel } from '@apex/shared-ui';
 import { cn, getInitials, formatRelativeTime } from '@apex/shared-utilities';
 import {
   computeClientTimingState,
@@ -191,7 +191,7 @@ export function TicketRow({ ticket, compact, onStatusChange: _onStatusChange, hr
         </div>
         <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
           <TicketPriority priority={ticket.priority} />
-          <TicketStatus status={ticket.status} />
+          <TicketStatus status={meetingTicketStatus((ticket as any).meeting) ?? ticket.status} />
         </div>
       </Link>
     );
@@ -264,7 +264,7 @@ export function TicketRow({ ticket, compact, onStatusChange: _onStatusChange, hr
 
         {/* Status — dot + word */}
         <div className="min-w-0" title={blocked && ticket.status ? `${ticketStatusLabel(ticket.status)} · blocked` : undefined}>
-          <TicketStatus status={ticket.status} blocked={blocked} className="!whitespace-normal" />
+          <TicketStatus status={meetingTicketStatus((ticket as any).meeting) ?? ticket.status} blocked={blocked} className="!whitespace-normal" />
         </div>
 
         {/* Assignee */}

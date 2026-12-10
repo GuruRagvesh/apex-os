@@ -111,19 +111,22 @@ function TypeBoxes({ rows, onPick }: { rows: Array<{ key: string; name: string; 
         return (
           <svg className={cx('c')} viewBox={`0 0 ${W} ${H}`}>
             {out.map((b) => {
+              // One label per box (owner, 10 Dec 2026): name and count once, inside the box. A box too
+              // small for its whole name shows only the count; the name is in the hover tip.
               const light = /57C3|8FD3|B9C4/.test(b.c);
-              const fill = light ? 'var(--s1)' : '#fff';
+              const ink = light ? '#06301F' : '#fff';
+              const bx = b.x + 2, by = b.y + 2, bw = Math.max(0, b.w - 4), bh = Math.max(0, b.h - 4);
+              const room = bw - 24;
+              const nameSize = [14, 13, 12, 11].find((size) => b.name.length * size * (b.name === b.name.toUpperCase() ? 0.72 : 0.6) <= room);
               return (
                 <g key={b.key}>
-                  <rect x={b.x + 1} y={b.y + 1} width={b.w - 2} height={b.h - 2} rx={6} fill={b.c} opacity={0.18} />
-                  {b.w > 60 && <text x={b.x + 8} y={b.y + 13} style={{ fontSize: 10.5, fontWeight: 700, fill: 'var(--s1)', letterSpacing: '.03em' }}>{b.w > b.name.length * 8 + 40 ? `${b.name.toUpperCase()} · ${b.v}` : b.v}</text>}
-                  <rect className={cx('tmc', 'flt')} x={b.x + 3} y={b.y + 19} width={Math.max(0, b.w - 6)} height={Math.max(0, b.h - 22)} rx={5} fill={b.c} onClick={() => onPick(b.key)} {...tipProps(<TipBody label={b.name} rows={[[String(b.v), 'items']]} />)} />
-                  {b.w > 46 && b.h > 50 ? (
+                  <rect className={cx('tmc', 'flt')} x={bx} y={by} width={bw} height={bh} rx={8} fill={b.c} onClick={() => onPick(b.key)} {...tipProps(<TipBody label={b.name} rows={[[String(b.v), 'items']]} />)} />
+                  {nameSize && bh >= 44 ? (
                     <>
-                      <text x={b.x + 10} y={b.y + 36} style={{ fontSize: 12, fontWeight: 700, fill, pointerEvents: 'none' }}>{b.name}</text>
-                      <text x={b.x + 10} y={b.y + 52} style={{ fontSize: 16, fontWeight: 700, fill, pointerEvents: 'none' }}>{b.v}</text>
+                      <text x={bx + 12} y={by + 10 + nameSize} style={{ fontSize: nameSize, fontWeight: 600, fill: ink, pointerEvents: 'none' }}>{b.name}</text>
+                      <text x={bx + 12} y={by + 10 + nameSize + (bh >= 60 ? 24 : 19)} style={{ fontSize: bh >= 60 ? 20 : 16, fontWeight: 700, fill: ink, pointerEvents: 'none' }}>{b.v}</text>
                     </>
-                  ) : b.w > 22 && b.h > 36 ? <text x={b.x + b.w / 2} y={b.y + 19 + (b.h - 22) / 2 + 4} textAnchor="middle" style={{ fontSize: 10.5, fontWeight: 700, fill, pointerEvents: 'none' }}>{b.v}</text> : null}
+                  ) : bw >= 24 && bh >= 24 ? <text x={bx + bw / 2} y={by + bh / 2 + 6} textAnchor="middle" style={{ fontSize: 16, fontWeight: 700, fill: ink, pointerEvents: 'none' }}>{b.v}</text> : null}
                 </g>
               );
             })}

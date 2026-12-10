@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback, useState } from 'react';
-import { GREEN_THEME, normalizeThemeChoice, applyPalette, clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
+import { GREEN_THEME, THEME_CHOICE_KEY, normalizeThemeChoice, applyPalette, clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
 
 export type ThemeId = 'technoedge-light' | 'john-wick-dark';
 export type ThemeChoice = ThemeId | 'system' | typeof GREEN_THEME;
@@ -17,7 +17,7 @@ export function applyTheme(theme: ThemeId, accent: AccentId) {
 function getStoredTheme(userId?: string | null): ThemeChoice {
   if (typeof localStorage === 'undefined') return GREEN_THEME;
   // No own choice → TechnoEdge Green, the default (owner, 8 Dec 2026). An old Dark / Follow device choice → Green.
-  return normalizeThemeChoice(readAppearancePreference(userId, 'theme'));
+  return normalizeThemeChoice(readAppearancePreference(userId, THEME_CHOICE_KEY));
 }
 
 function getStoredAccent(userId?: string | null): AccentId {
@@ -41,7 +41,7 @@ export function useTheme(userId?: string | null) {
   }, [userId]);
 
   const setTheme = useCallback((t: ThemeChoice) => {
-    writeAppearancePreference(userId, 'theme', t);
+    writeAppearancePreference(userId, THEME_CHOICE_KEY, t);
     setThemeState(t);
     applyTheme(resolveTheme(t), getStoredAccent(userId));
     applyPalette(t);
@@ -65,7 +65,7 @@ export function useTheme(userId?: string | null) {
   }, [userId]);
 
   const resetToCompanyDefaults = useCallback(() => {
-    clearAppearancePreference(userId, 'theme');
+    clearAppearancePreference(userId, THEME_CHOICE_KEY);
     clearAppearancePreference(userId, 'accent');
     const t: ThemeChoice = GREEN_THEME;
     const storedAccent = localStorage.getItem('apex-company-accent');

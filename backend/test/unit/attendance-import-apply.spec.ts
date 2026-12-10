@@ -556,7 +556,10 @@ describe('nothing here writes attendance directly', () => {
 
   it('32. the revision goes through the single engine', () => {
     expect(src).toContain('reviseForApprovedCorrection');
-    expect(src).toContain("authority: 'BULK_IMPORT'");
+    // A template batch revises as BULK_IMPORT; HR's own sheet, imported by an
+    // Admin or Super Admin, as APPROVED_SHEET_IMPORT (owner decision, 9 Dec 2026).
+    expect(src).toContain("const authority = sheet ? 'APPROVED_SHEET_IMPORT' : 'BULK_IMPORT';");
+    expect(src).toContain('{ authority },');
   });
 
   it('33. the month lock is the shared helper, not a reimplementation', () => {
@@ -567,8 +570,8 @@ describe('nothing here writes attendance directly', () => {
   it('34. the controller exposes approve and apply, and still deletes nothing', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
     expect(surface).toEqual([
-      'applyBatch', 'approve', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'resume', 'template', 'upload',
+      'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
+      'preview', 'rePreview', 'readSheet', 'resume', 'template', 'upload', 'uploadSheet',
     ]);
 
     const controller = readFileSync(

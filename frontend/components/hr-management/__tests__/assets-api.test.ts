@@ -27,9 +27,9 @@ describe('Assets reads use the HR endpoints', () => {
     await assetsApi.analytics(F);
     expect(get).toHaveBeenCalledWith('/hr-analytics/assets', { params: { from: '2026-04', to: '2026-12', departmentId: 'd-1', search: 'lap' } });
   });
-  it('register and requests carry the narrowing filters only', async () => {
+  it('the register carries the dates too (they narrow the items); requests the narrowing filters only', async () => {
     await assetsApi.register(F, 'person', true);
-    expect(get).toHaveBeenLastCalledWith('/hr-analytics/assets/register', { params: { departmentId: 'd-1', search: 'lap', view: 'person', attention: '1' } });
+    expect(get).toHaveBeenLastCalledWith('/hr-analytics/assets/register', { params: { from: F.from, to: F.to, departmentId: 'd-1', search: 'lap', view: 'person', attention: '1' } });
     await assetsApi.requests(F);
     expect(get).toHaveBeenLastCalledWith('/hr-analytics/assets/requests', { params: { departmentId: 'd-1', search: 'lap' } });
     await assetsApi.story('a/1');

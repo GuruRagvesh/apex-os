@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Search, UsersRound, X } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 import { Select } from '@apex/shared-ui';
+import { MeetingApproverPicker } from './MeetingApproverPicker';
 
 /** Apex's shared royal-blue accent; keep this flow visually inside the application. */
 // The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
@@ -21,6 +22,8 @@ type Options = {
   people: Person[];
   approverChain: { id: string; name: string; tier: 'TEAM_LEAD' | 'MANAGER' | 'ADMIN' }[];
   approvalCandidates: { id: string; name: string; role: string; departmentIds: string[]; onLeave: boolean }[];
+  /** Who approves my meetings, in order: Department Head, else a Manager of my department, else Admin. */
+  meetingApproverIds?: string[];
   myTeamLeadId: string | null;
   myManagerId: string | null;
 };
@@ -66,9 +69,8 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
   const [selected, setSelected] = useState<string[]>([]);
   const [clientName, setClientName] = useState('');
   const [guestNames, setGuestNames] = useState('');
-  const [approverRoleFilter, setApproverRoleFilter] = useState('ALL');
-  const [approverQuery, setApproverQuery] = useState('');
-  const [approverIds, setApproverIds] = useState<string[]>([]);
+  // null = follow the meeting rule; a list = changed by hand (owner, 9 Dec 2026).
+  const [approverIds, setApproverIds] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   // Planned meetings start now, or later today at a chosen time.
   const [later, setLater] = useState(false);
@@ -98,9 +100,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
     setDepartmentIds(next === 'EXTERNAL' && me?.departmentId ? [] : []);
     setClientName('');
     setGuestNames('');
-    setApproverRoleFilter('ALL');
-    setApproverQuery('');
-    setApproverIds([]);
+    setApproverIds(null);
   };
 
   /** Who the picker may show for this type and role (the server enforces the same rules). */
@@ -144,47 +144,6 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
   };
   const adminIds = (options?.people ?? []).filter((p) => isAdminRole(p.role)).map((p) => p.id);
   const canPickAdmin = type === 'EXTERNAL' || type === 'CUSTOM' || (type === 'INTERNAL' && !isEmployee);
-  const selectedPeople = selected.map((id) => peopleById.get(id)).filter(Boolean) as Person[];
-  /** Mirrors the server: senior attendees + one available leader for every department. */
-  const approvalPlan = useMemo(() => {
-    if (!options || !type || !me) return { candidates: [], mandatoryIds: [], groups: [], recommendedIds: [] };
-    const available = options.approvalCandidates.filter((candidate) => candidate.id !== me.id && !candidate.onLeave);
-    const selectedSet = new Set(selected);
-    const mandatory = available.filter((candidate) => selectedSet.has(candidate.id));
-    const departments = new Map<string, string>();
-    [me, ...selectedPeople].forEach((person) => {
-      if (person.departmentId) departments.set(person.departmentId, person.departmentName ?? person.departmentId);
-    });
-    const groups: { departmentId: string; departmentName: string; candidateIds: string[] }[] = [];
-    departments.forEach((departmentName, departmentId) => {
-      if (mandatory.some((candidate) => candidate.departmentIds.includes(departmentId) || isAdminRole(candidate.role))) return;
-      const organizerRank = me.departmentId === departmentId ? (RANK[me.role] ?? 0) : 0;
-      const clientOnly = type === 'EXTERNAL' && Boolean(clientName.trim()) && selected.length === 0;
-      const minimumRank = Math.max(clientOnly ? RANK.MANAGER : RANK.TEAM_LEAD, organizerRank + 1);
-      let choices = available
-        .filter((candidate) => candidate.departmentIds.includes(departmentId) && (RANK[candidate.role] ?? 0) >= minimumRank)
-        .sort((a, b) => (RANK[a.role] ?? 0) - (RANK[b.role] ?? 0) || a.name.localeCompare(b.name));
-      if (!choices.length) {
-        const admins = available.filter((candidate) => isAdminRole(candidate.role));
-        const adminRank = Math.min(Infinity, ...admins.map((candidate) => RANK[candidate.role] ?? 0));
-        choices = admins.filter((candidate) => (RANK[candidate.role] ?? 0) === adminRank);
-      }
-      groups.push({ departmentId, departmentName, candidateIds: choices.map((candidate) => candidate.id) });
-    });
-    const allowedIds = new Set([...mandatory.map((candidate) => candidate.id), ...groups.flatMap((group) => group.candidateIds)]);
-    return {
-      candidates: options.approvalCandidates.filter((candidate) => allowedIds.has(candidate.id)),
-      mandatoryIds: mandatory.map((candidate) => candidate.id),
-      groups,
-      recommendedIds: Array.from(new Set([...mandatory.map((candidate) => candidate.id), ...groups.map((group) => group.candidateIds[0]).filter(Boolean)])),
-    };
-  }, [options, type, me, selected, selectedPeople, clientName]);
-
-  const approvalPlanKey = approvalPlan.recommendedIds.join('|');
-  useEffect(() => setApproverIds(approvalPlan.recommendedIds), [approvalPlanKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const selectedApprovers = approvalPlan.candidates.filter((candidate) => approverIds.includes(candidate.id));
-  const uncoveredApprovalGroup = approvalPlan.groups.find((group) => !group.candidateIds.some((id) => approverIds.includes(id)));
-  const missingMandatoryApprover = approvalPlan.mandatoryIds.some((id) => !approverIds.includes(id));
 
   const problem = (() => {
     if (agenda.trim().length < 3) return 'Add an agenda (at least 3 characters).';
@@ -192,9 +151,6 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
     if (!type) return 'Choose a meeting type.';
     if (type === 'ONE_ON_ONE' && selected.length !== 1) return 'A one-on-one has exactly one other person.';
     if (type === 'INTERNAL' && selected.length < 1) return 'Add at least one person from your department.';
-    if (!approvalPlan.candidates.length) return 'No available approver was found for this meeting.';
-    if (missingMandatoryApprover) return 'Keep every senior attendee in the approval list.';
-    if (uncoveredApprovalGroup) return `Choose an approver for ${uncoveredApprovalGroup.departmentName}.`;
     if (type === 'EXTERNAL' && !selected.length && !clientName.trim()) return 'Add people from another department, or a client.';
     if (type === 'CUSTOM' && !selected.length && !guestNames.trim()) return 'Add at least one person.';
     return null;
@@ -212,7 +168,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
         clientName: type === 'EXTERNAL' ? clientName.trim() || undefined : undefined,
         guestNames: type === 'CUSTOM' || type === 'EXTERNAL' ? guestNames.trim() || undefined : undefined,
         isDepartmental,
-        approverIds,
+        approverIds: approverIds ?? undefined,
         startAt: startAt ? startAt.toISOString() : undefined,
       });
       toast.success(startAt ? `Meeting planned for ${laterLabel}${selected.length ? '. Invites sent.' : ''}` : selected.length ? 'Meeting started. Invites sent.' : 'Meeting started');
@@ -384,64 +340,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                   </div>}
                 </div>
 
-                <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3">
-                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <span className={labelCls}>Send for approval to</span>
-                      <p className="text-xs text-slate-600">Every department in the meeting must have a leader validating its recorded time.</p>
-                    </div>
-                    <div className="grid min-w-72 grid-cols-1 gap-2 sm:grid-cols-2">
-                      <label>
-                        <span className="mb-1 block text-[11px] font-semibold text-slate-600">Designation filter</span>
-                        <Select value={approverRoleFilter} onChange={(event) => setApproverRoleFilter(event.target.value)} className="w-full" triggerClassName={inputCls}>
-                          <option value="ALL">All designations</option>
-                          <option value="TEAM_LEAD">Team Leader</option>
-                          <option value="MANAGER">Manager</option>
-                          <option value="ADMIN">Admin</option>
-                          <option value="SUPER_ADMIN">Super Admin</option>
-                        </Select>
-                      </label>
-                      <label>
-                        <span className="mb-1 block text-[11px] font-semibold text-slate-600">Name filter</span>
-                        <input value={approverQuery} onChange={(event) => setApproverQuery(event.target.value)} placeholder="Search name" className={inputCls} />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {approvalPlan.candidates
-                      .filter((candidate) => approverRoleFilter === 'ALL' || candidate.role === approverRoleFilter)
-                      .filter((candidate) => !approverQuery.trim() || candidate.name.toLowerCase().includes(approverQuery.trim().toLowerCase()))
-                      .map((candidate) => {
-                        const mandatory = approvalPlan.mandatoryIds.includes(candidate.id);
-                        const departments = approvalPlan.groups.filter((group) => group.candidateIds.includes(candidate.id)).map((group) => group.departmentName);
-                        return (
-                          <label key={candidate.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-blue-100 bg-white px-3 py-2 hover:border-blue-400">
-                            <input
-                              type="checkbox"
-                              checked={approverIds.includes(candidate.id)}
-                              disabled={mandatory}
-                              onChange={(event) => setApproverIds((current) => event.target.checked
-                                ? Array.from(new Set([...current, candidate.id]))
-                                : current.filter((id) => id !== candidate.id))}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold text-slate-800">{candidate.name}</span>
-                              <span className="block text-[11px] text-slate-500">{ROLE_LABEL[candidate.role] ?? candidate.role}{departments.length ? ` · ${departments.join(', ')}` : ' · attending senior'}</span>
-                            </span>
-                            {mandatory && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700">Attending senior</span>}
-                          </label>
-                        );
-                      })}
-                    {!approvalPlan.candidates.length && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">No available Team Leader, Manager or Admin was found. A meeting cannot be validated until the hierarchy is assigned.</p>}
-                  </div>
-
-                  <div className="mt-3 rounded-xl border border-[#C9D6EA] bg-white px-3 py-2.5">
-                    <span className="block font-mono text-[11px] uppercase tracking-wider text-[#18468B]">Approval goes to</span>
-                    <span className="block text-sm font-semibold text-slate-800">{selectedApprovers.length ? selectedApprovers.map((candidate) => `${candidate.name} (${ROLE_LABEL[candidate.role]})`).join(', ') : 'Choose an approver'}</span>
-                    <span className="block text-xs text-slate-600">{later ? `The meeting starts at ${laterLabel}.` : 'The meeting starts now.'} These approvals validate the saved meeting time after it ends.</span>
-                  </div>
-                </div>
+                <MeetingApproverPicker participantIds={selected} value={approverIds} onChange={setApproverIds} />
               </>}
             </>}
           </div>

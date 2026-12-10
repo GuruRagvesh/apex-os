@@ -321,6 +321,7 @@ const matchesValue = (value: any, cond: any): boolean => {
   if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
   if (typeof cond === 'object') {
     if ('in' in cond) return cond.in.includes(value);
+    if ('notIn' in cond) return !cond.notIn.includes(value);
     if ('gte' in cond || 'lt' in cond) return (!cond.gte || value >= cond.gte) && (!cond.lt || value < cond.lt);
   }
   return value === cond;
@@ -439,6 +440,15 @@ describe('L monthly correction limits', () => {
     const status = limitRig(statusRows(4, { policyCorrectionType: null }));
     await expect(status.submit('INCORRECT_ATTENDANCE_STATUS', aug(25))).rejects.toThrow(STATUS_MSG);
     await expect(status.submit('MISSING_PUNCH_OUT', aug(25))).resolves.toBeDefined();
+  });
+
+  it('L11b. days HR imported from a sheet never use the employee\'s allowance', async () => {
+    const { submit } = limitRig([
+      ...punchRows(10, { entrySource: 'HISTORICAL_IMPORT' }),
+      ...statusRows(4, { entrySource: 'BULK_IMPORT' }),
+    ]);
+    await expect(submit('MISSING_PUNCH_IN', aug(25))).resolves.toBeDefined();
+    await expect(submit('INCORRECT_ATTENDANCE_STATUS', aug(26))).resolves.toBeDefined();
   });
 
   it('L12. one open request per day still applies below the monthly limits', async () => {

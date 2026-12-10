@@ -1,0 +1,199 @@
+// Two React copies in the repo: point the code under test at the root one (same as attendance-views.test.tsx). Test-only.
+jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
+jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
+jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, unwrap: (p: unknown) => p }));
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '@apex/shared-auth';
+import { LeaveBalances, differs } from '../attendance/leave-balances';
+import { ImportHistoryDialog, PersonHistoryDialog } from '../attendance/leave-balance-history';
+import { LeaveBalanceImportDialog } from '../attendance/leave-balance-import-dialog';
+import type { BalanceSheetReading, LeaveBalanceLine, LeaveBalancesData } from '../attendance/leave-balances-api';
+
+const get = api.get as jest.Mock;
+const post = api.post as jest.Mock;
+const put = api.put as jest.Mock;
+const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
+
+// Synthetic people only.
+const line = (over: Partial<LeaveBalanceLine>): LeaveBalanceLine => ({
+  userId: 'u1', name: 'Test One', employeeId: 'E1', department: 'Ops', joinedOn: '2020-01-01', leftOn: null,
+  kind: 'POLICY', days: 14, asOfDate: null, source: 'POLICY', note: null, updatedOn: null, updatedBy: null,
+  used: 3, waiting: 1, left: 11, policyDays: 14, proRataYear: 14, proRataToDate: 9.5, ...over,
+});
+const DATA = (change: boolean): LeaveBalancesData => ({
+  year: 2026, label: 'FY 26–27', from: '2026-04-01', to: '2027-03-31', today: '2026-12-09', years: [2027, 2026, 2025, 2024],
+  departments: [{ id: 'd1', label: 'Ops' }], can: { change },
+  lines: [
+    line({}),
+    line({ userId: 'u2', name: 'Test Two', joinedOn: '2026-10-01', proRataYear: 7, proRataToDate: 2.5 }),
+    line({ userId: 'u3', name: 'Test Three', kind: 'LEFT_ON_DATE', days: 2, asOfDate: '2026-11-30', source: 'SHEET', updatedOn: '2026-12-08T10:00:00Z', updatedBy: 'Test Admin', used: 4, left: -2 }),
+  ],
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('Leave balances view', () => {
+  it('lists everyone with allowed, used, waiting and left; pro rata stays hidden for now', async () => {
+    get.mockResolvedValue(DATA(true));
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    await screen.findByText('Leave balances · FY 26–27');
+    expect(get).toHaveBeenCalledWith('/leave-balances', expect.objectContaining({ params: {} }));
+    expect(screen.queryByText(/Pro rata/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Differs from pro rata/ })).toBeNull();
+    const three = screen.getByText('Test Three').closest('tr')!;
+    expect(within(three).getByText('0 (2 over)')).toBeInTheDocument();
+    expect(within(three).getByText('left on 30 Nov 2026')).toBeInTheDocument();
+    expect(within(three).getByText(/Sheet import · 08 Dec 2026/)).toBeInTheDocument();
+  });
+
+  it('the show buttons narrow the rows: over balance, from sheet or edit', async () => {
+    get.mockResolvedValue(DATA(true));
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    await screen.findByText('Test One');
+    fireEvent.click(screen.getByRole('button', { name: /From sheet or edit · 1/ }));
+    expect(screen.queryByText('Test One')).toBeNull();
+    expect(screen.getByText('Test Three')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Over balance · 1/ }));
+    expect(screen.getByText('Test Three')).toBeInTheDocument();
+    expect(screen.queryByText('Test Two')).toBeNull();
+  });
+
+  it('pro rata is switched off, so nothing is flagged against it', () => {
+    expect(differs(line({ kind: 'ALLOWED', days: 12, proRataYear: 14 }))).toBe(false);
+  });
+
+  it('HR without Admin sees the table but cannot import or change', async () => {
+    get.mockResolvedValue(DATA(false));
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    await screen.findByText('Test One');
+    expect((screen.getByRole('button', { name: 'Import balance sheet' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Change Test One/ })).toBeNull();
+  });
+
+  it('Admin changes one balance; Save needs a reason', async () => {
+    get.mockResolvedValue(DATA(true));
+    put.mockResolvedValue({ ok: true });
+    const toast = jest.fn();
+    withQuery(<LeaveBalances onToast={toast} />);
+    fireEvent.click(await screen.findByRole('button', { name: "Change Test One's balance" }));
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Days allowed for the year'), { target: { value: '16' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Carried forward' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Test One's leave balance saved"));
+    expect(put).toHaveBeenCalledWith('/leave-balances/u1', { year: 2026, kind: 'ALLOWED', days: 16, asOfDate: undefined, note: 'Carried forward' });
+  });
+});
+
+const READING: BalanceSheetReading = {
+  fileName: 'balances.xlsx', sheets: [{ name: 'Leave', rows: 5 }], sheet: 'Leave', headerRow: 2,
+  columns: [
+    { index: 0, heading: 'Emp Code', field: 'employeeId', samples: ['E1'] },
+    { index: 1, heading: 'Name', field: 'employeeName', samples: ['Test One'] },
+    { index: 2, heading: 'Balance', field: 'left', samples: ['11'] },
+  ],
+  year: 2026, yearLabel: 'FY 26–27', from: '2026-04-01', to: '2027-03-31', asOfDate: '2026-11-30', saves: 'LEFT_ON_DATE', policyDays: 14, missing: [],
+  counts: { rows: 3, change: 1, same: 0, problems: 2 },
+  lines: [
+    { row: 3, sheetName: 'Test One', sheetId: 'E1', allowed: null, left: 11, used: null, userId: 'u1', name: 'Test One', employeeId: 'E1', how: 'id', candidates: [], before: '14 (leave policy)', after: '11 left on 2026-11-30', status: 'CHANGE', problem: null },
+    { row: 4, sheetName: 'Nobody Synthetic', sheetId: '', allowed: null, left: 5, used: null, userId: null, name: null, employeeId: null, how: 'none', candidates: [], before: '—', after: null, status: 'PROBLEM', problem: 'No one in Apex has this name or Employee ID. Pick who it is, or leave it out.' },
+    { row: 5, sheetName: 'Total', sheetId: '', allowed: null, left: 16, used: null, userId: null, name: null, employeeId: null, how: 'none', candidates: [], before: '—', after: null, status: 'PROBLEM', problem: 'A total line, not a person.' },
+  ],
+  people: [{ id: 'u2', name: 'Test Two', employeeId: 'E2' }],
+};
+const pickFile = () => fireEvent.change(screen.getByLabelText('Leave balance sheet'), { target: { files: [new File(['x'], 'balances.xlsx')] } });
+
+describe('Import leave balance sheet', () => {
+  it('reads the file, shows before → after and what needs HR, and imports at once', async () => {
+    post.mockResolvedValueOnce(READING).mockResolvedValueOnce({ alreadyImported: false, rows: 3, change: 1, same: 0, problems: 2, changed: 1, lines: READING.lines });
+    const done = jest.fn();
+    withQuery(<LeaveBalanceImportDialog years={[2026, 2025]} onClose={() => undefined} onDone={done} />);
+    pickFile();
+    await screen.findByText('Will change (1)');
+    expect(post).toHaveBeenCalledWith('/leave-balances/import/read', expect.any(FormData), expect.anything());
+    expect(screen.getByText('11 left on 2026-11-30')).toBeInTheDocument();
+    expect(screen.getByText('A total line, not a person.')).toBeInTheDocument();
+    // A person can be picked for the unknown name, not for the total line.
+    expect(screen.getAllByLabelText(/Who is row/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 balance' }));
+    await screen.findByText('Leave balances imported');
+    const sent = post.mock.calls[1][1] as FormData;
+    expect(JSON.parse(String(sent.get('setup')))).toMatchObject({ year: 2026, asOfDate: '2026-11-30', columns: { '0': 'employeeId', '1': 'employeeName', '2': 'left' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(done).toHaveBeenCalledWith('Leave balances updated for 1 person');
+  });
+
+  it('changing a column reads the sheet again with the change; nothing saved', async () => {
+    post.mockResolvedValue(READING);
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    await screen.findByText('Will change (1)');
+    fireEvent.click(screen.getByText("Columns (3 used of 3)"));
+    fireEvent.click(screen.getByRole('button', { name: 'What "Balance" holds' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Days allowed for the year' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][0]).toBe('/leave-balances/import/read');
+    expect(JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup'))).columns['2']).toBe('allowed');
+  });
+
+  it('a sheet already imported says when and by whom', async () => {
+    post.mockResolvedValueOnce(READING).mockResolvedValueOnce({ alreadyImported: true, importedAt: '2026-12-08T09:00:00Z', importedByName: 'Test Admin', rows: 3, change: 1, same: 0, problems: 2, changed: 0, lines: READING.lines });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 1 balance' }));
+    expect(await screen.findByText('This exact sheet was already imported on 08 Dec 2026 by Test Admin.')).toBeInTheDocument();
+  });
+});
+
+describe('Leave balance history', () => {
+  const IMPORT = { id: 'imp1', fileName: 'nov-balances.xlsx', at: '2026-12-08T10:30:00.000Z', by: 'Test Admin', saves: 'LEFT_ON_DATE', asOfDate: '2026-11-30', changed: 2, same: 1, problems: 1, undone: null };
+
+  it('only people with a sheet or edited balance have a History link', async () => {
+    get.mockResolvedValue(DATA(true));
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    await screen.findByText('Test Three');
+    expect(screen.getByRole('button', { name: "Test Three's balance history" })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Test One's balance history" })).toBeNull();
+  });
+
+  it('lists imports; Undo asks first, then puts the balances back', async () => {
+    get.mockResolvedValue({ year: 2026, can: { undo: true }, imports: [IMPORT] });
+    post.mockResolvedValue({ restored: 2, skipped: 0 });
+    const toast = jest.fn();
+    withQuery(<ImportHistoryDialog year={2026} label="FY 26–27" onClose={() => undefined} onToast={toast} />);
+    await screen.findByText('nov-balances.xlsx');
+    expect(get).toHaveBeenCalledWith('/leave-balances/imports', { params: { year: 2026 } });
+    expect(screen.getByText(/2 updated · 1 already the same · 1 not saved/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo import' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Import undone: 2 balances put back'));
+    expect(post).toHaveBeenCalledWith('/leave-balances/imports/imp1/undo');
+  });
+
+  it('an undone import says so; HR without Admin sees no Undo', async () => {
+    get.mockResolvedValue({ year: 2026, can: { undo: false }, imports: [IMPORT, { ...IMPORT, id: 'imp0', fileName: 'old.xlsx', undone: { at: '2026-12-08T11:00:00.000Z', by: 'Test Admin', restored: 2, skipped: 1 } }] });
+    withQuery(<ImportHistoryDialog year={2026} label="FY 26–27" onClose={() => undefined} onToast={() => undefined} />);
+    await screen.findByText('old.xlsx');
+    expect(screen.getByText(/Undone 08 Dec 2026, 16:30 by Test Admin · 1 kept/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('one person: now, then every earlier value, then the policy', async () => {
+    get.mockResolvedValue({ year: 2026, entries: [
+      { now: true, kind: 'ALLOWED', days: 16, asOfDate: null, source: 'MANUAL', note: 'Carried forward', by: 'Test Admin', at: '2026-12-09T09:00:00.000Z' },
+      { now: false, kind: 'LEFT_ON_DATE', days: 6.5, asOfDate: '2026-11-30', source: 'SHEET', note: 'Sheet import: nov.xlsx', by: 'Test HR', at: '2026-12-08T10:30:00.000Z' },
+    ] });
+    withQuery(<PersonHistoryDialog userId="u3" name="Test Three" year={2026} label="FY 26–27" onClose={() => undefined} />);
+    await screen.findByText('16 for the year');
+    expect(get).toHaveBeenCalledWith('/leave-balances/u3/history', { params: { year: 2026 } });
+    expect(screen.getByText('Now')).toBeInTheDocument();
+    expect(screen.getByText('Carried forward')).toBeInTheDocument();
+    expect(screen.getByText('6.5 left on 30 Nov 2026')).toBeInTheDocument();
+    expect(screen.getByText(/Before that: the leave policy/)).toBeInTheDocument();
+  });
+});

@@ -18,7 +18,8 @@ function aliasMapper() {
   for (const [alias, targets] of Object.entries(config?.compilerOptions?.paths ?? {})) {
     const escaped = alias.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
     const key = `^${escaped.replace('*', '(.*)')}$`;
-    mapper[key] = path.resolve(__dirname, targets[0]).replace(/\\\*/g, '$1').replace('*', '$1');
+    // Keep the separator before the star: on Windows "\*" must become "\$1", not "$1".
+    mapper[key] = path.resolve(__dirname, targets[0]).replace(/\*/g, '$1');
   }
   return mapper;
 }

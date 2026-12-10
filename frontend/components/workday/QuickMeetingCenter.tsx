@@ -15,6 +15,7 @@ import {
   type PendingQuickMeeting,
 } from './quick-meeting-store';
 import styles from './quick-meeting.module.css';
+import { MeetingApproverPicker } from './MeetingApproverPicker';
 
 const TYPES = [
   { id: 'ONE_ON_ONE', label: 'One-on-one' },
@@ -66,6 +67,8 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
   const [endedEarlier, setEndedEarlier] = useState(false);
   const [endTime, setEndTime] = useState(hhmm(meeting.endAt));
   const [saving, setSaving] = useState(false);
+  const [approverIds, setApproverIds] = useState<string[] | null>(null);
+  const [notes, setNotes] = useState(meeting.note ?? '');
 
   const { data: options } = useQuery<{ people: Person[] }>({
     queryKey: ['meeting-v2-options'],
@@ -104,8 +107,12 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
         type,
         participantIds: withIds,
         endedAt: endedAt ? endedAt.toISOString() : undefined,
+        approverIds: approverIds ?? undefined,
+        notes: notes.trim() ? notes : undefined,
       }) as any;
-      toast.success(result?.approverName ? `Sent to ${result.approverName} for approval` : 'Meeting recorded');
+      // Someone in the meeting sent it first: this one joined theirs (owner, 9 Dec 2026).
+      if (result?.filledByName) toast.success(`Already filled by ${result.filledByName}`);
+      else toast.success(result?.approverName ? `Sent to ${result.approverName} for approval` : 'Meeting recorded');
       await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
       // Keep the form open for the next one, if there is one.
       if (remaining <= 1) closeQuickMeetingDetails();
@@ -148,7 +155,7 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">With (optional)</span>
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">People in the meeting</span>
               {withIds.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">
                 {withIds.map((id) => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] py-1 pl-2.5 pr-1 text-xs font-semibold text-[var(--text-primary)]">
                   {peopleById.get(id)?.name ?? id}
@@ -168,6 +175,13 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
                 </li>)}
               </ul>}
             </div>
+
+            <MeetingApproverPicker participantIds={withIds} value={approverIds} onChange={setApproverIds} />
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Notes</span>
+              <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={5000} rows={3} placeholder="Meeting notes" className="apex-input w-full resize-y" />
+            </label>
 
             <div>
               <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Did it end when you resumed?</span>
