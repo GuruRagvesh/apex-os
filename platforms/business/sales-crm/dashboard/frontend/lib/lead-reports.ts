@@ -4,7 +4,7 @@ import type { DuplicateField, LeadReportFilters, LeadReportSlug, ReportDateValue
  * The six lead reports (2026-12-08): which filters each page offers, their defaults and validation, and the record links. The server
  * applies every filter again; nothing here decides a count.
  */
-export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact"];
+export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact", "leads-no-task"];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
 /** The report date presets, in display order (the server resolves them; the same keys and meanings as the Dashboard's, plus more). */
@@ -70,10 +70,11 @@ export const REPORT_FILTERS: Record<LeadReportSlug, FilterKey[]> = {
   "leads-no-information": ["activity", "created", "dataFields", "ownerIds", "stageRange", "sources", "sort"],
   sources: ["leadName", "sources", "ownerIds", "created", "stages"],
   "first-contact": ["activity", "created", "ownerIds", "stages", "sources"],
+  "leads-no-task": ["activity", "created", "ownerIds", "stages", "sources"],
 };
 
 export const DATE_LABELS: Partial<Record<FilterKey, string>> = { created: "Leads Created", activity: "Activity Time" };
-export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" ? "Created At" : "Leads Created");
+export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" ? "Created At" : "Leads Created");
 
 export const DUPLICATE_FIELD_OPTIONS: Array<{ key: DuplicateField; label: string }> = [
   { key: "poc", label: "Lead Name (POC + Company)" },

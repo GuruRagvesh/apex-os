@@ -25,7 +25,7 @@ import { LeadReportFiltersDto } from './dto/lead-reports.dto';
 const REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This view is not part of your Sales CRM access' };
 const FILTER_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This filter is outside your Sales CRM access' };
 
-export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact'] as const;
+export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task'] as const;
 export type LeadReportSlug = (typeof LEAD_REPORT_SLUGS)[number];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
@@ -642,6 +642,44 @@ export class LeadReportsService {
     };
   }
 
+  /**
+   * Leads with No Task (owner 2026-12-09, shown in the lead-report layout from 2026-12-10): leads still at Created that nobody has
+   * worked on, so no stage change, activity, follow-up or requirement of any kind; only the automatic creation entry. The same rule as
+   * the dashboard card (AnalyticsService.leadsWithNoTask). Filters (owner 2026-12-10): Date Range (on the lead's last activity, which
+   * for these leads is always its creation), Created At, Lead Owner, Stage (only Created can match) and Source. Sorted A-Z by lead.
+   */
+  async noTaskData(ctx: LeadReportContext) {
+    const sources = sourceMatcher(ctx.filters.sources);
+    const rows = await this.prisma.lead.findMany({
+      where: {
+        AND: [
+          this.cohortWhere(ctx, { owner: true, stage: true }),
+          periodWhere(ctx.activity, 'createdAt') as Prisma.LeadWhereInput,
+          { leadStage: { equals: 'Created', mode: 'insensitive' } },
+          { followups: { none: {} } },
+          { requirements: { none: {} } },
+          { activities: { none: { activityType: { notIn: [...LEAD_CREATED_ACTIVITY_TYPES] } } } },
+        ],
+      },
+      select: { id: true, poc: true, ownerId: true, leadSource: true, createdAt: true },
+    });
+    return rows.filter((lead) => sources.matches(lead.leadSource)).sort(comparePoc('asc'));
+  }
+
+  async noTask(ctx: LeadReportContext, offset: number) {
+    const rows = await this.noTaskData(ctx);
+    const cut = page(rows, offset);
+    const names = await this.names(cut.records.map((lead) => lead.ownerId));
+    return {
+      totals: { leads: rows.length },
+      ...cut,
+      records: cut.records.map((lead) => ({
+        leadId: lead.id, lead: pocName(lead.poc), owner: lead.ownerId ? names.get(lead.ownerId) ?? 'Former member' : UNASSIGNED,
+        source: sourceGroups(lead.leadSource).map((group) => group.label).join(', '), createdAt: iso(lead.createdAt),
+      })),
+    };
+  }
+
   async incomplete(ctx: LeadReportContext, offset: number) {
     const rows = (await this.incompleteData(ctx)).sort((a, b) => comparePoc(ctx.filters.sort ?? 'asc')(a.lead, b.lead));
     const cut = page(rows, offset);
@@ -739,6 +777,7 @@ export class LeadReportsService {
       case 'leads-no-information': return { ...base, ...(await this.incomplete(ctx, offset)) };
       case 'sources': return { ...base, ...(await this.sourceReport(ctx, offset)) };
       case 'first-contact': return { ...base, ...(await this.contacts(ctx, offset)) };
+      case 'leads-no-task': return { ...base, ...(await this.noTask(ctx, offset)) };
     }
   }
 
@@ -799,6 +838,10 @@ export class LeadReportsService {
       case 'first-contact': {
         if (body.metric !== 'leads') return refused();
         return leads((await this.contactData(ctx)).map(({ lead }) => lead.id));
+      }
+      case 'leads-no-task': {
+        if (body.metric !== 'leads') return refused();
+        return leads((await this.noTaskData(ctx)).map((lead) => lead.id));
       }
       case 'sources': {
         const { sources, leads: cohort } = await this.sourceData(ctx);

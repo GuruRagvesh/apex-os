@@ -442,3 +442,19 @@ describe("Contact Report", () => {
     await waitFor(() => expect(headers()).toEqual(["Lead", "Created At", "Last Activity Date & Time", "Last Activity", "Level", "Lead Owner"]));
   });
 });
+
+describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
+  it('shows Date Range, Created At, Lead Owner, Stage and Source with Build Report and Reset, then the bordered lead table', async () => {
+    const user = userEvent.setup();
+    mockBuild.mockResolvedValue({ ...base('leads-no-task'), totals: { leads: 1 }, records: [{ leadId: 'n1', lead: 'Neha', owner: 'Bo Owner', source: 'Website', createdAt: '2026-12-01T04:30:00.000Z' }], total: 1, offset: 0, pageSize: 100 });
+    renderUi(<ReportPage slug="leads-no-task" />);
+    expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Created At: All time' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    await user.click(build());
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Lead', 'Lead Owner', 'Source', 'Created At']);
+    expect(within(table).getByText('Neha')).toBeInTheDocument();
+    expect(mockBuild).toHaveBeenLastCalledWith('leads-no-task', expect.objectContaining({ activity: { preset: 'all-time' }, created: { preset: 'all-time' } }), expect.anything());
+  });
+});

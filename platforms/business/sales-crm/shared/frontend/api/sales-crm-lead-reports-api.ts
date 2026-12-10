@@ -3,7 +3,7 @@
 
 import { api, unwrap as r } from '@apex/shared-auth';
 
-export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact';
+export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task';
 export type DuplicateField = 'poc' | 'email' | 'phone';
 
 export interface ReportDateValue { preset?: string; date?: string; from?: string; to?: string }
@@ -64,6 +64,9 @@ export interface StageChangeResult extends BuildBase { rows: StageChangeRow[]; t
 export interface DuplicateRow { groupId: string; value: string; restricted: boolean; count: number }
 export interface DuplicatesResult extends BuildBase, Paged<DuplicateRow> { field: DuplicateField; fieldLabel: string; totals: { groups: number; leads: number } }
 export interface IncompleteRecord { leadId: string; lead: string; createdAt: string | null; missing: string[]; owner: string; lastActivity: { type: string; at: string | null } | null; source: string }
+/** Leads with No Task (2026-12-10): leads still at Created that nobody has worked on. */
+export interface NoTaskRecord { leadId: string; lead: string; owner: string; source: string; createdAt: string | null }
+export interface NoTaskResult extends BuildBase, Paged<NoTaskRecord> { totals: { leads: number } }
 /** Contact Report (2026-12-09): one row per lead. */
 export interface ContactRecord { leadId: string; lead: string; owner: string; createdAt: string | null; stage: string; lastActivity: { type: string; at: string | null }; firstContactAt: string | null }
 export interface ContactResult extends BuildBase, Paged<ContactRecord> { view: 'first' | 'last'; totals: { leads: number } }
@@ -71,7 +74,7 @@ export interface IncompleteResult extends BuildBase, Paged<IncompleteRecord> { t
 export interface SourceRow { key: string; source: string; totalLeads: number; stages: Array<{ stage: string; leads: number }> | null }
 export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { distinctLeads: number; multiSourceLeads: number }; stageApplied: boolean; detail: Paged<LeadDetailRecord> | null }
 
-export type LeadReportResult = FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult;
+export type LeadReportResult = FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
 
 export type LeadReportRecords =
   | ({ kind: 'leads' } & Paged<LeadRecord>)

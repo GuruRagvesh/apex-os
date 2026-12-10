@@ -13,6 +13,8 @@ import {
   type FollowUpAnalysisRow,
   type ContactRecord,
   type ContactResult,
+  type NoTaskRecord,
+  type NoTaskResult,
   type IncompleteRecord,
   type IncompleteResult,
   type LeadReportFilters,
@@ -133,7 +135,8 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
   const people: MultiOption[] = (options?.people ?? []).map((p) => ({ value: p.id, label: p.name }));
   const owners: MultiOption[] = [...people, { value: "none", label: "Unassigned" }];
   // Contact Report: every stage in the system order (the defaults leave Hold, Closed and Invalid unticked), then any other stage in use.
-  const stages: MultiOption[] = (slug === "first-contact"
+  // Leads with No Task: only a lead still at Created can have no task, so Created is the one stage offered.
+  const stages: MultiOption[] = (slug === "leads-no-task" ? ["Created"] : slug === "first-contact"
     ? [...STAGE_ORDER, ...(options?.stages ?? []).filter((s) => !(STAGE_ORDER as readonly string[]).includes(s))]
     : options?.stages ?? []).map((s) => ({ value: s, label: s }));
   const types: MultiOption[] = (options?.activityTypes ?? []).map((s) => ({ value: s, label: s }));
@@ -164,13 +167,13 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
           {keys.map((key) => {
             switch (key) {
               case "created":
-                return slug === "leads-no-information" || slug === "first-contact"
+                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task"
                   ? <DateField key={key} label="Created At" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
                   : slug === "stage-changes"
                   ? <DateField key={key} label="Lead Created" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
                   : <DateField key={key} label={createdLabel(slug)} value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />;
               case "activity":
-                return slug === "leads-no-information" || slug === "first-contact"
+                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task"
                   ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
                   : slug === "stage-changes"
                   ? <DateField key={key} label="Date Range" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.activity} onChange={(activity) => set({ activity })} error={shownErrors.activity} />
@@ -459,6 +462,27 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
               { key: "missing", label: "Missing Data Fields", render: (r) => <span className={styles.chips}>{r.missing.map((field) => <span key={field} className={styles.chip}>{field}</span>)}</span> },
               { key: "last", label: "Last Activity", render: (r) => (r.lastActivity ? <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> : "—") },
               { key: "source", label: "Source", render: (r) => r.source || "—" },
+            ]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "leads-no-task": {
+      const data = result as NoTaskResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label="leads with no task" onOpen={() => onOpen({ title: "Leads with No Task", metric: "leads" })} /></p>
+          <ReportTable<NoTaskRecord>
+            caption="Leads with No Task"
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty="Every lead in this view has been worked on."
+            columns={[
+              { key: "lead", label: "Lead", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
+              { key: "owner", label: "Lead Owner", render: (r) => r.owner },
+              { key: "source", label: "Source", render: (r) => r.source || "—" },
+              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
             ]}
           />
           <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />

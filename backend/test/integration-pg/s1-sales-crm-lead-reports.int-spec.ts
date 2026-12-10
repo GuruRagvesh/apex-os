@@ -486,6 +486,15 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         // l3 is at Created but has stage changes (Cold back to Created), so it was worked on.
         expect(result.records.map((r: any) => r.leadId).sort()).toEqual(['n1', 'n2']);
         expect(result.count).toBe(2);
+        // The report page (lead-report layout, 2026-12-10) lists the same leads, with its filters.
+        const built = await build('leads-no-task', {});
+        expect(built.records.map((r: any) => r.leadId)).toEqual(['n1', 'n2']);
+        expect(built.records[0]).toMatchObject({ lead: 'n1', owner: 'Bo Owner' });
+        expect((await build('leads-no-task', { stages: ['Cold'] })).totals.leads).toBe(0);
+        expect((await build('leads-no-task', { ownerIds: [u('c')] })).totals.leads).toBe(0);
+        expect((await build('leads-no-task', { created: { preset: 'custom', from: '2026-12-01', to: '2026-12-01' } })).totals.leads).toBe(2);
+        expect((await build('leads-no-task', { activity: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } })).totals.leads).toBe(0);
+        expect((await records('leads-no-task', {}, 'leads')).total).toBe(2);
       } finally {
         await prisma.requirement.deleteMany({ where: { id: 'n3r' } });
         await prisma.followUp.deleteMany({ where: { leadId: { in: NEW } } });
