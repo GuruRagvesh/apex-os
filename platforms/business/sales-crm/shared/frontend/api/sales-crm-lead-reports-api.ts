@@ -3,7 +3,7 @@
 
 import { api, unwrap as r } from '@apex/shared-auth';
 
-export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task' | 'activity';
+export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task' | 'activity' | 'new-leads';
 export type DuplicateField = 'poc' | 'email' | 'phone';
 
 export interface ReportDateValue { preset?: string; date?: string; from?: string; to?: string }
@@ -81,9 +81,12 @@ export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { d
 export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-up-done' | 'requirement'
   | 'note' | 'follow-up-edited' | 'lead-created' | 'lead-edited' | 'owner-changed' | 'requirement-edited' | 'merged';
 /** One row per user (who did the work): unique leads, all activities, the newest lead's creation and the newest activity. */
-export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
+export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; created: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
 export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number } }
-export type LeadReportResult = ActivityReportResult | FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
+/** New Lead Addition Report (2026-12-10): one row per lead added, newest first. */
+export interface NewLeadRecord { leadId: string; lead: string; company: string; createdAt: string | null; createdBy: string; stage: string; source: string }
+export interface NewLeadsResult extends BuildBase, Paged<NewLeadRecord> { totals: { leads: number } }
+export type LeadReportResult = NewLeadsResult | ActivityReportResult | FollowUpAnalysisResult | NoContactResult | StageChangeResult | DuplicatesResult | IncompleteResult | SourceResult | ContactResult | NoTaskResult;
 
 export type LeadReportRecords =
   | ({ kind: 'leads' } & Paged<LeadRecord>)

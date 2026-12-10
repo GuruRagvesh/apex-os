@@ -190,9 +190,9 @@ describe("headings and routes", () => {
 describe("Analytics reports", () => {
   it("a pending report shows its open questions and no figures", async () => {
     mockEntitlement = entitle(MANAGER);
-    mockPath = "/sales-crm/analytics/reports/new-leads";
-    mockReport.mockResolvedValue({ report: { slug: "new-leads", title: "New Lead Addition Report", definition: "Days since the last connect.", dateBasis: "Snapshot", person: "Owner", status: "pending", openQuestions: ["Which records count as a connect?"] }, status: "pending", snapshotAt: "2026-12-07T06:30:00.000Z", scopeLevel: "TEAM", range: RANGE, filters: { date: RANGE.label, person: null, stage: null, source: null } });
-    renderUi(<ReportPage slug="new-leads" />);
+    mockPath = "/sales-crm/analytics/reports/pipeline";
+    mockReport.mockResolvedValue({ report: { slug: "pipeline", title: "Pipeline Report", definition: "Days since the last connect.", dateBasis: "Snapshot", person: "Owner", status: "pending", openQuestions: ["Which records count as a connect?"] }, status: "pending", snapshotAt: "2026-12-07T06:30:00.000Z", scopeLevel: "TEAM", range: RANGE, filters: { date: RANGE.label, person: null, stage: null, source: null } });
+    renderUi(<ReportPage slug="pipeline" />);
     expect(await screen.findByTestId("report-pending")).toBeInTheDocument();
     expect(screen.getByText("Which records count as a connect?")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();

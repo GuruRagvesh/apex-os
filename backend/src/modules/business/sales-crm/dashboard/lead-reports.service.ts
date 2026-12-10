@@ -25,7 +25,7 @@ import { LeadReportFiltersDto } from './dto/lead-reports.dto';
 const REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This view is not part of your Sales CRM access' };
 const FILTER_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This filter is outside your Sales CRM access' };
 
-export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task', 'activity'] as const;
+export const LEAD_REPORT_SLUGS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task', 'activity', 'new-leads'] as const;
 export type LeadReportSlug = (typeof LEAD_REPORT_SLUGS)[number];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
@@ -766,27 +766,98 @@ export class LeadReportsService {
 
   /**
    * Cards: all activities and unique leads. Table (owner 2026-12-10): one row per User (who did the work) with Leads (unique leads),
-   * Total Activity, Created At (the newest of those leads) and Last Activity (name, date and time of the newest entry).
+   * Total Activity, Created (the work done while the lead was still at Created: see atCreated), Created At (the newest of the user's
+   * leads) and Last Activity (name, date and time of the newest entry).
    */
+  /**
+   * Created column (owner 2026-12-10): the work done on a lead after it was added and while it was still at the Created stage, so up to
+   * and including the stage change that moved it out of Created (a lead never moved counts all its work). The creation itself is not
+   * counted. Returns the ids of those entries.
+   */
+  private async atCreated(events: ReadonlyArray<{ id: string; leadId: string; kind: ActivityKind; occurredAt: Date }>): Promise<Set<string>> {
+    const ids = [...new Set(events.map((event) => event.leadId))];
+    const stage = new Map<string, string>();
+    const firstMove = new Map<string, Date>();
+    for (let i = 0; i < ids.length; i += 5000) {
+      const chunk = ids.slice(i, i + 5000);
+      const [leads, moves] = await Promise.all([
+        this.prisma.lead.findMany({ where: { id: { in: chunk } }, select: { id: true, leadStage: true } }),
+        this.prisma.leadActivity.findMany({ where: { leadId: { in: chunk }, activityType: { in: [...STAGE_CHANGE_TYPES] } }, select: { leadId: true, occurredAt: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] }),
+      ]);
+      for (const lead of leads) stage.set(lead.id, lead.leadStage ?? '');
+      for (const move of moves) if (!firstMove.has(move.leadId)) firstMove.set(move.leadId, move.occurredAt);
+    }
+    const out = new Set<string>();
+    for (const event of events) {
+      if (event.kind === 'lead-created') continue;
+      const move = firstMove.get(event.leadId);
+      if (move ? event.occurredAt <= move : (stage.get(event.leadId) ?? '').trim().toLowerCase() === 'created') out.add(event.id);
+    }
+    return out;
+  }
+
   async activityReport(ctx: LeadReportContext, offset: number) {
     const { kinds, events } = await this.activityEvents(ctx);
+    const atCreated = await this.atCreated(events);
     const totals = { activities: events.length, leads: new Set(events.map((e) => e.leadId)).size };
-    const groups = new Map<string, { leads: Set<string>; activities: number; createdAt: Date; last: { type: string; at: Date } }>();
+    const groups = new Map<string, { leads: Set<string>; activities: number; created: number; createdAt: Date; last: { type: string; at: Date } }>();
     for (const event of events) {
       const key = event.createdById ?? NONE;
       const entry = groups.get(key);
-      if (!entry) { groups.set(key, { leads: new Set([event.leadId]), activities: 1, createdAt: event.leadCreatedAt, last: { type: event.activityType, at: event.occurredAt } }); continue; }
+      const created = atCreated.has(event.id) ? 1 : 0;
+      if (!entry) { groups.set(key, { leads: new Set([event.leadId]), activities: 1, created, createdAt: event.leadCreatedAt, last: { type: event.activityType, at: event.occurredAt } }); continue; }
       entry.leads.add(event.leadId);
       entry.activities++;
+      entry.created += created;
       if (event.leadCreatedAt > entry.createdAt) entry.createdAt = event.leadCreatedAt;
       // Events are newest first, so the first one seen is already the last activity.
     }
     const names = await this.names([...groups.keys()]);
     const rows = [...groups].map(([key, value]) => ({
-      key, label: this.personName(ctx, names, key), leads: value.leads.size, activities: value.activities, createdAt: iso(value.createdAt),
+      key, label: this.personName(ctx, names, key), leads: value.leads.size, activities: value.activities, created: value.created, createdAt: iso(value.createdAt),
       lastActivity: { type: value.last.type, at: iso(value.last.at) },
     })).sort((a, b) => b.activities - a.activities || a.label.localeCompare(b.label));
     return { kinds, totals, ...page(rows, offset) };
+  }
+
+  // ── New Lead Addition Report (lead-report layout, owner 2026-12-10) ─────────
+
+  /**
+   * Leads added in the Created At period (default Today), with Lead Owner, current Stage and Source, newest first. Created By = the
+   * lead's creator, or the author of its creation entry when the creator column is empty (as on the Dashboard).
+   */
+  async newLeadsData(ctx: LeadReportContext) {
+    const sources = sourceMatcher(ctx.filters.sources);
+    const rows = await this.prisma.lead.findMany({
+      where: this.cohortWhere(ctx, { owner: true, stage: true }),
+      select: { id: true, poc: true, company: true, createdAt: true, createdById: true, leadStage: true, leadSource: true },
+    });
+    return rows.filter((lead) => sources.matches(lead.leadSource)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  }
+
+  async newLeads(ctx: LeadReportContext, offset: number) {
+    const rows = await this.newLeadsData(ctx);
+    const cut = page(rows, offset);
+    const missing = cut.records.filter((row) => !row.createdById).map((row) => row.id);
+    const fallback = new Map<string, string>();
+    if (missing.length) {
+      const found = await this.prisma.leadActivity.findMany({ where: { leadId: { in: missing }, activityType: { in: [...LEAD_CREATED_ACTIVITY_TYPES] }, createdById: { not: null } }, select: { leadId: true, createdById: true }, orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] });
+      for (const row of found) if (!fallback.has(row.leadId) && row.createdById) fallback.set(row.leadId, row.createdById);
+    }
+    const creatorOf = (row: { id: string; createdById: string | null }) => row.createdById ?? fallback.get(row.id) ?? null;
+    const names = await this.names(cut.records.map(creatorOf));
+    return {
+      totals: { leads: rows.length },
+      ...cut,
+      records: cut.records.map((row) => {
+        const creator = creatorOf(row);
+        return {
+          leadId: row.id, lead: pocName(row.poc), company: row.company ?? '', createdAt: iso(row.createdAt),
+          createdBy: creator ? names.get(creator) ?? 'Former member' : NOT_RECORDED,
+          stage: row.leadStage, source: sourceGroups(row.leadSource).map((group) => group.label).join(', '),
+        };
+      }),
+    };
   }
 
   async incomplete(ctx: LeadReportContext, offset: number) {
@@ -888,6 +959,7 @@ export class LeadReportsService {
       case 'first-contact': return { ...base, ...(await this.contacts(ctx, offset)) };
       case 'leads-no-task': return { ...base, ...(await this.noTask(ctx, offset)) };
       case 'activity': return { ...base, ...(await this.activityReport(ctx, offset)) };
+      case 'new-leads': return { ...base, ...(await this.newLeads(ctx, offset)) };
     }
   }
 
@@ -959,7 +1031,13 @@ export class LeadReportsService {
         const mine = events.filter((event) => row === undefined || (event.createdById ?? NONE) === row);
         if (body.metric === 'leads') return leads(new Set(mine.map((event) => event.leadId)));
         if (body.metric === 'all') return { kind: 'activities' as const, ...(await this.activityRecords(mine, offset)) };
+        // Created: the work done while the lead was still at Created.
+        if (body.metric === 'created') { const at = await this.atCreated(mine); return { kind: 'activities' as const, ...(await this.activityRecords(mine.filter((event) => at.has(event.id)), offset)) }; }
         return refused();
+      }
+      case 'new-leads': {
+        if (body.metric !== 'leads') return refused();
+        return leads((await this.newLeadsData(ctx)).map((lead) => lead.id));
       }
       case 'sources': {
         const { sources, leads: cohort } = await this.sourceData(ctx);

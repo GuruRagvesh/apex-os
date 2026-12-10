@@ -12,7 +12,7 @@ export const REPORT_CATALOGUE = [
   { slug: "leads-no-task", title: "Leads with No Task", status: "ready", summary: "Leads still at Created with no stage change, activity, follow-up or requirement." },
   { slug: "stage-changes", title: "Lead Stage Change Report", status: "ready", summary: "Stage changes by lead owner or by stage." },
   { slug: "leads-no-information", title: "Leads with Incomplete Information", status: "ready", summary: "Leads missing three or more key details." },
-  { slug: "new-leads", title: "New Lead Addition Report", status: "ready", summary: "Leads created in the period and who created them." },
+  { slug: "new-leads", title: "New Lead Addition Report", status: "ready", summary: "Every lead added in the period and who added it." },
   { slug: "first-contact", title: "Contact Report", status: "ready", summary: "First and last contact per lead, with the latest activity." },
   { slug: "pipeline", title: "Lead Pipeline Report", status: "partial", summary: "Leads per pipeline stage group. Further measures pending owner confirmation." },
   { slug: "follow-ups", title: "Lead Follow-up Report", status: "ready", summary: "Planned, pending, completed and overdue follow-ups." },

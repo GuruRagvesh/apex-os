@@ -467,14 +467,14 @@ describe('Activity Report (lead-report layout, 2026-12-10)', () => {
   it('has the six filters in the header, the cards inside the header, and one row per user', async () => {
     const user = userEvent.setup();
     mockBuild.mockResolvedValue({ ...base('activity'), kinds: ['stage-change', 'activity'], totals: { activities: 6, leads: 2 },
-      records: [{ key: 'u2', label: 'Bo Owner', leads: 1, activities: 3, createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Add Requirement', at: '2027-01-06T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
+      records: [{ key: 'u2', label: 'Bo Owner', leads: 1, activities: 3, created: 1, createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Add Requirement', at: '2027-01-06T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
     renderUi(<ReportPage slug="activity" />);
     expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Created At: All time' })).toBeInTheDocument();
     for (const label of ['Activity Type', 'Lead Owner', 'Stage', 'Source']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     await user.click(build());
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Leads', 'Total Activity', 'Created At', 'Last Activity']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Leads', 'Total Activity', 'Created', 'Last Activity']);
     expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
     expect(within(table).getByText('Add Requirement')).toBeInTheDocument();
     const cards = screen.getByRole('region', { name: 'Activity totals' });
@@ -484,5 +484,25 @@ describe('Activity Report (lead-report layout, 2026-12-10)', () => {
     mockRecords.mockResolvedValue({ kind: 'activities', total: 0, offset: 0, pageSize: 100, records: [] });
     await user.click(within(table).getByRole('button', { name: /activities for Bo Owner/ }));
     await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('activity', expect.anything(), expect.objectContaining({ metric: 'all', row: 'u2' }), expect.anything()));
+    await user.keyboard('{Escape}');
+    await user.click(within(table).getByRole('button', { name: /activities at Created for Bo Owner/ }));
+    await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('activity', expect.anything(), expect.objectContaining({ metric: 'created', row: 'u2' }), expect.anything()));
+  });
+});
+
+describe('New Lead Addition Report (lead-report layout, 2026-12-10)', () => {
+  it('has Created At (Today by default), Lead Owner, Stage and Source, no creator chart, and the lead table', async () => {
+    const user = userEvent.setup();
+    mockBuild.mockResolvedValue({ ...base('new-leads'), totals: { leads: 1 }, records: [{ leadId: 'l1', lead: 'Neha', company: 'Acme', createdAt: '2026-12-10T04:30:00.000Z', createdBy: 'Bo Owner', stage: 'Created', source: 'Website' }], total: 1, offset: 0, pageSize: 100 });
+    renderUi(<ReportPage slug="new-leads" />);
+    expect(screen.getByRole('button', { name: 'Created At: Today' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Date Range/ })).toBeNull();
+    for (const label of ['Lead Owner', 'Stage', 'Source']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    await user.click(build());
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Lead', 'Company', 'Created At', 'Created By', 'Stage', 'Source']);
+    expect(within(table).getByText('Acme')).toBeInTheDocument();
+    expect(screen.queryByText('By creator')).toBeNull();
+    expect(mockBuild).toHaveBeenLastCalledWith('new-leads', expect.objectContaining({ created: { preset: 'today' } }), expect.anything());
   });
 });

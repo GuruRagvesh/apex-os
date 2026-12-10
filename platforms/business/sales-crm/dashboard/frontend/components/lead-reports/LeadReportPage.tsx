@@ -9,6 +9,8 @@ import {
   salesCrmLeadReportsApi,
   useSalesCrmAccess,
   type ActivityReportResult,
+  type NewLeadRecord,
+  type NewLeadsResult,
   type ActivityReportRow,
   type DuplicatesResult,
   type FollowUpAnalysisResult,
@@ -171,7 +173,7 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
           {keys.map((key) => {
             switch (key) {
               case "created":
-                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity"
+                return slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity" || slug === "new-leads"
                   ? <DateField key={key} label="Created At" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
                   : slug === "stage-changes"
                   ? <DateField key={key} label="Lead Created" presets={STAGE_CHANGE_CREATED_PRESETS} calendar value={draft.created} onChange={(created) => set({ created })} error={shownErrors.created} />
@@ -508,8 +510,8 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
       );
     }
     case "activity": {
-      // Owner 2026-12-10: User, Leads (unique leads, opens the list), Total Activity (every kind of work, opens the list), Created At
-      // (the newest of those leads) and Last Activity (name, date and time).
+      // Owner 2026-12-10: User, Leads (unique leads, opens the list), Total Activity (every kind of work, opens the list), Created (work done
+      // while the lead was still at Created, opens the list) and Last Activity (name, date and time). No Created At (owner 2026-12-10).
       const data = result as ActivityReportResult;
       return (
         <>
@@ -522,11 +524,35 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
               { key: "user", label: "User", render: (r) => r.label },
               { key: "leads", label: "Leads", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads`, metric: "leads", row: r.key })} /> },
               { key: "activities", label: "Total Activity", numeric: true, render: (r) => <CountButton value={r.activities} label={`activities for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities`, metric: "all", row: r.key })} /> },
-              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`activities at Created for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities at Created`, metric: "created", row: r.key })} /> },
               { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
             ]}
           />
           <Pager label="Users" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+        </>
+      );
+    }
+    case "new-leads": {
+      // Owner 2026-12-10: Lead (POC), Company, Created At (date and time), Created By, Stage, Source; newest first.
+      const data = result as NewLeadsResult;
+      return (
+        <>
+          <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label="leads added" onOpen={() => onOpen({ title: "New leads", metric: "leads" })} /></p>
+          <ReportTable<NewLeadRecord>
+            caption="New leads"
+            rows={data.records}
+            rowKey={(row) => row.leadId}
+            empty="No leads were added in this period."
+            columns={[
+              { key: "lead", label: "Lead", render: (r) => <LeadName leadId={r.leadId} name={r.lead} canOpen={canOpenLeads} /> },
+              { key: "company", label: "Company", render: (r) => r.company || "—" },
+              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
+              { key: "by", label: "Created By", render: (r) => r.createdBy },
+              { key: "stage", label: "Stage", render: (r) => r.stage || "—" },
+              { key: "source", label: "Source", render: (r) => r.source || "—" },
+            ]}
+          />
+          <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
         </>
       );
     }

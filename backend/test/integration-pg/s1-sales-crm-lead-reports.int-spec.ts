@@ -535,8 +535,8 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         // lead edited, follow-up added and lead created (ar2) = 5.
         expect(built.totals).toEqual({ activities: 11, leads: 2 });
         const row = (key: string) => built.records.find((r: any) => r.key === u(key));
-        expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
-        expect(row('c')).toMatchObject({ leads: 2, activities: 5, createdAt: ist('2027-01-05', '09:00').toISOString(), lastActivity: { type: 'Ringing / No Response', at: ist('2027-01-06', '11:00').toISOString() } });
+        expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, created: 4, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
+        expect(row('c')).toMatchObject({ leads: 2, activities: 5, created: 1, createdAt: ist('2027-01-05', '09:00').toISOString(), lastActivity: { type: 'Ringing / No Response', at: ist('2027-01-06', '11:00').toISOString() } });
         expect(built.records[0].key).toBe(u('b'));                                                 // most activity first
         // Activity Type: only the kinds picked are counted.
         const picked = await build('activity', { ...range, activityKinds: ['follow-up', 'requirement', 'lead-created'] });
@@ -549,6 +549,11 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         // Every count opens exactly its records.
         expect((await records('activity', range, 'all')).total).toBe(11);
         expect((await records('activity', range, 'leads', { row: u('c') })).total).toBe(2);
+        // Created: work done up to and including the move out of Created. ar1 moved at 01-05 10:00, so b's four entries at that time
+        // count and the requirement work on 01-06 does not; c's Follow-up Done on ar1 at 10:00 counts. ar2 was never moved and is at
+        // Level 0 now, so none of its work counts.
+        expect((await records('activity', range, 'created', { row: u('b') })).total).toBe(4);
+        expect((await records('activity', range, 'created', { row: u('c') })).records.map((r: any) => r.activityType)).toEqual(['Follow-up Done']);
         const own = await records('activity', range, 'all', { row: u('c') });
         expect(own.records.map((r: any) => r.activityType)).toEqual(['Ringing / No Response', 'Follow-up Done', 'Lead Edited', 'Add Follow-up: Call Back', 'Lead Created']);
         await expect(records('activity', range, 'bogus')).rejects.toThrow();
@@ -556,6 +561,34 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         await prisma.salesCrmRequirementActivity.deleteMany({ where: { requirementId: 'arr1' } });
         await prisma.requirement.deleteMany({ where: { id: 'arr1' } });
         await prisma.followUp.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.leadActivity.deleteMany({ where: { leadId: { in: IDS } } });
+        await prisma.lead.deleteMany({ where: { id: { in: IDS } } });
+      }
+    });
+  });
+
+  describe('New Lead Addition Report (owner 2026-12-10)', () => {
+    const IDS = ['nl1', 'nl2', 'nl3'];
+    const created = { created: { preset: 'custom', from: '2027-03-01', to: '2027-03-02' } };
+    it('lists the leads added in Created At, newest first, with Created By (the creation entry when the column is empty), Stage and Source', async () => {
+      const lead = (id: string, at: Date, extra: Record<string, unknown>) => prisma.lead.create({ data: { id, company: 'Co ' + id, poc: 'Poc ' + id, email: '', ownerId: u('b'), leadStage: 'Created', leadSource: 'Website', createdAt: at, ...extra } as any });
+      await lead('nl1', ist('2027-03-01', '09:00'), { createdById: u('b') });
+      await lead('nl2', ist('2027-03-02', '15:30'), { leadStage: 'Level 1', leadSource: 'Referral' });
+      await prisma.leadActivity.create({ data: { id: 'nl2a', leadId: 'nl2', activityType: 'Lead Created', occurredAt: ist('2027-03-02', '15:30'), createdById: u('c') } as any });
+      await lead('nl3', ist('2027-03-05'), { createdById: u('b') });                              // outside Created At
+      try {
+        const built = await build('new-leads', created);
+        expect(built.totals.leads).toBe(2);
+        expect(built.records).toEqual([
+          { leadId: 'nl2', lead: 'Poc nl2', company: 'Co nl2', createdAt: ist('2027-03-02', '15:30').toISOString(), createdBy: expect.any(String), stage: 'Level 1', source: 'Referral' },
+          { leadId: 'nl1', lead: 'Poc nl1', company: 'Co nl1', createdAt: ist('2027-03-01', '09:00').toISOString(), createdBy: 'Bo Owner', stage: 'Created', source: 'Website' },
+        ]);
+        expect(built.records[0].createdBy).not.toBe('Not recorded');
+        expect((await build('new-leads', { ...created, stages: ['Level 1'] })).totals.leads).toBe(1);
+        expect((await build('new-leads', { ...created, sources: ['Website'] })).totals.leads).toBe(1);
+        expect((await build('new-leads', { ...created, ownerIds: [u('c')] })).totals.leads).toBe(0);
+        expect((await records('new-leads', created, 'leads')).total).toBe(2);
+      } finally {
         await prisma.leadActivity.deleteMany({ where: { leadId: { in: IDS } } });
         await prisma.lead.deleteMany({ where: { id: { in: IDS } } });
       }

@@ -4,7 +4,7 @@ import type { ActivityKind, DuplicateField, LeadReportFilters, LeadReportSlug, R
  * The six lead reports (2026-12-08): which filters each page offers, their defaults and validation, and the record links. The server
  * applies every filter again; nothing here decides a count.
  */
-export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact", "leads-no-task", "activity"];
+export const LEAD_REPORT_SLUGS: readonly LeadReportSlug[] = ["follow-up-analysis", "leads-no-contact", "stage-changes", "duplicates", "leads-no-information", "sources", "first-contact", "leads-no-task", "activity", "new-leads"];
 export const isLeadReportSlug = (value: string): value is LeadReportSlug => (LEAD_REPORT_SLUGS as readonly string[]).includes(value);
 
 /** The report date presets, in display order (the server resolves them; the same keys and meanings as the Dashboard's, plus more). */
@@ -72,6 +72,7 @@ export const REPORT_FILTERS: Record<LeadReportSlug, FilterKey[]> = {
   "first-contact": ["activity", "created", "ownerIds", "stages", "sources"],
   "leads-no-task": ["activity", "created", "ownerIds", "stages", "sources"],
   activity: ["activity", "created", "activityKinds", "ownerIds", "stages", "sources"],
+  "new-leads": ["created", "ownerIds", "stages", "sources"],
 };
 
 /** Activity Report (owner 2026-12-10): the Activity Type choices, in display order. */
@@ -91,7 +92,7 @@ export const ACTIVITY_KIND_OPTIONS: Array<{ value: ActivityKind; label: string }
 ];
 
 export const DATE_LABELS: Partial<Record<FilterKey, string>> = { created: "Leads Created", activity: "Activity Time" };
-export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity" ? "Created At" : "Leads Created");
+export const createdLabel = (slug: LeadReportSlug) => (slug === "sources" ? "Created On" : slug === "stage-changes" ? "Lead Created" : slug === "leads-no-information" || slug === "first-contact" || slug === "leads-no-task" || slug === "activity" || slug === "new-leads" ? "Created At" : "Leads Created");
 
 export const DUPLICATE_FIELD_OPTIONS: Array<{ key: DuplicateField; label: string }> = [
   { key: "poc", label: "Lead Name (POC + Company)" },
@@ -103,7 +104,8 @@ export const DUPLICATE_FIELD_OPTIONS: Array<{ key: DuplicateField; label: string
 export function defaultFilters(slug: LeadReportSlug): LeadReportFilters {
   const keys = REPORT_FILTERS[slug];
   const out: LeadReportFilters = {};
-  if (keys.includes("created")) out.created = { ...DEFAULT_REPORT_DATE };
+  // New Lead Addition Report (owner 2026-12-10): Created At starts at Today; every other report starts at All time.
+  if (keys.includes("created")) out.created = slug === "new-leads" ? { preset: "today" } : { ...DEFAULT_REPORT_DATE };
   if (keys.includes("activity")) out.activity = { ...DEFAULT_REPORT_DATE }; // All time on every report (owner 2026-12-10)
   if (keys.includes("status")) out.status = "not-contacted";
   if (keys.includes("sort")) out.sort = slug === "stage-changes" ? "desc" : "asc";
