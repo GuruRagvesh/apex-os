@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Activity, LeadStage } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
-import { getLocalTodayISO, getLocalTomorrowISO, isStrictFutureDate, isTodayOrPastDate } from "../../shared/types/date-utils";
+import { getLocalTodayISO, isFutureDateTime, isTodayOrFutureDate, isTodayOrPastDate, minTimeForDate } from "../../shared/types/date-utils";
 import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
 import { X } from "lucide-react";
 import styles from "../styles/leads.module.css";
@@ -89,8 +89,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
     if (isCustom && !customName) { newErr.customActivityName = "Enter the activity name"; hasErr = true; }
     if (includeFollowup) {
       if (!followupDate) { newErr.followupDate = "Date is required"; hasErr = true; }
-      else if (!isStrictFutureDate(followupDate)) { newErr.followupDate = "Date must be in the future"; hasErr = true; }
+      else if (!isTodayOrFutureDate(followupDate)) { newErr.followupDate = "Date cannot be in the past"; hasErr = true; }
       if (!followupTime) { newErr.followupTime = "Time is required"; hasErr = true; }
+      else if (!newErr.followupDate && !isFutureDateTime(followupDate, followupTime)) { newErr.followupTime = "Pick a time later than now"; hasErr = true; }
     }
 
     if (hasErr) {
@@ -144,8 +145,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
         newErrors[field.key] = "This field is required";
         hasErrors = true;
       } else if (val) {
-        if (field.datePolicy === "strict-future" && !isStrictFutureDate(val)) {
-          newErrors[field.key] = "Date must be in the future";
+        if (field.datePolicy === "today-or-future" && !isTodayOrFutureDate(val)) {
+          newErrors[field.key] = "Date cannot be in the past";
           hasErrors = true;
         } else if (field.datePolicy === "today-or-past" && !isTodayOrPastDate(val)) {
           newErrors[field.key] = "Date cannot be in the future";
@@ -156,6 +157,19 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
         }
       }
     });
+
+    // A scheduled date may be today, but then its time must still be later than now.
+    const scheduled = formConfig.scheduledAction;
+    if (scheduled?.timeField) {
+      const scheduledDate = stageDetails[scheduled.dateField] || "";
+      const scheduledTime = stageDetails[scheduled.timeField] || "";
+      const dateField = formConfig.fields.find((field) => field.key === scheduled.dateField);
+      const shown = !dateField?.visibleWhen || stageDetails[dateField.visibleWhen.field] === dateField.visibleWhen.equals;
+      if (shown && scheduledDate && scheduledTime && !newErrors[scheduled.dateField] && !newErrors[scheduled.timeField] && !isFutureDateTime(scheduledDate, scheduledTime)) {
+        newErrors[scheduled.timeField] = "Pick a time later than now";
+        hasErrors = true;
+      }
+    }
 
     // Requirement capture: the title is what asks for a requirement; details or a priority alone would be silently ignored.
     const captured = formConfig.fields.some(field => field.captures);
@@ -309,7 +323,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                       id="followupDate"
                       type="date"
                       className={`${ui["ui-input"]} ${errors.followupDate ? styles["lead-field-error-input"] : ''}`}
-                      min={getLocalTomorrowISO()}
+                      min={getLocalTodayISO()}
                       value={followupDate}
                       onChange={e => {
                         setFollowupDate(e.target.value);
@@ -323,6 +337,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                     <input
                       id="followupTime"
                       type="time"
+                      min={minTimeForDate(followupDate)}
                       className={`${ui["ui-input"]} ${errors.followupTime ? styles["lead-field-error-input"] : ''}`}
                       value={followupTime}
                       onChange={e => {
@@ -372,7 +387,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
               const spanClass = field.fullWidth ? styles["lead-activity-full-span"] : "";
 
               let min, max;
-              if (field.datePolicy === "strict-future") min = getLocalTomorrowISO();
+              if (field.datePolicy === "today-or-future") min = getLocalTodayISO();
+              if (field.type === "time" && activeConfig.scheduledAction?.timeField === field.key) min = minTimeForDate(stageDetails[activeConfig.scheduledAction.dateField] || "");
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
 
               if (field.type === "sourcing-owner") {
