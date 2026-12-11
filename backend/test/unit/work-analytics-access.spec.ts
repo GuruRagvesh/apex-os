@@ -180,6 +180,35 @@ describe('scope filter and response frame', () => {
     expect(tickets.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'reviews', { q: 'x' });
   });
 
+  it('the Workday CSV is refused like the page: employees 403, Workday switched off 404, nothing reaches the numbers', async () => {
+    const on = build(ALL_ON);
+    await expect(on.views.workdayPeopleCsv(EMPLOYEE, {})).rejects.toBeInstanceOf(ForbiddenException);
+    const off = build({ ...ALL_ON, 'analytics.workProductivity.workday': false });
+    await expect(off.views.workdayPeopleCsv(ADMIN, {})).rejects.toBeInstanceOf(NotFoundException);
+    expect(on.workday.view).not.toHaveBeenCalled();
+    expect(off.workday.view).not.toHaveBeenCalled();
+  });
+
+  it('the Workday CSV: the people view rows with the same scope and filters, "—" for missing, formula-safe', async () => {
+    const { views, workday } = build(ALL_ON);
+    const row = (over: object) => ({
+      userId: 'a', name: 'Asha Rao', department: 'Alpha', isTeamLead: false, workdays: 20, hours: 160.5, averageWorkdayMinutes: 465,
+      meetingHours: 12, breakHours: 15, autoClosed: 3, now: 'IN_MEETING', reasons: ['3 auto-closed', 'workday still open'], ...over,
+    });
+    workday.view.mockResolvedValueOnce({
+      filters: { from: '2026-04', to: '2026-11', departmentId: null, q: 'a' },
+      options: {},
+      data: { view: 'people', rows: [row({}), row({ userId: 'b', name: '=HYPERLINK("x")', department: null, isTeamLead: true, workdays: null, hours: null, averageWorkdayMinutes: null, meetingHours: null, breakHours: null, autoClosed: null, now: null, reasons: [] })] },
+    } as any);
+    const csv = await views.workdayPeopleCsv(MANAGER, { q: 'a', from: '2026-04' });
+    expect(workday.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'people', { q: 'a', from: '2026-04' });
+    expect(csv.filename).toBe('workday-by-person-2026-04-to-2026-11.csv');
+    const lines = csv.body.replace(/^﻿/, '').trimEnd().split('\r\n');
+    expect(lines[0]).toBe('Person,Department,Team lead,Workdays,Workday hours,Average workday,Meeting hours,Break hours,Auto-closed,Now,Needs a look');
+    expect(lines[1]).toBe('Asha Rao,Alpha,,20,160.5,7h 45m,12,15,3,In a meeting,3 auto-closed; workday still open');
+    expect(lines[2]).toBe(`"'=HYPERLINK(""x"")",—,Yes,—,—,—,—,—,—,—,`);
+  });
+
   it('the Tickets CSV is refused like the page: employees 403, switch off 404', async () => {
     await expect(build(ALL_ON).views.ticketsPeopleCsv(EMPLOYEE, {})).rejects.toBeInstanceOf(ForbiddenException);
     await expect(build(ALL_OFF).views.ticketsPeopleCsv(ADMIN, {})).rejects.toBeInstanceOf(NotFoundException);

@@ -90,6 +90,14 @@ export class WorkdayAnalyticsService {
     return { from, to, departmentId, q };
   }
 
+  /** The auto-closed page asked for: a whole number from 1 (default 1). */
+  page(v: string | number | undefined): number {
+    if (v === undefined || v === '') return 1;
+    const n = typeof v === 'number' ? v : /^\d{1,4}$/.test(v) ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n < 1) throw new BadRequestException('page must be a whole number from 1');
+    return n;
+  }
+
   async options(scope: WorkScope): Promise<WorkdayOptions> {
     const people = await this.prisma.user.findMany({
       where: this.access.userWhere(scope),
@@ -116,6 +124,7 @@ export class WorkdayAnalyticsService {
   async view(scope: WorkScope, view: string, query: WorkdayQuery): Promise<{ filters: WorkdayFilters; options: WorkdayOptions; data: WorkdayViewData }> {
     const options = await this.options(scope);
     const f = this.filters(query, options);
+    const page = this.page(query.page);
     const now = this.tva.now();
     const today = this.tva.companyBusinessDate(now);
     const months = monthsBetween(f.from, f.to);
@@ -172,8 +181,11 @@ export class WorkdayAnalyticsService {
     const kpis = numbers.kpis();
     let data: WorkdayViewData;
     if (view === 'overview') data = { view, kpis, charts: numbers.charts() };
-    else if (view === 'attention') data = { view, kpis, needsReview: numbers.needsReview(), autoClosed: numbers.autoClosedRows() };
-    else data = { view: 'people', kpis, rows: numbers.people() };
+    else if (view === 'attention') data = { view, kpis, needsReview: numbers.needsReview(), autoClosed: numbers.autoClosedPage(page) };
+    else {
+      const rows = numbers.people();
+      data = { view: 'people', kpis, rows, totals: numbers.peopleTotals(rows) };
+    }
     return { filters: f, options, data };
   }
 

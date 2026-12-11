@@ -30,4 +30,9 @@ export class WorkQueryDto {
   @IsString()
   @MaxLength(80)
   q?: string;
+
+  /** Workday attention view: page of the auto-closed list, from 1. */
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,3}$/, { message: 'page must be a whole number from 1' })
+  page?: string;
 }

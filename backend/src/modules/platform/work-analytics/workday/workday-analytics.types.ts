@@ -20,6 +20,8 @@ export interface WorkdayQuery {
   departmentId?: string;
   /** Part of a person's name. */
   q?: string;
+  /** Page of the auto-closed list (attention view), from 1. Default 1. */
+  page?: string | number;
 }
 
 export interface WorkdayFilters {
@@ -126,6 +128,18 @@ export interface NeedsReviewRow {
 }
 
 /** One auto-closed workday in the dates. */
+/** One page of the auto-closed list: AUTO_CLOSED_PAGE_SIZE rows, newest first. */
+export interface AutoClosedPage {
+  rows: AutoClosedRow[];
+  /** The page shown (a page past the end shows the last page). */
+  page: number;
+  pageSize: number;
+  /** At least 1. */
+  pages: number;
+  /** Auto-closed workdays in the dates. */
+  total: number;
+}
+
 export interface AutoClosedRow {
   userId: string;
   person: string;
@@ -169,13 +183,26 @@ export interface WorkdayAttentionData {
   kpis: WorkdayKpis;
   /** Live, any date: open from an earlier day first, then over 16 hours, then end before start; newest day first. */
   needsReview: NeedsReviewRow[];
-  /** In the dates, newest first. */
-  autoClosed: AutoClosedRow[];
+  /** In the dates, newest first, one page at a time (query.page). */
+  autoClosed: AutoClosedPage;
 }
+/** The list's total row: added up on the server from the workdays, by the rules of the rows. null when there is nothing to add. */
+export interface WorkdayPeopleTotals {
+  people: number;
+  workdays: number | null;
+  hours: number | null;
+  averageWorkdayMinutes: number | null;
+  meetingHours: number | null;
+  breakHours: number | null;
+  autoClosed: number | null;
+}
+
 export interface WorkdayPeopleData {
   view: 'people';
   kpis: WorkdayKpis;
   rows: WorkdayPersonRow[];
+  /** everyone: every row; needsAttention: the rows with a reason (the list's two toggles). */
+  totals: { everyone: WorkdayPeopleTotals; needsAttention: WorkdayPeopleTotals };
 }
 
 export type WorkdayViewData = WorkdayOverviewData | WorkdayAttentionData | WorkdayPeopleData;

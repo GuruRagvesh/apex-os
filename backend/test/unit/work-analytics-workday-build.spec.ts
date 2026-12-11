@@ -3,6 +3,7 @@
  * rows. No database, no clock. Times are UTC; "today" is 2026-11-20.
  */
 import {
+  AUTO_CLOSED_PAGE_SIZE,
   PERSON_AUTO_CLOSED_LEVEL,
   WorkdayNumbers,
   type BuildInput,
@@ -235,6 +236,32 @@ describe('Workday numbers: NEEDS_REVIEW workdays are kept apart from the hours (
   });
 });
 
+describe('Workday numbers: the auto-closed list is paged on the server (owner, 11 Dec 2026)', () => {
+  // 27 auto-closed workdays of one person, one a day from 1 Oct to 27 Oct.
+  const day = (i: number) => `2026-10-${String(i).padStart(2, '0')}`;
+  const auto = Array.from({ length: 27 }, (_, k) =>
+    session('a', day(k + 1), '09:00', '23:59', { status: 'AUTO_CLOSED', autoClosed: true, closureReason: 'AUTO_CLOSE', totalWorkMinutes: 600 }),
+  );
+
+  it(`${AUTO_CLOSED_PAGE_SIZE} a page, newest first; the last page holds the rest`, () => {
+    const nb = numbers({ sessions: auto });
+    const first = nb.autoClosedPage(1);
+    expect(AUTO_CLOSED_PAGE_SIZE).toBe(25);
+    expect(first).toMatchObject({ page: 1, pageSize: 25, pages: 2, total: 27 });
+    expect(first.rows).toHaveLength(25);
+    expect(first.rows[0].day).toBe('2026-10-27');
+    expect(first.rows[24].day).toBe('2026-10-03');
+    const second = nb.autoClosedPage(2);
+    expect(second).toMatchObject({ page: 2, pages: 2, total: 27 });
+    expect(second.rows.map((r) => r.day)).toEqual(['2026-10-02', '2026-10-01']);
+  });
+
+  it('a page past the end shows the last page; no auto-closed workday is page 1 of 1, empty', () => {
+    expect(numbers({ sessions: auto }).autoClosedPage(9)).toMatchObject({ page: 2, pages: 2 });
+    expect(numbers({ sessions: [] }).autoClosedPage(3)).toEqual({ rows: [], page: 1, pageSize: 25, pages: 1, total: 0 });
+  });
+});
+
 describe('Workday numbers: charts', () => {
   it('departments under 5 people are merged into "Other departments"; weekday and start buckets', () => {
     const big = ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => person(id, 'Alpha'));
@@ -271,6 +298,21 @@ describe('Workday numbers: people list', () => {
       ['a', 3, null, 3, 'NO_WORKDAY_TODAY', ['3 auto-closed']],
       ['left', 1, 8, 0, null, []],
     ]);
+  });
+
+  it('totals of the list are added up on the server, for Everyone and for Needs attention, from the workdays (not the rounded rows)', () => {
+    const autos = ['2026-11-02', '2026-11-03', '2026-11-04'].map((d) => session('a', d, '09:00', '23:59', { autoClosed: true, status: 'AUTO_CLOSED', totalWorkMinutes: 899 }));
+    const b1 = session('b', '2026-11-05', '09:00', '16:01', { totalWorkMinutes: 421 });
+    const b2 = session('b', '2026-11-06', '09:00', '16:01', { totalWorkMinutes: 421, breakLogs: [brk('MEETING', at('2026-11-06', '10:00'), at('2026-11-06', '11:00'), 60)] });
+    const nb = numbers({ people: [person('a'), person('b'), person('c')], sessions: [...autos, b1, b2] });
+    expect(nb.peopleTotals(nb.people())).toEqual({
+      everyone: { people: 3, workdays: 5, hours: 14, averageWorkdayMinutes: 421, meetingHours: 1, breakHours: 0, autoClosed: 3 },
+      needsAttention: { people: 1, workdays: 3, hours: null, averageWorkdayMinutes: null, meetingHours: null, breakHours: null, autoClosed: 3 },
+    });
+    expect(numbers({ people: [], sessions: [] }).peopleTotals([])).toEqual({
+      everyone: { people: 0, workdays: null, hours: null, averageWorkdayMinutes: null, meetingHours: null, breakHours: null, autoClosed: null },
+      needsAttention: { people: 0, workdays: null, hours: null, averageWorkdayMinutes: null, meetingHours: null, breakHours: null, autoClosed: null },
+    });
   });
 });
 

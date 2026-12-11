@@ -247,10 +247,12 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     ]);
     const backwards = await n(`SELECT count(*) n FROM work_sessions ws JOIN users u ON u.id = ws."userId" WHERE ${COMPANY} AND ws."logoutAt" < ws."startWorkAt"`);
     expect(data.kpis.needsReviewNow.endBeforeStart).toBe(backwards);
-    expect(data.autoClosed.map((r) => [r.userId, r.day, r.how, r.minutes])).toEqual([
+    expect(data.autoClosed).toMatchObject({ page: 1, pageSize: 25, pages: 1, total: 2 });
+    expect(data.autoClosed.rows.map((r) => [r.userId, r.day, r.how, r.minutes])).toEqual([
       [E1, '2026-11-13', 'inactivityLogout', 180],
       [E2, '2026-11-11', 'midnightClose', 899],
     ]);
+    await expect(get(ADM, 'attention', { page: '0' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('manager: their team only, by the same SQL', async () => {
@@ -261,6 +263,7 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     expect(data.kpis.workdayHours.hours).toBe(h1(e.work));
     expect(data.kpis.meetingHours.hours).toBe(h1(e.meet));
     expect(data.kpis.breakHours.hours).toBe(h1(e.brk));
+    expect(data.totals.everyone).toMatchObject({ people: 2, workdays: e.workdays, hours: h1(e.work), meetingHours: h1(e.meet), breakHours: h1(e.brk) });
     expect(data.rows.find((r) => r.userId === E2)).toMatchObject({ workdays: 2, autoClosed: 1, now: 'WORKING', reasons: ['workday still open'] });
     expect(data.rows.find((r) => r.userId === E1)).toMatchObject({ workdays: 3, autoClosed: 1, now: 'NO_WORKDAY_TODAY', reasons: [] });
   });
@@ -289,6 +292,11 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
         (SELECT count(*)::int FROM daily_attendance) AS da`);
     const before = await fingerprint();
     for (const who of [ADM, MGR]) for (const v of ['overview', 'attention', 'people']) await get(who, v);
+    const csv = await views.workdayPeopleCsv(viewer(MGR), QUERY);
+    const people = await get<WorkdayPeopleData>(MGR, 'people');
+    expect(csv.body.startsWith('﻿Person,Department,Team lead,Workdays')).toBe(true);
+    expect(csv.body.trim().split('\r\n')).toHaveLength(1 + people.data.rows.length);
+    await expect(views.workdayPeopleCsv(viewer(E1), QUERY)).rejects.toBeInstanceOf(ForbiddenException);
     expect(await fingerprint()).toEqual(before);
   });
 });

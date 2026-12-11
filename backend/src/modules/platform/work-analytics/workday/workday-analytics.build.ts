@@ -27,6 +27,7 @@ import {
   workdayStartBucket,
 } from '../work-analytics.definitions';
 import type {
+  AutoClosedPage,
   AutoClosedRow,
   MonthKey,
   NeedsReviewKind,
@@ -34,6 +35,7 @@ import type {
   WorkdayKpis,
   WorkdayNow,
   WorkdayOverviewCharts,
+  WorkdayPeopleTotals,
   WorkdayPersonRow,
 } from './workday-analytics.types';
 
@@ -44,6 +46,9 @@ export const NO_DEPARTMENT = 'No department';
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 /** Needs review order: still open first (live), then over 16 hours, then end before start. */
 export const NEEDS_REVIEW_ORDER: NeedsReviewKind[] = ['openFromEarlierDay', 'over16Hours', 'endBeforeStart'];
+/** The auto-closed list: rows a page (owner, 11 Dec 2026). */
+export const AUTO_CLOSED_PAGE_SIZE = 25;
+
 const REASON: Record<NeedsReviewKind, string> = {
   openFromEarlierDay: 'workday still open',
   over16Hours: 'over 16 hours',
@@ -200,6 +205,14 @@ export class WorkdayNumbers {
         return { ...this.who(d.userId), day: d.date, how: autoCloseHow(auto[0].closureReason), closedAt: auto[0].logoutAt?.toISOString() ?? null, minutes: d.workMinutes };
       })
       .sort((a, b) => b.day.localeCompare(a.day) || a.person.localeCompare(b.person));
+  }
+
+  /** One page of autoClosedRows (newest first). A page past the end is the last page; an empty list is page 1 of 1. */
+  autoClosedPage(page: number): AutoClosedPage {
+    const all = this.autoClosedRows();
+    const pages = Math.max(1, Math.ceil(all.length / AUTO_CLOSED_PAGE_SIZE));
+    const p = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+    return { rows: all.slice((p - 1) * AUTO_CLOSED_PAGE_SIZE, p * AUTO_CLOSED_PAGE_SIZE), page: p, pageSize: AUTO_CLOSED_PAGE_SIZE, pages, total: all.length };
   }
 
   /**
@@ -385,5 +398,26 @@ export class WorkdayNumbers {
         return row;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The list's total row, for Everyone and for Needs attention: added up from the workdays of those people (same rules as the rows). */
+  peopleTotals(rows: WorkdayPersonRow[]): { everyone: WorkdayPeopleTotals; needsAttention: WorkdayPeopleTotals } {
+    const of = (list: WorkdayPersonRow[]): WorkdayPeopleTotals => {
+      const ids = new Set(list.map((r) => r.userId));
+      const days = this.inDates.filter((d) => ids.has(d.userId));
+      const kept = days.filter(isCountedWorkday);
+      const has = days.length > 0;
+      const hasKept = kept.length > 0;
+      return {
+        people: list.length,
+        workdays: has ? days.length : null,
+        hours: hasKept ? hoursOf(work(kept)) : null,
+        averageWorkdayMinutes: avgMinutes(work(kept), kept.length),
+        meetingHours: hasKept ? hoursOf(sum(kept, (d) => d.meetingMinutes)) : null,
+        breakHours: hasKept ? hoursOf(sum(kept, (d) => d.breakMinutes)) : null,
+        autoClosed: has ? days.filter((d) => d.autoClosed).length : null,
+      };
+    };
+    return { everyone: of(rows), needsAttention: of(rows.filter((r) => r.reasons.length > 0)) };
   }
 }
