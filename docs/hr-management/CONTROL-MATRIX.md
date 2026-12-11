@@ -67,7 +67,7 @@ None, in either pass.
 | #314 | Health cards with more than 4 types use a dropdown, so no type button hides under the chart |
 | #322 | Attendance Download Excel and Assets Reset say why they are off |
 | #328 | Probation and contract end dates stored (additive migration); People shows "Not recorded" when empty |
-| #341 | My Team team dropdown; `/team` redirects by role when switches are on |
+| #341 | My Team shows the department as text when there is only one |
 | #346 | Tickets KPI cards: chart beside the number, no overflow at 390 |
 | #347 | Assets layout gaps at every width (pixel run) |
 | #348 | Team reads daily attendance through a public read-only method; HR Attendance unchanged |
