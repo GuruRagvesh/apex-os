@@ -555,14 +555,19 @@ describe('API Smoke Tests', () => {
         .send({})
         .expect(201);
 
-      const eventsRes = await request(app.getHttpServer())
-        .get('/api/events?limit=50')
-        .set('Authorization', empToken)
-        .expect(200);
-
-      const startEvent = eventsRes.body.find(
-        (e: any) => e.entityType === 'WorkdaySession' && e.action === 'WORKDAY_STARTED' && e.actorId === empUser.id
-      );
+      // WORKDAY_STARTED is written in the background (not awaited by the
+      // request), so give it a moment instead of racing it, as for comments.
+      let startEvent: any;
+      for (let attempt = 0; attempt < 15 && !startEvent; attempt++) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 200));
+        const eventsRes = await request(app.getHttpServer())
+          .get('/api/events?limit=50')
+          .set('Authorization', empToken)
+          .expect(200);
+        startEvent = eventsRes.body.find(
+          (e: any) => e.entityType === 'WorkdaySession' && e.action === 'WORKDAY_STARTED' && e.actorId === empUser.id
+        );
+      }
       expect(startEvent).toBeDefined();
     });
 
