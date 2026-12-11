@@ -226,6 +226,7 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     expect(data.kpis.breakHours.hours).toBe(h1(e.brk));
     expect(data.kpis.autoClosed).toMatchObject({ workdays: e.auto_days, hours: h1(e.auto_work) });
     expect(data.kpis.keptApartForReview).toEqual({ state: 'available', workdays: e.review_days, hours: h1(e.review_work) });
+    expect(data.kpis.workdayHours.keptApartHours).toBe(h1(e.auto_work + e.review_work));
     const counted = e.workdays - e.auto_days - e.review_days;
     expect(data.kpis.averageWorkday).toMatchObject({ minutes: Math.round(e.work / counted), workdays: counted });
     expect(data.charts.hoursByMonth.map((m) => m.month)).toEqual(['2026-10', '2026-11']);

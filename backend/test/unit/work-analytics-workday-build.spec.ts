@@ -130,7 +130,8 @@ describe('Workday numbers: auto-closed workdays are kept apart', () => {
     const c = nb.charts();
     expect(c.hoursByMonth[1]).toEqual({ month: '2026-11', hours: 8, autoClosedHours: 18, reviewHours: null, partial: true });
     expect(c.timeSplit[1]).toMatchObject({ workOutsideMeetings: 7, meetings: 1, breaksAndCalls: 0 });
-    expect(c.endedByMonth[1]).toMatchObject({ endedByPerson: 1, autoClosed: 2, stillOpen: 0 });
+    expect(c.endedByMonth[1]).toMatchObject({ endedByPerson: 1, autoClosed: 2, needsReview: 0, stillOpenToday: 0 });
+    expect(k.workdayHours.keptApartHours).toBe(18); // auto-closed only here
     expect(autoCloseHow('POLICY_AUTO_STOP')).toBe('companyStopTime');
   });
 });
@@ -174,6 +175,9 @@ describe('Workday numbers: NEEDS_REVIEW workdays are kept apart from the hours (
     expect(k.keptApartForReview).toEqual({ state: 'available', workdays: 1, hours: 0 });
     expect(k.needsReviewNow).toMatchObject({ total: 1, openFromEarlierDay: 1 });
     expect(nb.charts().hoursByMonth[1]).toMatchObject({ hours: 8, reviewHours: 0 });
+    // Three series as drawn, plus today's open workdays; together every workday of the month.
+    const today = session('a', '2026-11-20', '09:00', null);
+    expect(numbers({ sessions: [normal(), open, today] }).charts().endedByMonth[1]).toMatchObject({ endedByPerson: 1, autoClosed: 0, needsReview: 1, stillOpenToday: 1 });
   });
 
   it('once that session is closed (and not over 16 hours) its stored hours count normally', () => {
@@ -190,6 +194,7 @@ describe('Workday numbers: NEEDS_REVIEW workdays are kept apart from the hours (
     const k = numbers({ sessions: [normal(), over] }).kpis();
     expect(k.workdayHours.hours).toBe(8);
     expect(k.keptApartForReview).toEqual({ state: 'available', workdays: 1, hours: 16 }); // 961 min
+    expect(k.workdayHours.keptApartHours).toBe(16);
     expect(k.needsReviewNow).toMatchObject({ total: 1, over16Hours: 1 });
 
     const exact = session('a', '2026-11-05', '06:00', '22:00', { totalWorkMinutes: 960 });
@@ -250,7 +255,7 @@ describe('Workday numbers: empty data gives nulls, never zeros', () => {
   it('no sessions at all', () => {
     const nb = numbers({ people: [person('a')] });
     const k = nb.kpis();
-    expect(k.workdayHours).toEqual({ state: 'available', hours: null, people: 0 });
+    expect(k.workdayHours).toEqual({ state: 'available', hours: null, people: 0, keptApartHours: null });
     expect(k.meetingHours).toEqual({ state: 'available', hours: null, share: { value: null, numerator: 0, denominator: 0 } });
     expect(k.breakHours.hours).toBeNull();
     expect(k.breakHours.minutesPerWorkday).toBeNull();

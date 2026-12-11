@@ -250,7 +250,12 @@ export class WorkdayNumbers {
     };
 
     return {
-      workdayHours: { state: 'available', hours: hasCounted ? hoursOf(w) : null, people: new Set(counted.map((d) => d.userId)).size },
+      workdayHours: {
+        state: 'available',
+        hours: hasCounted ? hoursOf(w) : null,
+        people: new Set(counted.map((d) => d.userId)).size,
+        keptApartHours: has ? hoursOf(work(auto) + work(apart)) : null,
+      },
       meetingHours: { state: 'available', hours: hasCounted ? hoursOf(meet) : null, share: rateOf(meet, w) },
       breakHours: { state: 'available', hours: hasCounted ? hoursOf(brk) : null, minutesPerWorkday: avgMinutes(brk, counted.length) },
       workdaysRecorded: { state: 'available', count: has ? all.length : null, sessions: has ? sum(all, (d) => d.sessions.length) : null },
@@ -338,8 +343,9 @@ export class WorkdayNumbers {
       endedByMonth: input.months.map((m) => {
         const list = ofMonth(m);
         const auto = list.filter((d) => d.autoClosed).length;
-        const open = list.filter((d) => !d.autoClosed && d.open).length;
-        return { month: m, endedByPerson: list.length - auto - open, autoClosed: auto, stillOpen: open, partial: partial(m) };
+        const review = list.filter(isReviewApart).length;
+        const openToday = list.filter((d) => isCountedWorkday(d) && d.open).length;
+        return { month: m, endedByPerson: list.length - auto - review - openToday, autoClosed: auto, needsReview: review, stillOpenToday: openToday, partial: partial(m) };
       }),
       startTimes: [...WORKDAY_START_BUCKETS.map((b) => b.label), WORKDAY_START_LATER].map((bucket) => ({ bucket, workdays: starts.get(bucket) ?? 0 })),
     };

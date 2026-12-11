@@ -56,7 +56,8 @@ export interface NotRecorded {
  */
 export interface WorkdayKpis {
   /** people: people with a workday that is not auto-closed. */
-  workdayHours: { state: KpiState; hours: number | null; people: number };
+  /** keptApartHours: auto-closed plus needs-review hours in the dates (both kept apart), added up here so the page never adds. */
+  workdayHours: { state: KpiState; hours: number | null; people: number; keptApartHours: number | null };
   /** share: meeting minutes over workday minutes. */
   meetingHours: { state: KpiState; hours: number | null; share: Rate };
   /** Manual breaks and calls. */
@@ -95,8 +96,12 @@ export interface WorkdayOverviewCharts {
   hoursByDepartment: Array<{ department: string; hours: number; people: number; workdays: number; averageWorkdayMinutes: number | null }>;
   /** Monday first, by the company date of the workday; auto-closed left out. */
   averageByWeekday: Array<{ weekday: string; workdays: number; averageMinutes: number | null }>;
-  /** Every workday of the month: ended by the person, auto-closed, or still open. */
-  endedByMonth: Array<{ month: MonthKey; endedByPerson: number; autoClosed: number; stillOpen: number; partial: boolean }>;
+  /**
+   * Every workday of the month, each in one series: ended by the person,
+   * auto-closed, needs review (kept apart, not auto-closed), or still open
+   * today (not a review case yet). The four add up to the month's workdays.
+   */
+  endedByMonth: Array<{ month: MonthKey; endedByPerson: number; autoClosed: number; needsReview: number; stillOpenToday: number; partial: boolean }>;
   /** Every workday recorded. */
   startTimes: Array<{ bucket: string; workdays: number }>;
 }
