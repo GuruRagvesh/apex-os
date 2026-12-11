@@ -2445,3 +2445,18 @@
     min-width: 170px;
   }
 }
+
+/* Asset forms and Recent movements share their width out as the design's columns do, so the
+   columns stay put whether or not a row has a department or a preparer written down. */
+@media (min-width: 481px) {
+  .as table.tfm th:nth-child(1) { width: 17%; }
+  .as table.tfm th:nth-child(2) { width: 15%; }
+  .as table.tfm th:nth-child(3) { width: 8%; }
+  .as table.tfm th:nth-child(4) { width: 7%; }
+  .as table.tfm th:nth-child(5) { width: 14%; }
+  .as table.tfm th:nth-child(6) { width: 12%; }
+  .as table.tmv th:nth-child(1) { width: 14%; }
+  .as table.tmv th:nth-child(2) { width: 18.5%; }
+  .as table.tmv th:nth-child(3) { width: 30%; }
+  .as table.tmv th:nth-child(4) { width: 14%; }
+}

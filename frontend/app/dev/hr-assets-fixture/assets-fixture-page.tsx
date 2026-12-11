@@ -63,8 +63,18 @@ const ANALYTICS = {
   ],
 };
 
+// Every open request can send its asset form, as the design's Form buttons can.
+const R = ASSETS_DESIGN_FIXTURE.requests;
+// The design's form states: "Printed · waiting for signatures" and "Signed copy uploaded".
+const FORM_STATE: Record<string, string> = { SENT: 'PRINTED', SIGNED: 'SIGNED_COPY_RECEIVED' };
+const REQUESTS = {
+  ...R,
+  requests: R.requests.map((r) => ({ ...r, form: r.form ?? { kind: 'send' as const, purposes: ['ASSIGN'] as Array<'ASSIGN'> } })),
+  forms: R.forms.map((f) => ({ ...f, status: FORM_STATE[f.status] ?? f.status })),
+};
+
 // Add opens on Laptop, as the design's Add dialog does (fixture only).
-const FIXTURE = { ...ASSETS_DESIGN_FIXTURE, analytics: ANALYTICS, addTypeId: 'type-Laptop' };
+const FIXTURE = { ...ASSETS_DESIGN_FIXTURE, analytics: ANALYTICS, requests: REQUESTS, addTypeId: 'type-Laptop' };
 // The design opens on "This financial year" (Apr – Nov 2026): the same dates in the address bar.
 const FY = { from: '2026-04', to: '2026-11' };
 
