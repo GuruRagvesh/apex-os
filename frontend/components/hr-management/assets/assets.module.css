@@ -1157,6 +1157,35 @@
   height: 100%;
 }
 
+/* A card with room (the design's layout): the little chart sits beside the number, as in the design.
+   Narrower cards keep it on its own line under the number, so nothing pokes out of the card. */
+@container (min-width: 128px) {
+  .as .kr {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .as .k2 .kv {
+    font-size: clamp(20px, 1.7vw, 24px);
+  }
+
+  .as .kvz {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .as .kvz svg {
+    max-height: none;
+  }
+
+  .as .kvz .ring {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .as .k2 .ks {
   margin-top:5px;
   font-size:11px;
@@ -2414,5 +2443,28 @@
   /* The movements table keeps room for the asset's type and model line. */
   .as th.fas {
     min-width: 170px;
+  }
+}
+
+/* Asset forms and Recent movements share their width out as the design's columns do, so the
+   columns stay put whether or not a row has a department or a preparer written down. */
+@media (min-width: 481px) {
+  .as table.tfm th:nth-child(1) { width: 17%; }
+  .as table.tfm th:nth-child(2) { width: 15%; }
+  .as table.tfm th:nth-child(3) { width: 8%; }
+  .as table.tfm th:nth-child(4) { width: 7%; }
+  .as table.tfm th:nth-child(5) { width: 14%; }
+  .as table.tfm th:nth-child(6) { width: 12%; }
+  .as table.tmv th:nth-child(1) { width: 14%; }
+  .as table.tmv th:nth-child(2) { width: 18.5%; }
+  .as table.tmv th:nth-child(3) { width: 30%; }
+  .as table.tmv th:nth-child(4) { width: 14%; }
+}
+
+/* Add / Edit asset on phones: the body scrolls a little sooner, so the dialog keeps the design's
+   height on a phone screen (every field is still there, further down). */
+@media (max-width: 480px) {
+  .as .mbox.mform .bd {
+    max-height: calc(70vh - 83px) !important;
   }
 }
