@@ -15,10 +15,11 @@
  */
 import { finishedAt as insightsFinishedAt, type TicketRow as InsightsTicketRow } from '../insights/tickets/tickets.definitions';
 import { LONG_RUNNING_TIMER_HOURS } from '../insights/insights-shared.definitions';
+import { nowStateOf, type SessionRow } from '../insights/workday/workday.definitions';
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
 
 /** Sent with every response, so a page and a CSV can say which rules made a number. */
-export const DEFINITIONS_VERSION = 'wp-2026-12-09.2';
+export const DEFINITIONS_VERSION = 'wp-2026-12-11.1';
 
 /** Company time zone. Weeks run Monday to Sunday; the financial year starts in the month TVAService gives. */
 export const COMPANY_TIME_ZONE = 'Asia/Kolkata';
@@ -217,6 +218,160 @@ export function needsReview(day: { workMinutes: number; hasOpenPastSession: bool
 
 /** Idle minutes are not stored (WorkSession.totalIdleMinutes is never written): Q5. */
 export const IDLE_STATE = 'unavailable' as const;
+
+/** The BreakLog fields the Workday rules read. */
+export interface WorkdayBreakRow {
+  breakType: string;
+  source: string | null;
+  startAt: Date;
+  endAt: Date | null;
+  durationMinutes: number | null;
+}
+
+/** The WorkSession fields the Workday rules read. */
+export interface WorkdaySessionRow {
+  status: string;
+  startWorkAt: Date | null;
+  logoutAt: Date | null;
+  autoClosed: boolean;
+  closureReason: string | null;
+  totalWorkMinutes: number;
+  breakLogs: WorkdayBreakRow[];
+}
+
+/** A meeting row whose meeting was cancelled: plain work time, never a meeting, never a break (workday.service.ts ~1238). */
+export const CANCELLED_MEETING_SOURCE = 'MEETING_CANCELLED';
+
+const MINUTE_MS = 60_000;
+const wholeMinutes = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / MINUTE_MS));
+
+/**
+ * Open: the workday has started and no end is written yet. The same test as
+ * workday.service.ts getHistory (no logoutAt, startWorkAt set); closing a
+ * session always writes logoutAt.
+ */
+export function isOpenSession(s: Pick<WorkdaySessionRow, 'startWorkAt' | 'logoutAt'>): boolean {
+  return s.startWorkAt !== null && s.logoutAt === null;
+}
+
+/** Minutes of one break row: a closed row its stored minutes, an open row whole minutes from its start to now. */
+export function breakRowMinutes(b: WorkdayBreakRow, now: Date): number {
+  if (b.endAt === null) return wholeMinutes(b.startAt, now);
+  return Math.max(0, b.durationMinutes ?? wholeMinutes(b.startAt, b.endAt));
+}
+
+/** A row that counts as meeting time: a MEETING row whose meeting was not cancelled. */
+export function isCountedMeeting(b: Pick<WorkdayBreakRow, 'breakType' | 'source'>): boolean {
+  return b.breakType === MEETING_BREAK_TYPE && b.source !== CANCELLED_MEETING_SOURCE;
+}
+
+/** A row that counts as a break: every row that is not a MEETING row (CALL included). The close formula subtracts exactly these. */
+export function isCountedBreak(b: Pick<WorkdayBreakRow, 'breakType'>): boolean {
+  return b.breakType !== MEETING_BREAK_TYPE;
+}
+
+/** Meeting minutes of one session (inside its work minutes, never added again). */
+export function sessionMeetingMinutes(s: Pick<WorkdaySessionRow, 'breakLogs'>, now: Date): number {
+  return s.breakLogs.filter(isCountedMeeting).reduce((n, b) => n + breakRowMinutes(b, now), 0);
+}
+
+/** Break minutes of one session: non-meeting rows, closed by their stored minutes, an open one up to now. */
+export function sessionBreakMinutes(s: Pick<WorkdaySessionRow, 'breakLogs'>, now: Date): number {
+  return s.breakLogs.filter(isCountedBreak).reduce((n, b) => n + breakRowMinutes(b, now), 0);
+}
+
+/**
+ * Work minutes of one session.
+ *  - Ended: the stored totalWorkMinutes ((end - startWorkAt) - non-meeting
+ *    break minutes, written at close: workday.service.ts ~571-590).
+ *  - Open: the same formula up to now: whole minutes from startWorkAt to now,
+ *    minus the non-meeting break minutes (closed rows and an open one). An open
+ *    MEETING row is work and is NOT subtracted. (calculateWorkdayRuntime in
+ *    workday/workday.calculation.ts subtracts any open break, a meeting too;
+ *    it is not used here.)
+ *  - Never started: 0.
+ */
+export function sessionWorkMinutes(s: WorkdaySessionRow, now: Date): number {
+  if (s.startWorkAt === null) return 0;
+  if (!isOpenSession(s)) return Math.max(0, s.totalWorkMinutes);
+  return Math.max(0, wholeMinutes(s.startWorkAt, now) - sessionBreakMinutes(s, now));
+}
+
+/** End before start: the session ended before it started. The app cannot save one, so the count should be 0; it is checked anyway. */
+export function hasImpossibleTimes(s: Pick<WorkdaySessionRow, 'startWorkAt' | 'logoutAt'>): boolean {
+  return s.startWorkAt !== null && s.logoutAt !== null && s.logoutAt.getTime() < s.startWorkAt.getTime();
+}
+
+/** Over 16 hours of work in one person-day: the existing NEEDS_REVIEW duration rule (workday.service.ts getHistory). */
+export function isOverlongDay(workMinutes: number): boolean {
+  return workMinutes > NEEDS_REVIEW_WORK_MINUTES;
+}
+
+/** A CALL row: a break (never a meeting); shown as "On a call" in the live state. */
+export const CALL_BREAK_TYPE = 'CALL';
+
+/** The live state the Workday page shows. */
+export type WorkdayLiveState = 'WORKING' | 'IN_MEETING' | 'ON_CALL' | 'ON_BREAK' | 'IDLE' | 'LOGGED_OUT';
+
+/**
+ * Live state from a person's sessions: nowStateOf (insights/workday/
+ * workday.definitions.ts) decides, then two words are renamed for this page
+ * (AWAY = Idle, DONE = Logged out) and an open CALL row on the deciding
+ * session is "On a call" rather than "On a break". Null: no workday started.
+ */
+export function workdayLiveState(sessions: SessionRow[]): WorkdayLiveState | null {
+  const state = nowStateOf(sessions);
+  if (state === null) return null;
+  if (state === 'AWAY') return 'IDLE';
+  if (state === 'DONE') return 'LOGGED_OUT';
+  if (state === 'ON_BREAK') {
+    const latest = [...sessions].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    return latest.breakLogs.find((b) => b.endAt == null)?.breakType === CALL_BREAK_TYPE ? 'ON_CALL' : 'ON_BREAK';
+  }
+  return state;
+}
+
+/**
+ * How an auto-closed session was ended, from its stored closureReason
+ * (scheduler.service.ts, workday.service.ts): AUTO_CLOSE = the day's cut-off
+ * ("midnight close", default 23:59); AUTO_LOGOUT_INACTIVE = the inactivity
+ * logout; POLICY_AUTO_STOP = the company stop time; anything else = other.
+ */
+export type AutoCloseHow = 'midnightClose' | 'inactivityLogout' | 'companyStopTime' | 'other';
+
+export function autoCloseHow(closureReason: string | null): AutoCloseHow {
+  if (closureReason === 'AUTO_CLOSE') return 'midnightClose';
+  if (closureReason === 'AUTO_LOGOUT_INACTIVE') return 'inactivityLogout';
+  if (closureReason === 'POLICY_AUTO_STOP') return 'companyStopTime';
+  return 'other';
+}
+
+/**
+ * When workdays start: the first startWorkAt of the person-day, company time,
+ * in half-hour buckets named by their last minute ("8:30" = 8:30 or earlier,
+ * "9:00" = 8:31-9:00, ... "11:00" = 10:31-11:00, then "Later"). Whole minutes
+ * of the company clock (seconds dropped).
+ */
+export const WORKDAY_START_BUCKETS = [
+  { label: '8:30', upTo: 8 * 60 + 30 },
+  { label: '9:00', upTo: 9 * 60 },
+  { label: '9:30', upTo: 9 * 60 + 30 },
+  { label: '10:00', upTo: 10 * 60 },
+  { label: '10:30', upTo: 10 * 60 + 30 },
+  { label: '11:00', upTo: 11 * 60 },
+] as const;
+export const WORKDAY_START_LATER = 'Later';
+
+export function workdayStartBucket(minuteOfDay: number): string {
+  return WORKDAY_START_BUCKETS.find((b) => minuteOfDay <= b.upTo)?.label ?? WORKDAY_START_LATER;
+}
+
+/** Not stored anywhere today: shown as "not recorded yet", never as 0. */
+export const WORKDAY_NOT_RECORDED = [
+  { key: 'idleMinutes', label: 'Idle time', reason: 'Only the live Idle state exists; idle minutes are not stored (WorkSession.totalIdleMinutes is never written).' },
+  { key: 'workFromHome', label: 'Work from home', reason: 'Not recorded anywhere in Apex.' },
+  { key: 'autoCloseConfirmation', label: 'Confirming an auto-closed workday', reason: 'There is no confirm step, so auto-closed hours stay apart.' },
+] as const;
 
 // ── Productivity ───────────────────────────────────────────────────────────
 

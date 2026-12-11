@@ -1,0 +1,135 @@
+/* Work and Productivity -> Workday: the rules of the owner's design
+   (docs/design/work-productivity/wp-workday.html) that People, Attendance and
+   Tickets do not already have. Elements carry the classes of all four of the
+   same design name (see wx() in workday-ui.tsx). Rules that must beat a rule
+   of the same weight elsewhere are written with one more class. */
+
+/* ── three view cards ─────────────────────────────────────────────────────── */
+.v3.v3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ── KPI cards: the design keeps each card's small picture beside the number
+   (.kr is a row), where Attendance stacks it under; below 560px the design
+   hides the picture. Scoped to the Workday KPI section (wdk). ─────────────── */
+.wdk .kr.kr {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wdk .kvz.kvz {
+  flex: 0 0 auto;
+  height: auto;
+}
+
+/* The design sizes the number by the window (1.7vw), not by the card. */
+.wdk .kv.kv {
+  font-size: clamp(20px, 1.7vw, 24px);
+}
+
+.wdk .ks.ks {
+  margin-top: 4px;
+  padding-top: 0;
+  line-height: 1.35;
+}
+
+@media (max-width: 560px) {
+  .wdk .kvz.kvz {
+    display: none;
+  }
+}
+
+/* ── "Now" under a KPI label ──────────────────────────────────────────────── */
+.nowb {
+  display: block;
+  flex-basis: 100%;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--s2);
+}
+
+/* ── table pieces ─────────────────────────────────────────────────────────── */
+.wd td {
+  vertical-align: middle;
+}
+
+.stp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stp::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.kd {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e7f4ee;
+  color: #0b7a58;
+  white-space: nowrap;
+}
+
+.kd.d {
+  background: #0c0f0e;
+  color: #fff;
+}
+
+.kd.g {
+  background: #eef0ef;
+  color: #2b312e;
+}
+
+.kd.r {
+  background: #fdecec;
+  color: #b4282d;
+}
+
+/* ── pager of the auto-closed list ────────────────────────────────────────── */
+.pg {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pg span {
+  display: flex;
+  gap: 8px;
+}
+
+/* ── Not recorded yet: three cards ────────────────────────────────────────── */
+.n3.n3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 860px) {
+  .v3.v3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .n3.n3 {
+    grid-template-columns: 1fr;
+  }
+}

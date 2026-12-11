@@ -712,7 +712,7 @@ const ROSTER={'QC Team':['Nisha K.','Amit B.','Chetan R.','Divya P.','Gopal S.',
 const PEOPLE=DEPS.flatMap(d=>ROSTER[d].map(n=>({n,dep:d})));
 const V=id=>{const e=$(id);return !e||e.selectedIndex<=0?'All':e.value};
 /* ================= chart helpers ================= */
-function colsT(id,lb,ser,{colors,names,fmt=v=>v,stack=false,ref=null,refLabel='',H=200,prov=-1}={}){
+function colsT(id,lb,ser,{colors,names,fmt=v=>typeof v==='number'&&Number.isInteger(v)?v.toLocaleString('en-IN'):v,stack=false,ref=null,refLabel='',H=200,prov=-1}={}){
   const W=cw(id),pl=40,pb=24,pt=20,n=lb.length,gw=(W-pl)/n,k=ser.length,tot=lb.map((_,i)=>ser.reduce((a,s)=>a+s[i],0));
   const mx=nice(Math.max(1,ref||0,stack?Math.max(...tot):Math.max(...ser.flat()))*1.15),sc=v=>(H-pb-pt)*v/mx,bw=stack?Math.min(30,gw*.5):Math.min(18,gw*.3);
   let s=`<svg class=c viewBox="0 0 ${W} ${H}">`;[0,mx/2,mx].forEach(v=>{const y=H-pb-sc(v);s+=`<line x1=${pl} x2=${W} y1=${y} y2=${y} stroke="var(--line2)"/><text class=ax x=${pl-6} y=${y+4} text-anchor=end>${fmt(Math.round(v*10)/10)}</text>`});
@@ -725,7 +725,7 @@ function colsT(id,lb,ser,{colors,names,fmt=v=>v,stack=false,ref=null,refLabel=''
     if(gw>=46||i%2===0)s+=`<text class=ax x=${cx} y=${H-6} text-anchor=middle>${l}</text>`});
   if(ref!=null){const y=H-pb-sc(ref);s+=`<line x1=${pl} x2=${W} y1=${y} y2=${y} stroke="var(--text)" stroke-width=1.5 stroke-dasharray="4 3"/><text x=${W-4} y=${y-5} text-anchor=end style="font-size:11px;font-weight:700;fill:var(--text)">${refLabel}</text>`}
   $(id).innerHTML=s+'</svg>'}
-function hb(id,rows,colors,names,{fmt=v=>v,right=null,rc=null}={}){
+function hb(id,rows,colors,names,{fmt=v=>typeof v==='number'&&Number.isInteger(v)?v.toLocaleString('en-IN'):v,right=null,rc=null}={}){
   const W=cw(id),nar=W<520,lw=Math.round(Math.min(W*.42,Math.max(70,...rows.map(r=>String(r[0]).length*(nar?6:6.8)+16)))),rh=40,T_=rows.map(r=>r[1].reduce((a,b)=>a+b,0)),mx=Math.max(1e-9,...T_)*1.15,u=(W-lw-(right&&!nar?150:50))/mx;if(nar)right=null;
   let s=`<svg class=c viewBox="0 0 ${W} ${rows.length*rh+6}">`;
   rows.forEach(([n,p],i)=>{const y=i*rh+8,cl=rc?rc[i]||colors:colors,tp=tv(n,p.map((v,j)=>[fmt(v),names[j],cl[j]]));let x=lw;
