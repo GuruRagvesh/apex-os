@@ -20,6 +20,7 @@ import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analyti
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
+import { teamTodayOf } from './team-today-of';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const DA = 'd-wp1-alpha';
@@ -97,7 +98,9 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
     const tva = new TVAService({ get: () => undefined } as any);
-    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access), new WorkdayAnalyticsService(prisma, tva, access));
+    const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
+    const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService));
   });
 
   afterAll(async () => {

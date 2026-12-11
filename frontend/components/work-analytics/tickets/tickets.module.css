@@ -286,3 +286,43 @@ section.tkg.tkg {
     order: 9;
   }
 }
+
+/* KPI row as in the Tickets design (wp-tickets.html): the little chart sits beside
+   the number. Attendance stacks them (its own choice, e5a7a370); Tickets borrows the
+   Attendance classes through tx(), so these two-class rules win over that shared
+   one-class rule and keep the Tickets design. */
+.kc.k2 .kr {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kc.k2 .kv {
+  font-size: clamp(20px, 1.7vw, 24px);
+  max-width: none;
+}
+
+.kc.k2 .kvz {
+  flex: 0 0 auto;
+  height: auto;
+  max-width: none;
+}
+
+/* The design's chart sizes: Attendance caps them at 24 px. */
+.kc.k2 .kvz svg {
+  max-height: none;
+  max-width: none;
+}
+
+.kc.k2 .kvz .ring {
+  width: 40px;
+  height: 40px;
+}
+
+/* The design hides the little charts on narrow screens. */
+@media (max-width: 560px) {
+  .kc.k2 .kvz {
+    display: none;
+  }
+}

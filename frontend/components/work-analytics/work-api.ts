@@ -6,6 +6,7 @@ import type { TicketsFilters, TicketsOptions, TicketsViewData } from './tickets/
 import { ticketsParams, type TicketsServerView, type TicketsUiQuery } from './tickets/tickets-query';
 import type { WorkdayFilters, WorkdayOptions, WorkdayViewData } from './workday/workday-types';
 import { workdayParams, type WorkdayServerView, type WorkdayUiQuery } from './workday/workday-query';
+import type { TeamTodayData } from './team/team-types';
 
 export type WpTab = 'tickets' | 'workday' | 'productivity';
 
@@ -37,11 +38,14 @@ export interface WorkView<T = unknown, F = unknown, O = unknown> {
 
 export type TicketsView = WorkView<TicketsViewData, TicketsFilters, TicketsOptions>;
 export type WorkdayView = WorkView<WorkdayViewData, WorkdayFilters, WorkdayOptions>;
+export type TeamTodayView = WorkView<TeamTodayData>;
 
 export const workApi = {
   getAccess: () => r<WorkAccess>(api.get('/work-analytics/access')),
   getWpView: (tab: WpTab, view: string) => r<WorkView>(api.get(`/work-analytics/${tab}/${view}`)),
   getTeamView: (view: string) => r<WorkView>(api.get(`/team-analytics/${view}`)),
+  /** Team -> Today: attendance, workday and tickets for the viewer's team, from their own services. */
+  getTeamToday: () => r<TeamTodayView>(api.get('/team-analytics/today')),
   /** One Tickets view (analytics | attention | people | reviews), worked out on the server for these filters. */
   getTicketsView: (view: TicketsServerView, query: TicketsUiQuery) =>
     r<TicketsView>(api.get(`/work-analytics/tickets/${view}`, { params: ticketsParams(query) })),
