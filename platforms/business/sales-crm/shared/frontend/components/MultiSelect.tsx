@@ -19,7 +19,7 @@ export function selectionSummary(selected: readonly string[], labelOf: (value: s
  * search shows). The closed control shows "All", the single choice or "N selected". Escape or a press outside closes the list and
  * Escape returns focus to the control. Shared by the Analytics reports and the Leads page (2026-12-09: every filter is a multi-select).
  */
-export default function MultiSelect({ label, options, selected, onChange, disabled, error, allLabel = "All", hideLabel = false, classes = {}, allowNone = false }: {
+export default function MultiSelect({ label, options, selected, onChange, disabled, error, allLabel = "All", hideLabel = false, classes = {}, allowNone = false, single = false, untickedWhenAll = false }: {
   label: string;
   options: MultiOption[];
   selected: string[] | undefined;
@@ -37,6 +37,16 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
    * every box is held here until a box is ticked again, so "Select All off, then tick one" works; closing with nothing ticked keeps All.
    */
   allowNone?: boolean;
+  /**
+   * One choice at a time (2026-12-11, the Leads page Owner and Stage filters for Employees): the list keeps its search, offers the
+   * "All" entry first instead of Select All, and picking an entry closes it. onChange receives undefined (All) or a one-item list.
+   */
+  single?: boolean;
+  /**
+   * All (selected undefined) shows every box unticked (2026-12-11, the Leads page Source filter): people tick only what they want instead
+   * of clearing every box first. Clearing the last box returns to All; ticking every box is kept as that explicit list.
+   */
+  untickedWhenAll?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -62,26 +72,31 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
   }, [open]);
 
   const all = useMemo(() => options.map((option) => option.value), [options]);
-  const chosen = useMemo(() => (pendingEmpty ? new Set<string>() : new Set(selected ?? all)), [pendingEmpty, selected, all]);
+  const chosen = useMemo(() => (pendingEmpty ? new Set<string>() : new Set(selected ?? (untickedWhenAll ? [] : all))), [pendingEmpty, selected, all, untickedWhenAll]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? options.filter((option) => option.label.toLowerCase().includes(q)) : options;
   }, [options, query]);
   const visibleAll = visible.length > 0 && visible.every((option) => chosen.has(option.value));
   const labelOf = (value: string) => options.find((option) => option.value === value)?.label ?? value;
-  const summary = pendingEmpty ? "None" : selected === undefined ? allLabel : selected.length === 0 ? "None" : selectionSummary(selected, labelOf, options.length, allLabel);
+  const summary = single ? (!selected?.length ? allLabel : selected.length === 1 ? labelOf(selected[0]) : `${selected.length} selected`) : pendingEmpty ? "None" : selected === undefined ? allLabel : selected.length === 0 ? "None" : selectionSummary(selected, labelOf, options.length, allLabel);
 
   /** A full selection is stored as undefined (All), so a request never lists every value. */
   const commit = (next: Set<string>) => {
     const ordered = all.filter((value) => next.has(value));
+    if (!ordered.length && untickedWhenAll) { setPendingEmpty(false); onChange(undefined); return; }
     if (!ordered.length && !allowNone) { setPendingEmpty(true); return; }
     setPendingEmpty(false);
-    onChange(ordered.length === all.length ? undefined : ordered);
+    onChange(ordered.length === all.length && !untickedWhenAll ? undefined : ordered);
   };
   const toggle = (value: string) => {
     const next = new Set(chosen);
     if (next.has(value)) next.delete(value); else next.add(value);
     commit(next);
+  };
+  const pickOne = (value: string | undefined) => {
+    onChange(value === undefined ? undefined : [value]);
+    close(true);
   };
   const toggleVisible = () => {
     const next = new Set(chosen);
@@ -121,21 +136,30 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
             <Search size={14} aria-hidden="true" />
             <input data-multiselect ref={searchRef} type="search" value={query} placeholder="Search" aria-label={`Search ${label}`} onChange={(event) => setQuery(event.target.value)} />
           </label>
-          <label className={`${styles.multiOption} ${styles.multiAll}`}>
-            <input data-multiselect type="checkbox" checked={visibleAll} onChange={toggleVisible} disabled={visible.length === 0} />
-            <span>Select All</span>
-          </label>
+          {single ? (
+            <label className={`${styles.multiOption} ${styles.multiAll}`}>
+              <input data-multiselect type="radio" name={`${id}-single`} checked={selected === undefined || selected.length === 0} onChange={() => pickOne(undefined)} />
+              <span>{allLabel}</span>
+            </label>
+          ) : (
+            <label className={`${styles.multiOption} ${styles.multiAll}`}>
+              <input data-multiselect type="checkbox" checked={visibleAll} onChange={toggleVisible} disabled={visible.length === 0} />
+              <span>Select All</span>
+            </label>
+          )}
           <div className={styles.multiList}>
             {visible.length === 0 && <p className={styles.multiEmpty}>No matches</p>}
             {visible.map((option) => (
               <label key={option.value} className={styles.multiOption}>
-                <input data-multiselect type="checkbox" value={option.value} checked={chosen.has(option.value)} onChange={() => toggle(option.value)} />
+                {single
+                  ? <input data-multiselect type="radio" name={`${id}-single`} value={option.value} checked={selected?.length === 1 && selected[0] === option.value} onChange={() => pickOne(option.value)} />
+                  : <input data-multiselect type="checkbox" value={option.value} checked={chosen.has(option.value)} onChange={() => toggle(option.value)} />}
                 <span>{option.label}</span>
               </label>
             ))}
           </div>
           <div className={styles.multiFoot}>
-            <span>{chosen.size} of {options.length}</span>
+            <span>{single ? `${options.length} options` : `${chosen.size} of ${options.length}`}</span>
             <button type="button" className={styles.textButton} onClick={() => close(true)}>Done</button>
           </div>
         </div>

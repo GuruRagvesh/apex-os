@@ -66,6 +66,9 @@ export interface ActionRow {
   detail: string;
   company: string;
   poc: string;
+  /** The lead's phone and email, empty when not recorded or not visible to the viewer (the Leads screen's contact rule). */
+  phone: string;
+  email: string;
   leadId: string | null;
   stage: string | null;
   status: string;
@@ -270,11 +273,11 @@ export class DashboardSectionsService {
     for (const row of rows.followups) {
       const category = followupCategory(row.type);
       if (!category || !isOpenFollowup(row.status)) continue;
-      categories[category].push({ id: row.id, at: row.dueAt, kind: 'followup', title: row.type, detail: row.nextAction, company: row.company, poc: row.poc, leadId: row.leadId, stage: row.stage, status: row.status, dueAt: row.dueAt.toISOString() });
+      categories[category].push({ id: row.id, at: row.dueAt, kind: 'followup', title: row.type, detail: row.nextAction, company: row.company, poc: row.poc, phone: row.phone, email: row.email, leadId: row.leadId, stage: row.stage, status: row.status, dueAt: row.dueAt.toISOString() });
     }
     for (const row of rows.requirements) {
       if (!isPendingRequirement(row, now)) continue;
-      categories.requirements.push({ id: row.id, at: row.createdAt, kind: 'requirement', title: row.title, detail: row.code ?? '', company: row.company, poc: row.poc, leadId: row.leadId, stage: null, status: row.status, createdAt: row.createdAt.toISOString() });
+      categories.requirements.push({ id: row.id, at: row.createdAt, kind: 'requirement', title: row.title, detail: row.code ?? '', company: row.company, poc: row.poc, phone: row.phone, email: row.email, leadId: row.leadId, stage: null, status: row.status, createdAt: row.createdAt.toISOString() });
     }
     categories.calls.sort(byDueThenId); categories.followups.sort(byDueThenId); categories.meetings.sort(byDueThenId); categories.requirements.sort(byNewestThenId);
     return categories;

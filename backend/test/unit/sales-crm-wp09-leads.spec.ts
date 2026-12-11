@@ -119,7 +119,7 @@ describe('WP-09 leads service', () => {
       const ctx = build();
       await ctx.service.create({ entryType: 'LINKEDIN', linkedin: 'in/asha' }, owner);
       const data = ctx.tx.lead.create.mock.calls[0][0].data;
-      expect(data).toMatchObject({ entryType: 'LINKEDIN', phone: null, company: '', leadSource: 'LinkedIn' });
+      expect(data).toMatchObject({ entryType: 'LINKEDIN', phone: null, company: '', leadSource: 'LinkedIn Lead' });
       expect(ctx.tx.salesCrmLeadPhone.createMany).not.toHaveBeenCalled();
     });
     it('turns an initial note into a lead note', async () => {

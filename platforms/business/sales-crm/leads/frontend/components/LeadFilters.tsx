@@ -4,6 +4,7 @@ import { moveByKey } from "../api/reorder";
 import MultiSelect from "@apex/sales-crm-shared/components/MultiSelect";
 import { LeadFilterState, SOURCE_SEPARATOR, ownerList, sourceList } from "../api/lead-calculations";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
+import { LEAD_SOURCE_FILTER_CHOICES } from "../../shared/types/lead-sources";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -16,8 +17,10 @@ interface LeadFiltersProps {
   /** Shows only leads with an overdue follow-up (asks the server, like the source). */
   overdueOnly?: boolean;
   onToggleOverdue?: (next: boolean) => void;
-  /** Sources seen in the loaded leads, added to the standard list. */
-  extraSources?: string[];
+  /**
+   * Owner and Stage pick one value at a time (2026-12-11: Employees). Source stays a multi-select for everyone.
+   */
+  singleOwnerStage?: boolean;
   /** List order by last activity (the server sorts). Shown after the date when a handler is given. */
   sortDirection?: "asc" | "desc";
   onSortDirectionChange?: (next: "asc" | "desc") => void;
@@ -40,7 +43,7 @@ function readFilterOrder(): FilterKey[] {
 
 const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
 
-export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, extraSources = [], sortDirection = "desc", onSortDirectionChange, onOpenSettings }: LeadFiltersProps) {
+export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, singleOwnerStage = false, sortDirection = "desc", onSortDirectionChange, onOpenSettings }: LeadFiltersProps) {
   // The filter boxes can be dragged by their grip into another order; this browser remembers it.
   const [order, setOrderState] = useState<FilterKey[]>(DEFAULT_FILTER_ORDER);
   useEffect(() => {
@@ -68,14 +71,15 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
     filters.overdueFollowups ? { key: "overdueFollowups", label: "With an overdue follow-up", clear: { overdueFollowups: undefined } } : null,
   ] as Array<Chip | null>).filter((chip): chip is Chip => chip !== null);
   const ownerOptions = assignableUsers ?? [];
-  const baseSources = ["LinkedIn", "Referral", "Website", "Conference", "Email Campaign", "Direct", "Organic Search", "Trade Show"];
-  const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
+  // 2026-12-11: only the fixed Lead Source list plus "Not specified" (every other stored source). A value chosen earlier (an older link)
+  // stays visible and active; it is never silently reset.
+  const sourceChoices = [...LEAD_SOURCE_FILTER_CHOICES];
 
   const controls: Record<FilterKey, ReactNode> = {
     // 2026-12-09: Owner, Stage and Source are multi-selects (searchable checkbox lists with Select All), like the report filters.
     owner: (
       <MultiSelect
-        label="Owner" hideLabel allLabel="All Owners"
+        label="Owner" hideLabel allLabel="All Owners" single={singleOwnerStage}
         classes={{ root: styles["lead-filter-multi"] }}
         options={[
           // A selection made earlier (an address, or someone who is no longer offered) stays visible and active; it is never silently reset.
@@ -88,7 +92,7 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
     ),
     stage: (
       <MultiSelect
-        label="Stage" hideLabel allLabel="All Stages"
+        label="Stage" hideLabel allLabel="All Stages" single={singleOwnerStage}
         classes={{ root: styles["lead-filter-multi"] }}
         options={[...new Set([...STAGE_CHOICES, ...(filters.stages ?? []), ...(filters.stage ? [filters.stage] : [])])].map((stage) => ({ value: stage, label: stage }))}
         selected={filters.stages?.length ? filters.stages : filters.stage ? [filters.stage] : undefined}
@@ -97,7 +101,7 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
     ),
     source: (
       <MultiSelect
-        label="Source" hideLabel allLabel="All Sources"
+        label="Source" hideLabel allLabel="All Sources" untickedWhenAll
         classes={{ root: styles["lead-filter-multi"] }}
         options={[...new Set([...sourceChoices, ...sourceList(filters.source)])].map((source) => ({ value: source, label: source }))}
         selected={filters.source ? sourceList(filters.source) : undefined}

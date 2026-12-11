@@ -259,7 +259,7 @@ describe('membership — people lists derive from ACTIVE members', () => {
   it('analytics lists and totals only ACTIVE members, for company and scoped callers', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const access = { resolveEffectiveScope: jest.fn() } as any;
-    const svc = new AnalyticsService({ user: { findMany }, team: { findMany: jest.fn().mockResolvedValue([]) } } as any, access, { listForViewer: jest.fn().mockResolvedValue([]) } as any);
+    const svc = new AnalyticsService({ user: { findMany }, team: { findMany: jest.fn().mockResolvedValue([]) } } as any, access, { listForViewer: jest.fn().mockResolvedValue([]) } as any, { canViewContact: () => false } as any);
     access.resolveEffectiveScope.mockResolvedValue({ level: 'COMPANY', departmentIds: [], userIds: ['x'] });
     await (svc as any).scope({ id: 'x' });
     expect(findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE });

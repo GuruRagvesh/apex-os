@@ -118,7 +118,7 @@ describe('Leads with No Task: exact rule', () => {
     const prisma: any = { lead: { count, findMany: jest.fn().mockResolvedValue([]) }, user: { findMany: jest.fn().mockResolvedValue([]) } };
     const effective = { deletedAt: null, ownerId: { in: ['u1', 'u2'] } };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective) };
-    const service = new AnalyticsService(prisma, access, {} as any);
+    const service = new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any);
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true } };
     const result = await service.leadsWithNoTask({ from: '2026-11-01', to: '2026-11-25', employeeId: 'u2' } as any, user);
     expect(result.count).toBe(4);
@@ -712,7 +712,7 @@ describe('AnalyticsService record lists stay inside the caller scope', () => {
     };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective), resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'TEAM', userIds: ['u1', 'u2'], departmentIds: [] }) };
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true, actions: [], scope: { teamIds: [] } } };
-    return { service: new AnalyticsService(prisma, access, {} as any), calls, user };
+    return { service: new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any), calls, user };
   };
   const query = { from: '2026-11-01', to: '2026-11-26', companyKey: 'acme' } as any;
 
