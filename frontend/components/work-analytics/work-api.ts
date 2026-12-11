@@ -48,12 +48,9 @@ export const workApi = {
   /** The Work by person table as CSV (authenticated: a plain link would 401). */
   ticketsCsv: (query: TicketsUiQuery) =>
     r<Blob>(api.get('/work-analytics/tickets/people/export.csv', { params: ticketsParams(query), responseType: 'blob' })),
-  /** One Workday view (overview | attention | people); page: the auto-closed list's page (attention). */
-  getWorkdayView: (view: WorkdayServerView, query: WorkdayUiQuery, page = 1) =>
-    r<WorkdayView>(api.get(`/work-analytics/workday/${view}`, { params: workdayParams(query, page) })),
-  /** The Workday by person table as CSV (authenticated: a plain link would 401). */
-  workdayCsv: (query: WorkdayUiQuery) =>
-    r<Blob>(api.get('/work-analytics/workday/people/export.csv', { params: workdayParams(query), responseType: 'blob' })),
+  /** One Workday view (overview | attention | people). The auto-closed list is the server's first page: the latest 25. */
+  getWorkdayView: (view: WorkdayServerView, query: WorkdayUiQuery) =>
+    r<WorkdayView>(api.get(`/work-analytics/workday/${view}`, { params: workdayParams(query) })),
 };
 
 export const workKeys = {
@@ -61,5 +58,5 @@ export const workKeys = {
   wpView: (tab: WpTab, view: string) => ['work-analytics', tab, view] as const,
   teamView: (view: string) => ['team-analytics', view] as const,
   ticketsView: (view: TicketsServerView, query: TicketsUiQuery) => ['work-analytics', 'tickets', view, ticketsParams(query)] as const,
-  workdayView: (view: WorkdayServerView, query: WorkdayUiQuery, page = 1) => ['work-analytics', 'workday', view, workdayParams(query, page)] as const,
+  workdayView: (view: WorkdayServerView, query: WorkdayUiQuery) => ['work-analytics', 'workday', view, workdayParams(query)] as const,
 };

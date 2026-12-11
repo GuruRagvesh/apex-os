@@ -30,7 +30,7 @@ const KIND_LABEL: Record<NeedsReviewKind, string> = { openFromEarlierDay: 'Open 
 /** Needs review rows A to Z by person, as the design lists them (the server sends them by kind). */
 export const byPerson = (rows: NeedsReviewRow[]) => [...rows].sort((a, b) => a.person.localeCompare(b.person));
 
-export function WorkdayAttention({ data, timeZone, onPage }: { data: WorkdayAttentionData; timeZone?: string; onPage?: (page: number) => void }) {
+export function WorkdayAttention({ data, timeZone }: { data: WorkdayAttentionData; timeZone?: string }) {
   const [tile, setTile] = useState<TileKey>('all');
   const all = data.needsReview;
   const count = (k: TileKey) => (k === 'all' ? all.length : all.filter((r) => r.kind === k).length);
@@ -65,14 +65,13 @@ export function WorkdayAttention({ data, timeZone, onPage }: { data: WorkdayAtte
         </div>
         <div className={wx('scale')}>The app cannot save a workday that ends before it starts, so that count should always be 0. It is checked anyway.</div>
       </ChartCard>
-      <AutoClosedList list={data.autoClosed} onPage={onPage} />
+      <AutoClosedList list={data.autoClosed} />
     </>
   );
 }
 
-function AutoClosedList({ list, onPage }: { list: AutoClosedPage; onPage?: (page: number) => void }) {
-  const first = (list.page - 1) * list.pageSize + 1;
-  const last = first + list.rows.length - 1;
+/** The latest 25 (the server's first page, newest first). Paging through older ones is deferred. */
+function AutoClosedList({ list }: { list: AutoClosedPage }) {
   return (
     <ChartCard className={wx('mt')} title="Auto-closed workdays" info="Workdays the system ended in the dates picked, newest first. Their hours are kept apart from workday hours." right={<span className={wx('sub')}>In the dates picked · newest first</span>}>
       <div className={wx('tw')}>
@@ -89,19 +88,9 @@ function AutoClosedList({ list, onPage }: { list: AutoClosedPage; onPage?: (page
                 <td className={wx('n')}>{hm(r.minutes)}</td>
               </tr>
             ))}
-            {list.total > 0 && (
+            {list.total > list.rows.length && (
               <tr>
-                <td colSpan={5} style={{ color: 'var(--faint)' }}>
-                  <div className={wx('pg')} style={{ marginTop: 0 }}>
-                    Showing {first}–{last} of {IN(list.total)}
-                    {list.pages > 1 && (
-                      <span>
-                        <button type="button" className={wx('btn')} disabled={list.page <= 1} onClick={() => onPage?.(list.page - 1)}>Newer</button>
-                        <button type="button" className={wx('btn')} disabled={list.page >= list.pages} onClick={() => onPage?.(list.page + 1)}>Older</button>
-                      </span>
-                    )}
-                  </div>
-                </td>
+                <td colSpan={5} style={{ color: 'var(--faint)' }}>Showing the latest {list.rows.length}</td>
               </tr>
             )}
           </tbody>
@@ -133,7 +122,7 @@ function TotalRow({ t, of }: { t: WorkdayPeopleTotals; of: number }) {
   );
 }
 
-export function WorkdayPeople({ data, onCsv, csvBusy, csvError }: { data: WorkdayPeopleData; onCsv?: () => void; csvBusy?: boolean; csvError?: boolean }) {
+export function WorkdayPeople({ data }: { data: WorkdayPeopleData }) {
   const [mode, setMode] = useState<'att' | 'all'>('att');
   const all = data.rows;
   const att = all.filter((r) => r.reasons.length > 0);
@@ -153,14 +142,14 @@ export function WorkdayPeople({ data, onCsv, csvBusy, csvError }: { data: Workda
               Everyone <span className={wx('num')}>{all.length}</span>
             </button>
           </div>
-          <button type="button" className={wx('dl')} onClick={onCsv} disabled={csvBusy} aria-label="Download the list as CSV">
+          {/* The by-person CSV is deferred: shown, not usable yet. */}
+          <button type="button" className={wx('dl')} disabled aria-label="CSV, coming soon" title="Coming soon">
             <IconDownload />
-            {csvBusy ? 'Preparing…' : 'CSV'}
+            CSV · Coming soon
           </button>
         </div>
       }
     >
-      {csvError && <p className={wx('err')} role="alert">The file could not be prepared. Try again.</p>}
       <div className={wx('tw')}>
         <table className={wx('wd')} style={{ minWidth: 1040 }}>
           <thead>
