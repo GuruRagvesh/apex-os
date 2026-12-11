@@ -153,7 +153,7 @@ export function AssetsRegister({
                 const rent = p.items.reduce((s, i) => s + (byId.get(i.assetId)?.rent ?? 0), 0);
                 return (
                   <tr key={p.person.id ?? p.person.name} className={cx(p.left && 'lvr')}>
-                    <td className={cx('stk')}><b>{p.person.name}</b>{p.left ? <> <span className={cx('why', 'r')}>Left</span></> : null}{sub(`${DASH} · ${p.person.department ?? DASH}`)}</td>
+                    <td className={cx('stk')}><b>{p.person.name}</b>{p.left ? <> <span className={cx('why', 'r')}>Left</span></> : null}{sub(`${p.person.designation ?? DASH} · ${p.person.department ?? DASH}`)}</td>
                     {cols.map((c) => {
                       const mine = p.items.filter((i) => i.type === c);
                       return (

@@ -132,7 +132,7 @@ export class HrAssetsService {
       }),
       this.prisma.assetForm.findMany({
         where: { OR: [{ status: { in: [...ACTIVE_FORM_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
-        select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, sentAt: true, _count: { select: { items: true } } },
+        select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, recipientDepartment: true, sentAt: true, _count: { select: { items: true } } },
         orderBy: { sentAt: 'desc' },
         take: 300,
       }),
@@ -186,7 +186,7 @@ export class HrAssetsService {
         linkedForm: formOf.get(r.id) ?? null,
       };
     });
-    const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
+    const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, department: f.recipientDepartment ?? null, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
     return computeRequests(world, { requests: reqs, forms: formRows, can: this.can(viewer), filters: this.filters(query) });
   }
 
@@ -252,7 +252,7 @@ export class HrAssetsService {
       }),
       this.prisma.user.findMany({
         where: this.scopes.userWhere(scope),
-        select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
+        select: { id: true, name: true, employeeId: true, designation: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
       }),
       this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true, category: true } }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
@@ -267,6 +267,7 @@ export class HrAssetsService {
         name: String(u.name ?? '').trim(),
         departmentId: u.department?.id ?? null,
         departmentName: u.department?.name ?? null,
+        designation: typeof u.designation === 'string' && u.designation.trim() ? u.designation.trim() : null,
         leftOn: left,
         leavesOn: last && last >= today ? last : null,
         joinsOn: joins && joins > today ? joins : null,

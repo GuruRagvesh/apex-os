@@ -63,6 +63,52 @@ const ANALYTICS = {
   ],
 };
 
+// The design's job titles for its sample people (made-up names, fixture only).
+const TITLES: Record<string, string> = {
+  'Alda T.': 'Trainer',
+  'Brin T.': 'Senior Trainer',
+  'Cael T.': 'Content Writer',
+  'Dara T.': 'Intern',
+  'Elio T.': 'Senior Sales Executive',
+  'Fenna T.': 'Inside Sales',
+  'Galen T.': 'Sales Executive',
+  'Hale T.': 'QA Engineer',
+  'Ines T.': 'Manager',
+  'Joss T.': 'Trainer',
+  'Kaia T.': 'Senior Trainer',
+  'Lio T.': 'Content Writer',
+  'Mira T.': 'Team lead',
+  'Nilo T.': 'Senior Sales Executive',
+  'Orla T.': 'Intern',
+  'Pell T.': 'Sales Executive',
+  'Quin T.': 'Developer',
+  'Rhea T.': 'Executive Assistant',
+  'Soren T.': 'Trainer',
+  'Tova T.': 'Senior Trainer',
+  'Ulla T.': 'Content Writer',
+  'Vero T.': 'Team lead',
+  'Wren T.': 'Senior Sales Executive',
+  'Xan T.': 'Inside Sales',
+  'Yara T.': 'Sales Executive',
+  'Zeno T.': 'Intern',
+  'Arlo T.': 'Team lead',
+  'Bex T.': 'Trainer',
+  'Cova T.': 'Senior Trainer',
+  'Demi T.': 'HR & Admin',
+  'Edda T.': 'Trainer',
+  'Faro T.': 'Senior Sales Executive',
+  'Gia T.': 'Inside Sales',
+  'Hugo T.': 'Sales Executive',
+  'Ivo T.': 'HR & Admin',
+  'Juno T.': 'Executive Assistant',
+  'Kip T.': 'Intern',
+  'Lark T.': 'Founder & CEO',
+};
+const REG = ASSETS_DESIGN_FIXTURE.register;
+const REGISTER = { ...REG, people: REG.people.map((p) => ({ ...p, person: { ...p.person, designation: TITLES[p.person.name] ?? null } })) };
+// Departments for forms and movements, from the same sample people.
+const DEPT = new Map<string, string | null>(REG.people.map((p) => [p.person.name, p.person.department]));
+
 // Every open request can send its asset form, as the design's Form buttons can.
 const R = ASSETS_DESIGN_FIXTURE.requests;
 // The design's form states: "Printed · waiting for signatures" and "Signed copy uploaded".
@@ -70,11 +116,12 @@ const FORM_STATE: Record<string, string> = { SENT: 'PRINTED', SIGNED: 'SIGNED_CO
 const REQUESTS = {
   ...R,
   requests: R.requests.map((r) => ({ ...r, form: r.form ?? { kind: 'send' as const, purposes: ['ASSIGN'] as Array<'ASSIGN'> } })),
-  forms: R.forms.map((f) => ({ ...f, status: FORM_STATE[f.status] ?? f.status })),
+  forms: R.forms.map((f) => ({ ...f, status: FORM_STATE[f.status] ?? f.status, department: DEPT.get(f.recipient) ?? null })),
+  movements: R.movements.map((m) => ({ ...m, department: DEPT.get(m.person) ?? null })),
 };
 
 // Add opens on Laptop, as the design's Add dialog does (fixture only).
-const FIXTURE = { ...ASSETS_DESIGN_FIXTURE, analytics: ANALYTICS, requests: REQUESTS, addTypeId: 'type-Laptop' };
+const FIXTURE = { ...ASSETS_DESIGN_FIXTURE, analytics: ANALYTICS, register: REGISTER, requests: REQUESTS, addTypeId: 'type-Laptop' };
 // The design opens on "This financial year" (Apr – Nov 2026): the same dates in the address bar.
 const FY = { from: '2026-04', to: '2026-11' };
 
