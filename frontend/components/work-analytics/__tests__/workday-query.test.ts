@@ -17,10 +17,9 @@ describe('Workday views: the design hashes in the URL', () => {
 });
 
 describe('the query string', () => {
-  it('only what is set, trimmed; the auto-closed page only past page 1', () => {
+  it('only what is set, trimmed (no page: the auto-closed list is always the latest 25)', () => {
     expect(workdayParams({ from: '2026-04', to: '', departmentId: ' d1 ', q: '  ' })).toEqual({ from: '2026-04', departmentId: 'd1' });
-    expect(workdayParams({ from: '', to: '', departmentId: '', q: 'asha' }, 1)).toEqual({ q: 'asha' });
-    expect(workdayParams({ from: '', to: '', departmentId: '', q: '' }, 3)).toEqual({ page: '3' });
+    expect(workdayParams({ from: '', to: '', departmentId: '', q: 'asha' })).toEqual({ q: 'asha' });
   });
 });
 

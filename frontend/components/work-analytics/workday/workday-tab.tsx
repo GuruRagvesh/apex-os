@@ -59,8 +59,6 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
   const [filters, setFilters] = useState<WorkdayUiQuery>(EMPTY_WORKDAY_QUERY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
-  const [page, setPage] = useState(1);
-  const [csv, setCsv] = useState<{ busy: boolean; error: boolean }>({ busy: false, error: false });
 
   // The shown view lives in the URL hash (#overview, #attention, #people), as in the design.
   const view = useSyncExternalStore(onHashChange, readView, () => 'overview' as WorkdayServerView);
@@ -69,24 +67,18 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
     window.history.replaceState(null, '', `#${v}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
-  // New filters start the auto-closed list from its first page.
-  const filter = (next: WorkdayUiQuery) => {
-    setFilters(next);
-    setPage(1);
-  };
+  const filter = setFilters;
 
   useEffect(() => {
     const t = setTimeout(() => {
       setFilters((f) => (f.q === searchText.trim() ? f : { ...f, q: searchText.trim() }));
-      setPage(1);
     }, 300);
     return () => clearTimeout(t);
   }, [searchText]);
 
-  const listPage = view === 'attention' ? page : 1;
   const query = useQuery({
-    queryKey: workKeys.workdayView(view, filters, listPage),
-    queryFn: () => workApi.getWorkdayView(view, filters, listPage),
+    queryKey: workKeys.workdayView(view, filters),
+    queryFn: () => workApi.getWorkdayView(view, filters),
     enabled: !fixture,
     placeholderData: keepPreviousData,
     retry: false,
@@ -114,28 +106,6 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
     setPreset(null);
     setSearchText('');
   };
-  const downloadCsv = async () => {
-    if (fixture || !range) return;
-    setCsv({ busy: true, error: false });
-    try {
-      const blob = await workApi.workdayCsv({ ...filters, from: range.from, to: range.to });
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `workday-by-person-${range.from}-to-${range.to}.csv`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      setCsv({ busy: false, error: false });
-    } catch {
-      setCsv({ busy: false, error: true });
-    }
-  };
-
   const body = () => {
     if (res?.state === 'not_built') return <Note text="This view is being built." />;
     if (!vd || vd.view !== view || !used) return <Note text={query.isError ? 'Could not load this view. Try again later.' : 'Loading…'} />;
@@ -143,9 +113,9 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
       case 'overview':
         return <WorkdayOverview data={vd} filters={used} />;
       case 'attention':
-        return <WorkdayAttention data={vd} timeZone={res?.timeZone} onPage={setPage} />;
+        return <WorkdayAttention data={vd} timeZone={res?.timeZone} />;
       case 'people':
-        return <WorkdayPeople data={vd} onCsv={downloadCsv} csvBusy={csv.busy} csvError={csv.error} />;
+        return <WorkdayPeople data={vd} />;
     }
   };
 

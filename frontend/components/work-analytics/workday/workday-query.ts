@@ -25,14 +25,13 @@ export interface WorkdayUiQuery {
 
 export const EMPTY_WORKDAY_QUERY: WorkdayUiQuery = { from: '', to: '', departmentId: '', q: '' };
 
-/** Only the parameters that are set, trimmed, in a fixed order (the server fills in the rest). page: the auto-closed page, sent from page 2. */
-export function workdayParams(query: Partial<WorkdayUiQuery>, page = 1): Record<string, string> {
+/** Only the parameters that are set, trimmed, in a fixed order (the server fills in the rest). */
+export function workdayParams(query: Partial<WorkdayUiQuery>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of ['from', 'to', 'departmentId', 'q'] as const) {
     const v = query[k];
     if (typeof v === 'string' && v.trim() !== '') out[k] = v.trim();
   }
-  if (page > 1) out.page = String(page);
   return out;
 }
 

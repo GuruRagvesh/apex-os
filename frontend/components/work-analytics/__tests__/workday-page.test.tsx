@@ -44,8 +44,9 @@ describe('Workday page (design fixture)', () => {
     });
     expect(within(review).getAllByText(/recorded · kept apart/)).toHaveLength(2);
     expect(within(review).queryByText(/counts 0 hours/)).not.toBeInTheDocument();
-    const total = FX.attention.data!.view === 'attention' ? FX.attention.data!.autoClosed.total : 0;
-    expect(within(auto).getByText(`Showing 1–${total} of ${total}`)).toBeInTheDocument();
+    // The design's sample has 12 auto-closed workdays: all shown, so no "latest 25" note.
+    expect(within(auto).getAllByRole('row')).toHaveLength(1 + 12);
+    expect(within(auto).queryByText(/Showing the latest/)).not.toBeInTheDocument();
   });
 
   it('Workday by person: Needs attention first, the server total row, Now in words', () => {
@@ -59,19 +60,21 @@ describe('Workday page (design fixture)', () => {
     expect(screen.getByText(/24 of 24 people/)).toBeInTheDocument();
     expect(screen.getAllByText('Team lead').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Working').length).toBeGreaterThan(0);
+    // The by-person CSV is deferred: shown, disabled, "Coming soon".
+    const csv = screen.getByRole('button', { name: 'CSV, coming soon' });
+    expect(csv).toBeDisabled();
+    expect(csv).toHaveTextContent('Coming soon');
   });
 });
 
-describe('the auto-closed list pages on the server', () => {
-  it('Newer and Older ask for the next page; the first and last page disable their end', () => {
+describe('the auto-closed list', () => {
+  it('shows the latest rows the server sends, with "Showing the latest 25" when there are more, and no pager', () => {
     const base = FX.attention.data as WorkdayAttentionData;
-    const onPage = jest.fn();
-    const data: WorkdayAttentionData = { ...base, autoClosed: { ...base.autoClosed, page: 2, pages: 3, total: 60 } };
-    render(<WorkdayAttention data={data} onPage={onPage} />);
-    expect(screen.getByText(`Showing 26–${25 + base.autoClosed.rows.length} of 60`)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Newer' }));
-    expect(onPage.mock.calls).toEqual([[3], [1]]);
+    const rows = Array.from({ length: 25 }, (_, i) => ({ ...base.autoClosed.rows[i % base.autoClosed.rows.length] }));
+    const data: WorkdayAttentionData = { ...base, autoClosed: { rows, page: 1, pageSize: 25, pages: 3, total: 60 } };
+    render(<WorkdayAttention data={data} />);
+    expect(screen.getByText('Showing the latest 25')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /older|newer/i })).not.toBeInTheDocument();
   });
 });
 
