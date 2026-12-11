@@ -569,7 +569,7 @@ table td{vertical-align:middle}
   </div>
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Recorded time</div><div class="kgi">
-<div class="kc k2" id="kWHc" data-tip="<span class=tl>Workday hours</span><br>Working time people recorded in their workday, in the dates picked. Meetings are inside it. Breaks are not. Auto-closed workdays and workdays that need review are kept apart and not added in."><div class="kl">Workday hours</div><div class="kr"><div class="kv num" id="kWH">—</div><div class="kvz"></div></div><div class="ks" id="kWHs"></div></div>
+<div class="kc k2" id="kWHc" data-tip="<span class=tl>Workday hours</span><br>Working time people recorded in their workday, in the dates picked. People = those with at least one workday in the dates. Meetings are inside it. Breaks are not. Auto-closed workdays and workdays that need review are kept apart and not added in."><div class="kl">Workday hours</div><div class="kr"><div class="kv num" id="kWH">—</div><div class="kvz"></div></div><div class="ks" id="kWHs"></div></div>
 <div class="kc k2" id="kMTc" data-tip="<span class=tl>Meeting hours</span><br>Time recorded as meetings. Already part of workday hours, never added again.<br>Bar = share of workday hours."><div class="kl">Meeting hours</div><div class="kr"><div class="kv num" id="kMT">—</div><div class="kvz"><div class="pbar gb2"><i id="kMTv"></i></div></div></div><div class="ks" id="kMTs"></div></div>
 <div class="kc k2" id="kBRc" data-tip="<span class=tl>Break hours</span><br>Manual breaks and calls. Not part of workday hours. A meeting is never a break."><div class="kl">Break hours</div><div class="kr"><div class="kv num" id="kBR">—</div><div class="kvz"></div></div><div class="ks" id="kBRs"></div></div>
 </div></div>
@@ -599,7 +599,7 @@ table td{vertical-align:middle}
 <section class="card"><div class="ch"><h3>Average workday by weekday <span class="info" data-tip="Average workday hours on each weekday in the dates picked.">i</span></h3><span class="sub">Hours a workday</span></div><div id="chWK"></div></section></div>
 
 <div class="sec"><h2>Workdays</h2><span class="rngx"></span></div>
-<div class="g2"><section class="card"><div class="ch"><h3>Workdays ended and auto-closed <span class="info" data-tip="Workdays each month: ended by the person, closed by the system, or marked for review.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Ended by the person</span><span style="--c:var(--s4)">Auto-closed</span><span style="--c:var(--s6)">Needs review</span></div></div><div id="chSE"></div></section>
+<div class="g2"><section class="card"><div class="ch"><h3>Workdays by how they ended <span class="info" data-tip="Workdays each month: ended by the person, closed by the system, marked for review, or still open today. The four add up to workdays recorded.">i</span></h3><div class="lg"><span style="--c:var(--s2)">Ended by the person</span><span style="--c:var(--s4)">Auto-closed</span><span style="--c:var(--s6)">Needs review</span><span style="--c:var(--s5)">Open today</span></div></div><div id="chSE"></div></section>
 <section class="card"><div class="ch"><h3>When workdays start <span class="info" data-tip="Number of workdays that started in each half hour, in the dates picked.">i</span></h3><span class="sub">Workdays</span></div><div id="chST"></div></section></div>
 
 <div class="sec"><h2>Not recorded yet</h2><span>Apex does not store these today</span></div>
@@ -766,7 +766,7 @@ const NR=PEOPLE.flatMap(p=>p.i===6?[['op','Open from an earlier day',p,'Sat 28 N
 const ACL=[];PEOPLE.forEach(p=>{for(let j=0;j<p.m[LAST].ac;j++){const d=new Date(TODAY-(2+j*6+p.i%5)*DAY);if(d.getDay()===0)d.setDate(d.getDate()-1);ACL.push({p,d,how:(p.i+j)%3?'Midnight close':'Inactivity logout',h:(p.i+j)%3?13.2+rx(p.i+j)*2:6.5+rx(p.i*2+j)*3})}});
 function kpis(){const P_=pin(),M=MS(),a=agg(P_,M,C),has=M.length&&a.s;
   const m6=[];for(let i=Math.max(FIRST,T-5);i<=T;i++)m6.push(agg(P_,[i],C));
-  if(has){count('kWH',a.w/60,IN);$('kWHs').innerHTML=`<b>${P_.length}</b> people · <b>${IN((a.aw+a.rw)/60)} h</b> kept apart`;
+  if(has){count('kWH',a.w/60,IN);$('kWHs').innerHTML=`<b>${P_.filter(p=>M.some(i=>p.m[i].s)).length}</b> people with a workday · <b>${IN((a.aw+a.rw)/60)} h</b> kept apart`;
     count('kMT',a.m/60,IN);$('kMTs').innerHTML=`<b>${pc(a.m,a.w)}</b> of workday hours`;$('kMTv').style.width=(a.m/a.w*100)+'%';
     count('kBR',a.b/60,IN);$('kBRs').innerHTML=`<b>${Math.round(a.b/(a.s-a.ac-a.rv))} min</b> a workday · calls included`;
     count('kWD',a.s,IN);$('kWDs').innerHTML=`<b>${IN(Math.round(a.s*1.18))}</b> sessions added up`;
@@ -785,7 +785,8 @@ function overview(){const P_=pin(),M=MS();if(!M.length||!P_.length){['chWM','chS
   hb('chWD',ds.map(([d,x])=>[d,[H(x.w)]]),['var(--s2)'],['workday hours'],{fmt:IN,right:ds.map(([d,x])=>'· '+hm(x.w/(x.s-x.ac-x.rv))+' a workday')});
   const base=a.w/(a.s-a.ac-a.rv)/60,wk=[1.01,1.02,1,1.01,.98,.63];
   colsT('chWK',['Mon','Tue','Wed','Thu','Fri','Sat'],[wk.map(k=>+(base*k).toFixed(1))],{colors:['var(--s3)'],names:['hours a workday'],stack:true});
-  colsT('chSE',lb,[by.map(x=>x.s-x.ac-x.rv),by.map(x=>x.ac),by.map(x=>x.rv)],{colors:['var(--s2)','var(--s4)','var(--s6)'],names:['ended by the person','auto-closed','needs review'],fmt:IN,stack:true,prov:pv});
+  const act=P_.filter(p=>ACT.includes(p.now)).length,op=by.map((x,k)=>k===pv?Math.min(act,x.s-x.ac-x.rv):0);
+  colsT('chSE',lb,[by.map((x,k)=>x.s-x.ac-x.rv-op[k]),by.map(x=>x.ac),by.map(x=>x.rv),op],{colors:['var(--s2)','var(--s4)','var(--s6)','var(--s5)'],names:['ended by the person','auto-closed','needs review','still open today'],fmt:IN,stack:true,prov:pv});
   const sh=[.02,.11,.34,.31,.14,.06,.02];colsT('chST',['8:30','9:00','9:30','10:00','10:30','11:00','Later'],[sh.map(k=>Math.round(a.s*k))],{colors:['var(--s5)'],names:['workdays started'],fmt:IN,stack:true})}
 let tdK='all';
 function attention(){const P_=pin(),A=NR.filter(r=>P_.includes(r[2])),K=[['all','All'],['op','Open from an earlier day'],['lg','Over 16 hours'],['bt','End before start']];

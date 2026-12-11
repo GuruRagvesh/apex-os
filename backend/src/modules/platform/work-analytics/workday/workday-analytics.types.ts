@@ -57,6 +57,7 @@ export interface NotRecorded {
 export interface WorkdayKpis {
   /** people: people with a workday that is not auto-closed. */
   /** keptApartHours: auto-closed plus needs-review hours in the dates (both kept apart), added up here so the page never adds. */
+  /** people: people with at least one workday recorded in the dates, kept-apart workdays included ("N people with a workday"). */
   workdayHours: { state: KpiState; hours: number | null; people: number; keptApartHours: number | null };
   /** share: meeting minutes over workday minutes. */
   meetingHours: { state: KpiState; hours: number | null; share: Rate };

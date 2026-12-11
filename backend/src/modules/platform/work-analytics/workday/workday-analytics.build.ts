@@ -253,7 +253,7 @@ export class WorkdayNumbers {
       workdayHours: {
         state: 'available',
         hours: hasCounted ? hoursOf(w) : null,
-        people: new Set(counted.map((d) => d.userId)).size,
+        people: new Set(all.map((d) => d.userId)).size,
         keptApartHours: has ? hoursOf(work(auto) + work(apart)) : null,
       },
       meetingHours: { state: 'available', hours: hasCounted ? hoursOf(meet) : null, share: rateOf(meet, w) },

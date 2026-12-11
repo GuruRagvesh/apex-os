@@ -203,6 +203,29 @@ describe('Workday numbers: NEEDS_REVIEW workdays are kept apart from the hours (
     expect(k2.keptApartForReview.workdays).toBe(0);
   });
 
+  it('"people with a workday" counts a person whose only workday is kept apart', () => {
+    const b = session('b', '2026-11-05', '06:00', '22:01', { totalWorkMinutes: 961 }); // kept apart for review
+    const c = session('c', '2026-11-11', '09:00', '23:59', { status: 'AUTO_CLOSED', autoClosed: true, closureReason: 'AUTO_CLOSE', totalWorkMinutes: 899 });
+    const k = numbers({ people: [person('a'), person('b'), person('c'), person('d')], sessions: [normal(), b, c] }).kpis();
+    expect(k.workdayHours).toMatchObject({ hours: 8, people: 3 }); // a, b and c; d has no workday
+  });
+
+  it('the four "how they ended" series add up to workdays recorded each month', () => {
+    const sessions = [
+      normal(),
+      session('a', '2026-11-18', '09:41', null), // needs review
+      session('a', '2026-11-11', '09:00', '23:59', { status: 'AUTO_CLOSED', autoClosed: true, closureReason: 'AUTO_CLOSE', totalWorkMinutes: 899 }),
+      session('a', '2026-11-20', '09:00', null), // still open today
+      session('a', '2026-10-02', '09:00', '17:00', { totalWorkMinutes: 480 }),
+    ];
+    const nb = numbers({ sessions });
+    for (const m of nb.charts().endedByMonth) {
+      const recorded = nb.inDates.filter((d) => d.month === m.month).length;
+      expect(m.endedByPerson + m.autoClosed + m.needsReview + m.stillOpenToday).toBe(recorded);
+    }
+    expect(nb.charts().endedByMonth[1]).toMatchObject({ endedByPerson: 1, autoClosed: 1, needsReview: 1, stillOpenToday: 1 });
+  });
+
   it('an auto-closed workday over 16 hours is counted once, under auto-closed', () => {
     const auto = session('a', '2026-11-11', '06:00', '23:59', { status: 'AUTO_CLOSED', autoClosed: true, closureReason: 'AUTO_CLOSE', totalWorkMinutes: 1000 });
     const k = numbers({ sessions: [normal(), auto] }).kpis();
