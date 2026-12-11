@@ -1,7 +1,7 @@
 /**
  * WP-20 S4 F-U2: the TopBar renders one bell, and the socket it opens feeds the shared bell handler unchanged.
  * Since the notification-cards redesign (4 Dec 2026) the TopBar draws that one bell itself, with the
- * Notifications / Approvals / Achievements tabs, so this checks for one "Notifications and achievements" button.
+ * Notifications / Approvals tabs (Achievements removed for now), so this checks for one "Notifications" button.
  * The leave toast stays in the TopBar, and S4 adds no Sales CRM handling there.
  */
 
@@ -44,7 +44,7 @@ describe('F-U2 TopBar with one bell', () => {
     useAuthStore.setState({ user: { id: 'u1', role: { id: 'r', name: 'EMPLOYEE', level: 4 } } as any, token: 't' });
     render(<QueryClientProvider client={client}><TopBar /></QueryClientProvider>);
     expect(screen.getAllByRole('button', { name: /notifications/i })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Notifications and achievements' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
     // The panel stays closed until the bell is clicked.
     expect(screen.queryByText('Notifications')).not.toBeInTheDocument();
   });

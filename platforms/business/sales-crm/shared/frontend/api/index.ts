@@ -29,6 +29,8 @@ export { salesCrmDealsApi } from './sales-crm-deals-api';
 export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
 export { salesCrmTeamDashboardApi } from './sales-crm-team-dashboard-api';
 export type { TeamFilterParams, TeamPanelId, ResolvedRange, TeamFilterOptions, PersonRow as TeamPersonRow, KpiCard as TeamKpiCard, TeamDashboardResponse, TeamRecordsResponse, ReportDefinition as AnalyticsReportDefinition, ReportResponse as AnalyticsReportResponse, DirectoryItem as AnalyticsDirectoryItem, DirectoryPreferences as AnalyticsDirectoryPreferences, DirectoryResponse as AnalyticsDirectoryResponse, DirectoryPreferenceChange as AnalyticsDirectoryPreferenceChange } from './sales-crm-team-dashboard-api';
+export { salesCrmLeadReportsApi } from './sales-crm-lead-reports-api';
+export type * from './sales-crm-lead-reports-api';
 export { salesCrmMasterDataApi } from './sales-crm-master-data-api';
 export type { DatabaseLinkedResponse, DatabaseLinkedSummary, SalesCrmLinkedCollectionPath } from './sales-crm-master-data-api';
 export type { SalesCrmMasterCollectionPath, SalesCrmMasterPage } from './sales-crm-master-data-api';

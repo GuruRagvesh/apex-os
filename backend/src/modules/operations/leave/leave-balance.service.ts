@@ -26,7 +26,27 @@ export interface LeaveBalanceResult {
   setupStatus: 'RESOLVED' | 'POLICY_SETUP_PENDING';
   /** Requests whose duration could not be measured yet (calendar setup pending). */
   unmeasuredRequests: number;
+  /** Where the allocation came from: the leave policy, or the person's own balance (sheet import or an edit). */
+  source?: 'POLICY' | 'SHEET' | 'MANUAL';
+  /** For a balance counted on a day ("left on 1 Dec"): leave from this day on counts against it. */
+  countedFrom?: string | null;
 }
+
+/** A person's own balance for one financial year (employee_leave_balances). */
+export interface OwnLeaveBalance {
+  kind: 'ALLOWED' | 'LEFT_ON_DATE';
+  days: number;
+  asOfDate: string | null;
+  source: 'SHEET' | 'MANUAL';
+  /** The first day whose leave counts against it: the day after asOfDate, or null (the whole year). */
+  countFrom: string | null;
+}
+
+const nextDay = (day: string) => {
+  const d = new Date(`${day}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
 
 /** Raised when no leave policy governs the date. The caller saves the request as setup-pending. */
 export class LeavePolicyUnresolvedError extends Error {
@@ -123,13 +143,50 @@ export class LeaveBalanceService {
     leaveType?: LeaveType | PaidBucket,
     asOf?: Date | string,
   ): Promise<number> {
+    const bucket = leaveType ? bucketOf({ type: leaveType }) : null;
+    if (leaveType && !bucket) return 0;
+    // The person's own balance (sheet import or an edit) wins over the policy.
+    const own = await this.ownBalance(userId, year);
+    if (own) return own.days;
     const probe = this.allocationProbeDate(year, asOf);
     const policy = await this.resolveLeavePolicy(userId, probe);
     if (!policy) throw new LeavePolicyUnresolvedError();
-    const bucket = leaveType ? bucketOf({ type: leaveType }) : null;
-    if (leaveType && !bucket) return 0;
     if (bucket) return allocationFor(policy, bucket);
     return allocationFor(policy, 'ANNUAL');
+  }
+
+  /**
+   * The person's own balance for a financial year (sheet import or an Admin
+   * edit), in place of the policy's number. Null = the policy applies. Before
+   * the employee_leave_balances migration is run the table is missing: the
+   * policy then applies, as before.
+   */
+  async ownBalance(userId: string, year: number): Promise<OwnLeaveBalance | null> {
+    // A client or test double without the table answers like no own balance: the policy applies.
+    const table = (this.prisma as any).employeeLeaveBalance;
+    if (!table) return null;
+    let row: any;
+    try {
+      row = await table.findUnique({ where: { userId_financialYear: { userId, financialYear: year } } });
+    } catch (error: any) {
+      if (error?.code === 'P2021') return null;
+      throw error;
+    }
+    if (!row) return null;
+    const asOfDate = row.asOfDate ? new Date(row.asOfDate).toISOString().slice(0, 10) : null;
+    return {
+      kind: row.kind,
+      days: Number(row.days),
+      asOfDate,
+      source: row.source,
+      countFrom: row.kind === 'LEFT_ON_DATE' && asOfDate ? nextDay(asOfDate) : null,
+    };
+  }
+
+  /** The leave policy's days for a year, whatever the person's own balance says (the pro rata check). Null = no policy. */
+  async policyAllocation(userId: string, year: number): Promise<number | null> {
+    const policy = await this.resolveLeavePolicy(userId, this.allocationProbeDate(year));
+    return policy ? allocationFor(policy, 'ANNUAL') : null;
   }
 
   /** The date whose governing policy answers for a leave year. */
@@ -266,10 +323,13 @@ export class LeaveBalanceService {
       allocation = null;
     }
 
+    // A balance counted on a day ("left on 1 Dec") only loses the leave after that day.
+    const own = await this.ownBalance(userId, year);
+    const countFrom = own?.countFrom ? this.tva.companyDayStart(new Date(`${own.countFrom}T12:00:00.000Z`)) : null;
     const rows = await this.prisma.leaveRequest.findMany({
       where: {
         userId,
-        startDate: { gte: startOfYear, lte: endOfYear },
+        startDate: { gte: countFrom && countFrom > startOfYear ? countFrom : startOfYear, lte: endOfYear },
         status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] },
       },
     });
@@ -335,6 +395,8 @@ export class LeaveBalanceService {
       bucket,
       setupStatus: allocation === null ? 'POLICY_SETUP_PENDING' : 'RESOLVED',
       unmeasuredRequests: unmeasured,
+      source: own ? own.source : 'POLICY',
+      countedFrom: own?.countFrom ?? null,
     };
   }
 

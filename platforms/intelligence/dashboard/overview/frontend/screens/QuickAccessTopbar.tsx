@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { usePathname } from 'next/navigation';
 import { BriefcaseBusiness, PanelRightOpen, X } from 'lucide-react';
 import { ModalPortal } from '../components/ModalPortal';
 import { dashboardApi } from '../api';
@@ -12,10 +13,14 @@ import type { HomeWorkspace } from './home-types';
 export function QuickAccessTopbar({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // Moving to another page (e.g. "Show more" → Profile › Notes) closes the drawer.
+  const pathname = usePathname();
+  useEffect(() => { setOpen(false); }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    // Escape belongs to the ticket pop-up while it is open over the notes.
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.body.hasAttribute('data-note-tickets-open')) setOpen(false); };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);

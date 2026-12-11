@@ -1,5 +1,4 @@
 import {
-  ANALYTICS_ACTIVE_STAGES,
   ANALYTICS_SYSTEM_ACTIVITY_TYPES,
   LEAD_CREATED_ACTIVITY_TYPES,
   FOLLOWUP_GRACE_MS,
@@ -7,7 +6,6 @@ import {
   FOLLOWUP_OVERDUE_MS,
 } from './analytics.constants';
 
-const ANALYTICS_ACTIVE_STAGE_SET: ReadonlySet<string> = new Set(ANALYTICS_ACTIVE_STAGES);
 
 export type FollowupClassification =
   'onTime' | 'completedLate' | 'pending' | 'overdue' | 'missed';
@@ -144,13 +142,13 @@ export function isCompletedMeeting(activityType: string): boolean {
 }
 
 /**
- * Leads with No Task (approved 2026-11-25). A lead qualifies only when it is in an active stage, has no follow-up of any status
- * (follow-ups are the CRM's tasks; there is no separate task record), and has no activity other than the automatic creation
- * event. A legacy lead with no creation event and no work at all also qualifies: nothing has been planned or done on it.
+ * Leads with No Task (owner 2026-12-09, replacing the 2026-11-25 rule). A lead qualifies only when it is still at Created, has no
+ * follow-up and no requirement of any status (follow-ups are the CRM's tasks), and has no activity other than the automatic creation
+ * event (a stage change is an activity, so a lead moved anywhere, even back to Created, does not qualify). A legacy lead with no creation event and no work at all also qualifies: nothing has been planned or done on it.
  */
-export function isLeadWithNoTask(lead: { stage: string; activityTypes: readonly string[]; followupCount: number }): boolean {
-  if (!(ANALYTICS_ACTIVE_STAGE_SET as ReadonlySet<string>).has(lead.stage)) return false;
-  if (lead.followupCount > 0) return false;
+export function isLeadWithNoTask(lead: { stage: string; activityTypes: readonly string[]; followupCount: number; requirementCount?: number }): boolean {
+  if (lead.stage.trim().toLowerCase() !== 'created') return false;
+  if (lead.followupCount > 0 || (lead.requirementCount ?? 0) > 0) return false;
   return lead.activityTypes.every((type) => LEAD_CREATED_ACTIVITY_TYPES.has(type.trim()));
 }
 

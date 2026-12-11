@@ -173,6 +173,9 @@ export interface Filters {
   age?: (typeof AGE_FILTERS)[number];
   /** "missing": rented items with no monthly rent written down. */
   rent?: 'missing';
+  /** The dates picked, yyyy-MM-dd: only items added (bought or rented, else registered) on or between them. */
+  addedFrom?: string;
+  addedTo?: string;
 }
 
 export interface AssetWorld {
@@ -273,6 +276,8 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
     if (filters.warranty && warrantyOf(a.warrantyEndsOn ?? null, world.today) !== filters.warranty) continue;
     if (filters.age && AGE_FILTERS[ageBucket(a.acquiredOn, world.today)] !== filters.age) continue;
     if (filters.rent === 'missing' && !(ownershipOf(a) === 'RENTED' && a.rent === null)) continue;
+    if (filters.addedFrom && addedOn(a) < filters.addedFrom) continue;
+    if (filters.addedTo && addedOn(a) > filters.addedTo) continue;
     const holder = personRef(o, people);
     const holderPerson = o?.holderId ? people.get(o.holderId) : undefined;
     if (filters.departmentId) {
@@ -330,6 +335,9 @@ const modelKey = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+
 const ownershipOf = (a: AssetIn): 'OWNED' | 'RENTED' => (a.ownership.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED');
 /** Year added: the date bought or rented, else the day it was registered. */
 const addedOn = (a: AssetIn) => a.acquiredOn ?? a.createdOn;
+/** The month the oldest item in stock was added: where "All time" starts. */
+export const earliestAddedMonth = (world: Pick<AssetWorld, 'assets'>): string | null =>
+  world.assets.filter((a) => !GONE_STATUSES.includes(a.status.toUpperCase())).map((a) => addedOn(a).slice(0, 7)).sort()[0] ?? null;
 /** The year the financial year containing this day starts in. */
 export const fyOf = (day: string, fyStartMonth: number) => (Number(day.slice(5, 7)) >= fyStartMonth ? Number(day.slice(0, 4)) : Number(day.slice(0, 4)) - 1);
 const fyLabel = (fy: number, fyStartMonth: number) => (fyStartMonth === 1 ? `Added ${fy}` : `Added FY ${String(fy % 100).padStart(2, '0')}–${String((fy + 1) % 100).padStart(2, '0')}`);
@@ -734,12 +742,28 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
 
   const deps = [...input.departments].sort((a, b) => a.name.localeCompare(b.name)).map((d) => ({ id: d.id, label: d.name }));
   if (input.people.some((p) => !p.departmentId)) deps.push({ id: 'none', label: 'No department' });
+  // Only choices that match at least one item today, so no choice in the header leads to an empty page.
+  const dates: Filters = { addedFrom: filters.addedFrom, addedTo: filters.addedTo };
+  const live = <T extends { id: string }>(key: keyof Filters, options: T[]) => options.filter((o) => registerRows(input, { ...dates, [key]: o.id } as Filters).length > 0);
+  const options = filterOptions(input);
+  const filterLists = {
+    departments: live('departmentId', deps),
+    types: live('typeId', input.types.map((t) => ({ id: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label))),
+    categories: live('category', options.categories),
+    entities: live('entity', options.entities),
+    models: live('model', options.models),
+    statuses: live('status', options.statuses),
+    ownerships: live('ownership', options.ownerships),
+    years: live('year', options.years),
+    warranties: live('warranty', options.warranties),
+    ages: live('age', options.ages),
+  };
 
   return {
     scope: 'COMPANY',
     generatedAt: input.generatedAt,
-    range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, until, today, fyStartMonth: input.fyStartMonth },
-    filters: { departments: deps, types: input.types.map((t) => ({ id: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label)), ...filterOptions(input) },
+    range: { fromMonth: input.fromMonth, toMonth: input.toMonth, from, until, today, fyStartMonth: input.fyStartMonth, earliestMonth: earliestAddedMonth(input), datesPicked: !!filters.addedFrom },
+    filters: filterLists,
     can: input.can,
     kpis: {
       total: rows.length,

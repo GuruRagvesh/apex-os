@@ -18,7 +18,8 @@ function aliasMapper() {
   for (const [alias, targets] of Object.entries(config?.compilerOptions?.paths ?? {})) {
     const escaped = alias.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
     const key = `^${escaped.replace('*', '(.*)')}$`;
-    mapper[key] = path.resolve(__dirname, targets[0]).replace(/\\\*/g, '$1').replace('*', '$1');
+    // Keep the separator before the star: on Windows "\*" must become "\$1", not "$1".
+    mapper[key] = path.resolve(__dirname, targets[0]).replace(/\*/g, '$1');
   }
   return mapper;
 }
@@ -30,4 +31,7 @@ module.exports = createJestConfig({
   testMatch: ['**/__tests__/**/*.test.{ts,tsx}'],
   testPathIgnorePatterns: ['/node_modules/', '/.next/'],
   moduleNameMapper: aliasMapper(),
+  // A local run with no limit starts a worker per CPU thread (~400 MB each), which froze
+  // a 16 GB laptop. Cap local runs at 2; CI keeps the default. --maxWorkers overrides.
+  ...(process.env.CI ? {} : { maxWorkers: 2 }),
 });

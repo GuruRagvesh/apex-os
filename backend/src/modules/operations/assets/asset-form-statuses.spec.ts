@@ -59,13 +59,16 @@ describe('the status list', () => {
     const root = join(__dirname, '../../../../prisma/migrations');
     const folder = readdirSync(root).filter((name) => name.endsWith('_asset_form_statuses')).sort().pop();
     expect(folder).toBeDefined();
-    // Later migrations for other tables are fine; none may change these constraints again
-    // without a newer *_asset_form_statuses migration (which `folder` would then pick up).
-    const later = readdirSync(root).filter((name) => /^\d{14}_/.test(name) && name > folder!);
-    for (const name of later) {
-      const other = readFileSync(join(root, name, 'migration.sql'), 'utf8');
-      expect({ name, touches: /asset_forms_(status|acknowledged)_check/.test(other) }).toEqual({ name, touches: false });
-    }
+    // No later migration may change the asset_forms constraints. (Later migrations
+    // about other tables, e.g. meeting notes or attendance imports, are fine.)
+    const newest = readdirSync(root)
+      .filter((name) => /^\d{14}_/.test(name))
+      .filter((name) => {
+        try { return /asset_forms_(status|acknowledged)_check/.test(readFileSync(join(root, name, 'migration.sql'), 'utf8')); } catch { return false; }
+      })
+      .sort()
+      .pop();
+    expect(folder).toBe(newest);
     const sql = readFileSync(join(root, folder!, 'migration.sql'), 'utf8');
     const statuses = (name: string) => {
       const match = new RegExp(`ADD CONSTRAINT "${name}"\\s+CHECK \\(([^;]+)\\);`).exec(sql);

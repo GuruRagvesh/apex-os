@@ -18,6 +18,7 @@ import {
   findDuplicateKeys,
   type Cell,
   type FileProblem,
+  type RawImportRow,
 } from './import-rows';
 import {
   normalizeRow,
@@ -36,6 +37,35 @@ import {
   suggestForCode,
 } from './import-classify';
 import { importContentType, importExtensionOf, importObjectKey } from './import-object-key';
+import { mayImportWithoutArchive } from './local-archive';
+import { readCsvGrid, readWorkbookSheets } from './read-workbook';
+import {
+  KEPT_MESSAGE,
+  codesIn,
+  headingSignature,
+  peopleIn,
+  readShape,
+  rememberable,
+  sheetRows,
+  type CodeMeaning,
+  type SheetField,
+  type SheetPerson,
+  type SheetRow,
+  type SheetSetup,
+} from './sheet-layout';
+import { pickAccount, sureMatches } from '../../../operations/assets/asset-holder-match';
+
+
+/** One person of HR's sheet and who they are in Apex. */
+export interface SheetPersonMatch extends SheetPerson {
+  rows: number;
+  userId: string | null;
+  /** id: by Employee ID; name: by name; picked: chosen by HR; ambiguous / none: not matched. */
+  how: 'id' | 'name' | 'picked' | 'ambiguous' | 'none';
+  candidates: Array<{ id: string; name: string; employeeId: string | null }>;
+}
+
+type Directory = Array<{ id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; lastWorkingDate: Date | null; role: { name: string } | null }>;
 
 /**
  * Reading an attendance file and saying what it would do. Nothing else.
@@ -71,6 +101,8 @@ export interface ImportPreview {
   summary: ImportSummary;
   rows: ClassifiedRow[];
   errorFile: ReturnType<typeof buildErrorFileRows>;
+  /** HR's own sheet: columns kept as extra information, and the file's other sheets. */
+  sheetNotes?: { extraColumns: string[]; otherSheets: Array<{ name: string; rows: number }> } | null;
 }
 
 @Injectable()
@@ -99,6 +131,13 @@ export class AttendanceImportService {
       throw new ForbiddenException(
         'Preparing an attendance import is limited to HR, administrators, and the attendance data operator.',
       );
+    }
+  }
+
+  /** HR's own sheet is imported by an Admin or Super Admin (owner decision, 9 Dec 2026). */
+  assertMayImportSheet(actor: any) {
+    if (!this.accessPolicy.isAdmin(actor)) {
+      throw new ForbiddenException('Only an Admin or Super Admin can import an attendance sheet.');
     }
   }
 
@@ -131,7 +170,7 @@ export class AttendanceImportService {
     }
 
     const lower = (fileName ?? '').toLowerCase();
-    if (lower.endsWith('.csv')) return this.readCsv(buffer);
+    if (lower.endsWith('.csv')) return readCsvGrid(buffer);
     if (!lower.endsWith('.xlsx')) {
       throw new BadRequestException('Upload an .xlsx or .csv file. Older .xls and macro-enabled .xlsm are not supported.');
     }
@@ -163,41 +202,110 @@ export class AttendanceImportService {
     return grid;
   }
 
-  /** RFC 4180 enough for a file Excel produced: quoted fields, doubled quotes. */
-  private readCsv(buffer: Buffer): Cell[][] {
-    // Strip a UTF-8 BOM, which Excel writes and which would otherwise become
-    // part of the first header cell and break header detection.
-    const content = buffer.toString('utf8').replace(/^﻿/, '');
-    const grid: Cell[][] = [];
-    let row: string[] = [];
-    let field = '';
-    let quoted = false;
+  /**
+   * Every sheet of HR's workbook (a CSV is one sheet), each as a grid whose
+   * index is the sheet's own line number minus one, so "row 12" means line 12.
+   * Formula cells give their cached result and are never run.
+   */
+  readAllSheets(buffer: Buffer, fileName: string): Promise<Array<{ name: string; grid: Cell[][] }>> {
+    return readWorkbookSheets(buffer, fileName);
+  }
 
-    for (let i = 0; i < content.length; i += 1) {
-      const ch = content[i];
-      if (quoted) {
-        if (ch === '"') {
-          if (content[i + 1] === '"') { field += '"'; i += 1; }
-          else quoted = false;
-        } else field += ch;
-        continue;
-      }
-      if (ch === '"') { quoted = true; continue; }
-      if (ch === ',') { row.push(field); field = ''; continue; }
-      if (ch === '\n' || ch === '\r') {
-        if (ch === '\r' && content[i + 1] === '\n') i += 1;
-        row.push(field);
-        grid.push(row);
-        row = [];
-        field = '';
-        if (grid.length > MAX_IMPORT_ROWS + 50) break;
-        continue;
-      }
-      field += ch;
-    }
-    if (field !== '' || row.length > 0) { row.push(field); grid.push(row); }
+  // ───────────────────────────────────────────────────────────────────────
+  // HR's own sheet: read it, guess it, let HR confirm it. Writes nothing.
+  // ───────────────────────────────────────────────────────────────────────
 
-    return grid;
+  /** The one user lookup of this service: everyone for HR's sheet, or the IDs of a template file. */
+  private directory(where?: { employeeId: { in: string[] } }): Promise<Directory> {
+    return this.prisma.user.findMany({
+      where,
+      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    }) as Promise<Directory>;
+  }
+
+  /**
+   * The setup HR confirmed last time for a sheet with these headings, read from
+   * the import's own history, so next month's sheet fills in by itself.
+   */
+  private async rememberedSetup(signature: string): Promise<{ columns?: Record<string, SheetField>; codes?: Record<string, CodeMeaning> } | undefined> {
+    const last = await this.prisma.attendanceImportBatch.findFirst({
+      where: { sheetSetup: { path: ['signature'], equals: signature } },
+      orderBy: { uploadedAt: 'desc' },
+      select: { sheetSetup: true },
+    });
+    return (last?.sheetSetup as any)?.remember ?? undefined;
+  }
+
+  /** Who each person of the sheet is in Apex: HR's pick, then Employee ID, then name. */
+  private matchPeople(persons: Array<SheetPerson & { rows: number }>, directory: Directory, picks: Record<string, string | null> = {}): SheetPersonMatch[] {
+    const byEmployeeId = new Map(directory.filter((u) => u.employeeId).map((u) => [u.employeeId!.toUpperCase(), u]));
+    const byId = new Map(directory.map((u) => [u.id, u]));
+    const brief = (u: Directory[number]) => ({ id: u.id, name: u.name, employeeId: u.employeeId });
+    return persons.map((p) => {
+      if (p.key in picks) {
+        const userId = picks[p.key] && byId.has(picks[p.key]!) ? picks[p.key] : null;
+        return { ...p, userId, how: userId ? 'picked' : 'none', candidates: [] };
+      }
+      if (p.sheetId) {
+        const hit = byEmployeeId.get(p.sheetId.toUpperCase());
+        if (hit) return { ...p, userId: hit.id, how: 'id', candidates: [] };
+      }
+      if (p.sheetName) {
+        const candidates = sureMatches(p.sheetName, directory as any) as unknown as Directory;
+        const one = pickAccount(candidates as any) as unknown as Directory[number] | null;
+        if (one) return { ...p, userId: one.id, how: 'name', candidates: [] };
+        if (candidates.length > 1) return { ...p, userId: null, how: 'ambiguous', candidates: candidates.map(brief) };
+      }
+      return { ...p, userId: null, how: 'none', candidates: [] };
+    });
+  }
+
+  private async pickSheet(buffer: Buffer, fileName: string, name?: string) {
+    const sheets = await this.readAllSheets(buffer, fileName);
+    const filled = (g: Cell[][]) => g.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== '')).length;
+    const chosen = name ? sheets.find((s) => s.name === name) : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
+    if (!chosen) throw new BadRequestException(`There is no sheet called "${name}" in this file.`);
+    return { sheets: sheets.map((s) => ({ name: s.name, rows: filled(s.grid) })), chosen };
+  }
+
+  /**
+   * Reads HR's sheet and says how Apex understands it: the layout, what each
+   * column holds, what each code means and who each person is. HR changes
+   * anything that is wrong and calls this again with `setup`. Writes nothing.
+   */
+  async readSheet(actor: any, input: { buffer: Buffer; fileName: string; setup?: Partial<SheetSetup> }) {
+    this.assertMayImportSheet(actor);
+    const setup = input.setup ?? {};
+    const { sheets, chosen } = await this.pickSheet(input.buffer, input.fileName, setup.sheet);
+    const grid = chosen.grid;
+    const today = this.tva.companyToday();
+
+    const first = readShape(grid, input.fileName, today);
+    const saved = await this.rememberedSetup(headingSignature(grid, first.headerRow));
+    const shape = saved ? readShape(grid, input.fileName, today, saved) : first;
+
+    const columns = shape.columns.map((c) => (c.day !== undefined || !setup.columns?.[String(c.index)] ? c : { ...c, field: setup.columns[String(c.index)] }));
+    const columnMap = Object.fromEntries(columns.filter((c) => c.day === undefined).map((c) => [String(c.index), c.field])) as Record<string, SheetField>;
+    const layout = setup.layout ?? (shape.layout === 'GRID' ? 'GRID' : columns.some((c) => c.field === 'date') ? 'DAILY' : 'SUMMARY');
+    const codes = { ...(saved?.codes ?? {}), ...(setup.codes ?? {}) };
+    const directory = await this.directory();
+    const people = this.matchPeople(peopleIn(grid, { columns: columnMap, headerRow: shape.headerRow }), directory, setup.people);
+
+    return {
+      fileName: input.fileName,
+      sheets,
+      sheet: chosen.name,
+      remembered: Boolean(saved),
+      headerRow: shape.headerRow,
+      layout,
+      month: setup.month ?? shape.month ?? null,
+      dateOrder: setup.dateOrder ?? shape.dateOrder,
+      columns,
+      codes: codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes }),
+      people,
+      directory: directory.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })),
+    };
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -211,13 +319,39 @@ export class AttendanceImportService {
    */
   async preview(
     actor: any,
-    input: { buffer: Buffer; fileName: string; mode: ImportMode },
+    input: { buffer: Buffer; fileName: string; mode: ImportMode; setup?: SheetSetup },
   ): Promise<ImportPreview> {
     this.assertMayPrepare(actor);
 
     const fileSha256 = createHash('sha256').update(input.buffer).digest('hex');
-    const grid = await this.readGrid(input.buffer, input.fileName);
-    const extracted = extractRows(grid);
+    const sheet = input.setup;
+
+    // HR's own sheet: read by its setup; every row that cannot be applied is KEPT.
+    let extracted: { rows: RawImportRow[]; problems: FileProblem[] };
+    let kept: SheetRow[] = [];
+    let sources = new Map<number, unknown>();
+    let directory: Directory | null = null;
+    let sheetNotes: ImportPreview['sheetNotes'] = null;
+    if (sheet) {
+      const { sheets, chosen } = await this.pickSheet(input.buffer, input.fileName, sheet.sheet);
+      directory = await this.directory();
+      const matches = new Map(this.matchPeople(peopleIn(chosen.grid, sheet), directory, sheet.people).map((m) => [m.key, m.userId]));
+      const rows = sheetRows(chosen.grid, sheet, input.fileName, (p) => (p ? matches.get(p.key) ?? null : null));
+      sources = new Map(rows.map((r) => [r.rowNumber, r.source]));
+      kept = rows.filter((r) => r.kept);
+      extracted = { rows: rows.filter((r) => !r.kept), problems: [] };
+      const header = chosen.grid[sheet.headerRow] ?? [];
+      sheetNotes = {
+        extraColumns: Object.entries(sheet.columns)
+          .filter(([, field]) => field === 'extra')
+          .map(([i]) => String(header[Number(i)] ?? `Column ${Number(i) + 1}`).trim())
+          .filter(Boolean),
+        otherSheets: sheets.filter((s) => s.name !== chosen.name && s.rows > 0),
+      };
+    } else {
+      const grid = await this.readGrid(input.buffer, input.fileName);
+      extracted = extractRows(grid);
+    }
 
     const base = {
       mode: input.mode,
@@ -226,7 +360,7 @@ export class AttendanceImportService {
       fileSha256,
     };
 
-    if (extracted.rows.length === 0) {
+    if (extracted.rows.length === 0 && kept.length === 0) {
       return {
         ...base,
         periodFrom: null,
@@ -235,26 +369,29 @@ export class AttendanceImportService {
         summary: summarise([]),
         rows: [],
         errorFile: [],
+        sheetNotes,
       };
     }
 
     // ── One query per THING, never per row ────────────────────────────────
     const employeeIds = [...new Set(extracted.rows.map((r) => r.rawEmployeeId.trim().toUpperCase()).filter(Boolean))];
-    const employees = await this.prisma.user.findMany({
-      where: { employeeId: { in: employeeIds } },
-      select: { id: true, employeeId: true, name: true, joiningDate: true, lastWorkingDate: true },
-    });
+    const employees = sheet ? [] : await this.directory({ employeeId: { in: employeeIds } });
     const employeesByEmployeeId = new Map<string, EmployeeRef>(
       employees
         .filter((e): e is typeof e & { employeeId: string } => Boolean(e.employeeId))
         .map((e) => [e.employeeId.toUpperCase(), e as EmployeeRef]),
     );
+    const employeesByUserId = directory
+      ? new Map<string, EmployeeRef>(directory.map((u) => [u.id, { id: u.id, employeeId: u.employeeId ?? '', name: u.name, joiningDate: u.joiningDate, lastWorkingDate: u.lastWorkingDate }]))
+      : undefined;
 
     const companyToday = this.tva.companyToday();
     const normalized: NormalizedRow[] = extracted.rows.map((raw) =>
       normalizeRow(raw, {
         mode: input.mode,
         employeesByEmployeeId,
+        employeesByUserId,
+        halfDaySessionOptional: Boolean(sheet),
         companyToday,
         // The company-time authority, not a second conversion. It takes the
         // offset from the target date, so a historical month resolves with the
@@ -340,7 +477,8 @@ export class AttendanceImportService {
     // implementation here would eventually answer differently. Restricted to
     // the rows that actually claim LEAVE or LWP, and de-duplicated, so a file
     // with no leave in it costs nothing.
-    const leaveKeys = [
+    // HR's own sheet records leave days on attendance only, so nothing is looked up.
+    const leaveKeys = sheet ? [] : [
       ...new Set(
         resolved
           .filter((r) => r.proposal!.proposedStatus === 'LEAVE' || r.proposal!.proposedStatus === 'LWP')
@@ -373,17 +511,39 @@ export class AttendanceImportService {
         ),
         approvedLeaveByKey,
         duplicateRows: duplicates,
+        ...(sheet ? { authority: 'APPROVED_SHEET_IMPORT' as const, leaveWithoutRecord: true } : {}),
       }),
     );
+
+    // Rows of HR's sheet that are stored and shown but never applied.
+    const keptRows: ClassifiedRow[] = kept.map((k) => ({
+      rowNumber: k.rowNumber,
+      classification: 'KEPT',
+      userId: k.resolvedUserId ?? null,
+      employeeId: k.rawEmployeeId,
+      employeeName: k.rawEmployeeName,
+      businessDate: /^\d{4}-\d{2}-\d{2}$/.test(k.rawDate) ? k.rawDate : null,
+      errors: [],
+      warnings: [],
+      conflicts: [],
+      settlementReasons: [],
+      current: null,
+      proposed: null,
+      kept: { code: k.kept!, message: KEPT_MESSAGE[k.kept!], value: k.keptValue ?? null },
+    }));
+    const all = [...rows, ...keptRows]
+      .map((r) => (sources.has(r.rowNumber) ? { ...r, source: sources.get(r.rowNumber) } : r))
+      .sort((a, b) => a.rowNumber - b.rowNumber);
 
     return {
       ...base,
       periodFrom,
       periodTo,
       fileProblems: extracted.problems,
-      summary: summarise(rows),
-      rows,
-      errorFile: buildErrorFileRows(rows),
+      summary: summarise(all, { skipProblems: Boolean(sheet) }),
+      rows: all,
+      errorFile: buildErrorFileRows(all),
+      sheetNotes,
     };
   }
 
@@ -434,9 +594,10 @@ export class AttendanceImportService {
    */
   async upload(
     actor: any,
-    input: { buffer: Buffer; fileName: string; mode: ImportMode },
+    input: { buffer: Buffer; fileName: string; mode: ImportMode; setup?: SheetSetup },
   ): Promise<{ id: string; reference: string; status: string }> {
     this.assertMayPrepare(actor);
+    if (input.setup) this.assertMayImportSheet(actor);
 
     const actorId = actor?.id ?? actor?.sub;
     const fileSha256 = createHash('sha256').update(input.buffer).digest('hex');
@@ -451,6 +612,7 @@ export class AttendanceImportService {
         fileByteSize: input.buffer.byteLength,
         fileSha256,
         uploadedById: actorId,
+        sheetSetup: (input.setup ?? undefined) as any,
       },
       select: { id: true, reference: true },
     });
@@ -464,19 +626,38 @@ export class AttendanceImportService {
       // would otherwise choose where the object lands. The original name stays
       // on the batch row for display and audit.
       const objectKey = importObjectKey(this.tva.companyToday().slice(0, 4), batch.id, input.fileName);
-      const archived = await this.vault.archiveToVault(
-        objectKey,
-        input.buffer,
-        importContentType(importExtensionOf(input.fileName)),
-      );
+      // A developer's own computer without the R2 vault: carry on without the
+      // archive (local-archive.ts). Staging and live always archive. The batch
+      // then has no vaultObjectKey, which is how it shows it was not archived.
+      const archived = mayImportWithoutArchive(process.env)
+        ? null
+        : await this.vault.archiveToVault(
+            objectKey,
+            input.buffer,
+            importContentType(importExtensionOf(input.fileName)),
+          );
 
       await this.prisma.attendanceImportBatch.update({
         where: { id: batch.id },
-        data: { vaultObjectKey: archived.objectKey, status: 'VALIDATING' },
+        data: { vaultObjectKey: archived?.objectKey ?? null, status: 'VALIDATING' },
       });
 
       const result = await this.preview(actor, input);
       await this.persistRows(batch.id, result);
+      if (input.setup) {
+        // Kept on the batch, so next month's sheet in the same layout fills in by itself.
+        const { chosen } = await this.pickSheet(input.buffer, input.fileName, input.setup.sheet);
+        await this.prisma.attendanceImportBatch.update({
+          where: { id: batch.id },
+          data: {
+            sheetSetup: {
+              ...input.setup,
+              signature: headingSignature(chosen.grid, input.setup.headerRow),
+              remember: rememberable(input.setup, chosen.grid),
+            } as any,
+          },
+        });
+      }
 
       return { id: batch.id, reference: batch.reference, status: result.summary.approvable ? 'READY_FOR_REVIEW' : 'HAS_ERRORS' };
     } catch (error: any) {
@@ -495,14 +676,15 @@ export class AttendanceImportService {
   /** Writes the classification exactly as Phase 3 produced it. */
   private async persistRows(batchId: string, result: ImportPreview) {
     const rows = result.rows.map((row) => {
-      const source = result.rows.find((r) => r.rowNumber === row.rowNumber)!;
+      // A kept row stores what the sheet said, since there is no proposal.
+      const keptValue = row.kept?.value ?? null;
       return {
         batchId,
         rowNumber: row.rowNumber,
         rawEmployeeId: row.employeeId ?? '',
         rawName: row.employeeName || null,
         rawDate: row.businessDate,
-        rawStatus: row.proposed?.status ?? null,
+        rawStatus: row.proposed?.status ?? keptValue,
         rawPunchIn: row.proposed?.punchIn ?? null,
         rawPunchOut: row.proposed?.punchOut ?? null,
         rawHalfDay: row.proposed?.halfDay ?? null,
@@ -527,11 +709,11 @@ export class AttendanceImportService {
         classification: row.classification as any,
         // Codes, not sentences. The wording is rendered from these, so a
         // reworded message never invalidates a stored verdict.
-        messages: [...row.errors.map((e) => e.code), ...row.conflicts.map((c) => c.code)],
+        messages: [...row.errors.map((e) => e.code), ...row.conflicts.map((c) => c.code), ...(row.kept ? [row.kept.code] : [])],
         warnings: row.warnings.map((w) => w.code),
-        void: source,
+        sourceCells: (row.source ?? undefined) as any,
       };
-    }).map(({ void: _drop, ...row }) => row);
+    });
 
     // Chunked: six thousand individual inserts is six thousand round trips,
     // and one statement of six thousand rows is a parameter count PostgreSQL
@@ -558,6 +740,7 @@ export class AttendanceImportService {
         conflictRows: result.summary.conflictRows,
         invalidRows: result.summary.invalidRows,
         warningRows: result.summary.warningRows,
+        keptRows: result.summary.keptRows,
       },
     });
   }

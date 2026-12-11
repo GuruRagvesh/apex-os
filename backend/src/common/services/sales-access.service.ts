@@ -162,6 +162,82 @@ export function notificationScopeWhere(userId: string, targetField = 'targetUser
   return { [targetField]: userId };
 }
 
+/**
+ * Reporting hierarchy (user decision 2026-12-09): in dashboards, Analytics and Reports a person sees their own work and that of people in a
+ * more junior role (higher Role.level), never a peer or a senior. Super Admin (level 0) therefore sees everyone; an Admin sees Managers,
+ * Team Leads and Employees but not the Super Admin; two Managers never see each other; a Team Lead never sees their Manager.
+ * Without a known role level only the caller's own work is shown (fail closed).
+ */
+export function reportingRoleLevel(user: any): number | null {
+  const level = user?.role?.level;
+  return typeof level === 'number' && Number.isFinite(level) ? level : null;
+}
+
+export function reportingPeopleWhere(user: any): Prisma.UserWhereInput | null {
+  const level = reportingRoleLevel(user);
+  if (level === null || !user?.id) return null;
+  return { OR: [{ id: user.id }, { role: { level: { gt: level } } }] };
+}
+
+export function reportingLeadWhere(user: any): Prisma.LeadWhereInput | null {
+  const level = reportingRoleLevel(user);
+  if (level === null || !user?.id) return null;
+  return { OR: [{ ownerId: user.id }, { ownerId: null }, { owner: { role: { level: { gt: level } } } }] };
+}
+
+/** A lead scope narrowed by the reporting hierarchy. A "no records" scope and a caller without a role level are returned unchanged. */
+export function narrowToReporting<T = any>(scope: T, user: any, peerTeamUserIds: readonly string[] = []): T {
+  const clause = reportingLeadWhere(user);
+  const anyScope = scope as any;
+  if (!clause || (Array.isArray(anyScope?.id?.in) && anyScope.id.in.length === 0)) return scope;
+  const parts = [...(anyScope && Object.keys(anyScope).length ? [anyScope] : []), clause, ...(peerTeamUserIds.length ? [{ OR: [{ ownerId: null }, { ownerId: { notIn: [...peerTeamUserIds] } }] }] : [])];
+  return (parts.length === 1 ? parts[0] : { AND: parts }) as T;
+}
+
+export interface ReportingPerson { id: string; name: string | null; reportingManager: string | null; level: number | null }
+
+/**
+ * People who belong to a peer's team (owner 2026-12-09): walking a person's reporting line (User.reportingManager, matched by name), the
+ * first person at the caller's level or above decides. The caller: theirs. A peer at the same level (another Manager): that peer's,
+ * so the caller never sees them. Someone more senior (the Admin both Managers report to) or no reporting line: not a peer's team.
+ * Example: Ajay reports to Krunal, so Tejas (also a Manager) does not see Ajay; Krunal does.
+ * Applies to Managers only: a Team Lead's people are set by their CRM access (owner: Sumedh sees Mitali, Vaishnavi, Harshal and Sushant,
+ * whose recorded managers differ), and the Admin and Super Admin see everyone below them.
+ */
+export const PEER_TEAM_LEVEL = 2;
+export function peerTeamMembers(viewer: { id: string; level: number | null }, people: readonly ReportingPerson[]): string[] {
+  if (viewer.level !== PEER_TEAM_LEVEL) return [];
+  const byName = new Map<string, ReportingPerson | null>();
+  for (const person of people) {
+    const key = (person.name ?? '').trim().toLowerCase().replace(/s+/g, ' ');
+    if (key) byName.set(key, byName.has(key) ? null : person); // two people with one name: the line is ambiguous, so it is not followed
+  }
+  const managerOf = (person: ReportingPerson) => byName.get((person.reportingManager ?? '').trim().toLowerCase().replace(/s+/g, ' ')) ?? null;
+  const out: string[] = [];
+  for (const person of people) {
+    if (person.id === viewer.id) continue;
+    const seen = new Set<string>([person.id]);
+    for (let manager = managerOf(person); manager && !seen.has(manager.id); manager = managerOf(manager)) {
+      seen.add(manager.id);
+      if (manager.id === viewer.id) break;
+      if (manager.level !== null && manager.level <= viewer.level) {
+        if (manager.level === viewer.level) out.push(person.id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Loads the directory and returns the ids of people in a peer's team for this caller (see peerTeamMembers). */
+export async function peerTeamUserIds(prisma: any, user: any): Promise<string[]> {
+  const level = reportingRoleLevel(user);
+  if (level !== PEER_TEAM_LEVEL || !user?.id || typeof prisma?.user?.findMany !== 'function') return [];
+  const rows = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, reportingManager: true, role: { select: { level: true } } } });
+  if (!Array.isArray(rows)) return [];
+  return peerTeamMembers({ id: user.id, level }, rows.map((row: any) => ({ id: row.id, name: row.name ?? null, reportingManager: row.reportingManager ?? null, level: typeof row.role?.level === 'number' ? row.role.level : null })));
+}
+
 @Injectable()
 export class SalesAccessService {
   constructor(
@@ -343,6 +419,11 @@ export class SalesAccessService {
     if (filters.priority) where.priority = filters.priority;
     if (filters.ownerId) where.ownerId = filters.ownerId;
     if (filters.departmentId) where.departmentId = filters.departmentId;
+    // The Leads page multi-selects (2026-12-09): several owners and several exact sources, ANDed with everything above.
+    const extra: any[] = [];
+    if (Array.isArray(filters.ownerIds) && filters.ownerIds.length) extra.push({ ownerId: { in: filters.ownerIds } });
+    if (Array.isArray(filters.leadSources) && filters.leadSources.length) extra.push({ leadSource: { in: filters.leadSources } });
+    if (extra.length) where.AND = extra;
     // The Leads page "Created date" filter: one Asia/Kolkata calendar day (the workspace time zone).
     if (filters.createdOn) {
       const day = kolkataDayRange(String(filters.createdOn));

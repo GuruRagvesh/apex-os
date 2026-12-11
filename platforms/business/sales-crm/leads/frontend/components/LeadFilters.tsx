@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Settings } from "lucide-react";
 import { moveByKey } from "../api/reorder";
-import { LeadFilterState } from "../api/lead-calculations";
+import MultiSelect from "@apex/sales-crm-shared/components/MultiSelect";
+import { LeadFilterState, SOURCE_SEPARATOR, ownerList, sourceList } from "../api/lead-calculations";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -71,40 +72,37 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
   const sourceChoices = Array.from(new Set([...baseSources, ...extraSources.filter(Boolean)]));
 
   const controls: Record<FilterKey, ReactNode> = {
+    // 2026-12-09: Owner, Stage and Source are multi-selects (searchable checkbox lists with Select All), like the report filters.
     owner: (
-      <select
-        className={ui["ui-select"]}
-        aria-label="Owner" value={filters.owner || ""}
-        onChange={(e) => setFilters({ ...filters, owner: e.target.value })}
-      >
-        <option value="">All Owners</option>
-        {/* A selection made earlier (an address, or someone who is no longer offered) stays visible and active; it is never silently reset. */}
-        {filters.owner && !ownerOptions.some((u) => u.id === filters.owner) ? <option value={filters.owner}>Selected owner</option> : null}
-        {ownerOptions.map((u) => (
-          <option key={u.id} value={u.id}>{u.name}</option>
-        ))}
-      </select>
+      <MultiSelect
+        label="Owner" hideLabel allLabel="All Owners"
+        classes={{ root: styles["lead-filter-multi"] }}
+        options={[
+          // A selection made earlier (an address, or someone who is no longer offered) stays visible and active; it is never silently reset.
+          ...ownerList(filters.owner).filter((id) => !ownerOptions.some((u) => u.id === id)).map((id) => ({ value: id, label: "Selected owner" })),
+          ...ownerOptions.map((u) => ({ value: u.id, label: u.name })),
+        ]}
+        selected={filters.owner ? ownerList(filters.owner) : undefined}
+        onChange={(next) => setFilters({ ...filters, owner: next?.length ? next.join(",") : "" })}
+      />
     ),
     stage: (
-      <select
-        className={ui["ui-select"]}
-        aria-label="Stage" value={filters.stages?.length ? "__funnel_group__" : (filters.stage || "")}
-        onChange={(e) => setFilters({ ...filters, stage: e.target.value, stages: undefined })}
-      >
-        <option value="">All Stages</option>
-        {filters.stages?.length ? <option value="__funnel_group__">Funnel: {filters.stages.join(" + ")}</option> : null}
-        {STAGE_CHOICES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-      </select>
+      <MultiSelect
+        label="Stage" hideLabel allLabel="All Stages"
+        classes={{ root: styles["lead-filter-multi"] }}
+        options={[...new Set([...STAGE_CHOICES, ...(filters.stages ?? []), ...(filters.stage ? [filters.stage] : [])])].map((stage) => ({ value: stage, label: stage }))}
+        selected={filters.stages?.length ? filters.stages : filters.stage ? [filters.stage] : undefined}
+        onChange={(next) => setFilters({ ...filters, stage: next?.length === 1 ? next[0] : "", stages: next && next.length > 1 ? next : undefined })}
+      />
     ),
     source: (
-      <select
-        className={ui["ui-select"]}
-        aria-label="Source" value={filters.source || ""}
-        onChange={(e) => setFilters({ ...filters, source: e.target.value })}
-      >
-        <option value="">All Sources</option>
-        {sourceChoices.map((source) => <option key={source} value={source}>{source}</option>)}
-      </select>
+      <MultiSelect
+        label="Source" hideLabel allLabel="All Sources"
+        classes={{ root: styles["lead-filter-multi"] }}
+        options={[...new Set([...sourceChoices, ...sourceList(filters.source)])].map((source) => ({ value: source, label: source }))}
+        selected={filters.source ? sourceList(filters.source) : undefined}
+        onChange={(next) => setFilters({ ...filters, source: next?.length ? next.join(SOURCE_SEPARATOR) : "" })}
+      />
     ),
     date: (
       <input

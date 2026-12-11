@@ -36,6 +36,9 @@ export type HomeCarouselData = {
   companyUpdates?: CompanyUpdate[];
 };
 
+const SHOW_ACHIEVEMENTS = false;
+const ACHIEVEMENT_KINDS = new Set(['TICKET_LEADER', 'HOURS_LEADER']);
+
 export type TeamAchievement = { id: string; person: string; title: string; ticketId: string; date: string; url: string };
 export type CompanyUpdate = {
   id: string;
@@ -98,7 +101,8 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
       title: announcement.title, summary: announcement.body,
       icon: Megaphone, kind: 'announcement', announcement,
     });
-    if (!announcementsOnly && data?.spotlight.leaders.length) {
+    // Achievements (recognition spotlight, weekly leaders) are switched off for now.
+    if (SHOW_ACHIEVEMENTS && !announcementsOnly && data?.spotlight.leaders.length) {
       const leaders = data.spotlight.leaders;
       result.push({
         key: `spotlight-${data.spotlight.weekStart}`, category: 'Recognition spotlight',
@@ -108,7 +112,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
       });
     }
     if (!announcementsOnly) {
-      for (const update of data?.companyUpdates ?? []) result.push({
+      for (const update of (data?.companyUpdates ?? []).filter((entry) => SHOW_ACHIEVEMENTS || !ACHIEVEMENT_KINDS.has(entry.kind))) result.push({
         key: `company-update-${update.id}`, category: update.category,
         title: update.title, summary: update.summary,
         icon: update.kind === 'TICKET_LEADER' ? TicketCheck
@@ -192,7 +196,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
             <Megaphone size={14} aria-hidden="true" /> Critical announcement: {item.title}
           </button>
         ))}
-        {(!announcementsOnly || items.length > 0) && <section aria-label={announcementsOnly ? 'Breaking news' : 'Announcements, achievements and reminders ticker'}
+        {(!announcementsOnly || items.length > 0) && <section aria-label={announcementsOnly ? 'Breaking news' : 'Announcements and reminders ticker'}
           className="apex-news-ticker relative flex min-h-[64px] w-full items-center overflow-hidden rounded-[20px] border border-[var(--apex-line,#E3E7EE)] bg-white/90 shadow-[inset_0_1px_0_#fff,0_1px_2px_rgba(0,11,43,0.04),0_8px_24px_rgba(0,11,43,0.05)] dark:border-slate-700 dark:bg-slate-900"
         >
           <div className="relative z-10 flex h-[64px] shrink-0 items-center gap-3 bg-white px-3 dark:bg-slate-900 sm:px-4">
@@ -231,7 +235,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
                 ))}
               </div>
             ) : <p className="px-4 text-xs text-slate-500 dark:text-slate-400">
-              {loading ? 'Loading updates…' : error ? 'Updates are unavailable right now.' : 'No announcements, achievements or reminders right now.'}
+              {loading ? 'Loading updates…' : error ? 'Updates are unavailable right now.' : 'No announcements or reminders right now.'}
             </p>}
           </div>
 
@@ -264,7 +268,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-blue-600">{selectedCritical ? 'Critical announcement' : selectedItem?.category ?? 'APEX OS live updates'}</p>
-                <Dialog.Title className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">{selectedCritical?.title ?? selectedItem?.title ?? 'Announcements and recognition'}</Dialog.Title>
+                <Dialog.Title className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">{selectedCritical?.title ?? selectedItem?.title ?? 'Announcements'}</Dialog.Title>
               </div>
               <Dialog.Close className="rounded-md p-1 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-slate-800" aria-label="Close details"><X size={18} /></Dialog.Close>
             </div>

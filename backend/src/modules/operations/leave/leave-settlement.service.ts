@@ -162,7 +162,11 @@ export class LeaveSettlementService {
       if (error instanceof LeavePolicyUnresolvedError) return null;
       throw error;
     }
-    const consumed = await this.consumedPaidDays(tx, leave.userId, year, leave.id, bucket);
+    // A balance counted on a day ("left on 1 Dec") only loses the leave after that day.
+    const own = await this.balance.ownBalance(leave.userId, year);
+    const bounds = this.tva.financialYearBounds(`${year}-${year + 1}`);
+    const window = own?.countFrom ? { start: new Date(`${own.countFrom}T12:00:00.000Z`), end: bounds.end } : undefined;
+    const consumed = await this.consumedPaidDays(tx, leave.userId, year, leave.id, bucket, window);
     return this.split(requestedDays, allocation - consumed);
   }
 

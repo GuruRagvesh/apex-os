@@ -1,0 +1,145 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import styles from "./MultiSelect.module.css";
+
+export interface MultiOption { value: string; label: string }
+
+/** The closed control: All, the one choice, or N selected. */
+export function selectionSummary(selected: readonly string[], labelOf: (value: string) => string, total: number, allLabel = "All"): string {
+  if (!selected.length || selected.length === total) return allLabel;
+  if (selected.length === 1) return labelOf(selected[0]);
+  return `${selected.length} selected`;
+}
+
+/**
+ * A labelled, searchable checkbox list (Excel-style). `selected` undefined means All (the report applies no condition); an empty
+ * list means nothing is chosen, which the page reports as a validation message. Select All toggles every choice (or every choice the
+ * search shows). The closed control shows "All", the single choice or "N selected". Escape or a press outside closes the list and
+ * Escape returns focus to the control. Shared by the Analytics reports and the Leads page (2026-12-09: every filter is a multi-select).
+ */
+export default function MultiSelect({ label, options, selected, onChange, disabled, error, allLabel = "All", hideLabel = false, classes = {}, allowNone = false }: {
+  label: string;
+  options: MultiOption[];
+  selected: string[] | undefined;
+  onChange: (next: string[] | undefined) => void;
+  disabled?: boolean;
+  error?: string;
+  /** The closed control when everything is chosen ("All", "All Owners"). */
+  allLabel?: string;
+  /** Keeps the label for screen readers only (the Leads page toolbar). */
+  hideLabel?: boolean;
+  /** Extra classes, so a page can style the field and its label like its other fields. */
+  classes?: { root?: string; label?: string; trigger?: string };
+  /**
+   * true: clearing every box reports an empty list (the report pages show a message). false (filters where nothing means All): clearing
+   * every box is held here until a box is ticked again, so "Select All off, then tick one" works; closing with nothing ticked keeps All.
+   */
+  allowNone?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [pendingEmpty, setPendingEmpty] = useState(false);
+  const id = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    setQuery("");
+    setPendingEmpty(false);
+    if (refocus) triggerRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    searchRef.current?.focus();
+    const onPointer = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); setPendingEmpty(false); } };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  const all = useMemo(() => options.map((option) => option.value), [options]);
+  const chosen = useMemo(() => (pendingEmpty ? new Set<string>() : new Set(selected ?? all)), [pendingEmpty, selected, all]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? options.filter((option) => option.label.toLowerCase().includes(q)) : options;
+  }, [options, query]);
+  const visibleAll = visible.length > 0 && visible.every((option) => chosen.has(option.value));
+  const labelOf = (value: string) => options.find((option) => option.value === value)?.label ?? value;
+  const summary = pendingEmpty ? "None" : selected === undefined ? allLabel : selected.length === 0 ? "None" : selectionSummary(selected, labelOf, options.length, allLabel);
+
+  /** A full selection is stored as undefined (All), so a request never lists every value. */
+  const commit = (next: Set<string>) => {
+    const ordered = all.filter((value) => next.has(value));
+    if (!ordered.length && !allowNone) { setPendingEmpty(true); return; }
+    setPendingEmpty(false);
+    onChange(ordered.length === all.length ? undefined : ordered);
+  };
+  const toggle = (value: string) => {
+    const next = new Set(chosen);
+    if (next.has(value)) next.delete(value); else next.add(value);
+    commit(next);
+  };
+  const toggleVisible = () => {
+    const next = new Set(chosen);
+    for (const option of visible) { if (visibleAll) next.delete(option.value); else next.add(option.value); }
+    commit(next);
+  };
+
+  return (
+    <div className={`${styles.field} ${classes.root ?? ""}`} ref={rootRef}>
+      <span className={hideLabel ? styles.srOnly : `${styles.fieldLabel} ${classes.label ?? ""}`} id={`${id}-label`}>{label}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`${styles.multiTrigger} ${classes.trigger ?? ""}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-panel` : undefined}
+        aria-labelledby={`${id}-label ${id}-value`}
+        aria-describedby={error ? `${id}-error` : undefined}
+        data-invalid={error ? "true" : undefined}
+        disabled={disabled}
+        onClick={() => (open ? close(false) : setOpen(true))}
+      >
+        <span id={`${id}-value`} className={styles.multiValue}>{summary}</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {error && <span id={`${id}-error`} className={styles.fieldError} role="alert">{error}</span>}
+      {open && (
+        <div
+          id={`${id}-panel`}
+          className={styles.multiPanel}
+          role="group"
+          aria-label={label}
+          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); } }}
+        >
+          <label className={styles.multiSearch}>
+            <Search size={14} aria-hidden="true" />
+            <input data-multiselect ref={searchRef} type="search" value={query} placeholder="Search" aria-label={`Search ${label}`} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <label className={`${styles.multiOption} ${styles.multiAll}`}>
+            <input data-multiselect type="checkbox" checked={visibleAll} onChange={toggleVisible} disabled={visible.length === 0} />
+            <span>Select All</span>
+          </label>
+          <div className={styles.multiList}>
+            {visible.length === 0 && <p className={styles.multiEmpty}>No matches</p>}
+            {visible.map((option) => (
+              <label key={option.value} className={styles.multiOption}>
+                <input data-multiselect type="checkbox" value={option.value} checked={chosen.has(option.value)} onChange={() => toggle(option.value)} />
+                <span>{option.label}</span>
+              </label>
+            ))}
+          </div>
+          <div className={styles.multiFoot}>
+            <span>{chosen.size} of {options.length}</span>
+            <button type="button" className={styles.textButton} onClick={() => close(true)}>Done</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

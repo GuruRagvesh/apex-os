@@ -8,9 +8,8 @@
 // red: the design's "highest repair rate in red" has no owner threshold yet.
 import { useState, type ReactNode } from 'react';
 import type { AssetsHealth } from './assets-types';
-import { Card, DASH, Empty, HBars, Lg, cx, inrShort } from './assets-ui';
+import { Card, DASH, Empty, HBars, Lg, AMBER, cx, inrShort } from './assets-ui';
 
-const DMG = '#E07A7E';
 const GREY = '#C9D3CE';
 const TYPE_COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s5)', '#3A3F3C', '#7A8580', '#B9C4BF'];
 /** The design greys out companies with fewer items than this ("too few to compare"). */
@@ -65,12 +64,12 @@ export function CompanyHealthCards({ health, range }: { health: AssetsHealth | u
     <>
       <div className={cx('g2')}>
         <Card title="Health by company" right={<div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{picker}<Sub>{typeName ? `${typeName} · today` : DASH}</Sub></div>}>
-          <Lg items={[['Healthy (working or spare)', 'var(--s2)'], ['In repair', 'var(--s3)'], ['Damaged', DMG], ['Missing', 'var(--alert)'], ['With leavers', 'var(--s4)']]} style={{ margin: '10px 16px 0' }} />
+          <Lg items={[['Healthy (working or spare)', 'var(--s2)'], ['In repair', 'var(--s3)'], ['Damaged', AMBER.damaged], ['Missing', AMBER.missing], ['With leavers', 'var(--s4)']]} style={{ margin: '10px 16px 0' }} />
           {mine.length ? (
             <HBars
               label={`Health by company, ${typeName}`}
               right
-              colors={['var(--s2)', 'var(--s3)', DMG, 'var(--alert)', 'var(--s4)']}
+              colors={['var(--s2)', 'var(--s3)', AMBER.damaged, AMBER.missing, 'var(--s4)']}
               names={['Healthy (working or spare)', 'In repair', 'Damaged', 'Missing', 'With leavers']}
               rows={mine.map((r) => ({
                 key: name(r.brand),

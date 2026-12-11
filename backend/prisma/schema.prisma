@@ -314,10 +314,10 @@ model Department {
   name                       String                              @unique
   description                String?
   /// Legacy card colour; no longer shown or required (Departments redesign).
-  color                      String                      @default("#6366f1")
+  color                      String                              @default("#6366f1")
   /// Department profile photo as a data URL (same storage as User.photoUrl); initials when null.
   photoUrl                   String?
-  createdAt                  DateTime                    @default(now())
+  createdAt                  DateTime                            @default(now())
   managerAccess              ManagerDeptAccess[]
   salesCrmMembers            SalesCrmMember[]                    @relation("SalesCrmMemberDepartment")
   projects                   Project[]
@@ -648,27 +648,27 @@ enum AttachmentPurpose {
 }
 
 model LeaveRequest {
-  id             String          @id @default(cuid())
-  userId         String
-  type           LeaveType
-  startDate      DateTime
-  endDate        DateTime
-  reason         String
-  status         LeaveStatus     @default(PENDING)
-  approvedBy     String?
-  approvedAt     DateTime?
-  rejectedBy     String?
-  rejectedAt     DateTime?
+  id              String          @id @default(cuid())
+  userId          String
+  type            LeaveType
+  startDate       DateTime
+  endDate         DateTime
+  reason          String
+  status          LeaveStatus     @default(PENDING)
+  approvedBy      String?
+  approvedAt      DateTime?
+  rejectedBy      String?
+  rejectedAt      DateTime?
   /// The approver's optional reason, shown to the employee. Null when none was
   /// given, and on every rejection made before the reason was stored.
   rejectionReason String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  isHalfDay      Boolean         @default(false)
-  halfDayType    String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  isHalfDay       Boolean         @default(false)
+  halfDayType     String?
   /// Typed authority for new half-day requests. halfDayType remains as a
   /// compatibility mirror for historical readers and existing rows.
-  halfDaySession HalfDaySession?
+  halfDaySession  HalfDaySession?
 
   // ── Approval lifecycle + funding settlement (LH-2) ────────────────────────
   // approvedBy/approvedAt above remain as COMPATIBILITY fields and carry the
@@ -936,6 +936,8 @@ model Meeting {
   reminderSentAt           DateTime?
   /// The meeting ticket: one shared ticket per meeting, sent for approval.
   ticketId                 String?                   @unique
+  /// Shared notes (minutes) written on the meeting screen by anyone in the meeting.
+  notes                    String?
   requestedAt              DateTime                  @default(now())
   startedAt                DateTime?
   endedAt                  DateTime?
@@ -3199,6 +3201,15 @@ model AttendanceImportBatch {
   conflictRows Int @default(0)
   invalidRows  Int @default(0)
   warningRows  Int @default(0)
+  /// Rows of HR's own sheet stored and shown but not applied (classification KEPT).
+  keptRows     Int @default(0)
+
+  /// HR's own sheet (the flexible import in HR Management › Attendance): which
+  /// sheet, the heading row, the layout, what each column and code was read as,
+  /// the people HR picked, and the columns kept as extra information. Null for
+  /// a file in Apex's own template. A batch with a setup is imported by an Admin
+  /// or Super Admin in one step (they upload and import it themselves).
+  sheetSetup Json?
 
   /// Populated only by Phase 5. Zero here means nothing has been applied,
   /// which is also true of every batch this phase can produce.
@@ -3311,6 +3322,9 @@ model AttendanceImportRow {
   /// Non-blocking findings a reviewer should still see -- a name that does not
   /// match the ID it was filed under, most of all.
   warnings       String[]                  @default([])
+  /// HR's own sheet: every cell of the sheet row, by heading (plus the line and
+  /// the day column), so columns Apex has no field for are kept and shown.
+  sourceCells    Json?
 
   // ── APPLICATION (Phase 5 populates these) ───────────────────────────────
   /// Deliberately an enum rather than a Boolean. "Never attempted", "skipped
@@ -3381,6 +3395,10 @@ enum AttendanceImportRowClass {
   CHANGE
   CONFLICT
   INVALID
+  /// A row of HR's own sheet that is stored and shown but never applied: a code
+  /// with no Apex status, a weekly off, a totals row, a note. Nothing in an
+  /// uploaded sheet is dropped (owner rule, 9 Dec 2026).
+  KEPT
 }
 
 enum AttendanceImportRowState {
@@ -5894,4 +5912,63 @@ model AssetRequestAttachment {
 
   @@unique([requestId, sha256])
   @@map("asset_request_attachments")
+}
+
+/// How a person's own leave balance for a year was written.
+enum LeaveBalanceKind {
+  /// The paid leave days allowed for the whole financial year.
+  ALLOWED
+  /// The paid leave days left on `asOfDate`; leave after that date counts against it.
+  LEFT_ON_DATE
+}
+
+enum LeaveBalanceSource {
+  SHEET
+  MANUAL
+}
+
+/// A person's own paid-leave balance for one financial year, in place of the
+/// leave policy's number (14). No row = the policy's number. Written by the
+/// leave balance sheet import or by an Admin / Super Admin edit; every change
+/// is kept in `history`.
+model EmployeeLeaveBalance {
+  id            String              @id @default(cuid())
+  userId        String
+  /// The year the financial year starts in (2026 = Apr 2026 to Mar 2027).
+  financialYear Int
+  kind          LeaveBalanceKind
+  days          Decimal             @db.Decimal(6, 2)
+  /// The day the balance was counted on, for LEFT_ON_DATE.
+  asOfDate      DateTime?           @db.Date
+  source        LeaveBalanceSource
+  note          String?
+  importId      String?
+  import        LeaveBalanceImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+  actorId       String
+  actorName     String
+  /// Every earlier value: [{ kind, days, asOfDate, source, note, by, at }].
+  history       Json                @default("[]")
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@unique([userId, financialYear])
+  @@index([financialYear])
+  @@map("employee_leave_balances")
+}
+
+/// One leave balance sheet import: the file, who imported it and what changed.
+model LeaveBalanceImport {
+  id             String                 @id @default(cuid())
+  fileName       String
+  fileSha256     String
+  financialYear  Int
+  importedById   String
+  importedByName String
+  /// What was read and what changed: counts and one line per person.
+  summary        Json                   @default("{}")
+  createdAt      DateTime               @default(now())
+  balances       EmployeeLeaveBalance[]
+
+  @@index([fileSha256, financialYear])
+  @@map("leave_balance_imports")
 }

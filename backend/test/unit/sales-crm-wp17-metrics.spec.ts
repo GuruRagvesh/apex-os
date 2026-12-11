@@ -85,7 +85,9 @@ describe('WP-17 Apex vocabulary (decision D5)', () => {
     for (const type of written) expect(isEngagementActivity(type)).toBe(false);
     for (const type of ['Lead Created', 'Lead Updated', 'Requirement Added', 'Requirement Updated']) expect(isEngagementActivity(type)).toBe(false);
     for (const type of ['Call', 'Email', 'Meeting', 'Demo']) expect(isEngagementActivity(type)).toBe(true);
-    expect(ANALYTICS_SYSTEM_ACTIVITY_TYPES.size).toBe(15);
+    // The two merge markers written by the Duplicate Leads merge (2026-12-08) are system entries too.
+    for (const type of ['Lead Merged', 'Merged Into Lead']) expect(isEngagementActivity(type)).toBe(false);
+    expect(ANALYTICS_SYSTEM_ACTIVITY_TYPES.size).toBe(17);
   });
 
   it('uses the same 17 stages and the same grace constants as Apex', () => {

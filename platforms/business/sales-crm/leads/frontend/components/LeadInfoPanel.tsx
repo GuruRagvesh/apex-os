@@ -10,7 +10,6 @@ import { Phone, Mail, MoreVertical, Activity as ActivityIcon, Edit3, PhoneCall, 
 import MessageComposer from "./MessageComposer";
 import CommunicationHistory from "./CommunicationHistory";
 import { useSearchParams } from "next/navigation";
-import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import { buildActivityBody, buildCallLogBody, buildStageChangeBody } from "../api/lead-actions";
 import { buildUpdatePayload } from "../api/lead-adapter";
@@ -219,9 +218,6 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
   };
 
   const ownerName = (id: string) => ownerDirectory.find((u) => u.id === id)?.name || (id === lead.leadOwner ? lead.leadOwnerName : undefined) || "Owner not recorded";
-
-  void isStrictFutureDate;
-  void getLocalTomorrowISO;
 
   const getInitials = (name: string) => name ? name.charAt(0).toUpperCase() + name.charAt(name.indexOf(' ') + 1 || 1).toUpperCase() : "?";
 

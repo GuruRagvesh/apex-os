@@ -98,7 +98,7 @@ export function QuickActionDock() {
     { label: 'Apply Leave', emoji: '📅', color: '#8b5cf6', onClick: () => doAction(() => router.push('/leave')) },
     isManagerPlus
       ? { label: 'New Project', emoji: '📁', color: '#6366f1', onClick: () => doAction(() => router.push('/projects')) }
-      : { label: 'My Profile', emoji: '👤', color: '#64748b', onClick: () => doAction(() => router.push('/profile')) },
+      : { label: 'My Profile', emoji: '👤', color: '#64748b', onClick: () => doAction(() => router.push('/settings?tab=profile')) },
     { label: 'Add Note', emoji: '📝', color: '#0ea5e9', onClick: () => doAction(() => router.push('/workday-notes')) },
   ];
 

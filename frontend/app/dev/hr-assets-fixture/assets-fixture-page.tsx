@@ -15,6 +15,9 @@ const TABS = [
   { key: 'assets', label: 'Assets', href: '/dev/hr-assets-fixture' },
 ] as const;
 
+// Add opens on Laptop, as the design's Add dialog does (fixture only).
+const FIXTURE = { ...ASSETS_DESIGN_FIXTURE, addTypeId: 'type-Laptop' };
+
 const FRAME = `
 .fx-app{display:grid;grid-template-columns:216px 1fr;min-height:100vh;background:#f6f7f3}
 .fx-main{padding:16px 22px 40px;min-width:0}
@@ -32,7 +35,7 @@ export function AssetsFixturePage() {
         <div className="fx-side" aria-hidden="true" />
         <main className="fx-main">
           <HrShellView tabs={TABS as never} current="assets">
-            <AssetsTab fixture={ASSETS_DESIGN_FIXTURE} />
+            <AssetsTab fixture={FIXTURE} />
           </HrShellView>
         </main>
       </div>

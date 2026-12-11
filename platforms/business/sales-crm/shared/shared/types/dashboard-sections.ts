@@ -70,6 +70,8 @@ export interface ActionBoardRow {
   title: string;
   detail: string;
   company: string;
+  /** The lead's POC: the name the CRM shows for a lead (owner 2026-12-09). Empty when not recorded. */
+  poc: string;
   leadId: string | null;
   stage: string | null;
   status: string;
@@ -274,7 +276,7 @@ export type DashboardDrilldownKind = 'stage-transition' | 'stage-movement' | 'fo
 export interface DashboardDrilldownResponse {
   kind: DashboardDrilldownKind;
   total: number;
-  records: Array<Record<string, string | number | null | string[]> & { id: string; leadId: string; company: string }>;
+  records: Array<Record<string, string | number | null | string[]> & { id: string; leadId: string; company: string; poc?: string }>;
   snapshotAt: string;
   filters: Record<string, string | null>;
 }

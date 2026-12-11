@@ -1,10 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
-import { ResolvedCrmScope, SalesAccessService } from '../../../../common/services/sales-access.service';
+import { ResolvedCrmScope, SalesAccessService, narrowToReporting, peerTeamUserIds, reportingPeopleWhere } from '../../../../common/services/sales-access.service';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { MoneyRule } from '../dashboard/dashboard-formulas';
-import { ANALYTICS_ACTIVE_STAGES, ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
+import { ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
 import { classifyFollowup, completedFollowupId, informationAddedCount, normalizedCompanyKey, percentage } from './analytics-metrics';
 import {
   ActivityEvent,
@@ -38,6 +38,13 @@ import { AActivity, ADeal, AFollowup, ALead, ARequirement, AnalyticsPerson } fro
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 import { crmDisplayName } from '../common/sales-crm-person';
 import { LeadOwnerEligibilityService } from '../leads/lead-owner-eligibility.service';
+
+/** The people a caller may list, narrowed by the reporting hierarchy (never a peer or a senior). */
+function withReportingPeople(where: Prisma.UserWhereInput, user: any, peerTeam: readonly string[] = []): Prisma.UserWhereInput {
+  const clause = reportingPeopleWhere(user);
+  if (!clause) return where;
+  return { AND: [where, clause, ...(peerTeam.length ? [{ id: { notIn: [...peerTeam] } }] : [])] };
+}
 
 const PERSON_SELECT = { id: true, name: true, salesCrmMember: { select: { displayName: true } }, departmentId: true, department: { select: { name: true } }, role: { select: { name: true } } } as const;
 type PersonRow = Prisma.UserGetPayload<{ select: typeof PERSON_SELECT }>;
@@ -279,8 +286,8 @@ export class AnalyticsService {
   }
 
   /**
-   * Leads with No Task (approved rule, `isLeadWithNoTask`): scoped leads in an active stage with no follow-up of any status and no
-   * activity other than the automatic creation event. A person filter means the lead owner. It is a state, so the period is not applied.
+   * Leads with No Task (owner 2026-12-09): scoped leads still at Created that nobody has touched since creation: no stage change, no
+   * activity, no follow-up and no requirement of any status, and no activity entry other than the automatic creation event. A person filter means the lead owner. It is a state, so the period is not applied.
    */
   async leadsWithNoTask(query: AnalyticsQueryDto, user: any, limit = 0): Promise<{ count: number; records: Array<{ leadId: string; company: string; poc: string; owner: string; stage: string }> }> {
     this.assertEntitled(user);
@@ -290,8 +297,9 @@ export class AnalyticsService {
     const where: Prisma.LeadWhereInput = {
       AND: [
         ...this.snapshotFilters(effective, ownerQuery),
-        { leadStage: { in: [...ANALYTICS_ACTIVE_STAGES] } },
+        { leadStage: { equals: 'Created', mode: 'insensitive' } },
         { followups: { none: {} } },
+        { requirements: { none: {} } },
         { activities: { none: { activityType: { notIn: [...LEAD_CREATED_ACTIVITY_TYPES] } } } },
       ],
     };
@@ -327,7 +335,7 @@ export class AnalyticsService {
     const { start, end } = todayBounds(timezone, now);
     const rows = await this.prisma.followUp.findMany({
       where,
-      select: { id: true, leadId: true, type: true, nextAction: true, dueAt: true, createdById: true, lead: { select: { company: true } } },
+      select: { id: true, leadId: true, type: true, nextAction: true, dueAt: true, createdById: true, lead: { select: { company: true, poc: true } } },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
     });
     const people = await this.peopleByIds(rows.map((row) => row.createdById), []);
@@ -340,7 +348,7 @@ export class AnalyticsService {
       open: rows.length,
       overdueCount: late.length,
       overdue: late.slice(0, limit).map(({ row, status }) => ({
-        followupId: row.id, leadId: row.leadId, company: row.lead.company, type: row.type, nextAction: row.nextAction ?? '', dueAt: (row.dueAt as Date).toISOString(),
+        followupId: row.id, leadId: row.leadId, company: row.lead.company, poc: row.lead.poc ?? '', type: row.type, nextAction: row.nextAction ?? '', dueAt: (row.dueAt as Date).toISOString(),
         responsible: people.get(row.createdById as string)?.name ?? 'Unassigned', status,
       })),
     };
@@ -409,17 +417,17 @@ export class AnalyticsService {
       const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Status Changed' }, { previousStage: params.previousStage }, { newStage: params.newStage }, occurredInPeriod, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: leadScope }] };
       const [total, rows] = await Promise.all([
         this.prisma.leadActivity.count({ where }),
-        this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, previousStage: true, newStage: true, createdById: true, lead: { select: { id: true, company: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }], take: limit }),
+        this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, previousStage: true, newStage: true, createdById: true, lead: { select: { id: true, company: true, poc: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }], take: limit }),
       ]);
       const people = await names(rows.map((row) => row.createdById));
-      return { kind, total, records: rows.map((row) => ({ id: row.id, leadId: row.lead.id, company: row.lead.company, previousStage: row.previousStage, newStage: row.newStage, actor: people.get(row.createdById as string)?.name ?? 'Unknown', changedAt: row.occurredAt.toISOString() })) };
+      return { kind, total, records: rows.map((row) => ({ id: row.id, leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', previousStage: row.previousStage, newStage: row.newStage, actor: people.get(row.createdById as string)?.name ?? 'Unknown', changedAt: row.occurredAt.toISOString() })) };
     }
 
     if (kind === 'followups-pending' || kind === 'followups-overdue' || kind === 'followups-missed') {
       const wanted = kind === 'followups-pending' ? 'pending' : kind === 'followups-overdue' ? 'overdue' : 'missed';
       const rows = await this.prisma.followUp.findMany({
         where: { AND: [{ lead: leadScope }, { status: { not: 'Completed' } }, { dueAt: { not: null } }, person ? { createdById: person } : {}, query.departmentId ? { OR: [{ assignedDepartmentId: query.departmentId }, { assignedDepartmentId: null, createdBy: { departmentId: query.departmentId } }] } : {}] },
-        select: { id: true, type: true, status: true, dueAt: true, createdById: true, lead: { select: { id: true, company: true } } },
+        select: { id: true, type: true, status: true, dueAt: true, createdById: true, lead: { select: { id: true, company: true, poc: true } } },
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       });
       const now = new Date();
@@ -428,7 +436,7 @@ export class AnalyticsService {
       return {
         kind, total: matching.length,
         records: matching.slice(0, limit).map((row) => ({
-          id: row.id, leadId: row.lead.id, company: row.lead.company, type: row.type, dueAt: (row.dueAt as Date).toISOString(), status: wanted === 'pending' ? 'Pending' : wanted === 'overdue' ? 'Overdue' : 'Missed',
+          id: row.id, leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', type: row.type, dueAt: (row.dueAt as Date).toISOString(), status: wanted === 'pending' ? 'Pending' : wanted === 'overdue' ? 'Overdue' : 'Missed',
           responsible: people.get(row.createdById as string)?.name ?? 'Unassigned', daysOverdue: wanted === 'pending' ? 0 : Math.max(0, Math.floor((now.getTime() - (row.dueAt as Date).getTime()) / 86_400_000)),
         })),
       };
@@ -438,15 +446,15 @@ export class AnalyticsService {
       const where: Prisma.LeadWhereInput = { AND: [...this.snapshotFilters(effective, query), { score: { gte: HIGH_SCORE_THRESHOLD } }, { activities: { some: { AND: [occurredInPeriod, { activityType: { notIn: [...ANALYTICS_SYSTEM_ACTIVITY_TYPES] } }] } } }] };
       const [total, rows] = await Promise.all([
         this.prisma.lead.count({ where }),
-        this.prisma.lead.findMany({ where, select: { id: true, company: true, leadStage: true, score: true, ownerId: true }, orderBy: [{ score: 'desc' }, { id: 'asc' }], take: limit }),
+        this.prisma.lead.findMany({ where, select: { id: true, company: true, poc: true, leadStage: true, score: true, ownerId: true }, orderBy: [{ score: 'desc' }, { id: 'asc' }], take: limit }),
       ]);
       const owners = await names(rows.map((row) => row.ownerId));
-      return { kind, total, records: rows.map((row) => ({ id: row.id, leadId: row.id, company: row.company, stage: row.leadStage, score: row.score, owner: owners.get(row.ownerId as string)?.name ?? 'Unassigned' })) };
+      return { kind, total, records: rows.map((row) => ({ id: row.id, leadId: row.id, company: row.company, poc: row.poc ?? '', stage: row.leadStage, score: row.score, owner: owners.get(row.ownerId as string)?.name ?? 'Unassigned' })) };
     }
 
     // information-added
     const where: Prisma.LeadActivityWhereInput = { AND: [{ activityType: 'Lead Updated' }, occurredInPeriod, { createdBy: { isNot: null } }, await actorScope(), actorDepartment, { lead: { AND: [leadScope, this.workLeadWhere(query)] } }] };
-    const rows = await this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, stageDetails: true, createdById: true, lead: { select: { id: true, company: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }] });
+    const rows = await this.prisma.leadActivity.findMany({ where, select: { id: true, occurredAt: true, stageDetails: true, createdById: true, lead: { select: { id: true, company: true, poc: true } } }, orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }] });
     const matching = rows.filter((row) => informationAddedCount(row.stageDetails) > 0);
     const people = await names(matching.slice(0, limit).map((row) => row.createdById));
     return {
@@ -454,7 +462,7 @@ export class AnalyticsService {
       records: matching.slice(0, limit).map((row) => {
         const added = (row.stageDetails as any)?.addedFields;
         const fields = Array.isArray(added) ? added.filter((f: unknown) => typeof f === 'string') : typeof added === 'string' ? added.split(',').map((f: string) => f.trim()).filter(Boolean) : [];
-        return { id: row.id, leadId: row.lead.id, company: row.lead.company, actor: people.get(row.createdById as string)?.name ?? 'Unknown', addedAt: row.occurredAt.toISOString(), fieldsAdded: informationAddedCount(row.stageDetails), fields };
+        return { id: row.id, leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', actor: people.get(row.createdById as string)?.name ?? 'Unknown', addedAt: row.occurredAt.toISOString(), fieldsAdded: informationAddedCount(row.stageDetails), fields };
       }),
     };
   }
@@ -488,7 +496,7 @@ export class AnalyticsService {
             department ? { OR: [{ assignedDepartmentId: department }, { assignedDepartmentId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, leadStage: true } } },
+        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, poc: true, leadStage: true } } },
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.requirement.findMany({
@@ -498,13 +506,13 @@ export class AnalyticsService {
             department ? { OR: [{ owner: { departmentId: department } }, { ownerId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true } }, client: { select: { companyName: true } } },
+        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true, poc: true } }, client: { select: { companyName: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
     ]);
     return {
-      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, stage: row.lead.leadStage })),
-      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record' })),
+      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', stage: row.lead.leadStage })),
+      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record', poc: row.lead?.poc ?? '' })),
     };
   }
 
@@ -843,7 +851,7 @@ export class AnalyticsService {
 
   /** The leads the caller's entitlement reaches (never archived, former-owner grants not counted). */
   private async scopedLeadWhere(user: any): Promise<Prisma.LeadWhereInput> {
-    return this.access.buildLeadWhereForUser({}, user, { includeGrants: false });
+    return narrowToReporting(await this.access.buildLeadWhereForUser({}, user, { includeGrants: false }), user, await peerTeamUserIds(this.prisma, user));
   }
 
   /** Request filters on leads, without any actor restriction: the lead side of the people's work. */
@@ -895,7 +903,8 @@ export class AnalyticsService {
     const unrestricted = resolved.level === 'COMPANY';
     const rows = await this.prisma.user.findMany({
       // Only active CRM members are ever listed or totalled; the wider Apex directory never reaches Analytics.
-      where: unrestricted ? { isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE } : { isActive: true, isSystemAccount: false, id: { in: resolved.userIds }, ...CRM_ACTIVE_MEMBER_WHERE },
+      // Reporting hierarchy: never a peer or a senior (reportingPeopleWhere).
+      where: withReportingPeople(unrestricted ? { isActive: true, isSystemAccount: false, ...CRM_ACTIVE_MEMBER_WHERE } : { isActive: true, isSystemAccount: false, id: { in: resolved.userIds }, ...CRM_ACTIVE_MEMBER_WHERE }, user, await peerTeamUserIds(this.prisma, user)),
       select: PERSON_SELECT,
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });

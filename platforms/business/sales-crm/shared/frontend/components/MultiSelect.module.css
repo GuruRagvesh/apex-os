@@ -1,0 +1,92 @@
+/* The shared multi-select (Analytics reports and the Leads page). */
+.field { position: relative; display: grid; gap: 4px; min-width: 0; }
+.fieldLabel { font-size: var(--crm-fs-12, 12px); font-weight: 600; color: var(--nb-muted); }
+.fieldError { font-size: var(--crm-fs-12, 12px); font-weight: 600; color: var(--nb-alert-ink, #B42328); }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.multiTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  color: var(--nb-text);
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+  cursor: pointer;
+}
+.multiTrigger:focus-visible,
+.multiSearch input:focus-visible { outline: none; border-color: var(--nb-brand); box-shadow: var(--nb-focus-ring); }
+.multiTrigger[data-invalid="true"] { border-color: var(--nb-alert-ink, #B42328); }
+.multiTrigger:disabled { opacity: 0.55; cursor: not-allowed; }
+.multiValue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multiPanel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  gap: 6px;
+  width: max(100%, 260px);
+  padding: 8px;
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 14%);
+}
+.multiSearch { position: relative; display: flex; align-items: center; }
+.multiSearch svg { position: absolute; left: 8px; color: var(--nb-muted); pointer-events: none; }
+.multiSearch input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px 6px 28px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--nb-text);
+  background: var(--nb-card);
+  border: 1px solid var(--nb-line);
+  border-radius: var(--nb-radius-control, 8px);
+}
+/* The option list is the only scroll area of the open list. */
+.multiList { display: grid; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
+.multiOption,
+.multiAll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 0.86rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--nb-text);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.multiAll { font-weight: 600; border-bottom: 1px solid var(--nb-line); border-radius: 0; }
+.multiOption:hover,
+.multiAll:hover { background: var(--nb-brand-soft); }
+.multiOption input,
+.multiAll input { accent-color: var(--nb-brand); }
+.multiOption:focus-within,
+.multiAll:focus-within { box-shadow: var(--nb-focus-ring); }
+.multiEmpty { margin: 0; padding: 6px; font-size: 0.85rem; color: var(--nb-muted); }
+.multiFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  font-size: var(--crm-fs-12, 12px);
+  color: var(--nb-muted);
+  border-top: 1px solid var(--nb-line);
+}
+.textButton { padding: 4px 6px; font: inherit; font-weight: 600; color: var(--nb-brand); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.textButton:focus-visible { outline: none; box-shadow: var(--nb-focus-ring); }

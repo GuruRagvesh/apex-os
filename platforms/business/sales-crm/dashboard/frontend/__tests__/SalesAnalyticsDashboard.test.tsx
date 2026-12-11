@@ -208,8 +208,8 @@ describe("role matrix in the page", () => {
     const hero = heroOf();
     for (const gone of [/Refresh/, /Export/, /^Import$/, /Quick Add/]) expect(within(hero).queryByRole("button", { name: gone })).toBeNull();
     expect(within(hero).getByRole("button", { name: /Share/ })).toBeInTheDocument();
-    // 2026-12-07: an employee's Dashboard is "<Name>'s Today's Dashboard"; a report page is titled with its section.
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(role === "EMPLOYEE" ? "User One's Today's Dashboard" : "Leads & Follow-up");
+    // 2026-12-09: an employee's Dashboard greets them by full name ("Welcome back, <Name>"); a report page is titled with its section.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(role === "EMPLOYEE" ? "Welcome back, User One" : "Leads & Follow-up");
   });
 
   it.each(["TEAM_LEAD", "MANAGER", "ADMIN", "SUPER_ADMIN"])("%s: Overview is the default tab and Share comes right after the last tab", async (role) => {
@@ -1573,7 +1573,7 @@ describe("drilldowns", () => {
   it("Overdue and Missed follow-up cards open their own lists", async () => {
     mockParams = new URLSearchParams("section=follow-up");
     mockSection.mockResolvedValue(envelope("leads-followup", leadsFollowup));
-    mockDrill.mockImplementation(async (kind: string) => ({ kind, total: 1, records: [{ id: "f1", leadId: "lead-2", company: "Globex", type: "Call", dueAt: "2026-11-20T06:00:00.000Z", status: kind === "followups-missed" ? "Missed" : "Overdue", responsible: "Mona", daysOverdue: kind === "followups-missed" ? 3 : 1 }], snapshotAt: "x", filters: {} }));
+    mockDrill.mockImplementation(async (kind: string) => ({ kind, total: 1, records: [{ id: "f1", leadId: "lead-2", company: "Globex", poc: "Mona Shah", type: "Call", dueAt: "2026-11-20T06:00:00.000Z", status: kind === "followups-missed" ? "Missed" : "Overdue", responsible: "Mona", daysOverdue: kind === "followups-missed" ? 3 : 1 }], snapshotAt: "x", filters: {} }));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /^Overdue: 0/ }));
     let dialog = await screen.findByRole("dialog", { name: "Overdue follow-ups" });
@@ -1582,7 +1582,8 @@ describe("drilldowns", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Missed: 1/ }));
     dialog = await screen.findByRole("dialog", { name: "Missed follow-ups" });
     expect(await within(dialog).findByText("3")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Globex" })).toHaveAttribute("href", "/sales-crm/leads?leadId=lead-2");
+    expect(within(dialog).getByRole("link", { name: "Mona Shah" })).toHaveAttribute("href", "/sales-crm/leads?leadId=lead-2");
+    expect(within(dialog).getByRole("cell", { name: "Globex" })).toBeInTheDocument();
     expect(mockDrill.mock.calls.map((c) => c[0])).toEqual(["followups-overdue", "followups-missed"]);
   });
 

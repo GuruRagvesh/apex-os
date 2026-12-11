@@ -1,0 +1,112 @@
+// Two React copies in the repo: point the code under test at the root one (same as attendance-views.test.tsx). Test-only.
+jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
+jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
+jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '@apex/shared-auth';
+import { AttendanceImportDialog } from '../attendance/attendance-import-dialog';
+
+const post = api.post as jest.Mock;
+const get = api.get as jest.Mock;
+const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
+const pick = () => fireEvent.change(screen.getByLabelText('Attendance sheet'), { target: { files: [new File(['x'], 'nov.xlsx')] } });
+
+// Synthetic people and codes only.
+const READING = {
+  fileName: 'nov.xlsx',
+  sheets: [{ name: 'Nov', rows: 4 }, { name: 'Notes', rows: 2 }],
+  sheet: 'Nov',
+  remembered: false,
+  headerRow: 0,
+  layout: 'GRID',
+  month: '2026-11',
+  dateOrder: 'DMY',
+  columns: [
+    { index: 0, header: 'Emp Code', samples: ['E1'], field: 'employeeId' },
+    { index: 1, header: 'Name', samples: ['Test One'], field: 'employeeName' },
+    { index: 2, header: 'Department', samples: ['Sales'], field: 'extra' },
+    ...Array.from({ length: 7 }, (_, i) => ({ index: 3 + i, header: String(i + 1), samples: [], field: 'extra', day: i + 1 })),
+  ],
+  codes: [{ code: 'P', count: 5, meaning: 'PRESENT' }, { code: 'TRNG', count: 1, meaning: 'KEEP' }],
+  people: [
+    { key: 'id:E1', sheetId: 'E1', sheetName: 'Test One', rows: 1, userId: 'u1', how: 'id', candidates: [] },
+    { key: 'name:test two', sheetId: '', sheetName: 'Test Two', rows: 1, userId: null, how: 'none', candidates: [] },
+  ],
+  directory: [{ id: 'u1', name: 'Test One', employeeId: 'E1' }, { id: 'u2', name: 'Test Two Person', employeeId: 'E2' }],
+};
+const row = (over: Record<string, unknown>) => ({
+  id: String(Math.random()), rowNumber: 200, rawEmployeeId: 'E1', rawName: 'Test One', rawDate: '2026-11-01', userId: 'u1',
+  businessDate: '2026-11-01T00:00:00.000Z', proposedStatus: 'PRESENT', proposedPunchIn: null, proposedPunchOut: null,
+  currentStatus: null, classification: 'NEW', messages: [], warnings: [], applyState: 'PENDING',
+  sourceCells: { sheetRow: 2, column: '1', cells: { 'Emp Code': 'E1', Department: 'Sales', '1': 'P' } },
+  ...over,
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('HR Attendance: Import sheet', () => {
+  it('reads the sheet on pick and shows columns, codes, people to check and other sheets', async () => {
+    post.mockResolvedValueOnce(READING);
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    expect(post).toHaveBeenCalledWith('/attendance/import/read', expect.any(FormData), expect.anything());
+    expect(screen.getByText('Emp Code')).toBeInTheDocument();
+    expect(screen.getByText('TRNG')).toBeInTheDocument();
+    expect(screen.getByText('Other sheets in this file (not read) (1)')).toBeInTheDocument();
+    expect(screen.getByText(/No match/)).toBeInTheDocument();
+  });
+
+  it('previews every row, including kept rows and problems, then imports the changing days', async () => {
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b1', reference: 'AI-1', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValueOnce({ reference: 'AI-1', status: 'APPLIED', attempted: 1, applied: 1, stale: 0, failed: 0, noOps: 0 });
+    get.mockResolvedValueOnce([
+      row({}),
+      row({ classification: 'KEPT', messages: ['KEPT_CODE_NOT_IN_APEX'], proposedStatus: null, rawStatus: 'TRNG' }),
+      row({ classification: 'INVALID', messages: ['EMPLOYEE_UNKNOWN'], rawName: 'Test Two', userId: null }),
+    ]);
+    const onDone = jest.fn();
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={onDone} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('Kept, not applied (1)');
+    expect(screen.getByText('Problems (not applied) (1)')).toBeInTheDocument();
+    expect(screen.getByText(/Code with no Apex status/)).toBeInTheDocument();
+    expect(screen.getByText('Not matched to anyone in Apex')).toBeInTheDocument();
+    expect(screen.getByText(/Extra columns kept on every row: Department/)).toBeInTheDocument();
+    // The sheet's own cells travel with the row.
+    expect(screen.getAllByText(/Department: Sales/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 day' }));
+    await screen.findByRole('button', { name: 'Import 1 day' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post).toHaveBeenCalledWith('/attendance/import/b1/approve');
+    expect(post).toHaveBeenCalledWith('/attendance/import/b1/apply');
+    expect(onDone).toHaveBeenCalledWith('Imported 1 day');
+  });
+
+  it('cancels a checked batch that was not imported', async () => {
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b2', reference: 'AI-2', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({});
+    get.mockResolvedValueOnce([row({ classification: 'MATCH' })]);
+    const onClose = jest.fn();
+    withQuery(<AttendanceImportDialog onClose={onClose} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('Nothing in this sheet changes Apex.');
+    expect((screen.getByRole('button', { name: 'Import 0 days' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post).toHaveBeenCalledWith('/attendance/import/b2/cancel');
+    expect(onClose).toHaveBeenCalled();
+  });
+});

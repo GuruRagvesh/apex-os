@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { SearchableSelect, Select } from "@apex/shared-ui";
+import { Select } from "@apex/shared-ui";
 import type { ResolvedRange, TeamFilterOptions, TeamFilterParams } from "@apex/sales-crm-shared/api";
 import { DATE_PRESET_OPTIONS, DEFAULT_PRESET, isCalendarDay, withPreset, type DatePresetKey } from "../lib/team-filters";
+import MultiSelect from "@apex/sales-crm-shared/components/MultiSelect";
 import styles from "../styles/sales-analytics.module.css";
 
 /** Each drop-down sits in a div with a text-only <label htmlFor>, so picking an option in the open list cannot re-click the trigger.
@@ -15,7 +16,10 @@ const fieldStyle = { display: "grid", gap: 4 } as const;
  * Person lists only the people the server computed from the viewer's evaluated scope (an Employee would see only themself, a Team
  * Lead their authorised team, an approved scope override is followed). The resolved dates are always shown next to the Date choice.
  */
-export default function TeamFilterBar({ filters, options, range, onChange, onReset, showReset, hideDate, showRangeSummary = true }: {
+/** The choices of a multi-select filter, from its comma-separated value. */
+const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
+export default function TeamFilterBar({ filters, options, range, onChange, onReset, showReset, hideDate, showRangeSummary = true, defaultPreset = DEFAULT_PRESET }: {
   filters: TeamFilterParams;
   options: TeamFilterOptions | null;
   range: ResolvedRange | null;
@@ -25,18 +29,20 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
   /** Snapshot reports: the Date filter does not apply, so it is not offered. */
   hideDate?: boolean;
   showRangeSummary?: boolean;
+  /** The Date choice when none is set: Today on the Dashboard, All time on a report page. */
+  defaultPreset?: DatePresetKey;
 }) {
   // "A particular date" and "Custom range" need their dates before they mean anything: until then the choice is held here only.
   const [picked, setPicked] = useState<DatePresetKey | null>(null);
   useEffect(() => { setPicked(null); }, [filters.datePreset, filters.date, filters.from, filters.to]);
-  const preset = (picked ?? filters.datePreset ?? DEFAULT_PRESET) as DatePresetKey;
+  const preset = (picked ?? filters.datePreset ?? defaultPreset) as DatePresetKey;
   const [from, setFrom] = useState(filters.from ?? "");
   const [to, setTo] = useState(filters.to ?? "");
   useEffect(() => { setFrom(filters.from ?? ""); setTo(filters.to ?? ""); }, [filters.from, filters.to]);
   const set = (key: keyof TeamFilterParams, value: string) => onChange({ ...filters, [key]: value || undefined });
   const applyCustom = (nextFrom: string, nextTo: string) => {
     setFrom(nextFrom); setTo(nextTo);
-    if (isCalendarDay(nextFrom) && isCalendarDay(nextTo) && nextFrom <= nextTo) onChange(withPreset(filters, "custom", { from: nextFrom, to: nextTo }));
+    if (isCalendarDay(nextFrom) && isCalendarDay(nextTo) && nextFrom <= nextTo) onChange(withPreset(filters, "custom", { from: nextFrom, to: nextTo }, defaultPreset));
   };
   const customInvalid = preset === "custom" && from && to && from > to;
   const uid = useId().replace(/:/g, "");
@@ -51,14 +57,14 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
             <Select id={ids.date} className="min-w-0" triggerClassName={styles.teamSelect} value={preset} onChange={(e) => {
               const next = e.target.value as DatePresetKey;
               if (next === "custom" || next === "date") setPicked(next);
-              else { setPicked(null); onChange(withPreset(filters, next)); }
+              else { setPicked(null); onChange(withPreset(filters, next, {}, defaultPreset)); }
             }}>
               {DATE_PRESET_OPTIONS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
             </Select>
           </div>
           {preset === "date" && (
             <label className={styles.filterField}>On
-              <input type="date" value={filters.date ?? ""} onChange={(e) => { if (isCalendarDay(e.target.value)) onChange(withPreset(filters, "date", { date: e.target.value })); }} />
+              <input type="date" value={filters.date ?? ""} onChange={(e) => { if (isCalendarDay(e.target.value)) onChange(withPreset(filters, "date", { date: e.target.value }, defaultPreset)); }} />
             </label>
           )}
           {preset === "custom" && (
@@ -73,30 +79,35 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
           )}
         </>
       )}
-      <div className={styles.filterField} style={fieldStyle}>
-        <label htmlFor={ids.person}>Person</label>
-        <SearchableSelect id={ids.person} className="min-w-0" triggerClassName={styles.teamSelect} value={filters.personId ?? ""} onChange={(e) => set("personId", e.target.value)} disabled={!options}>
-          <option value="">Everyone in your view</option>
-          {/* A person chosen earlier who is not offered stays visible; the server refuses them if they are outside the scope. */}
-          {filters.personId && options && !options.people.some((p) => p.id === filters.personId) ? <option value={filters.personId}>Selected person</option> : null}
-          {options?.people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-        </SearchableSelect>
-      </div>
-      <div className={styles.filterField} style={fieldStyle}>
-        <label htmlFor={ids.stage}>Stage</label>
-        <Select id={ids.stage} className="min-w-0" triggerClassName={styles.teamSelect} value={filters.stage ?? ""} onChange={(e) => set("stage", e.target.value)} disabled={!options}>
-          <option value="">All stages</option>
-          {options?.stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-        </Select>
-      </div>
-      <div className={styles.filterField} style={fieldStyle}>
-        <label htmlFor={ids.source}>Source</label>
-        <Select id={ids.source} className="min-w-0" triggerClassName={styles.teamSelect} value={filters.source ?? ""} onChange={(e) => set("source", e.target.value)} disabled={!options}>
-          <option value="">All sources</option>
-          {filters.source && options && !options.sources.includes(filters.source) ? <option value={filters.source}>{filters.source}</option> : null}
-          {options?.sources.map((source) => <option key={source} value={source}>{source}</option>)}
-        </Select>
-      </div>
+      {/* 2026-12-09: Person, Stage and Source are multi-selects; the choices travel comma separated and the server checks each one. */}
+      <MultiSelect
+        label="Person" allLabel="Everyone in your view"
+        classes={{ root: styles.filterField, label: styles.filterLabel, trigger: styles.teamSelect }}
+        options={[
+          // A person chosen earlier who is not offered stays visible; the server refuses them if they are outside the scope.
+          ...listOf(filters.personId).filter((id) => options && !options.people.some((p) => p.id === id)).map((id) => ({ value: id, label: "Selected person" })),
+          ...(options?.people ?? []).map((person) => ({ value: person.id, label: person.name })),
+        ]}
+        selected={listOf(filters.personId).length ? listOf(filters.personId) : undefined}
+        onChange={(next) => set("personId", next?.join(",") ?? "")}
+        disabled={!options}
+      />
+      <MultiSelect
+        label="Stage" allLabel="All stages"
+        classes={{ root: styles.filterField, label: styles.filterLabel, trigger: styles.teamSelect }}
+        options={(options?.stages ?? []).map((stage) => ({ value: stage, label: stage }))}
+        selected={listOf(filters.stage).length ? listOf(filters.stage) : undefined}
+        onChange={(next) => set("stage", next?.join(",") ?? "")}
+        disabled={!options}
+      />
+      <MultiSelect
+        label="Source" allLabel="All sources"
+        classes={{ root: styles.filterField, label: styles.filterLabel, trigger: styles.teamSelect }}
+        options={[...new Set([...listOf(filters.source), ...(options?.sources ?? [])])].map((source) => ({ value: source, label: source }))}
+        selected={listOf(filters.source).length ? listOf(filters.source) : undefined}
+        onChange={(next) => set("source", next?.join(",") ?? "")}
+        disabled={!options}
+      />
       {showReset && <button type="button" className={`${styles.heroButton} ${styles.filterReset}`} onClick={onReset}>Reset</button>}
       {!hideDate && (customInvalid || showRangeSummary) && (
         <p className={styles.asOf} role="status" aria-live="polite" data-testid="resolved-range">

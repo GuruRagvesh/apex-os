@@ -9,8 +9,12 @@ const user = (id: string, role: string, departmentId: string | null = 'd1') => (
   id, name: id.toUpperCase(), role: { name: role }, departmentId, department: departmentId ? { id: departmentId, name: departmentId } : null, managedDepts: [], isActive: true,
 });
 
-function build(people: any[], chain: any[] = [{ id: 'tl', name: 'TL', tier: 'TEAM_LEAD' }, { id: 'mgr', name: 'MGR', tier: 'MANAGER' }, { id: 'adm', name: 'ADM', tier: 'ADMIN' }]) {
-  const chainPeople = chain.map((candidate) => user(candidate.id, candidate.tier === 'ADMIN' ? 'ADMIN' : candidate.tier, candidate.tier === 'ADMIN' ? null : 'd1'));
+// Who approves (owner, 9 Dec 2026) is worked out by HierarchyApprovalService.resolveMeetingApprovers
+// (see meeting-approver-chain.spec.ts); here it is a double that answers "head".
+const LINE = [{ id: 'head', name: 'HEAD', tier: 'MANAGER' }];
+
+function build(people: any[], chain: any[] = [{ id: 'tl', name: 'TL', tier: 'TEAM_LEAD' }, { id: 'mgr', name: 'MGR', tier: 'MANAGER' }, { id: 'adm', name: 'ADM', tier: 'ADMIN' }], meetingChain: any[] = LINE) {
+  const chainPeople = [...chain, ...meetingChain].map((candidate) => user(candidate.id, candidate.tier === 'ADMIN' ? 'ADMIN' : candidate.tier, candidate.tier === 'ADMIN' ? null : 'd1'));
   const allPeople = [...people, ...chainPeople.filter((candidate) => !people.some((person) => person.id === candidate.id))];
   const byId = new Map(allPeople.map((p) => [p.id, p]));
   const created: any[] = [];
@@ -32,6 +36,7 @@ function build(people: any[], chain: any[] = [{ id: 'tl', name: 'TL', tier: 'TEA
       updateMany: jest.fn(async () => ({ count: 1 })),
       delete: jest.fn(async () => ({})),
     },
+    notification: { updateMany: jest.fn(async () => ({ count: 0 })) },
     meetingApprovalResponse: {
       findUnique: jest.fn(async () => null),
       updateMany: jest.fn(async () => ({ count: 1 })),
@@ -39,98 +44,64 @@ function build(people: any[], chain: any[] = [{ id: 'tl', name: 'TL', tier: 'TEA
     },
   };
   prisma.$transaction = jest.fn(async (work: any) => typeof work === 'function' ? work(prisma) : Promise.all(work));
-  const hierarchy: any = { resolveApproverChainFor: jest.fn(async () => chain) };
+  const hierarchy: any = {
+    resolveApproverChainFor: jest.fn(async () => chain),
+    resolveMeetingApprovers: jest.fn(async () => meetingChain),
+    // Picked by hand: only the double's "above me" people.
+    canApproveMeetingOf: jest.fn(async (_organizer: string, candidate: string) => ['head', 'adm', 'mgr'].includes(candidate)),
+    effectiveRank: jest.fn(async () => 1),
+  };
   const notifications: any = { create: jest.fn(async () => ({})) };
   const workday: any = { startBreak: jest.fn(async () => ({ breakLog: { id: 'b1' } })) };
   const service = new MeetingV2Service(prisma, hierarchy, notifications, workday);
-  return { service, prisma, created, workday, notifications };
+  return { service, prisma, created, workday, notifications, hierarchy };
 }
 
 describe('MeetingV2Service.start', () => {
-  it('lets an employee start Internal only as a departmental meeting, approved by their Team Lead', async () => {
+  it("sends an employee's planned meeting to their Department Head", async () => {
     const { service, created } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')]);
     await service.start('me', { agenda: 'Sprint sync', type: 'INTERNAL', participantIds: ['p1'] });
     expect(created[0].isDepartmental).toBe(true);
-    expect(created[0].approverIds).toEqual(['tl']);
+    expect(created[0].approverIds).toEqual(['head']);
     expect(created[0].participants.create.map((p: any) => [p.userId, p.status])).toEqual([['me', 'ACCEPTED'], ['p1', 'INVITED']]);
   });
 
-  it('lets an employee choose their Manager for an employee-only Internal meeting', async () => {
+  it('asks the meeting rule about everyone in the meeting', async () => {
+    const { service, hierarchy } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE'), user('p2', 'EMPLOYEE')]);
+    await service.start('me', { agenda: 'Sync', type: 'INTERNAL', participantIds: ['p1', 'p2'] });
+    expect(hierarchy.resolveMeetingApprovers).toHaveBeenCalledWith('me', ['p1', 'p2']);
+  });
+
+  it('accepts approvers changed by hand when each is above the organizer', async () => {
     const { service, created } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')]);
-    await service.start('me', { agenda: 'Peer planning', type: 'INTERNAL', participantIds: ['p1'], approverId: 'mgr' });
-    expect(created[0].approverIds).toEqual(['mgr']);
+    await service.start('me', { agenda: 'Sync', type: 'INTERNAL', participantIds: ['p1'], approverIds: ['head', 'adm'] });
+    expect(created[0].approverIds).toEqual(['head', 'adm']);
   });
 
-  it('does not allow Admin as the manual approver for an employee-only Internal meeting', async () => {
+  it('refuses a hand-picked approver who is not above the organizer', async () => {
     const { service } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')]);
-    await expect(service.start('me', { agenda: 'Peer planning', type: 'INTERNAL', participantIds: ['p1'], approverId: 'adm' })).rejects.toThrow('Choose approvers suggested');
+    await expect(service.start('me', { agenda: 'Sync', type: 'INTERNAL', participantIds: ['p1'], approverIds: ['p1'] })).rejects.toThrow('Choose approvers above you');
   });
 
-  it('falls back to the Manager when no Team Leader is assigned', async () => {
-    const chain = [{ id: 'mgr', name: 'MGR', tier: 'MANAGER' }, { id: 'adm', name: 'ADM', tier: 'ADMIN' }];
-    const { service, created } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')], chain);
-    await service.start('me', { agenda: 'Peer planning', type: 'INTERNAL', participantIds: ['p1'] });
-    expect(created[0].approverIds).toEqual(['mgr']);
+  it('a client meeting keeps the client name and goes to the rule\'s approver', async () => {
+    const { service, created } = build([user('me', 'EMPLOYEE')]);
+    await service.start('me', { agenda: 'Kickoff', type: 'EXTERNAL', clientName: 'Acme' });
+    expect(created[0].approverIds).toEqual(['head']);
+    expect(created[0].clientName).toBe('Acme');
   });
 
-  it('rejects a one-on-one outside the department', async () => {
-    const { service } = build([user('me', 'EMPLOYEE', 'd1'), user('p1', 'EMPLOYEE', 'd2')]);
-    await expect(service.start('me', { agenda: 'Chat', type: 'ONE_ON_ONE', participantIds: ['p1'] })).rejects.toBeInstanceOf(BadRequestException);
+  it('allows a one-on-one with anyone: another department or a Super Admin (owner, 10 Dec 2026)', async () => {
+    const other = build([user('me', 'EMPLOYEE', 'd1'), user('p1', 'EMPLOYEE', 'd2')]);
+    await other.service.start('me', { agenda: 'Chat', type: 'ONE_ON_ONE', participantIds: ['p1'] });
+    expect(other.created).toHaveLength(1);
+    const top = build([user('me', 'EMPLOYEE', 'd1'), user('ceo', 'SUPER_ADMIN', 'd2')]);
+    await top.service.start('me', { agenda: 'Career chat', type: 'ONE_ON_ONE', participantIds: ['ceo'] });
+    expect(top.created).toHaveLength(1);
   });
 
   it('rejects a one-on-one with more than one person', async () => {
     const { service } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE'), user('p2', 'EMPLOYEE')]);
     await expect(service.start('me', { agenda: 'Chat', type: 'ONE_ON_ONE', participantIds: ['p1', 'p2'] })).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('routes a client meeting to the direct manager', async () => {
-    const { service, created } = build([user('me', 'EMPLOYEE')]);
-    await service.start('me', { agenda: 'Kickoff', type: 'EXTERNAL', clientName: 'Acme' });
-    expect(created[0].approverIds).toEqual(['mgr']);
-    expect(created[0].clientName).toBe('Acme');
-  });
-
-  it('routes a Custom meeting with Admin and Managers to all of them', async () => {
-    const { service, created } = build([user('me', 'TEAM_LEAD'), user('a1', 'ADMIN', null), user('m1', 'MANAGER', 'd2'), user('m2', 'MANAGER', 'd3'), user('e1', 'EMPLOYEE')]);
-    await service.start('me', { agenda: 'Review', type: 'CUSTOM', participantIds: ['a1', 'm1', 'm2', 'e1'] });
-    expect(created[0].approverIds.sort()).toEqual(['a1', 'm1', 'm2']);
-  });
-
-  it('routes a Custom meeting with only Team Leads to those Team Leads', async () => {
-    const { service, created } = build([user('me', 'EMPLOYEE'), user('t1', 'TEAM_LEAD', 'd2'), user('t2', 'TEAM_LEAD', 'd3')]);
-    await service.start('me', { agenda: 'Sync', type: 'CUSTOM', participantIds: ['t1', 't2'] });
-    expect(created[0].approverIds.sort()).toEqual(['t1', 't2', 'tl']);
-  });
-
-  it('requires the Team Leader of every department in a cross-department employee meeting', async () => {
-    const tlA = user('tl-a', 'TEAM_LEAD', 'd1');
-    const tlB = user('tl-b', 'TEAM_LEAD', 'd2');
-    const { service, created } = build([user('me', 'EMPLOYEE', 'd1'), user('b1', 'EMPLOYEE', 'd2'), tlA, tlB], []);
-    await service.start('me', { agenda: 'A and B sync', type: 'EXTERNAL', participantIds: ['b1'], approverIds: ['tl-a', 'tl-b'] });
-    expect(created[0].approverIds.sort()).toEqual(['tl-a', 'tl-b']);
-  });
-
-  it('rejects a cross-department meeting when one department has no selected approver', async () => {
-    const { service } = build([
-      user('me', 'EMPLOYEE', 'd1'), user('b1', 'EMPLOYEE', 'd2'),
-      user('tl-a', 'TEAM_LEAD', 'd1'), user('tl-b', 'TEAM_LEAD', 'd2'),
-    ], []);
-    await expect(service.start('me', { agenda: 'A and B sync', type: 'EXTERNAL', participantIds: ['b1'], approverIds: ['tl-a'] }))
-      .rejects.toThrow('Choose an approver for d2');
-  });
-
-  it('skips a department Team Leader on approved leave and offers its Manager', async () => {
-    const tl = user('tl-b', 'TEAM_LEAD', 'd2');
-    const manager = user('mgr-b', 'MANAGER', 'd2');
-    const { service, prisma, created } = build([user('me', 'EMPLOYEE', 'd1'), user('b1', 'EMPLOYEE', 'd2'), user('tl-a', 'TEAM_LEAD', 'd1'), tl, manager], []);
-    prisma.leaveRequest.findMany.mockResolvedValue([{ userId: 'tl-b' }]);
-    await service.start('me', { agenda: 'A and B sync', type: 'EXTERNAL', participantIds: ['b1'], approverIds: ['tl-a', 'mgr-b'] });
-    expect(created[0].approverIds.sort()).toEqual(['mgr-b', 'tl-a']);
-  });
-
-  it('only accepts an approver override from the reporting line', async () => {
-    const { service } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')]);
-    await expect(service.start('me', { agenda: 'Sync', type: 'ONE_ON_ONE', participantIds: ['p1'], approverId: 'someone-else' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('refuses people who are already in a meeting', async () => {
@@ -156,7 +127,7 @@ describe('MeetingV2Service.start', () => {
     const { service, notifications } = build([user('me', 'EMPLOYEE'), user('p1', 'EMPLOYEE')]);
     await service.start('me', { agenda: 'Sync', type: 'INTERNAL', participantIds: ['p1'] });
     expect(notifications.create).toHaveBeenCalledWith(
-      'tl',
+      'head',
       'Meeting started — validation will be needed',
       expect.stringContaining('You will be asked to validate'),
       expect.anything(),
@@ -166,25 +137,68 @@ describe('MeetingV2Service.start', () => {
     );
   });
 
-  it('keeps a multi-department meeting pending until every required approver responds', async () => {
+  it('the first approval decides, even with other approvers still listed', async () => {
     const { service, prisma } = build([user('me', 'EMPLOYEE'), user('tl-a', 'TEAM_LEAD'), user('tl-b', 'TEAM_LEAD', 'd2')], []);
     prisma.meeting.findUnique.mockResolvedValue({
       id: 'm1', topic: 'A and B sync', organizerId: 'me', approverIds: ['tl-a', 'tl-b'], approvalStatus: 'PENDING', status: 'COMPLETED',
     });
     prisma.meetingApprovalResponse.findUnique.mockResolvedValue({ id: 'r1', meetingId: 'm1', approverId: 'tl-a', status: 'PENDING' });
-    prisma.meetingApprovalResponse.count.mockResolvedValue(1);
-    await expect(service.decide('tl-a', 'm1', true)).resolves.toEqual({ approvalStatus: 'PENDING' });
-    expect(prisma.meeting.update).not.toHaveBeenCalled();
+    await expect(service.decide('tl-a', 'm1', true)).resolves.toEqual({ approvalStatus: 'APPROVED' });
+    expect(prisma.meeting.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'm1', approvalStatus: 'PENDING' },
+      data: expect.objectContaining({ approvalStatus: 'APPROVED', decidedById: 'tl-a' }),
+    }));
   });
 
-  it('confirms a multi-department meeting after the final required approval', async () => {
-    const { service, prisma } = build([user('me', 'EMPLOYEE'), user('tl-a', 'TEAM_LEAD'), user('tl-b', 'TEAM_LEAD', 'd2')], []);
-    prisma.meeting.findUnique.mockResolvedValue({
-      id: 'm1', topic: 'A and B sync', organizerId: 'me', approverIds: ['tl-a', 'tl-b'], approvalStatus: 'PENDING', status: 'COMPLETED',
+  it("once decided, the other approvers' waiting notices are closed and the organizer is told who decided", async () => {
+    const { service, prisma, notifications } = build([user('me', 'EMPLOYEE'), user('tl-a', 'TEAM_LEAD')], []);
+    prisma.meeting.findUnique.mockResolvedValue({ id: 'm1', topic: 'Sync', organizerId: 'me', approverIds: ['tl-a', 'tl-b'], approvalStatus: 'PENDING', status: 'COMPLETED' });
+    prisma.meetingApprovalResponse.findUnique.mockResolvedValue({ id: 'r1', meetingId: 'm1', approverId: 'tl-a', status: 'PENDING' });
+    await service.decide('tl-a', 'm1', true);
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ entityType: 'Meeting', entityId: 'm1', isRead: false, userId: { not: 'tl-a' } }),
+      data: { isRead: true },
     });
+    expect(notifications.create).toHaveBeenCalledWith('me', 'Meeting approved', expect.stringContaining('approved by TL-A'), expect.anything(), '/dashboard', 'm1', 'Meeting');
+  });
+
+  it('the first rejection decides too', async () => {
+    const { service, prisma } = build([user('me', 'EMPLOYEE'), user('tl-a', 'TEAM_LEAD')], []);
+    prisma.meeting.findUnique.mockResolvedValue({ id: 'm1', topic: 'x', organizerId: 'me', approverIds: ['tl-a', 'tl-b'], approvalStatus: 'PENDING', status: 'COMPLETED' });
+    prisma.meetingApprovalResponse.findUnique.mockResolvedValue({ id: 'r1', meetingId: 'm1', approverId: 'tl-a', status: 'PENDING' });
+    await expect(service.decide('tl-a', 'm1', false)).resolves.toEqual({ approvalStatus: 'REJECTED' });
+  });
+
+  it('a second approver arriving after the decision is told it is already decided', async () => {
+    const { service, prisma } = build([user('me', 'EMPLOYEE'), user('tl-b', 'TEAM_LEAD')], []);
+    prisma.meeting.findUnique.mockResolvedValue({ id: 'm1', topic: 'x', organizerId: 'me', approverIds: ['tl-a', 'tl-b'], approvalStatus: 'PENDING', status: 'COMPLETED' });
     prisma.meetingApprovalResponse.findUnique.mockResolvedValue({ id: 'r2', meetingId: 'm1', approverId: 'tl-b', status: 'PENDING' });
-    prisma.meetingApprovalResponse.count.mockResolvedValue(0);
-    await expect(service.decide('tl-b', 'm1', true)).resolves.toEqual({ approvalStatus: 'APPROVED' });
-    expect(prisma.meeting.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ approvalStatus: 'APPROVED' }) }));
+    prisma.meeting.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.decide('tl-b', 'm1', true)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('nobody approves their own meeting, not even a Super Admin', async () => {
+    const { service, prisma } = build([user('me', 'SUPER_ADMIN')], []);
+    prisma.meeting.findUnique.mockResolvedValue({ id: 'm1', topic: 'x', organizerId: 'me', approverIds: ['me'], approvalStatus: 'PENDING', status: 'COMPLETED' });
+    await expect(service.decide('me', 'm1', true)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+});
+
+describe('MeetingV2Service.myNotes (Quick access › Meeting notes)', () => {
+  it('lists the notes of meetings I ran or joined, plus an unfilled quick meeting, newest first', async () => {
+    const { service, prisma } = build([user('me', 'EMPLOYEE')], []);
+    prisma.meeting.findMany = jest.fn(async () => [
+      { id: 'm2', topic: 'Sprint sync', kind: 'PLANNED', status: 'COMPLETED', notes: 'Ship Friday', startedAt: new Date('2026-12-09T05:00:00Z'), endedAt: null, createdAt: new Date(), ticketId: 't2', organizerNameSnapshot: 'Boss' },
+    ]);
+    prisma.breakLog.findMany = jest.fn(async () => [{ id: 'b1', note: 'Call notes', startAt: new Date('2026-12-09T06:00:00Z'), endAt: null }]);
+    const notes = await service.myNotes('me');
+    expect(notes.map((n: any) => [n.id, n.agenda, n.notes])).toEqual([
+      ['break:b1', 'Quick meeting (details not filled in yet)', 'Call notes'],
+      ['m2', 'Sprint sync', 'Ship Friday'],
+    ]);
+    const where = (prisma.meeting.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.OR).toEqual(expect.arrayContaining([{ organizerId: 'me' }]));
+    expect((prisma.breakLog.findMany as jest.Mock).mock.calls[0][0].where).toEqual(expect.objectContaining({ userId: 'me', meetingId: null }));
   });
 });

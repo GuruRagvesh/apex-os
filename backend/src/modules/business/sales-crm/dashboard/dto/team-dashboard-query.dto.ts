@@ -1,6 +1,5 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
-import { IsCrmId } from '../../leads/dto/crm-id.decorator';
 import { ANALYTICS_STAGES } from '../../analytics/analytics.constants';
 import { DATE_PRESETS } from '../crm-date-presets';
 
@@ -17,9 +16,12 @@ export class TeamFilterQueryDto {
   /** Custom range, inclusive local days. */
   @IsOptional() @Matches(DAY) from?: string;
   @IsOptional() @Matches(DAY) to?: string;
-  @IsOptional() @IsCrmId() personId?: string;
-  @IsOptional() @IsIn(ANALYTICS_STAGES as unknown as string[]) stage?: string;
-  @IsOptional() @IsString() @MaxLength(100) source?: string;
+  /** One or more people, comma separated (2026-12-09: the filters are multi-selects). Each is checked against the caller's scope. */
+  @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,199}$/) personId?: string;
+  /** One or more stages, comma separated; each must be a known stage (checked in the service). */
+  @IsOptional() @IsString() @MaxLength(1000) stage?: string;
+  /** One or more sources, comma separated (a source label never holds a comma: stored lists are split on commas). */
+  @IsOptional() @IsString() @MaxLength(2000) source?: string;
 }
 
 /** A panel popup: the panel's filters plus the clicked row (a person, `unassigned`, or a stage). */

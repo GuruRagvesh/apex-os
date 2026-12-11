@@ -17,6 +17,8 @@ import { LeaveEvidenceStorage } from './leave-evidence.storage';
 import { LeaveSchedulerService } from './leave-scheduler.service';
 import { UsersModule } from '../../core/users/users.module';
 import { PolicyVersionModule } from '../../platform/attendance/policy/policy-version.module';
+import { LeaveBalancesService } from './balances/leave-balances.service';
+import { LeaveBalancesController } from './balances/leave-balances.controller';
 
 @Module({
   imports: [
@@ -32,8 +34,8 @@ import { PolicyVersionModule } from '../../platform/attendance/policy/policy-ver
     // Phase 3: leave setup issues are recorded through the shared service.
     UsersModule,
   ],
-  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService, LeaveEvidenceStorage, LeaveSchedulerService],
-  controllers: [LeaveController, CompOffController],
+  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService, LeaveEvidenceStorage, LeaveSchedulerService, LeaveBalancesService],
+  controllers: [LeaveController, CompOffController, LeaveBalancesController],
   exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService],
 })
 export class LeaveModule {}

@@ -128,6 +128,20 @@ export function WorkPauseGuard() {
       onCancelMeeting={meetingId && meeting?.isOrganizer ? cancelMeeting : undefined}
       meetingAgenda={meeting?.agenda ?? null}
       meetingPeople={(meeting?.attendees ?? []).map((person: any) => ({ name: person.name, status: person.status }))}
+      meetingNotes={meetingId ? meeting?.notes ?? null : openBreak?.note ?? null}
+      notesKey={meetingId ? `meeting:${meetingId}` : openBreak?.id ? `break:${openBreak.id}` : undefined}
+      onSaveNotes={isMeeting && openBreak?.id
+        ? async (text: string) => {
+          const saved = await (meetingId ? workdayApi.saveMeetingNotes(meetingId, text) : workdayApi.saveQuickMeetingNotes(openBreak.id, text));
+          // Keep the screen's copy current, so reopening the notes never shows an older text.
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['meeting-v2-active'] }),
+            queryClient.invalidateQueries({ queryKey: ['workday-today'] }),
+            queryClient.invalidateQueries({ queryKey: ['meeting-v2-my-notes'] }),
+          ]);
+          return saved;
+        }
+        : undefined}
     />
   );
 }
