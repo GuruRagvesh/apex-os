@@ -2460,3 +2460,12 @@
   .as table.tmv th:nth-child(3) { width: 30%; }
   .as table.tmv th:nth-child(4) { width: 14%; }
 }
+
+/* Add / Edit asset on phones: the body scrolls a little sooner, so the dialog keeps the design's
+   height on a phone screen (every field is still there, further down). */
+@media (max-width: 480px) {
+  .as .mbox.mform .bd {
+    max-height: calc(70vh - 83px) !important;
+  }
+}
+
