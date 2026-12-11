@@ -8,7 +8,8 @@ import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { AlertCircle, Archive, BarChart3, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, History, MoreHorizontal, Package, Plus, UserCheck, RotateCcw, Search, Send, Upload, X } from 'lucide-react';
-import { TicketsHero, useConfirmDialog, type HeroTone } from '@apex/shared-ui';
+import { TicketsHero, useConfirmDialog } from '@apex/shared-ui';
+import { inventoryTones } from './inventory-tones';
 import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 import { SendAssetFormDialog } from './send-asset-form-dialog';
 import { EditRecordDialog, RecordRow, ResolveRecordDialog, Shell } from './record-dialogs';
@@ -82,14 +83,6 @@ const tabs: Array<{ id: Tab; label: string }> = [
   { id: 'repairs', label: 'Repairs' },
 ];
 
-/** Hero tiles (canvas page 18): the stock counts, plus Check with HR in red. */
-const INVENTORY_TONES: Record<string, HeroTone> = {
-  ALL: { label: 'All assets', text: '#0A1B42', fill: '#FFFFFF', border: '#E3E7EE', dot: '#0A1B42', hint: 'Every asset the company has. Returned to the vendor or scrapped are not counted.' },
-  FREE: { label: 'Free', text: '#2E7D4F', fill: '#E9F7EF', border: '#CDEBD8', dot: '#2E7D4F', hint: 'Available: not with anyone, ready to assign.' },
-  IN_USE: { label: 'In use', text: '#18468B', fill: '#F0F7FF', border: '#C9D6EA', dot: '#18468B', hint: 'Allocated, or held on an asset form (reserved or return pending).' },
-  IN_REPAIR: { label: 'In repair', text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#977428', hint: 'Away for repair.' },
-  CHECK: { label: 'Check with HR', text: '#B91C1C', fill: '#FDF1F1', border: '#F3C9C9', dot: '#B91C1C', hint: 'Assignments with an unclear record. Check with HR, then Resolve.' },
-};
 
 /** Inventory is one shared record: always ask the server, on return to the tab, and every minute while it is open. */
 const LIVE_INVENTORY = { staleTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: true, refetchInterval: 60_000 } as const;
@@ -432,7 +425,7 @@ export default function AssetManagementPage() {
       title="Inventory Management"
       kpis={kpis}
       kpiLabel="Assets by state"
-      tones={INVENTORY_TONES}
+      tones={inventoryTones(registryData?.needsCheck?.length)}
       kpiColumns={5}
       actions={<>
         <button type="button" onClick={() => setSummaryOpen(true)} className={heroBtn}><BarChart3 size={16} /> Asset summary</button>
@@ -538,7 +531,10 @@ export default function AssetManagementPage() {
       {analyzeImport.isPending && <div className="flex items-center gap-3 rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-subtle)] px-4 py-3 text-sm text-[var(--text-primary)]"><span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />Analyzing sheets, headers and records…</div>}
       {importAnalysis?.canImport && <div className="inv-tone-green rounded-[12px] border px-4 py-3"><div className="flex items-center gap-2 text-sm font-semibold"><CheckCircle2 className="h-4 w-4" />Ready to import</div><div className="mt-2 grid gap-1 sm:grid-cols-2">{importAnalysis.sheets.map(sheet => <div key={`${sheet.name}-${sheet.category}`} className="flex items-center justify-between gap-3 rounded-lg bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"><span className="truncate">{sheet.name}</span><b>{sheet.rows} rows</b></div>)}</div></div>}
       {importAnalysis?.canImport && importAnalysis.assignments && <AssignmentPreviewPanel preview={importAnalysis.assignments} />}
-      {importError && <div className="inv-tone-red flex items-start gap-3 rounded-[12px] border px-4 py-3 text-sm"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><div><b>Import needs attention</b><p className="mt-0.5 leading-5">{importError}</p></div></div>}
+      {importAnalysis && importAnalysis.ignoredSheets.length > 0 && <PreviewList title="Sheets not read (Apex could not tell what they hold)" items={importAnalysis.ignoredSheets} />}
+      {importError && <div role="alert" className="inv-tone-red flex items-start gap-3 rounded-[12px] border px-4 py-3 text-sm"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><div className="min-w-0"><b>Import needs attention</b>{importAnalysis && !importAnalysis.canImport && importAnalysis.errors.length > 1
+        ? <><p className="mt-0.5 leading-5">{importAnalysis.errorCount} problems to fix in the sheet first. Nothing was saved.</p><ul className="mt-1 max-h-52 list-disc space-y-0.5 overflow-y-auto pl-4 leading-5">{importAnalysis.errors.map((item, i) => <li key={i}>{item}</li>)}</ul></>
+        : <p className="mt-0.5 leading-5">{importError}</p>}</div></div>}
     </Shell>}
 
     {form && <Shell title={{ asset: 'Register asset', allocation: `Assign ${form.row?.assetCode}`, return: `Return ${form.row?.asset?.assetCode}`, repair: `Record repair for ${form.row?.assetCode}`, recharge: `Record recharge for ${form.row?.phoneNumber}` }[form.mode] ?? ''} subtitle={form.mode === 'allocation' || form.mode === 'repair' ? [form.row?.assetType?.name, form.row?.brandModel].filter(Boolean).join(' · ') : form.mode === 'return' ? `${form.row?.employeeName ?? ''}${form.row?.fromDate ? ` · since ${formatDate(form.row.fromDate)}` : ''}` : undefined} onClose={() => setForm(null)} onSubmit={event => submit(event as FormEvent<HTMLFormElement>)} busy={save.isPending} submitLabel={{ asset: 'Register asset', allocation: 'Assign', return: 'Record return', repair: 'Record repair', recharge: 'Record recharge' }[form.mode] ?? 'Save'} width={form.mode === 'asset' ? 640 : 520}><div className="grid gap-4 sm:grid-cols-2">

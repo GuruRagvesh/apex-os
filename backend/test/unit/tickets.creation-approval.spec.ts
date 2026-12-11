@@ -3,6 +3,7 @@ import { TicketStatus } from '@prisma/client';
 import { TicketsService } from '../../src/modules/operations/tickets/tickets.service';
 import { HierarchyApprovalService } from '../../src/common/services/hierarchy-approval.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
+import { hierarchyPrismaDouble } from '../helpers/hierarchy-prisma-double';
 
 describe('B2 Ticket Creation Approval', () => {
   let ticketsService: any;
@@ -167,35 +168,8 @@ describe('B2 Ticket Creation Approval', () => {
 describe('B2 resolveTaskCreationApprover — Team Lead resolution + fallbacks', () => {
   // Smart in-memory Prisma mock: interprets the where clauses the resolver uses
   // (findUnique by id, findFirst by employeeId / id+role, findMany by dept+role).
-  function makePrisma(dir: any[]) {
-    const byId = (id: string) => dir.find((u) => u.id === id) ?? null;
-    const matchRole = (u: any, role: any) => {
-      if (!role?.name) return true;
-      const names = role.name.in ?? [role.name];
-      return names.includes(u.role?.name);
-    };
-    return {
-      user: {
-        findUnique: jest.fn(async ({ where }: any) => byId(where.id)),
-        findFirst: jest.fn(async ({ where }: any) => {
-          let pool = dir;
-          if (where.employeeId !== undefined) pool = pool.filter((u) => u.employeeId === where.employeeId);
-          if (where.id !== undefined) pool = pool.filter((u) => u.id === where.id);
-          if (where.isActive !== undefined) pool = pool.filter((u) => u.isActive === where.isActive);
-          if (where.role) pool = pool.filter((u) => matchRole(u, where.role));
-          return pool[0] ?? null;
-        }),
-        findMany: jest.fn(async ({ where }: any) => {
-          let pool = dir;
-          if (where.isActive !== undefined) pool = pool.filter((u) => u.isActive === where.isActive);
-          if (where.departmentId !== undefined) pool = pool.filter((u) => u.departmentId === where.departmentId);
-          if (where.role) pool = pool.filter((u) => matchRole(u, where.role));
-          if (where.id?.not !== undefined) pool = pool.filter((u) => u.id !== where.id.not);
-          return pool;
-        }),
-      },
-    } as any;
-  }
+  // Team Leads come from Teams (owner rule, 9 Dec 2026); see hierarchyPrismaDouble.
+  const makePrisma = (dir: any[]) => hierarchyPrismaDouble(dir);
   const svcWith = (dir: any[]) => new HierarchyApprovalService(makePrisma(dir));
 
   // The reported AI & R&D department: Tarun (MANAGER head), Gautam (sole TEAM_LEAD), Prakash (INTERN).
@@ -210,9 +184,9 @@ describe('B2 resolveTaskCreationApprover — Team Lead resolution + fallbacks', 
       .toEqual({ id: 'gautam', name: 'Gautam Samplename', tier: 'TEAM_LEAD' });
   });
 
-  it('explicit teamLeadName mapping wins over the department fallback', async () => {
-    const dir = aiDept();
-    dir[0].teamLeadName = 'G1'; // Prakash explicitly mapped to Gautam
+  it('the lead of their team in Teams wins over the department fallback', async () => {
+    const dir: any[] = aiDept();
+    dir[0].teamMemberships = [{ team: { teamLeadId: 'gautam' } }]; // Prakash is in Gautam's team
     dir.push({ id: 'gautam2', name: 'Other TL', employeeId: 'G2', isActive: true, departmentId: 'AI', role: { name: 'TEAM_LEAD' }, teamMemberships: [] });
     expect((await svcWith(dir).resolveTaskCreationApprover('prakash'))?.id).toBe('gautam');
   });
@@ -248,7 +222,13 @@ describe('B2 resolveTaskCreationApprover — Team Lead resolution + fallbacks', 
     expect(await svcWith(dir).resolveTaskCreationApprover('prakash')).toBeNull();
   });
 
-  it('a MANAGER is never chosen as the Team Lead approver', async () => {
+  it('a Manager who leads their team in Teams is their Team Lead', async () => {
+    const dir: any[] = aiDept().filter((u) => u.role.name !== 'TEAM_LEAD');
+    dir[0].teamMemberships = [{ team: { teamLeadId: 'tarun' } }];
+    expect((await svcWith(dir).resolveTaskCreationApprover('prakash'))?.id).toBe('tarun');
+  });
+
+  it('a MANAGER who does not lead their team is never chosen as the Team Lead approver', async () => {
     const dir = aiDept().filter((u) => u.role.name !== 'TEAM_LEAD'); // only Tarun (MANAGER) + Prakash
     expect(await svcWith(dir).resolveTaskCreationApprover('prakash')).toBeNull();
   });

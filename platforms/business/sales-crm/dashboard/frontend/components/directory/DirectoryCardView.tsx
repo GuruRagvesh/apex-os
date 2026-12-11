@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarClock, EllipsisVertical, EyeOff, Heart, LayoutDashboard, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { CalendarClock, EllipsisVertical, EyeOff, Heart, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { kindLabel, type DirectoryCard } from "../../lib/report-directory";
 import ActionMenu, { type MenuAction } from "./ActionMenu";
 import styles from "../../styles/report-directory.module.css";
@@ -16,8 +16,8 @@ interface Props {
 
 /**
  * One report or analytics page: its name (the link), a short description, a heart and a pin that show and change the person's own
- * state (aria-pressed and a filled icon, never colour alone), and a ⋮ menu: Pin / Unpin, Schedule, Edit, Like / Unlike, Convert to
- * Dashboard, Hide, Delete.
+ * state (aria-pressed and a filled icon, never colour alone), and a ⋮ menu: Pin / Unpin, Schedule, Edit, Like / Unlike, Hide,
+ * Delete.
  */
 export default function DirectoryCardView({ card, busy = false, onAction }: Props) {
   const actions: MenuAction[] = [
@@ -25,7 +25,6 @@ export default function DirectoryCardView({ card, busy = false, onAction }: Prop
     { key: "schedule", label: "Schedule", icon: CalendarClock, onSelect: () => onAction("schedule", card) },
     { key: "edit", label: "Edit", icon: Pencil, onSelect: () => onAction("edit", card) },
     { key: "like", label: card.liked ? "Unlike" : "Like", icon: Heart, onSelect: () => onAction("like", card) },
-    { key: "dashboard", label: "Convert to Dashboard", icon: LayoutDashboard, onSelect: () => onAction("dashboard", card) },
     { key: "hide", label: "Hide", icon: EyeOff, onSelect: () => onAction("hide", card) },
     { key: "delete", label: "Delete", icon: Trash2, onSelect: () => onAction("delete", card) },
   ];

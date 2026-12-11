@@ -13,11 +13,13 @@ import { linksFor } from "../lib/dashboard-view";
 import styles from "../styles/sales-analytics.module.css";
 import team from "../styles/team-dashboard.module.css";
 
-/** The team Dashboard's heading for every team role (Team Lead, Manager, Admin, Super Admin; owner 2026-12-07): "<Name>'s Team Dashboard". */
-export function teamDashboardHeading(name: string): string {
-  const trimmed = name.trim();
-  return trimmed ? `${trimmed}'s Team Dashboard` : "Team Dashboard";
+/** Every Dashboard's greeting (owner 2026-12-09, every role): "Welcome back, <the person's full name in Apex>". */
+export function welcomeHeading(name: string): string {
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  return trimmed ? `Welcome back, ${trimmed}` : "Welcome back";
 }
+
+export const teamDashboardHeading = welcomeHeading;
 
 export const teamQueryBase = (userId: string) => ["sales-crm", "team-dashboard", userId] as const;
 

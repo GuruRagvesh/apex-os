@@ -20,6 +20,7 @@ const matchesValue = (value: any, cond: any): boolean => {
   if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
   if (typeof cond === 'object') {
     if ('in' in cond) return cond.in.includes(value);
+    if ('notIn' in cond) return !cond.notIn.includes(value);
     if ('gte' in cond || 'lt' in cond) return (!cond.gte || value >= cond.gte) && (!cond.lt || value < cond.lt);
   }
   return value === cond;

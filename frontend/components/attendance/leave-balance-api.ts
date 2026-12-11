@@ -22,6 +22,10 @@ export interface LeaveBalance {
   bucket?: 'ANNUAL' | null;
   setupStatus?: 'RESOLVED' | 'POLICY_SETUP_PENDING';
   unmeasuredRequests?: number;
+  /** Where the allocation comes from: the leave policy, HR's balance sheet or an edit. */
+  source?: 'POLICY' | 'SHEET' | 'MANUAL';
+  /** Set when HR gave the days left on a day: leave is counted from this day (the day after). */
+  countedFrom?: string | null;
 }
 
 export interface CompOffCredit {
@@ -36,6 +40,15 @@ export interface CompOffCredit {
  * The single paid-leave balance. Emergency is a submission mode and does not
  * create another balance.
  */
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "30 Nov" when HR gave the days left on a day (the day before countedFrom); null for a whole-year allocation. */
+export function countedOnLabel(b: Pick<LeaveBalance, 'countedFrom'> | null | undefined): string | null {
+  if (!b?.countedFrom || !/^d{4}-d{2}-d{2}$/.test(b.countedFrom)) return null;
+  const d = new Date(`${b.countedFrom}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return `${d.getUTCDate()} ${SHORT_MONTHS[d.getUTCMonth()]}`;
+}
+
 export const PERSONAL_LEAVE_TYPES = ['ANNUAL'] as const;
 export type PersonalLeaveType = (typeof PERSONAL_LEAVE_TYPES)[number];
 

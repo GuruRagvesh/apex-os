@@ -46,10 +46,11 @@ function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a'
   const access = new WorkAccessService(flags(map) as any, h as any, new HrScopeService(h as any));
   // Only a read is available: any write would throw.
   const prisma = { user: { count: jest.fn(async (_args?: unknown) => 7) } };
-  // The Workday numbers have their own tests; here only who reaches them, with which scope.
+  // The Tickets and Workday numbers have their own tests; here only who reaches them, with which scope.
+  const tickets = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
   const workday = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
-  const views = new WorkAnalyticsService(access, prisma as any, workday as any);
-  return { access, views, prisma, h, workday };
+  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any);
+  return { access, views, prisma, h, tickets, workday };
 }
 
 describe('W&P and Team: switches off (the default)', () => {
@@ -165,11 +166,23 @@ describe('scope filter and response frame', () => {
     expect(where).toContain('d-sales');
   });
 
-  it('returns the time zone, rules version and an empty frame', async () => {
+  it('returns the time zone, rules version and an empty frame for views not built yet', async () => {
     const { views } = build(ALL_ON);
-    const res = await views.wpView(ADMIN, 'tickets', 'reviews');
+    const res = await views.wpView(ADMIN, 'productivity', 'coverage');
     expect(res).toMatchObject({ timeZone: 'Asia/Kolkata', definitionsVersion: DEFINITIONS_VERSION, state: 'not_built', kpis: [], charts: [], rows: [] });
     expect(Number.isNaN(Date.parse(res.snapshotAt))).toBe(false);
+  });
+
+  it('Tickets views are built, with the resolved scope (a manager: their team only)', async () => {
+    const { views, tickets } = build(ALL_ON);
+    const res = await views.wpView(MANAGER, 'tickets', 'reviews', { q: 'x' });
+    expect(res).toMatchObject({ state: 'ready', data: { view: 'reviews' } });
+    expect(tickets.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'reviews', { q: 'x' });
+  });
+
+  it('the Tickets CSV is refused like the page: employees 403, switch off 404', async () => {
+    await expect(build(ALL_ON).views.ticketsPeopleCsv(EMPLOYEE, {})).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(build(ALL_OFF).views.ticketsPeopleCsv(ADMIN, {})).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('Workday views are built, with the resolved scope (a manager: their team only)', async () => {

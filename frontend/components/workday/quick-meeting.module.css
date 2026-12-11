@@ -1,44 +1,44 @@
-/* A quick meeting is waiting for its details: a reminder that shakes every few
-   seconds until it is filled in, on whatever page the person is on. */
-.reminder {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  z-index: 9980;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
-  transform: translateX(-50%);
-  animation: quick-meeting-shake 4s ease-in-out infinite, quick-meeting-glow 1.6s ease-in-out infinite;
+/* A quick meeting is waiting for its details: the Meeting button itself shakes every
+   few seconds and pulses until it is filled in (owner, 10 Dec 2026: the separate
+   green reminder at the bottom of the page is gone; the button's count says how many). */
+.pulse {
+  animation: quick-meeting-shake 4s ease-in-out infinite, quick-meeting-glow 1.6s ease-out infinite;
 }
 
-/* The Meeting button itself pulses while details are missing. */
-.pulse {
-  animation: quick-meeting-glow 1.6s ease-in-out infinite;
+/* The owner wants this reminder to move even where the device or Settings turn motion
+   down (that rule stops every animation with !important): there it keeps a soft
+   pulse — the glow and a slight swell — but does not shake. */
+@media (prefers-reduced-motion: reduce) {
+  :global(html) .pulse.pulse {
+    animation-name: quick-meeting-glow, quick-meeting-swell !important;
+    animation-duration: 1.6s, 1.6s !important;
+    animation-iteration-count: infinite, infinite !important;
+    animation-timing-function: ease-out, ease-in-out !important;
+  }
+}
+:global(html[data-motion="reduce"]) .pulse.pulse {
+  animation-name: quick-meeting-glow, quick-meeting-swell !important;
+  animation-duration: 1.6s, 1.6s !important;
+  animation-iteration-count: infinite, infinite !important;
+  animation-timing-function: ease-out, ease-in-out !important;
 }
 
 @keyframes quick-meeting-shake {
-  0%, 84%, 100% { transform: translateX(-50%); }
-  86% { transform: translateX(calc(-50% - 6px)); }
-  88% { transform: translateX(calc(-50% + 6px)); }
-  90% { transform: translateX(calc(-50% - 5px)); }
-  92% { transform: translateX(calc(-50% + 5px)); }
-  94% { transform: translateX(calc(-50% - 3px)); }
-  96% { transform: translateX(calc(-50% + 3px)); }
+  0%, 84%, 100% { transform: translateX(0); }
+  86% { transform: translateX(-4px); }
+  88% { transform: translateX(4px); }
+  90% { transform: translateX(-3px); }
+  92% { transform: translateX(3px); }
+  94% { transform: translateX(-2px); }
+  96% { transform: translateX(2px); }
 }
 
 @keyframes quick-meeting-glow {
-  0%, 100% { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 0 rgba(37, 99, 235, 0.55); }
-  50% { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 10px rgba(37, 99, 235, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent, #2563eb) 70%, transparent); }
+  100% { box-shadow: 0 0 0 12px color-mix(in srgb, var(--accent, #2563eb) 0%, transparent); }
 }
 
-/* Motion turned off on the device: no shaking, but a steady ring so it still stands out. */
-@media (prefers-reduced-motion: reduce) {
-  .reminder, .pulse {
-    animation: none;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28), 0 0 0 4px rgba(37, 99, 235, 0.55);
-  }
+@keyframes quick-meeting-swell {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
 }

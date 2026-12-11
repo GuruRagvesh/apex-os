@@ -3,8 +3,9 @@
 // Monthly register: the month for every person, counted with the monthly
 // report's day rules. "Download for people shown" is the monthly report file for
 // exactly these people (owner decision 7 Dec 2026). Removed by the owner: the "W" code and the "of which WFH" column.
-// The monthly report has no payable-days or leave-balance rule, so those two
-// columns show "—" instead of an invented number.
+// The monthly report has no payable-days rule, so that column shows "—" instead
+// of an invented number. Paid leave left is the person's balance for the year
+// (HR's balance sheet or an edit, else the leave policy), as on their Leave page.
 import { useState, type ReactNode } from 'react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, initials, num, useTermProps } from './attendance-ui';
@@ -137,7 +138,7 @@ export function AttendanceMonthly({
                     <td className={cx('n')}>{red(r.unresolved, r.unresolved > 0)}</td>
                     <td className={cx('n')}>{r.attendancePct == null ? DASH : red(`${r.attendancePct.toFixed(1)}%`, r.attendancePct < target)}</td>
                     <td className={cx('n')} tabIndex={0} {...tipProps(notInReport)}>{DASH}</td>
-                    <td className={cx('n')} tabIndex={0} {...tipProps(notInReport)}>{DASH}</td>
+                    <td className={cx('n')}>{r.leaveLeft == null ? DASH : red(num(r.leaveLeft), r.leaveLeft < 0)}</td>
                   </tr>
                 ))}
                 <tr className={cx('tot')}>
@@ -191,7 +192,7 @@ export function AttendanceMonthly({
         </div>
       )}
       <div className={cx('scale')} style={{ marginTop: 10 }}>
-        Payable days and paid leave left are not in the monthly report yet, so they show “—”. <span className={cx('tc')}>To confirm: copy the payroll rule</span>
+        Payable days are not in the monthly report yet, so they show “—”. <span className={cx('tc')}>To confirm: copy the payroll rule</span>
       </div>
     </section>
   );

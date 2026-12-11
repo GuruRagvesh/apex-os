@@ -10,6 +10,8 @@ import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
 import {
   computeAssetsTab,
+  earliestAddedMonth,
+  monthEndOf,
   computeRegister,
   computeRequests,
   computeStory,
@@ -66,17 +68,20 @@ export class HrAssetsService {
     const scope = await this.gate(viewer);
     const today = this.tva.companyToday();
     const thisMonth = today.slice(0, 7);
-    const fromMonth = query.from ?? this.tva.financialYearBounds().start.toISOString().slice(0, 7);
-    const toMonth = query.to ?? thisMonth;
-    if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
-    if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
-    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
     const [world, repairs, rents, audit] = await Promise.all([
       this.world(scope, today),
       this.repairs(),
       this.prisma.assetRentalPayment.findMany({ select: { assetId: true, periodMonth: true, monthlyRent: true } }),
       this.audit(),
     ]);
+    // No dates picked = All time: every item counts, and the month charts run from the oldest item (at most MAX_MONTHS).
+    const picked = !!(query.from || query.to);
+    const allFrom = [earliestAddedMonth(world) ?? thisMonth, addMonths(thisMonth, -(MAX_MONTHS - 1))].sort().at(-1)!;
+    const toMonth = query.to ?? thisMonth;
+    const fromMonth = query.from ?? (picked ? [allFrom, toMonth].sort()[0] : allFrom);
+    if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
+    if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
+    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
     return computeAssetsTab({
       ...world,
       fyStartMonth: this.tva.financialYearStartMonth(),
@@ -225,6 +230,9 @@ export class HrAssetsService {
       warranty: q.warranty || undefined,
       age: q.age || undefined,
       rent: q.rent || undefined,
+      // The dates picked narrow the items to those added in them.
+      addedFrom: q.from ? `${q.from}-01` : undefined,
+      addedTo: q.to ? monthEndOf(q.to) : undefined,
     };
   }
 

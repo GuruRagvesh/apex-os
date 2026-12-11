@@ -21,6 +21,8 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { TVAService } from '../../src/common/services/tva.service';
+import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
+import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
@@ -95,7 +97,7 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
-    views = new WorkAnalyticsService(access, prisma, new WorkdayAnalyticsService(prisma, tva, access));
+    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access), new WorkdayAnalyticsService(prisma, tva, access));
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

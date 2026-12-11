@@ -19,7 +19,7 @@ import { nowStateOf, type SessionRow } from '../insights/workday/workday.definit
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
 
 /** Sent with every response, so a page and a CSV can say which rules made a number. */
-export const DEFINITIONS_VERSION = 'wp-2026-12-09.3';
+export const DEFINITIONS_VERSION = 'wp-2026-12-11.1';
 
 /** Company time zone. Weeks run Monday to Sunday; the financial year starts in the month TVAService gives. */
 export const COMPANY_TIME_ZONE = 'Asia/Kolkata';

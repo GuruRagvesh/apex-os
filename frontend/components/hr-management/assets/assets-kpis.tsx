@@ -69,7 +69,9 @@ export function AssetsKpis({ data, onRentMissing }: { data: AssetsTabData; onRen
   const na = k.needsAttention;
   const n = k.total;
   const inUsePct = n ? (k.inUse / n) * 100 : null;
-  const laptopsReady = data.available.find((a) => a.type.toLowerCase() === 'laptop')?.ready;
+  // Every type named laptop, in any case ("Laptop" and "LAPTOP" are both laptops).
+  const laptopLines = data.available.filter((a) => a.type.trim().toLowerCase() === 'laptop');
+  const laptopsReady = laptopLines.length ? laptopLines.reduce((s, a) => s + a.ready, 0) : data.available.length ? 0 : undefined;
   const rc = k.repairCost;
   const repairs = rc.count ?? data.repairsByMonth.reduce((s, m) => s + m.count, 0);
   const rentMonth = MONTHS[Number(data.range.today.slice(5, 7)) - 1];

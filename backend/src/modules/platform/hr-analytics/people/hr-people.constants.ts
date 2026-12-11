@@ -6,12 +6,6 @@
 /** Attrition flag: the last 12 months above this share. Placeholder, TO CONFIRM (owner, 4 Dec 2026). */
 export const ATTRITION_FLAG_LEVEL = 0.15;
 
-/**
- * Probation length in months. Placeholder, TO CONFIRM. Not used to work out a
- * probation end date: no probation start or end is stored, so probation end
- * shows "—" (Step 0 data gap). Sent to the page so the assumption is visible.
- */
-export const PROBATION_LENGTH_MONTHS = 6;
 
 /** "New joiners": current employees with under this many months of tenure (design). */
 export const NEW_JOINER_MONTHS = 6;

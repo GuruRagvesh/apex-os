@@ -4,6 +4,12 @@ import { COMPANY_TIME_ZONE, DEFINITIONS_VERSION } from './work-analytics.definit
 import { WorkAccessService, type WorkScope } from './work-access.service';
 import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 import type { WorkdayQuery } from './workday/workday-analytics.types';
+import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
+import type { TicketsPeopleData, TicketsQuery } from './tickets/tickets-analytics.types';
+import { toCsv } from '../../../common/analytics/safe-csv';
+
+/** One query for every Work and Productivity view (WorkQueryDto); each page reads the fields it uses. */
+export type WorkQuery = TicketsQuery & WorkdayQuery;
 
 /**
  * The response every Work and Productivity and Team view returns. PR 1 sends
@@ -31,7 +37,7 @@ export interface WorkViewResponse {
   filters?: unknown;
   /** What the filters may be set to (ready views only). */
   options?: unknown;
-  /** The view's numbers (ready views only). Typed per page, e.g. workday/workday-analytics.types.ts. */
+  /** The view's numbers (ready views only). Typed per page, e.g. tickets/tickets-analytics.types.ts or workday/workday-analytics.types.ts. */
   data?: unknown;
   kpis: unknown[];
   charts: unknown[];
@@ -43,15 +49,29 @@ export class WorkAnalyticsService {
   constructor(
     private readonly access: WorkAccessService,
     private readonly prisma: PrismaService,
+    private readonly tickets: TicketsAnalyticsService,
     private readonly workday: WorkdayAnalyticsService,
   ) {}
 
-  async wpView(viewer: any, tab: string, view: string, query: WorkdayQuery = {}): Promise<WorkViewResponse> {
+  async wpView(viewer: any, tab: string, view: string, query: WorkQuery = {}): Promise<WorkViewResponse> {
     const scope = await this.access.assertTab(viewer, tab, view);
     const frame = await this.frame(`workProductivity.${tab}`, view, scope);
-    if (tab !== 'workday') return frame;
-    const built = await this.workday.view(scope, view, query);
-    return { ...frame, state: 'ready', ...built };
+    if (tab === 'tickets') return { ...frame, state: 'ready', ...(await this.tickets.view(scope, view, query)) };
+    if (tab === 'workday') return { ...frame, state: 'ready', ...(await this.workday.view(scope, view, query)) };
+    return frame;
+  }
+
+  /** Work by person as CSV: the same rows, same scope and filters as the people view. */
+  async ticketsPeopleCsv(viewer: any, query: TicketsQuery): Promise<{ filename: string; body: string }> {
+    const scope = await this.access.assertTab(viewer, 'tickets', 'people');
+    const { filters, data } = await this.tickets.view(scope, 'people', query);
+    const rows = (data as TicketsPeopleData).rows;
+    const dash = (v: number | null) => (v === null ? '—' : v);
+    const body = toCsv(
+      ['Person', 'Department', 'Team lead', 'Hours tracked', 'Finished', 'Open now', 'Waiting for review', 'Overdue', 'Timers over 10 hours', 'Self-approved', 'General %', 'Needs a look'],
+      rows.map((r) => [r.name, r.department ?? '—', r.isTeamLead ? 'Yes' : '', dash(r.hours), r.finished, r.openNow, r.waitingForReview, r.overdue, r.longTimers, r.selfApproved, dash(r.generalShare), r.reasons.join('; ')]),
+    );
+    return { filename: `tickets-work-by-person-${filters.from}-to-${filters.to}.csv`, body };
   }
 
   async teamView(viewer: any, view: string): Promise<WorkViewResponse> {

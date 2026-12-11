@@ -44,7 +44,7 @@ const ITEMS = [
   ...REPORT_CATALOGUE.map((report) => ({ id: `report:${report.slug}`, kind: "report" as const, key: report.slug, title: report.title, ...builtIn })),
   ...ANALYTICS_SECTION_CATALOGUE.map((page) => ({ id: `analytics:${page.section}`, kind: "analytics" as const, key: page.section, title: page.title, ...builtIn })),
 ];
-const TOTAL = ITEMS.length; // 19
+const TOTAL = ITEMS.length; // 18 (12 reports and 6 analytics pages)
 
 /** A tiny server: one preference document per user, changed only by that user's own calls. */
 const store: Record<string, Prefs> = {};
@@ -85,7 +85,7 @@ describe("directory arrangement (pure)", () => {
   it("orders liked and pinned, then liked, then pinned, alphabetical in each, each item once", () => {
     const prefs = { liked: ["report:sources", "report:activity", "analytics:revenue"], pinned: ["report:activity", "report:duplicates", "analytics:overview", "analytics:revenue"], hidden: [] };
     const { priority } = arrangeDirectory(cards(prefs), 0);
-    expect(priority.map((c) => c.title)).toEqual(["Activity Report", "Revenue", "Lead Source Report", "Lead Duplicate Report", "Overview"]);
+    expect(priority.map((c) => c.title)).toEqual(["Activity Report", "Revenue", "Lead Source Report", "Duplicate Leads Report", "Overview"]);
     expect(priority.map(priorityRank)).toEqual([0, 0, 1, 2, 2]);
     expect(new Set(priority.map((c) => c.id)).size).toBe(priority.length);
   });
@@ -111,22 +111,22 @@ describe("directory arrangement (pure)", () => {
 
   it("searches names and descriptions, case-insensitive, every word must match", () => {
     const all = cards({ liked: [], pinned: [], hidden: [] });
-    expect(searchDirectory(all, "  DUPLICATE ").map((c) => c.title)).toEqual(["Lead Duplicate Report"]);
+    expect(searchDirectory(all, "  DUPLICATE ").map((c) => c.title)).toEqual(["Duplicate Leads Report"]);
     expect(searchDirectory(all, "pipeline value").map((c) => c.title)).toEqual(["Revenue"]);
     expect(searchDirectory(all, "")).toEqual([]);
   });
 });
 
 describe("Analytics and Reports page", () => {
-  it("shows the title, Search reports beside it and the Settings menu with nine options, icons and order", async () => {
+  it("shows the title, Search reports beside it and the Settings menu with seven options, icons and order", async () => {
     const user = userEvent.setup();
     renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "Analytics and Reports" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search reports" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     const items = within(screen.getByRole("menu", { name: "Settings" })).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Create New Report", "Edit Existing Report", "Schedule Reports", "Share Reports", "Like Reports", "Pin Reports", "Convert to Dashboard", "Hide Reports", "Delete Reports"]);
-    const icons = ["lucide-file-plus", "lucide-pencil", "lucide-calendar-clock", "lucide-share2", "lucide-heart", "lucide-pin", "lucide-layout-dashboard", "lucide-eye-off", "lucide-trash2"];
+    expect(items.map((item) => item.textContent)).toEqual(["Create New Report", "Edit Existing Report", "Schedule Reports", "Share Reports", "Like Reports", "Hide Reports", "Delete Reports"]);
+    const icons = ["lucide-file-plus", "lucide-pencil", "lucide-calendar-clock", "lucide-share2", "lucide-heart", "lucide-eye-off", "lucide-trash2"];
     items.forEach((item, i) => expect(iconClass(item)).toContain(icons[i]));
   });
 
@@ -140,7 +140,6 @@ describe("Analytics and Reports page", () => {
     await user.click(more);
     expect(cardTitles()).toHaveLength(DIRECTORY_PAGE);
     expect(screen.getByRole("button", { name: "Show Less" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Load More" }));
     await user.click(screen.getByRole("button", { name: "Load More" }));
     await user.click(screen.getByRole("button", { name: "Load More" }));
     expect(cardTitles()).toHaveLength(TOTAL);
@@ -162,13 +161,13 @@ describe("Analytics and Reports page", () => {
     await screen.findByText("Activity Report");
     const activity = card("Activity Report");
     expect(within(activity).getByRole("link", { name: "Activity Report" })).toHaveAttribute("href", "/sales-crm/analytics/reports/activity");
-    expect(within(activity).getByText("Activities by person, lead, type and date.")).toBeInTheDocument();
+    expect(within(activity).getByText("All work on leads by user: leads, total activity and last activity.")).toBeInTheDocument();
     expect(within(activity).getByRole("button", { name: "Like Activity Report" })).toHaveAttribute("aria-pressed", "true");
     expect(within(activity).getByRole("button", { name: "Pin Activity Report" })).toHaveAttribute("aria-pressed", "false");
     await user.click(within(activity).getByRole("button", { name: "More actions for Activity Report" }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Pin", "Schedule", "Edit", "Unlike", "Convert to Dashboard", "Hide", "Delete"]);
-    const icons = ["lucide-pin", "lucide-calendar-clock", "lucide-pencil", "lucide-heart", "lucide-layout-dashboard", "lucide-eye-off", "lucide-trash2"];
+    expect(items.map((item) => item.textContent)).toEqual(["Pin", "Schedule", "Edit", "Unlike", "Hide", "Delete"]);
+    const icons = ["lucide-pin", "lucide-calendar-clock", "lucide-pencil", "lucide-heart", "lucide-eye-off", "lucide-trash2"];
     items.forEach((item, i) => expect(iconClass(item)).toContain(icons[i]));
     expect(screen.queryByText(/Related/)).not.toBeInTheDocument();
   });
@@ -202,11 +201,11 @@ describe("Analytics and Reports page", () => {
     await screen.findByText("Activity Report");
     const search = screen.getByRole("searchbox", { name: "Search reports" });
     await user.type(search, "duplicate");
-    expect(cardTitles()).toEqual(["Lead Duplicate Report"]);
+    expect(cardTitles()).toEqual(["Duplicate Leads Report"]);
     expect(screen.queryByRole("button", { name: "Load More" })).not.toBeInTheDocument();
     await user.clear(search);
-    await user.type(search, "created in the period");
-    expect(cardTitles()).toEqual(["Lead Source Report"]); // New Lead Addition Report is hidden
+    await user.type(search, "source owner");
+    expect(cardTitles()).toEqual(["Lead Source Report"]); // matches the description, beyond the revealed page
     await user.clear(search);
     expect(cardTitles()).toEqual(["Activity Report"]);
     expect(screen.getByRole("button", { name: "Load More" })).toBeInTheDocument();
@@ -228,37 +227,6 @@ describe("Analytics and Reports page", () => {
     expect(mockUpdate).toHaveBeenCalledWith({ ids: ["analytics:revenue"], liked: true });
     expect(mockUpdate).toHaveBeenCalledWith({ ids: ["report:activity"], liked: false });
     expect(cardTitles()).toEqual(["Revenue"]);
-  });
-
-  it("Pin Reports pins and unpins several items at once", async () => {
-    const user = userEvent.setup();
-    store.m1 = { liked: [], pinned: ["report:activity"], hidden: [] };
-    renderPage();
-    await screen.findByText("Activity Report");
-    await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("menuitem", { name: "Pin Reports" }));
-    const dialog = screen.getByRole("dialog", { name: "Pin Reports" });
-    await user.click(within(dialog).getByRole("checkbox", { name: /Activity Report/ }));
-    await user.click(within(dialog).getByRole("checkbox", { name: /Revenue/ }));
-    await user.click(within(dialog).getByRole("checkbox", { name: /Lead Source Report/ }));
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(mockUpdate).toHaveBeenCalledWith({ ids: expect.arrayContaining(["analytics:revenue", "report:sources"]), pinned: true });
-    expect(mockUpdate).toHaveBeenCalledWith({ ids: ["report:activity"], pinned: false });
-    expect(cardTitles()).toEqual(["Lead Source Report", "Revenue"]);
-  });
-
-  it("Convert to Dashboard on a card opens the list with that report ticked and says it is not available yet", async () => {
-    const user = userEvent.setup();
-    store.m1 = { liked: ["report:activity"], pinned: [], hidden: [] };
-    renderPage();
-    await screen.findByText("Activity Report");
-    await user.click(within(card("Activity Report")).getByRole("button", { name: "More actions for Activity Report" }));
-    await user.click(screen.getByRole("menuitem", { name: "Convert to Dashboard" }));
-    const dialog = screen.getByRole("dialog", { name: "Convert to Dashboard" });
-    expect(within(dialog).getByRole("checkbox", { name: /Activity Report/ })).toBeChecked();
-    expect(within(dialog).getByRole("button", { name: "Convert (not available yet)" })).toBeDisabled();
-    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it("Hide from a card removes it; Hide Reports with Show Hidden restores it", async () => {
@@ -324,7 +292,6 @@ describe("Analytics and Reports page", () => {
   it.each([
     ["Create New Report", "Create New Report", /Creating reports is not available yet/, null],
     ["Edit Existing Report", "Edit Existing Report", /Editing reports is not available yet/, "Edit (not available yet)"],
-    ["Convert to Dashboard", "Convert to Dashboard", /Converting reports to Dashboard panels is not available yet/, "Convert (not available yet)"],
     ["Share Reports", "Share Reports", /Sharing reports is not available yet/, "Share (not available yet)"],
     ["Schedule Reports", "Schedule Reports", /Scheduling is not available yet/, "Schedule (not available yet)"],
   ])("%s is a labelled entry point that says it is not available yet", async (menu, title, notice, button) => {

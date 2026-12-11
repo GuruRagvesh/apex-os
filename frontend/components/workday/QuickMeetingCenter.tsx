@@ -3,18 +3,18 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Search, UsersRound, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 import {
   closeQuickMeetingDetails,
-  openQuickMeetingDetails,
+
   PENDING_QUICK_MEETINGS_KEY,
   useQuickMeetingDetailsOpen,
   usePendingQuickMeetings,
   type PendingQuickMeeting,
 } from './quick-meeting-store';
-import styles from './quick-meeting.module.css';
+import { MeetingApproverPicker } from './MeetingApproverPicker';
 
 const TYPES = [
   { id: 'ONE_ON_ONE', label: 'One-on-one' },
@@ -32,29 +32,17 @@ const hhmm = (value: string | Date) => {
 };
 
 /**
- * Quick meetings, on every Apex page: the details form asked on Resume, and a
- * shaking reminder while any quick meeting is still waiting for its details.
+ * Quick meetings, on every Apex page: the details form asked on Resume. While any is
+ * still waiting, only the Meeting button pulses with its count; its menu offers
+ * "Past meeting details" (owner, 10 Dec 2026: the separate green reminder is gone).
  */
 export function QuickMeetingCenter() {
   const pending = usePendingQuickMeetings();
   const isOpen = useQuickMeetingDetailsOpen();
   const current = pending[0] ?? null;
 
-  if (!current) return null;
-  return (
-    <>
-      {isOpen
-        ? <QuickMeetingDetailsModal key={current.id} meeting={current} remaining={pending.length} />
-        : (
-          <ModalPortal>
-            <button type="button" onClick={openQuickMeetingDetails} className={`${styles.reminder} apex-btn apex-btn-primary`} aria-label="Add your quick meeting details">
-              <UsersRound size={16} aria-hidden="true" />
-              {pending.length > 1 ? `${pending.length} quick meetings need details` : 'Add quick meeting details'}
-            </button>
-          </ModalPortal>
-        )}
-    </>
-  );
+  if (!current || !isOpen) return null;
+  return <QuickMeetingDetailsModal key={current.id} meeting={current} remaining={pending.length} />;
 }
 
 function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuickMeeting; remaining: number }) {
@@ -66,6 +54,8 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
   const [endedEarlier, setEndedEarlier] = useState(false);
   const [endTime, setEndTime] = useState(hhmm(meeting.endAt));
   const [saving, setSaving] = useState(false);
+  const [approverIds, setApproverIds] = useState<string[] | null>(null);
+  const [notes, setNotes] = useState(meeting.note ?? '');
 
   const { data: options } = useQuery<{ people: Person[] }>({
     queryKey: ['meeting-v2-options'],
@@ -104,8 +94,12 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
         type,
         participantIds: withIds,
         endedAt: endedAt ? endedAt.toISOString() : undefined,
+        approverIds: approverIds ?? undefined,
+        notes: notes.trim() ? notes : undefined,
       }) as any;
-      toast.success(result?.approverName ? `Sent to ${result.approverName} for approval` : 'Meeting recorded');
+      // Someone in the meeting sent it first: this one joined theirs (owner, 9 Dec 2026).
+      if (result?.filledByName) toast.success(`Already filled by ${result.filledByName}`);
+      else toast.success(result?.approverName ? `Sent to ${result.approverName} for approval` : 'Meeting recorded');
       await queryClient.invalidateQueries({ queryKey: PENDING_QUICK_MEETINGS_KEY });
       // Keep the form open for the next one, if there is one.
       if (remaining <= 1) closeQuickMeetingDetails();
@@ -148,7 +142,7 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">With (optional)</span>
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">People in the meeting</span>
               {withIds.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">
                 {withIds.map((id) => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] py-1 pl-2.5 pr-1 text-xs font-semibold text-[var(--text-primary)]">
                   {peopleById.get(id)?.name ?? id}
@@ -168,6 +162,13 @@ function QuickMeetingDetailsModal({ meeting, remaining }: { meeting: PendingQuic
                 </li>)}
               </ul>}
             </div>
+
+            <MeetingApproverPicker participantIds={withIds} value={approverIds} onChange={setApproverIds} />
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Notes</span>
+              <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={5000} rows={3} placeholder="Meeting notes" className="apex-input w-full resize-y" />
+            </label>
 
             <div>
               <span className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">Did it end when you resumed?</span>

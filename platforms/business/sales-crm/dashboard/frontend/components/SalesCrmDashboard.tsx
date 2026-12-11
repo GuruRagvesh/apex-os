@@ -24,7 +24,7 @@ import { HeroSlotProvider } from "./HeroSlot";
 import RecordsDialog, { type DrillRequest } from "./RecordsDialog";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { dashboardQueryBase, sectionQueryOptions } from "../lib/dashboard-queries";
-import TeamDashboard from "./TeamDashboard";
+import TeamDashboard, { welcomeHeading } from "./TeamDashboard";
 import { analyticsSectionHref, isAnalyticsSectionPath, legacyDashboardSectionTarget, OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
 import { linksFor } from "../lib/dashboard-view";
 import styles from "../styles/sales-analytics.module.css";
@@ -249,10 +249,9 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
   );
 }
 
-/** The personal Dashboard's heading (2026-12-07): "<Name>'s Today's Dashboard". */
+/** The personal Dashboard's heading: the same greeting as the team Dashboard (owner 2026-12-09). */
 export function todaysDashboardHeading(name: string): string {
-  const trimmed = name.trim();
-  return trimmed ? `${trimmed}'s Today's Dashboard` : "Today's Dashboard";
+  return welcomeHeading(name);
 }
 
 /** Fallback copy for browsers or embedded views that refuse the async clipboard: select the text and copy it. Throws if that fails too. */

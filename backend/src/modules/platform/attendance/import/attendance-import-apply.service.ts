@@ -192,10 +192,19 @@ export class AttendanceImportApplyService {
         );
       }
 
+      // HR'S OWN SHEET (owner decision, 9 Dec 2026): an Admin or Super Admin
+      // uploads and imports it in one step. The good rows are imported; rows
+      // with a problem stay listed with their reason and are never applied.
+      // Every step is still recorded (uploader, approver, applier, events).
+      const sheet = batch.sheetSetup !== null && batch.sheetSetup !== undefined;
+      if (sheet && !this.accessPolicy.isAdmin(actor)) {
+        throw new ForbiddenException('Only an Admin or Super Admin can import an attendance sheet.');
+      }
+
       // MAKER/CHECKER. Also a database CHECK constraint -- an import can rewrite
       // months of attendance, and this should hold against a code path that
       // forgets to ask.
-      if (batch.uploadedById === approverId) {
+      if (!sheet && batch.uploadedById === approverId) {
         throw new ForbiddenException(
           'An import must be approved by somebody other than the person who uploaded it.',
         );
@@ -210,7 +219,7 @@ export class AttendanceImportApplyService {
         }),
       ]);
 
-      if (invalid > 0 || conflict > 0) {
+      if (!sheet && (invalid > 0 || conflict > 0)) {
         throw new BadRequestException(
           `This batch still has ${invalid} invalid and ${conflict} conflicting row(s). ` +
             'Fix the file and upload it again, so nothing is applied while something known-bad is skipped.',
@@ -240,7 +249,7 @@ export class AttendanceImportApplyService {
       const own = await tx.attendanceImportRow.count({
         where: { batchId, userId: approverId, classification: { in: ['NEW', 'CHANGE'] } },
       });
-      if (own > 0) {
+      if (!sheet && own > 0) {
         throw new ForbiddenException(
           `This batch changes your own attendance on ${own} day(s). Another authorised approver must handle it.`,
         );
@@ -499,6 +508,40 @@ export class AttendanceImportApplyService {
    * refused because the facts moved, and the answer to that is a fresh preview
    * and a fresh approval, not a retry against the same stale decision.
    */
+  /**
+   * Abandons a batch nobody approved: HR looked at the preview and decided not
+   * to import. The batch, its rows and the archived file stay as the record.
+   */
+  async cancel(actor: any, batchId: string) {
+    this.assertHrAuthority(actor, 'cancel');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "attendance_import_batches" WHERE id = ${batchId} FOR UPDATE`;
+      const batch = await tx.attendanceImportBatch.findUnique({ where: { id: batchId } });
+      if (!batch) throw new NotFoundException('Import batch not found');
+      if (batch.status !== 'READY_FOR_REVIEW' && batch.status !== 'HAS_ERRORS') {
+        throw new ForbiddenException(
+          `This batch is ${batch.status.toLowerCase().replace(/_/g, ' ')} and cannot be cancelled.`,
+        );
+      }
+      const cancelled = await tx.attendanceImportBatch.update({
+        where: { id: batchId },
+        data: { status: 'CANCELLED' as any },
+      });
+      this.eventLogger
+        .log({
+          actorId: this.actorId(actor),
+          entityType: 'AttendanceImportBatch',
+          entityId: batchId,
+          action: 'ATTENDANCE_IMPORT_CANCELLED' as any,
+          fromState: batch.status,
+          toState: 'CANCELLED',
+          metadata: { reference: batch.reference },
+        })
+        .catch(() => {});
+      return cancelled;
+    });
+  }
+
   async resume(actor: any, batchId: string): Promise<ApplySummary> {
     this.assertHrAuthority(actor, 'resume');
     const applierId = this.actorId(actor);
@@ -591,8 +634,10 @@ export class AttendanceImportApplyService {
       orderBy: [{ businessDate: 'asc' }, { rowNumber: 'asc' }],
     });
 
-    const actionable = unresolved.filter((r) => r.classification !== 'MATCH');
-    const refreshed = await this.reclassify(actionable);
+    // Kept and invalid rows of HR's sheet have nothing to compare: they stay as they are.
+    const sheet = batch.sheetSetup !== null && batch.sheetSetup !== undefined;
+    const actionable = unresolved.filter((r) => r.classification !== 'MATCH' && r.classification !== 'KEPT' && r.classification !== 'INVALID');
+    const refreshed = await this.reclassify(actionable, sheet);
 
     // Applied in bounded chunks; each row's refreshed comparison is one update.
     for (const row of refreshed) {
@@ -620,7 +665,9 @@ export class AttendanceImportApplyService {
     const updated = await this.prisma.attendanceImportBatch.update({
       where: { id: batchId },
       data: {
-        status: counts.invalid > 0 || counts.conflict > 0 ? 'HAS_ERRORS' : 'READY_FOR_REVIEW',
+        status: sheet
+          ? counts.newRows + counts.change + counts.match > 0 ? 'READY_FOR_REVIEW' : 'HAS_ERRORS'
+          : counts.invalid > 0 || counts.conflict > 0 ? 'HAS_ERRORS' : 'READY_FOR_REVIEW',
         // CLEARED. An approval describes a comparison, and the comparison has
         // changed; the original stays visible in the event stream, but it
         // cannot authorise what HR has not seen.
@@ -663,7 +710,7 @@ export class AttendanceImportApplyService {
    * The frozen proposal is handed back to the same classifyRow() the upload
    * used; only the context around it is rebuilt from current truth.
    */
-  private async reclassify(rows: any[]) {
+  private async reclassify(rows: any[], sheet = false) {
     if (rows.length === 0) return [];
 
     const userIds = [...new Set(rows.map((r) => r.userId).filter(Boolean))];
@@ -722,7 +769,7 @@ export class AttendanceImportApplyService {
 
     // Leave is re-asked for the rows that claim it, exactly as at upload.
     const approvedLeaveByKey = new Map<string, { kind: string }>();
-    const leaveRows = rows.filter(
+    const leaveRows = sheet ? [] : rows.filter(
       (r) => r.proposedStatus === 'LEAVE' || r.proposedStatus === 'LWP',
     );
     for (const row of leaveRows) {
@@ -743,6 +790,7 @@ export class AttendanceImportApplyService {
       // Within-file duplicates were settled at upload and made those rows
       // INVALID; nothing unresolved can be one.
       duplicateRows: new Map(),
+      ...(sheet ? { authority: 'APPROVED_SHEET_IMPORT' as const, leaveWithoutRecord: true } : {}),
     };
 
     return rows.map((row) => {
@@ -862,10 +910,9 @@ export class AttendanceImportApplyService {
           where: { month: businessMonthOf(businessDate) },
           select: { status: true },
         });
-        const settlement = assessSettlement(
-          { day: current, monthClose },
-          'BULK_IMPORT',
-        );
+        const sheet = batch.sheetSetup !== null && batch.sheetSetup !== undefined;
+        const authority = sheet ? 'APPROVED_SHEET_IMPORT' : 'BULK_IMPORT';
+        const settlement = assessSettlement({ day: current, monthClose }, authority);
         if (settlement.blocked.length > 0) {
           throw new StaleRow('This period was closed after the import was approved.');
         }
@@ -885,7 +932,8 @@ export class AttendanceImportApplyService {
         // Leave authority is re-asked, never assumed from the preview. An
         // import may not manufacture a LEAVE day the leave module does not
         // support, and approval does not freeze that fact.
-        if (row.proposedStatus === 'LEAVE' || row.proposedStatus === 'LWP') {
+        // HR's own sheet records leave on attendance only (no leave request).
+        if (!sheet && (row.proposedStatus === 'LEAVE' || row.proposedStatus === 'LWP')) {
           const leave = await this.leaveFacts.resolveForDate(row.userId, businessDate);
           if (!leave || leave.kind === 'NONE') {
             throw new StaleRow('The approved leave behind this row no longer exists.');
@@ -932,7 +980,7 @@ export class AttendanceImportApplyService {
           row.userId,
           businessDate,
           correction.id,
-          { authority: 'BULK_IMPORT' },
+          { authority },
         );
 
         // Written in the same transaction as the revision it describes.
