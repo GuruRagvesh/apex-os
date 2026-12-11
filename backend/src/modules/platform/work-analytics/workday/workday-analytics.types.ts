@@ -46,10 +46,13 @@ export interface NotRecorded {
 }
 
 /**
- * Auto-closed workdays are kept apart (design v2): Workday, Meeting and Break
- * hours, the average workday and the time split count only workdays with no
- * auto-closed session; the Auto-closed card shows their hours apart.
- * "Workdays recorded" counts every workday.
+ * Kept apart (design v2; owner, 11 Dec 2026): Workday, Meeting and Break hours,
+ * the average workday, the time split, the department and weekday charts and
+ * the people hours count only workdays that are neither auto-closed nor
+ * marked NEEDS_REVIEW (a session still open from an earlier day, or over 16
+ * hours). Auto-closed hours and review hours are each returned as their own
+ * figure, so nothing disappears silently. A workday that is both is counted
+ * once, under auto-closed. "Workdays recorded" counts every workday.
  */
 export interface WorkdayKpis {
   /** people: people with a workday that is not auto-closed. */
@@ -72,14 +75,20 @@ export interface WorkdayKpis {
   activeNow: { state: KpiState; total: number; working: number; inMeeting: number; onBreakOrCall: number; idle: number };
   /** Person-days in the dates with an auto-closed session; share of workdays recorded; their hours, kept apart. */
   autoClosed: { state: KpiState; workdays: number | null; share: Rate; hours: number | null };
+  /**
+   * Workdays in the dates kept apart for review (NEEDS_REVIEW, not auto-closed)
+   * and their hours. A session still open from an earlier day adds its stored
+   * minutes only (0 until it is closed), never live minutes.
+   */
+  keptApartForReview: { state: KpiState; workdays: number | null; hours: number | null };
   /** Live, any date: each person-day once. endBeforeStart should be 0. */
   needsReviewNow: { state: KpiState; total: number; openFromEarlierDay: number; over16Hours: number; endBeforeStart: number };
   notRecorded: NotRecorded[];
 }
 
 export interface WorkdayOverviewCharts {
-  /** hours: workdays that are not auto-closed; autoClosedHours: shown apart. null for a month with no workday of that kind. */
-  hoursByMonth: Array<{ month: MonthKey; hours: number | null; autoClosedHours: number | null; partial: boolean }>;
+  /** hours: workdays counted (see above); autoClosedHours and reviewHours: shown apart. null for a month with no workday of that kind. */
+  hoursByMonth: Array<{ month: MonthKey; hours: number | null; autoClosedHours: number | null; reviewHours: number | null; partial: boolean }>;
   /** Auto-closed workdays left out. Work outside meetings = workday hours - meeting hours; the three never overlap. */
   timeSplit: Array<{ month: MonthKey; workOutsideMeetings: number | null; meetings: number | null; breaksAndCalls: number | null; partial: boolean }>;
   /** Auto-closed left out. Departments with fewer than MIN_GROUP_SIZE people in scope are grouped as "Other departments". */

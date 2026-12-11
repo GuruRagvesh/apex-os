@@ -9,7 +9,7 @@
  *  - a cancelled meeting row: plain work, neither meeting nor break
  *  - a CALL row: a break
  *  - an auto-closed day (midnight close) and an inactivity logout: kept apart
- *  - a session open since an earlier day (live minutes, needs review)
+ *  - a session open since an earlier day (needs review: kept apart, never its live minutes)
  *  - a session open today with an open meeting (in a meeting now)
  *  - a day of more than 16 hours outside the dates (needs review all the same)
  *  - a session that ends before it starts (needs review; the app should never write one)
@@ -171,7 +171,6 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
       FROM work_sessions ws JOIN users u ON u.id = ws."userId"
       WHERE ${people} AND ws."startWorkAt" IS NOT NULL AND ws.date >= DATE '2026-10-01' AND ws.date < DATE '2026-12-01'
     ),
-    d AS (SELECT "userId", date, bool_or(auto) AS auto FROM s GROUP BY 1, 2),
     b AS (
       SELECT bl."workSessionId", bl."breakType", bl.source,
         CASE WHEN bl."endAt" IS NULL THEN floor(extract(epoch FROM (${NOW_SQL} - bl."startAt")) / 60)
@@ -180,23 +179,32 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     ),
     per AS (
       SELECT s.id, s."userId", s.date,
-        CASE WHEN s."logoutAt" IS NULL
+        CASE WHEN s."logoutAt" IS NULL AND s.date < DATE '2026-11-20' THEN s."totalWorkMinutes"
+             WHEN s."logoutAt" IS NULL
              THEN GREATEST(0, floor(extract(epoch FROM (${NOW_SQL} - s."startWorkAt")) / 60) - COALESCE((SELECT sum(m) FROM b WHERE b."workSessionId" = s.id AND b."breakType" <> 'MEETING'), 0))
              ELSE s."totalWorkMinutes" END AS work,
         COALESCE((SELECT sum(m) FROM b WHERE b."workSessionId" = s.id AND b."breakType" = 'MEETING' AND b.source IS DISTINCT FROM 'MEETING_CANCELLED'), 0) AS meet,
         COALESCE((SELECT sum(m) FROM b WHERE b."workSessionId" = s.id AND b."breakType" <> 'MEETING'), 0) AS brk
       FROM s
+    ),
+    -- A workday: auto-closed, or NEEDS_REVIEW (a session open from an earlier day, or over 960 minutes).
+    d AS (
+      SELECT s."userId", s.date, bool_or(s.auto) AS auto,
+        bool_or(s."logoutAt" IS NULL AND s.date < DATE '2026-11-20') OR sum(per.work) > 960 AS review
+      FROM s JOIN per ON per.id = s.id GROUP BY 1, 2
     )
     SELECT
       (SELECT count(*) FROM d) AS workdays,
-      (SELECT COALESCE(sum(work), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto) AS work,
-      (SELECT COALESCE(sum(meet), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto) AS meet,
-      (SELECT COALESCE(sum(brk), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto) AS brk,
+      (SELECT COALESCE(sum(work), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto AND NOT d.review) AS work,
+      (SELECT COALESCE(sum(meet), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto AND NOT d.review) AS meet,
+      (SELECT COALESCE(sum(brk), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto AND NOT d.review) AS brk,
       (SELECT COALESCE(sum(work), 0) FROM per JOIN d USING ("userId", date) WHERE d.auto) AS auto_work,
-      (SELECT count(*) FROM d WHERE d.auto) AS auto_days`;
+      (SELECT count(*) FROM d WHERE d.auto) AS auto_days,
+      (SELECT COALESCE(sum(work), 0) FROM per JOIN d USING ("userId", date) WHERE NOT d.auto AND d.review) AS review_work,
+      (SELECT count(*) FROM d WHERE NOT d.auto AND d.review) AS review_days`;
   const expected = async (people: string) => {
     const [r] = (await prisma.$queryRawUnsafe(sql(people))) as Array<Record<string, unknown>>;
-    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)])) as Record<'workdays' | 'work' | 'meet' | 'brk' | 'auto_work' | 'auto_days', number>;
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)])) as Record<'workdays' | 'work' | 'meet' | 'brk' | 'auto_work' | 'auto_days' | 'review_work' | 'review_days', number>;
   };
   const h1 = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
 
@@ -208,7 +216,8 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     expect(state).toBe('ready');
     const e = await expected(COMPANY);
     // Hand-worked: 8 workdays (E1 x3 + the login-only day not counted, E2 x2, E3 x2 in the dates, LEFT x1).
-    expect(e).toEqual({ workdays: 8, work: 435 + 480 + 2989 + 120 + 0 + 300, meet: 45 + 30, brk: 30 + 15 + 60, auto_work: 180 + 899, auto_days: 2 });
+    // The day open since 18 Nov is kept apart for review with its stored 0 minutes (its live 2,989 are never added).
+    expect(e).toEqual({ workdays: 8, work: 435 + 480 + 120 + 0 + 300, meet: 45 + 30, brk: 30 + 15 + 60, auto_work: 180 + 899, auto_days: 2, review_work: 0, review_days: 1 });
     expect(data.kpis.workdaysRecorded).toEqual({ state: 'available', count: e.workdays, sessions: 9 });
     expect(data.kpis.workdayHours.hours).toBe(h1(e.work));
     expect(data.kpis.meetingHours.hours).toBe(h1(e.meet));
@@ -216,7 +225,9 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     expect(data.kpis.meetingHours.share.denominator).toBe(e.work);
     expect(data.kpis.breakHours.hours).toBe(h1(e.brk));
     expect(data.kpis.autoClosed).toMatchObject({ workdays: e.auto_days, hours: h1(e.auto_work) });
-    expect(data.kpis.averageWorkday).toMatchObject({ minutes: Math.round(e.work / (e.workdays - e.auto_days)), workdays: e.workdays - e.auto_days });
+    expect(data.kpis.keptApartForReview).toEqual({ state: 'available', workdays: e.review_days, hours: h1(e.review_work) });
+    const counted = e.workdays - e.auto_days - e.review_days;
+    expect(data.kpis.averageWorkday).toMatchObject({ minutes: Math.round(e.work / counted), workdays: counted });
     expect(data.charts.hoursByMonth.map((m) => m.month)).toEqual(['2026-10', '2026-11']);
     expect(options).toMatchObject({ firstMonth: '2026-09', currentMonth: '2026-11', financialYearStart: '2026-04' });
     expect(options.departments.map((d: any) => d.id)).toEqual([DA, DB]);

@@ -128,7 +128,7 @@ describe('Workday numbers: auto-closed workdays are kept apart', () => {
       ['2026-11-11', 'midnightClose', 899],
     ]);
     const c = nb.charts();
-    expect(c.hoursByMonth[1]).toEqual({ month: '2026-11', hours: 8, autoClosedHours: 18, partial: true });
+    expect(c.hoursByMonth[1]).toEqual({ month: '2026-11', hours: 8, autoClosedHours: 18, reviewHours: null, partial: true });
     expect(c.timeSplit[1]).toMatchObject({ workOutsideMeetings: 7, meetings: 1, breaksAndCalls: 0 });
     expect(c.endedByMonth[1]).toMatchObject({ endedByPerson: 1, autoClosed: 2, stillOpen: 0 });
     expect(autoCloseHow('POLICY_AUTO_STOP')).toBe('companyStopTime');
@@ -139,7 +139,7 @@ describe('Workday numbers: needs review (live, any date)', () => {
   it('open from an earlier day, over 16 hours, end before start; an open earlier day is listed once', () => {
     const long = session('a', '2025-03-05', '06:00', '23:00', { totalWorkMinutes: 961 }); // outside the dates: still listed
     const backwards = session('a', '2026-11-06', '09:32', '08:55', { totalWorkMinutes: 0 });
-    const open = session('a', '2026-11-18', '09:41', null); // its live minutes are over 16 hours too
+    const open = session('a', '2026-11-18', '09:41', null); // open for over two days: listed once, as open
     const today = session('a', '2026-11-20', '09:00', null); // open today: not for review
     const nb = numbers({ sessions: [long, backwards, open, today] });
     expect(nb.kpis().needsReviewNow).toEqual({ state: 'available', total: 3, openFromEarlierDay: 1, over16Hours: 1, endBeforeStart: 1 });
@@ -149,7 +149,7 @@ describe('Workday numbers: needs review (live, any date)', () => {
       ['over16Hours', '2025-03-05'],
       ['endBeforeStart', '2026-11-06'],
     ]);
-    expect(rows[0].minutes).toBe(2 * 24 * 60 + 139); // 18 Nov 09:41 to 20 Nov 12:00
+    expect(rows[0].minutes).toBe(0); // never its live minutes: the stored 0 until it is closed
     expect(rows[2].endedAt).toBe(at('2026-11-06', '08:55').toISOString());
     expect(nb.people()[0].reasons).toEqual(['workday still open', 'over 16 hours', 'end before start']);
   });
@@ -157,6 +157,53 @@ describe('Workday numbers: needs review (live, any date)', () => {
   it('exactly 960 minutes is not over 16 hours', () => {
     const k = numbers({ sessions: [session('a', '2026-11-05', '06:00', '22:00', { totalWorkMinutes: 960 })] }).kpis();
     expect(k.needsReviewNow.total).toBe(0);
+  });
+});
+
+describe('Workday numbers: NEEDS_REVIEW workdays are kept apart from the hours (owner, 11 Dec 2026)', () => {
+  const normal = () => session('a', '2026-11-13', '09:00', '17:00', { totalWorkMinutes: 480 });
+
+  it('a session still open from an earlier day adds 0 to Workday hours, and is still a workday recorded', () => {
+    const open = session('a', '2026-11-18', '09:41', null, { breakLogs: [brk('MEETING', at('2026-11-18', '10:00'), null, null)] });
+    const nb = numbers({ sessions: [normal(), open] });
+    const k = nb.kpis();
+    expect(k.workdayHours.hours).toBe(8);
+    expect(k.meetingHours.hours).toBe(0);
+    expect(k.averageWorkday).toMatchObject({ minutes: 480, workdays: 1 });
+    expect(k.workdaysRecorded.count).toBe(2);
+    expect(k.keptApartForReview).toEqual({ state: 'available', workdays: 1, hours: 0 });
+    expect(k.needsReviewNow).toMatchObject({ total: 1, openFromEarlierDay: 1 });
+    expect(nb.charts().hoursByMonth[1]).toMatchObject({ hours: 8, reviewHours: 0 });
+  });
+
+  it('once that session is closed (and not over 16 hours) its stored hours count normally', () => {
+    const closed = session('a', '2026-11-18', '09:41', '18:11', { totalWorkMinutes: 480 });
+    const k = numbers({ sessions: [normal(), closed] }).kpis();
+    expect(k.workdayHours.hours).toBe(16);
+    expect(k.averageWorkday).toMatchObject({ minutes: 480, workdays: 2 });
+    expect(k.keptApartForReview).toEqual({ state: 'available', workdays: 0, hours: 0 });
+    expect(k.needsReviewNow.total).toBe(0);
+  });
+
+  it('a 16h 01m workday is kept apart; a 16h 00m one is counted', () => {
+    const over = session('a', '2026-11-05', '06:00', '22:01', { totalWorkMinutes: 961 });
+    const k = numbers({ sessions: [normal(), over] }).kpis();
+    expect(k.workdayHours.hours).toBe(8);
+    expect(k.keptApartForReview).toEqual({ state: 'available', workdays: 1, hours: 16 }); // 961 min
+    expect(k.needsReviewNow).toMatchObject({ total: 1, over16Hours: 1 });
+
+    const exact = session('a', '2026-11-05', '06:00', '22:00', { totalWorkMinutes: 960 });
+    const k2 = numbers({ sessions: [normal(), exact] }).kpis();
+    expect(k2.workdayHours.hours).toBe(24); // 480 + 960
+    expect(k2.keptApartForReview.workdays).toBe(0);
+  });
+
+  it('an auto-closed workday over 16 hours is counted once, under auto-closed', () => {
+    const auto = session('a', '2026-11-11', '06:00', '23:59', { status: 'AUTO_CLOSED', autoClosed: true, closureReason: 'AUTO_CLOSE', totalWorkMinutes: 1000 });
+    const k = numbers({ sessions: [normal(), auto] }).kpis();
+    expect(k.autoClosed).toMatchObject({ workdays: 1 });
+    expect(k.keptApartForReview.workdays).toBe(0);
+    expect(k.workdayHours.hours).toBe(8);
   });
 });
 

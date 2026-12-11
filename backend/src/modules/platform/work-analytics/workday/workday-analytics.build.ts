@@ -5,7 +5,7 @@
  *
  * A workday is a person-day: every session of one person with the same
  * company date, added together. Only sessions with a start of work count.
- * Auto-closed workdays are kept apart (design v2): see workday-analytics.types.ts.
+ * Auto-closed and NEEDS_REVIEW workdays are kept apart: see workday-analytics.types.ts.
  */
 import type { SessionRow } from '../../insights/workday/workday.definitions';
 import {
@@ -99,7 +99,16 @@ export interface Workday {
   firstStart: Date;
   autoClosed: boolean;
   open: boolean;
+  /** A session from an earlier company day is still open. */
+  openFromEarlierDay: boolean;
+  /** NEEDS_REVIEW (workday.service.ts getHistory): open from an earlier day, or over 16 hours. */
+  needsReview: boolean;
 }
+
+/** Counted in the hour cards and charts: neither auto-closed nor marked for review. */
+export const isCountedWorkday = (d: Workday) => !d.autoClosed && !d.needsReview;
+/** Kept apart for review (an auto-closed workday stays under auto-closed). */
+export const isReviewApart = (d: Workday) => !d.autoClosed && d.needsReview;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const hoursOf = (minutes: number) => round1(minutes / 60);
@@ -114,7 +123,7 @@ export class WorkdayNumbers {
   readonly workdays: Workday[];
   /** Person-days whose company date falls in the months picked. */
   readonly inDates: Workday[];
-  /** inDates without auto-closed workdays: what the hour cards and charts add up. */
+  /** inDates without auto-closed or NEEDS_REVIEW workdays: what the hour cards and charts add up. */
   readonly counted: Workday[];
   private readonly monthSet: Set<MonthKey>;
   private readonly personById: Map<string, BuildPerson>;
@@ -130,23 +139,29 @@ export class WorkdayNumbers {
     }
     this.workdays = [...byDay.values()].map((sessions) => this.workday(sessions));
     this.inDates = this.workdays.filter((d) => this.monthSet.has(d.month));
-    this.counted = this.inDates.filter((d) => !d.autoClosed);
+    this.counted = this.inDates.filter(isCountedWorkday);
   }
 
   private workday(sessions: BuildSession[]): Workday {
-    const { now } = this.input;
+    const { now, today } = this.input;
     const first = sessions[0];
+    const openFromEarlierDay = first.date < today && sessions.some((s) => isOpenSession(s));
+    // An earlier day still open never adds live minutes: its sessions count by
+    // their stored minutes (0 for the open one), as the workday history does.
+    const workMinutes = openFromEarlierDay ? sum(sessions, (s) => Math.max(0, s.totalWorkMinutes)) : sum(sessions, (s) => sessionWorkMinutes(s, now));
     return {
       userId: first.userId,
       date: first.date,
       month: first.date.slice(0, 7),
       sessions,
-      workMinutes: sum(sessions, (s) => sessionWorkMinutes(s, now)),
+      workMinutes,
       meetingMinutes: sum(sessions, (s) => sessionMeetingMinutes(s, now)),
       breakMinutes: sum(sessions, (s) => sessionBreakMinutes(s, now)),
       firstStart: new Date(Math.min(...sessions.map((s) => (s.startWorkAt as Date).getTime()))),
       autoClosed: sessions.some((s) => isAutoClosed(s)),
       open: sessions.some((s) => isOpenSession(s)),
+      openFromEarlierDay,
+      needsReview: openFromEarlierDay || isOverlongDay(workMinutes),
     };
   }
 
@@ -165,7 +180,7 @@ export class WorkdayNumbers {
     const rows: NeedsReviewRow[] = [];
     for (const d of this.workdays) {
       const base = { ...this.who(d.userId), day: d.date, startedAt: d.firstStart.toISOString(), endedAt: null, minutes: d.workMinutes };
-      if (d.open && d.date < this.input.today) rows.push({ kind: 'openFromEarlierDay', ...base });
+      if (d.openFromEarlierDay) rows.push({ kind: 'openFromEarlierDay', ...base });
       else if (isOverlongDay(d.workMinutes)) rows.push({ kind: 'over16Hours', ...base });
       for (const s of d.sessions.filter((x) => hasImpossibleTimes(x))) {
         rows.push({ kind: 'endBeforeStart', ...base, startedAt: (s.startWorkAt as Date).toISOString(), endedAt: (s.logoutAt as Date).toISOString() });
@@ -205,6 +220,7 @@ export class WorkdayNumbers {
     const all = this.inDates;
     const counted = this.counted;
     const auto = all.filter((d) => d.autoClosed);
+    const apart = all.filter(isReviewApart);
     const has = all.length > 0;
     const hasCounted = counted.length > 0;
     const w = work(counted);
@@ -229,7 +245,7 @@ export class WorkdayNumbers {
     const review = this.needsReview();
     const count = (k: NeedsReviewKind) => review.filter((r) => r.kind === k).length;
     const monthAvg = (m: MonthKey) => {
-      const list = this.workdays.filter((d) => d.month === m && !d.autoClosed);
+      const list = this.workdays.filter((d) => d.month === m && isCountedWorkday(d));
       return avgMinutes(work(list), list.length);
     };
 
@@ -246,6 +262,7 @@ export class WorkdayNumbers {
       },
       activeNow: { state: 'available', total: active.size, ...split },
       autoClosed: { state: 'available', workdays: has ? auto.length : null, share: rateOf(auto.length, all.length), hours: has ? hoursOf(work(auto)) : null },
+      keptApartForReview: { state: 'available', workdays: has ? apart.length : null, hours: has ? hoursOf(work(apart)) : null },
       needsReviewNow: {
         state: 'available',
         total: new Set(review.map((r) => `${r.userId}|${r.day}`)).size,
@@ -290,12 +307,19 @@ export class WorkdayNumbers {
     return {
       hoursByMonth: input.months.map((m) => {
         const list = ofMonth(m);
-        const kept = list.filter((d) => !d.autoClosed);
+        const kept = list.filter(isCountedWorkday);
         const auto = list.filter((d) => d.autoClosed);
-        return { month: m, hours: kept.length ? hoursOf(work(kept)) : null, autoClosedHours: auto.length ? hoursOf(work(auto)) : null, partial: partial(m) };
+        const apart = list.filter(isReviewApart);
+        return {
+          month: m,
+          hours: kept.length ? hoursOf(work(kept)) : null,
+          autoClosedHours: auto.length ? hoursOf(work(auto)) : null,
+          reviewHours: apart.length ? hoursOf(work(apart)) : null,
+          partial: partial(m),
+        };
       }),
       timeSplit: input.months.map((m) => {
-        const list = ofMonth(m).filter((d) => !d.autoClosed);
+        const list = ofMonth(m).filter(isCountedWorkday);
         if (!list.length) return { month: m, workOutsideMeetings: null, meetings: null, breaksAndCalls: null, partial: partial(m) };
         const meet = sum(list, (d) => d.meetingMinutes);
         return {
@@ -329,10 +353,10 @@ export class WorkdayNumbers {
       .filter((p) => p.isActive || withDays.has(p.id) || review.some((r) => r.userId === p.id))
       .map((p) => {
         const days = this.inDates.filter((d) => d.userId === p.id);
-        const kept = days.filter((d) => !d.autoClosed);
+        const kept = days.filter(isCountedWorkday);
         const has = days.length > 0;
         const hasKept = kept.length > 0;
-        const auto = days.length - kept.length;
+        const auto = days.filter((d) => d.autoClosed).length;
         const row: WorkdayPersonRow = {
           userId: p.id,
           name: p.name,
