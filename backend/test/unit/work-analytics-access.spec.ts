@@ -49,8 +49,9 @@ function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a'
   // The Tickets and Workday numbers have their own tests; here only who reaches them, with which scope.
   const tickets = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
   const workday = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
-  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any);
-  return { access, views, prisma, h, tickets, workday };
+  const team = { today: jest.fn(async (_scope?: unknown) => ({ view: 'today' })) };
+  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any, team as any);
+  return { access, views, prisma, h, tickets, workday, team };
 }
 
 describe('W&P and Team: switches off (the default)', () => {
@@ -147,6 +148,14 @@ describe('Team: who may open it (switch on)', () => {
     const { views } = build(ALL_ON);
     await expect(views.teamView(ADMIN, 'history')).rejects.toBeInstanceOf(NotFoundException);
     for (const view of TEAM_VIEWS) await expect(views.teamView(ADMIN, view)).resolves.toMatchObject({ page: 'team', view });
+  });
+
+  it('Today is built from the Team Today service with the gate scope; Weekly overview and Approvals are not built yet', async () => {
+    const { views, team } = build(ALL_ON);
+    await expect(views.teamView(MANAGER, 'today')).resolves.toMatchObject({ state: 'ready', data: { view: 'today' } });
+    expect(team.today).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] });
+    for (const view of ['weekly', 'approvals']) await expect(views.teamView(ADMIN, view)).resolves.toMatchObject({ state: 'not_built' });
+    expect(team.today).toHaveBeenCalledTimes(1);
   });
 
   it('a signed-out or malformed viewer is refused', async () => {

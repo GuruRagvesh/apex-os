@@ -30,6 +30,7 @@ import { WorkAccessService } from '../../src/modules/platform/work-analytics/wor
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
 import type { WorkdayAttentionData, WorkdayOverviewData, WorkdayPeopleData } from '../../src/modules/platform/work-analytics/workday/workday-analytics.types';
+import { teamTodayOf } from './team-today-of';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const NOW = new Date('2026-11-20T06:00:00.000Z'); // 20 Nov 2026, 11:30 IST
@@ -97,7 +98,9 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
-    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access), new WorkdayAnalyticsService(prisma, tva, access));
+    const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
+    const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService));
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

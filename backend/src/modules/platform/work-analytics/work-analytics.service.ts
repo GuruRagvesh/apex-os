@@ -5,6 +5,7 @@ import { WorkAccessService, type WorkScope } from './work-access.service';
 import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 import type { WorkdayNow, WorkdayPeopleData, WorkdayQuery } from './workday/workday-analytics.types';
 import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
+import { TeamTodayService } from './team/team-today.service';
 import type { TicketsPeopleData, TicketsQuery } from './tickets/tickets-analytics.types';
 import { toCsv } from '../../../common/analytics/safe-csv';
 
@@ -62,6 +63,7 @@ export class WorkAnalyticsService {
     private readonly prisma: PrismaService,
     private readonly tickets: TicketsAnalyticsService,
     private readonly workday: WorkdayAnalyticsService,
+    private readonly team: TeamTodayService,
   ) {}
 
   async wpView(viewer: any, tab: string, view: string, query: WorkQuery = {}): Promise<WorkViewResponse> {
@@ -113,7 +115,10 @@ export class WorkAnalyticsService {
 
   async teamView(viewer: any, view: string): Promise<WorkViewResponse> {
     const scope = await this.access.assertTeam(viewer, view);
-    return this.frame('team', view, scope);
+    const frame = await this.frame('team', view, scope);
+    // Today only; Weekly overview and Approvals are not built yet.
+    if (view === 'today') return { ...frame, state: 'ready', data: await this.team.today(scope) };
+    return frame;
   }
 
   private async frame(page: string, view: string, scope: WorkScope): Promise<WorkViewResponse> {
