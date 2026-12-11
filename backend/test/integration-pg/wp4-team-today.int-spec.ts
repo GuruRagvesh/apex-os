@@ -248,6 +248,51 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     }
   });
 
+  it("Test A: HR Attendance's public daily() gives exactly what its private dailyFor gives (same people, today)", async () => {
+    // Test-only access to the private method; app code reads only daily().
+    const internal = hrAttendance as unknown as {
+      access: { assertTab(viewer: unknown, tab: string): Promise<unknown> };
+      dailyFor(scope: unknown, query: object): Promise<Awaited<ReturnType<HrAttendanceService['daily']>>>;
+    };
+    for (const id of [SUP, ADM, HR, MGR, TL]) {
+      const pub = await hrAttendance.daily(viewer(id), {});
+      const priv = await internal.dailyFor(await internal.access.assertTab(viewer(id), 'attendance'), {});
+      expect(pub.date).toBe(TODAY);
+      expect(pub.rows.length).toBeGreaterThan(0);
+      for (const key of Object.keys(priv) as Array<keyof typeof priv>) expect([id, key, pub[key]]).toEqual([id, key, priv[key]]);
+      expect(Object.keys(pub).sort()).toEqual(Object.keys(priv).sort());
+    }
+  });
+
+  it("Test B: Team's attendance numbers equal HR Attendance's for the same people and day", async () => {
+    for (const id of [SUP, ADM, HR, MGR, TL]) {
+      const team = await today(id);
+      const hr = await hrAttendance.daily(viewer(id), {});
+      const tile = (k: string) => hr.tiles.find((t) => t.key === k)!.count;
+      expect(team.date).toBe(hr.date);
+      // Same people: everyone on HR's register is on Team, and Team's rest are HR's "not recorded".
+      const teamIds = team.rows.map((r) => r.userId);
+      for (const r of hr.rows) expect(teamIds).toContain(r.personId);
+      expect(team.rows.length).toBe(hr.rows.length + hr.notRecorded);
+      // Every attendance KPI.
+      expect(hr.processed).toBe(true);
+      expect(team.kpis.inToday).toEqual({ present: tile('in'), late: tile('lt'), expected: tile('all') - tile('lv') });
+      const leaveNames = hr.rows.filter((r) => r.status === 'lv').map((r) => r.name).sort((a, b) => a.localeCompare(b));
+      expect(team.kpis.onLeave).toEqual({ total: tile('lv'), names: leaveNames.slice(0, 2) });
+      // Every person's status and first-in time; people with no record stay empty, never a status of their own.
+      for (const t of team.rows) {
+        const r = hr.rows.find((x) => x.personId === t.userId);
+        expect([id, t.userId, t.attendance, t.firstIn]).toEqual([id, t.userId, r?.status ?? null, r?.firstIn ?? null]);
+      }
+      // The per-person statuses add up to HR's tiles.
+      const count = (s: string) => team.rows.filter((r) => r.attendance === s).length;
+      expect(count('lv')).toBe(tile('lv'));
+      expect(count('lt')).toBe(tile('lt'));
+      expect(count('ab')).toBe(tile('ab'));
+      expect(count('mp')).toBe(tile('mp'));
+    }
+  });
+
   it('a manager sees only their team, in numbers too', async () => {
     const data = await today(MGR);
     expect(data.kpis.members).toEqual({ total: 2, departments: 1, department: 'WP4 Alpha' });
