@@ -102,6 +102,44 @@
 
 .meetingResume:disabled { cursor: wait; opacity: 0.68; }
 
+/* Shared meeting notes (owner, 9 Dec 2026). */
+.notesPanel[hidden] {
+  display: none;
+}
+
+.notesPanel {
+  display: grid;
+  gap: 0.35rem;
+  width: min(36rem, 88vw);
+  margin: 1rem auto 0;
+  text-align: left;
+}
+
+.notesText {
+  min-height: 9rem;
+  max-height: 40vh;
+  resize: vertical;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.94);
+  color: #102448;
+  padding: 0.8rem 1rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.notesText:focus-visible {
+  outline: 3px solid var(--pause-accent);
+  outline-offset: 2px;
+}
+
+.notesState {
+  min-height: 1rem;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.75);
+  text-align: right;
+}
+
 .cancelMeeting {
   margin-top: 1rem;
   border: 0;

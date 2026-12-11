@@ -214,9 +214,11 @@ describe('boundaries', () => {
     // top-bar department filter while one is selected (global filter).
     // Reviewed 2026-11-19: one 'My team' page title for every view, at the shared
     // page frame's width (same title spot on every page); section headings demoted.
+    // Reviewed 2026-12-11 (owner): when the viewer's scope holds one department (always
+    // for team leads), the department filter is plain text, not a dropdown (DepartmentFilter).
     // Line endings are normalised so Windows checkouts (CRLF) and CI (LF) agree.
     const page = read('frontend/app/(dashboard)/(operations)/team/page.tsx').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(page).digest('hex')).toBe('d9222ec1dadfce57a1d8ab762104c847d6c4902371a82c208004124a3720e3e1');
+    expect(createHash('sha256').update(page).digest('hex')).toBe('380734b4f3560ce513fae4b474c64afe6f551035e278336a5c08cd7b2bede721');
   });
 
   it('department responses read users through the safe select, never a full-row include', () => {

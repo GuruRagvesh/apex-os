@@ -134,7 +134,7 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
   const timeOfDay = greetingForScene(heroScene);
 
   return (
-    <div className="apex-fade-in apex-home" style={{ maxWidth: '1280px', margin: '0 auto', paddingBottom: 48 }}>
+    <div className="apex-fade-in apex-home" style={{ paddingBottom: 48 }}>
 
       {/* ── HERO: greeting, integrated workday controls and the KPI row ── */}
       <motion.section

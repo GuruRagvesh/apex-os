@@ -1,0 +1,59 @@
+/* Analytics -> Team: the rules of the owner's design (docs/design/team/team.html,
+   Today view) that People, Attendance, Tickets and Workday do not already have.
+   Elements carry the classes of all five of the same design name (see tm() in
+   team-ui.tsx). Rules that must beat a rule of the same weight elsewhere are
+   written with one more class. */
+
+/* Six tiles over the team table (3 at 1024px, 2 at 480px). */
+.tiles.t6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1024px) {
+  .tiles.t6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .tiles.t6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* "Updated 3:40 pm" under the card title. */
+.rsub {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+/* "Open work ›", "Open ticket ›". */
+.olk {
+  color: var(--brand);
+  font-weight: 700;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: none;
+}
+
+/* Views not built yet: shown, not clickable. */
+.soon.soon {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The design keeps the team table and the attention list on one line per
+   cell (its "Needs a look" column wraps). */
+.tt td {
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tt td.wrap {
+  white-space: normal;
+}

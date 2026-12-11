@@ -50,6 +50,8 @@ export const dashboardApi = {
   getHomeActivity: (scope: 'my' | 'team' | 'company') => r(api.get('/home/activity', { params: { scope } })),
   getHomeWorkspace: () => r(api.get('/home/workspace')),
   updateHomeWorkspace: (data: any) => r(api.put('/home/workspace', data)),
+  // Quick access › Meeting notes: every note written in a meeting (owner, 9 Dec 2026).
+  getMyMeetingNotes: () => r(api.get('/workday/meetings/v2/my-notes')),
 };
 
 export interface AnnouncementInput {

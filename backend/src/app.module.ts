@@ -58,6 +58,7 @@ import { CelebrationsModule } from './modules/platform/celebrations/celebrations
 import { InsightsModule } from './modules/platform/insights/insights.module';
 import { FeatureFlagsModule } from './modules/platform/feature-flags/feature-flags.module';
 import { HrAnalyticsModule } from './modules/platform/hr-analytics/hr-analytics.module';
+import { WorkAnalyticsModule } from './modules/platform/work-analytics/work-analytics.module';
 
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard';
 
@@ -124,6 +125,7 @@ const isTest = process.env.NODE_ENV === 'test';
     InsightsModule,
     FeatureFlagsModule,
     HrAnalyticsModule,
+    WorkAnalyticsModule,
   ],
 })
 export class AppModule {}

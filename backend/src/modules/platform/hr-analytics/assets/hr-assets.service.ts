@@ -10,6 +10,8 @@ import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
 import {
   computeAssetsTab,
+  earliestAddedMonth,
+  monthEndOf,
   computeRegister,
   computeRequests,
   computeStory,
@@ -66,17 +68,20 @@ export class HrAssetsService {
     const scope = await this.gate(viewer);
     const today = this.tva.companyToday();
     const thisMonth = today.slice(0, 7);
-    const fromMonth = query.from ?? this.tva.financialYearBounds().start.toISOString().slice(0, 7);
-    const toMonth = query.to ?? thisMonth;
-    if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
-    if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
-    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
     const [world, repairs, rents, audit] = await Promise.all([
       this.world(scope, today),
       this.repairs(),
       this.prisma.assetRentalPayment.findMany({ select: { assetId: true, periodMonth: true, monthlyRent: true } }),
       this.audit(),
     ]);
+    // No dates picked = All time: every item counts, and the month charts run from the oldest item (at most MAX_MONTHS).
+    const picked = !!(query.from || query.to);
+    const allFrom = [earliestAddedMonth(world) ?? thisMonth, addMonths(thisMonth, -(MAX_MONTHS - 1))].sort().at(-1)!;
+    const toMonth = query.to ?? thisMonth;
+    const fromMonth = query.from ?? (picked ? [allFrom, toMonth].sort()[0] : allFrom);
+    if (toMonth > thisMonth) throw new BadRequestException('to cannot be after this month');
+    if (fromMonth > toMonth) throw new BadRequestException('from must be on or before to');
+    if (fromMonth < addMonths(toMonth, -(MAX_MONTHS - 1))) throw new BadRequestException(`the range can be at most ${MAX_MONTHS} months`);
     return computeAssetsTab({
       ...world,
       fyStartMonth: this.tva.financialYearStartMonth(),
@@ -127,7 +132,7 @@ export class HrAssetsService {
       }),
       this.prisma.assetForm.findMany({
         where: { OR: [{ status: { in: [...ACTIVE_FORM_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - 120 * 86400000) } }] },
-        select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, sentAt: true, _count: { select: { items: true } } },
+        select: { id: true, formCode: true, purpose: true, status: true, recipientName: true, recipientDepartment: true, sentAt: true, _count: { select: { items: true } } },
         orderBy: { sentAt: 'desc' },
         take: 300,
       }),
@@ -181,7 +186,7 @@ export class HrAssetsService {
         linkedForm: formOf.get(r.id) ?? null,
       };
     });
-    const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
+    const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, department: f.recipientDepartment ?? null, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
     return computeRequests(world, { requests: reqs, forms: formRows, can: this.can(viewer), filters: this.filters(query) });
   }
 
@@ -225,6 +230,9 @@ export class HrAssetsService {
       warranty: q.warranty || undefined,
       age: q.age || undefined,
       rent: q.rent || undefined,
+      // The dates picked narrow the items to those added in them.
+      addedFrom: q.from ? `${q.from}-01` : undefined,
+      addedTo: q.to ? monthEndOf(q.to) : undefined,
     };
   }
 
@@ -244,7 +252,7 @@ export class HrAssetsService {
       }),
       this.prisma.user.findMany({
         where: this.scopes.userWhere(scope),
-        select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
+        select: { id: true, name: true, employeeId: true, designation: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
       }),
       this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true, category: true } }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
@@ -259,6 +267,7 @@ export class HrAssetsService {
         name: String(u.name ?? '').trim(),
         departmentId: u.department?.id ?? null,
         departmentName: u.department?.name ?? null,
+        designation: typeof u.designation === 'string' && u.designation.trim() ? u.designation.trim() : null,
         leftOn: left,
         leavesOn: last && last >= today ? last : null,
         joinsOn: joins && joins > today ? joins : null,

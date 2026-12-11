@@ -18,6 +18,20 @@ import { CHECK_WITH_HR } from './asset-states';
 import { holderKey, holderResolver, HolderResolver } from './asset-holder-match';
 import type { AssetPlan, PlannedRow } from './asset-workbook-plan';
 
+/**
+ * One line of the report in plain words, for the import window: which asset,
+ * whose, what happens. The string lists above stay as they were (Inventory).
+ */
+export type ReportItem = {
+  kind: 'GIVEN' | 'RETURNED' | 'UPDATED' | 'STATUS' | 'CHECK' | 'KEPT' | 'SKIPPED' | 'DATES';
+  code: string;
+  person: string | null;
+  /** What happens or what is wrong, in plain words. */
+  text: string;
+  /** For UPDATED / RETURNED / STATUS: each field that changes, before and after. */
+  fields?: Array<{ label: string; before: string; after: string }>;
+};
+
 export type MergeReport = {
   created: number; updated: number; closed: number; unchanged: number; statusChanged: number;
   newAssets: string[];
@@ -33,15 +47,40 @@ export type MergeReport = {
   /** One line per row the import adds, closes or changes, for the preview. */
   changes: string[];
   notes: string[];
+  items: ReportItem[];
 };
 
 const day = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 const HELD_BY_APEX = ['RESERVED', 'RETURN_PENDING'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 2026-09-30 -> 30 Sep 2026. */
+const nice = (d: Date | null | undefined) => {
+  const iso = day(d);
+  return iso ? `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : '';
+};
+/** Every yyyy-mm-dd inside a sentence, written as 30 Sep 2026. */
+const niceText = (t: string) => t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_m, y, mo, d) => `${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}`);
+const FIELD_LABEL: Record<string, string> = {
+  returned: 'Returned', toDate: 'Return date', branch: 'Branch', conditionAtIssue: 'Condition when given',
+  conditionAtReturn: 'Condition when returned', hodManagerName: 'HOD / manager', repairingCost: 'Repair cost',
+  repairingDate: 'Repair date', workflowStatus: 'Record', remarks: 'Note', employeeId: 'Apex account',
+};
+const WORKFLOW_LABEL: Record<string, string> = { ACTIVE_ASSIGNMENT: 'In use', CLOSED: 'Closed', [CHECK_WITH_HR]: 'Check with HR' };
+const words = (v: string) => v.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const fieldValue = (k: string, v: any): string => {
+  if (v === null || v === undefined || v === '') return '—';
+  if (v instanceof Date) return nice(v);
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (k === 'workflowStatus') return WORKFLOW_LABEL[v] ?? words(String(v));
+  if (k === 'employeeId') return 'Linked';
+  if (typeof v === 'object' && typeof v.toNumber === 'function') return String(v.toNumber());
+  return niceText(String(v));
+};
 /** Statuses only a person sets in Apex; a workbook never brings an asset back from them. */
 const LEFT_FOR_GOOD = ['SCRAPPED', 'SOLD', 'LOST'];
 
 export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { apply: boolean; actor: { id: string; name: string } }): Promise<MergeReport> {
-  const report: MergeReport = { created: 0, updated: 0, closed: 0, unchanged: 0, statusChanged: 0, newAssets: [], checkWithHr: [], keptApexChanges: [], skippedAssets: [], namesNotInApex: {}, ambiguousNames: {}, employeeIdsNotInApex: {}, datesToCheck: [], changes: [], notes: [] };
+  const report: MergeReport = { created: 0, updated: 0, closed: 0, unchanged: 0, statusChanged: 0, newAssets: [], checkWithHr: [], keptApexChanges: [], skippedAssets: [], namesNotInApex: {}, ambiguousNames: {}, employeeIdsNotInApex: {}, datesToCheck: [], changes: [], notes: [], items: [] };
   const people = await db.user.findMany({ select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } } } });
   const byEmployeeId = new Map<string, any>(people.filter((p: any) => p.employeeId).map((p: any) => [String(p.employeeId).toUpperCase(), p]));
   const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
@@ -85,7 +124,10 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
     if (p.returned && left && p.to && (p.to.getTime() - left.getTime()) > 30 * 86_400_000) problems.push(`${p.person} returned ${code} on ${day(p.to)}, more than a month after leaving on ${day(left)}.`);
     if (!problems.length) return;
     if (!p.returned) p.checkWithHr = [p.checkWithHr, ...problems].filter(Boolean).join(' ');
-    else report.datesToCheck.push(`${code} · ${problems.join(' ')}`);
+    else {
+      report.datesToCheck.push(`${code} · ${problems.join(' ')}`);
+      report.items.push({ kind: 'DATES', code, person: p.person, text: niceText(problems.join(' ')) });
+    }
   };
   const rowData = (p: PlannedRow, existing?: any) => ({
     returned: p.returned,
@@ -108,16 +150,29 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
       include: { allocations: true, formItems: { where: { active: true }, select: { id: true } } },
     });
     // Flags are listed per row below, only when the sheet actually gets to set them.
-    const flag = (p: PlannedRow) => { if (p.checkWithHr) report.checkWithHr.push(`${plan.code} · ${p.person}: ${p.checkWithHr}`); };
+    const flag = (p: PlannedRow) => {
+      if (!p.checkWithHr) return;
+      report.checkWithHr.push(`${plan.code} · ${p.person}: ${p.checkWithHr}`);
+      report.items.push({ kind: 'CHECK', code: plan.code, person: p.person, text: niceText(p.checkWithHr) });
+    };
     let decidedInApex = false;
     report.notes.push(...plan.notes.map((n) => `${plan.code}: ${n}`));
     if (!asset) {
       // Preview only: the asset itself is new, so every row will be new.
       report.newAssets.push(plan.code);
-      for (const p of plan.rows) { checkDates(plan.code, p, people.find((x: any) => x.id === link(p.person, p.employeeCode))); report.created++; flag(p); }
+      for (const p of plan.rows) {
+        checkDates(plan.code, p, people.find((x: any) => x.id === link(p.person, p.employeeCode)));
+        report.created++;
+        flag(p);
+        report.items.push({ kind: p.returned ? 'RETURNED' : 'GIVEN', code: plan.code, person: p.person, text: `New asset. Given on ${nice(p.from)}${p.returned ? `, returned ${nice(p.to)}` : ''}` });
+      }
       continue;
     }
-    if (asset.formItems.length || HELD_BY_APEX.includes(asset.status)) { report.skippedAssets.push(`${plan.code}: on an open asset form`); continue; }
+    if (asset.formItems.length || HELD_BY_APEX.includes(asset.status)) {
+      report.skippedAssets.push(`${plan.code}: on an open asset form`);
+      report.items.push({ kind: 'SKIPPED', code: plan.code, person: null, text: 'On an open asset form, so the sheet does not change it.' });
+      continue;
+    }
 
     const used = new Set<string>();
     // The same person: the same linked account (found by Employee ID or name), or the same name.
@@ -128,6 +183,10 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
         ?? mine.find((a: any) => day(a.fromDate) === day(p.from))
         ?? (!p.returned ? mine.find((a: any) => !a.returned) : undefined);
     };
+
+    // New open assignments wait here; ids of assignments this import closes.
+    const pendingOpen: { p: PlannedRow; employeeName: string; data: Record<string, any> }[] = [];
+    const closedNow = new Set<string>();
 
     for (const p of plan.rows) {
       const userId = link(p.person, p.employeeCode);
@@ -142,8 +201,14 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
         // Linked rows carry the account's name; unlinked ones the sheet name, tidied.
         const employeeName = people.find((x: any) => x.id === employeeId)?.name?.trim() ?? p.person.replace(/\s+/g, ' ').trim();
         const data = { assetId: asset.id, employeeName, employeeId, fromDate: p.from, ...rowData(p) };
+        // A new current holder waits until the old holder's assignment is closed below:
+        // an asset may have only one open assignment (asset_allocations_one_active_per_asset).
+        if (!data.returned) { pendingOpen.push({ p, employeeName, data }); continue; }
         report.created++;
         report.changes.push(`${plan.code} · ${employeeName}: new assignment from ${day(p.from)}${p.returned ? `, returned ${day(p.to)}` : ''}`);
+        report.items.push(p.returned
+          ? { kind: 'RETURNED', code: plan.code, person: employeeName, text: `Past record added: given ${nice(p.from)}, returned ${nice(p.to)}` }
+          : { kind: 'GIVEN', code: plan.code, person: employeeName, text: `Given on ${nice(p.from)}` });
         if (opts.apply) { const row = await db.assetAllocation.create({ data }); await audit('ALLOCATION', row.id, 'IMPORTED', null, data); }
         continue;
       }
@@ -159,12 +224,22 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
         const conflict = changed.some((k) => ['returned', 'toDate'].includes(k));
         changed = changed.filter((k) => !['returned', 'toDate', 'workflowStatus', 'remarks'].includes(k) && (existing[k] === null || existing[k] === undefined || existing[k] === ''));
         decidedInApex = true;
-        if (conflict) report.keptApexChanges.push(`${plan.code} · ${p.person}: Apex says ${existing.returned ? `returned ${day(existing.toDate)}` : 'still held'}, the sheet says ${p.returned ? `returned ${day(p.to)}` : 'still held'}; kept Apex`);
+        if (conflict) {
+          report.keptApexChanges.push(`${plan.code} · ${p.person}: Apex says ${existing.returned ? `returned ${day(existing.toDate)}` : 'still held'}, the sheet says ${p.returned ? `returned ${day(p.to)}` : 'still held'}; kept Apex`);
+          report.items.push({ kind: 'KEPT', code: plan.code, person: p.person, text: `Apex says ${existing.returned ? `returned ${nice(existing.toDate)}` : 'still held'}, the sheet says ${p.returned ? `returned ${nice(p.to)}` : 'still held'}. Kept what Apex has.` });
+        }
       }
       if (!madeInApex.has(existing.id)) flag(p);
       if (!changed.length) { report.unchanged++; continue; }
       const patch = Object.fromEntries(changed.map((k) => [k, data[k]]));
-      if (patch.returned === true && !existing.returned) report.closed++; else report.updated++;
+      const returning = patch.returned === true && !existing.returned;
+      if (returning) { report.closed++; closedNow.add(existing.id); } else report.updated++;
+      const fields = changed
+        .filter((k) => !(returning && ['returned', 'workflowStatus', 'toDate'].includes(k)))
+        .map((k) => ({ label: FIELD_LABEL[k] ?? words(k), before: fieldValue(k, existing[k]), after: fieldValue(k, data[k]) }));
+      report.items.push(returning
+        ? { kind: 'RETURNED', code: plan.code, person: existing.employeeName, text: `Returned${data.toDate ? ` on ${nice(data.toDate)}` : ''}`, fields }
+        : { kind: 'UPDATED', code: plan.code, person: existing.employeeName, text: fields.map((f) => f.label).join(', '), fields });
       report.changes.push(`${plan.code} · ${existing.employeeName}: ${changed.map((k) => `${k} ${JSON.stringify(existing[k] instanceof Date ? day(existing[k]) : existing[k] ?? null)} → ${JSON.stringify(data[k] instanceof Date ? day(data[k]) : data[k] ?? null)}`).join(', ')}`);
       if (opts.apply) {
         await db.assetAllocation.update({ where: { id: existing.id }, data: patch });
@@ -175,12 +250,36 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
     // Apex rows still open that the sheet doesn't support any more.
     const planHolder = plan.rows.find((r) => !r.returned);
     for (const a of asset.allocations.filter((x: any) => !used.has(x.id) && !x.returned)) {
-      if (madeInApex.has(a.id)) { report.keptApexChanges.push(`${plan.code} · ${a.employeeName}: assigned in Apex, not in the sheet; kept`); continue; }
+      if (madeInApex.has(a.id)) {
+        report.keptApexChanges.push(`${plan.code} · ${a.employeeName}: assigned in Apex, not in the sheet; kept`);
+        report.items.push({ kind: 'KEPT', code: plan.code, person: a.employeeName, text: 'Assigned in Apex but not in the sheet. Kept.' });
+        continue;
+      }
       const at = planHolder?.from ?? plan.vendorReturnDate ?? null;
       const patch = { returned: true, toDate: at, workflowStatus: 'CLOSED' };
       report.closed++;
+      closedNow.add(a.id);
       report.changes.push(`${plan.code} · ${a.employeeName}: closed${at ? ` on ${day(at)}` : ''}; the sheet no longer shows them holding it`);
+      report.items.push({ kind: 'RETURNED', code: plan.code, person: a.employeeName, text: `Marked returned${at ? ` on ${nice(at)}` : ''}: the sheet no longer shows them holding it` });
       if (opts.apply) { await db.assetAllocation.update({ where: { id: a.id }, data: patch }); await audit('ALLOCATION', a.id, 'IMPORT_CLOSED', { returned: false }, patch); }
+    }
+
+    // Now the old holders are closed, add the sheet's new current holder. If someone still holds
+    // the asset (kept from Apex, or the sheet lists two current holders), flag it for HR instead
+    // of failing the whole import.
+    let holder = asset.allocations.find((x: any) => !x.returned && !closedNow.has(x.id))?.employeeName ?? null;
+    for (const { p, employeeName, data } of pendingOpen) {
+      if (holder) {
+        const text = `The sheet says ${employeeName} holds it, but ${holder} still holds it. Not added; check with HR.`;
+        report.checkWithHr.push(`${plan.code} · ${employeeName}: ${text}`);
+        report.items.push({ kind: 'CHECK', code: plan.code, person: employeeName, text });
+        continue;
+      }
+      report.created++;
+      report.changes.push(`${plan.code} · ${employeeName}: new assignment from ${day(p.from)}`);
+      report.items.push({ kind: 'GIVEN', code: plan.code, person: employeeName, text: `Given on ${nice(p.from)}` });
+      if (opts.apply) { const row = await db.assetAllocation.create({ data: data as any }); await audit('ALLOCATION', row.id, 'IMPORTED', null, data); }
+      holder = employeeName;
     }
 
     const keptOpen = asset.allocations.some((x: any) => !used.has(x.id) && !x.returned && madeInApex.has(x.id));
@@ -193,6 +292,7 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
     if (status !== asset.status || day(vendorReturnDate) !== day(asset.vendorReturnDate)) {
       report.statusChanged++;
       report.changes.push(`${plan.code}: status ${asset.status} → ${status}`);
+      report.items.push({ kind: 'STATUS', code: plan.code, person: null, text: 'Asset status', fields: [{ label: 'Status', before: words(asset.status), after: words(status) }] });
       if (opts.apply) {
         await db.companyAsset.update({ where: { id: asset.id }, data: { status, vendorReturnDate } });
         await audit('ASSET', asset.id, 'IMPORT_STATUS', { status: asset.status }, { status, vendorReturnDate });

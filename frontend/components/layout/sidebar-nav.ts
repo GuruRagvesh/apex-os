@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { HrAccess } from '@/components/hr-management/hr-api';
 import { HR_BASE, MY_ASSETS_HREF, MY_ATTENDANCE_HREF, allowedTabs, hrManagementNavItem, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import type { WorkAccess } from '@/components/work-analytics/work-api';
+import { TEAM_HREF, WP_BASE, allowedWpTabs, workNavItems } from '@/components/work-analytics/work-nav';
 
 export interface SidebarItem {
   href: string;
@@ -31,7 +33,10 @@ export const BASE_NAV: SidebarItem[] = [
   { href: '/leave', label: 'Leave', icon: CalendarOff },
 ];
 
-// My Team is removed from the menu (owner, 7 Dec 2026).
+// My Team is back for team leads and above while HR Management is off; it retires with the other
+// old pages when the switch is on (owner, 9 Dec 2026; it had been removed on 7 Dec).
+export const TEAMLEAD_NAV: SidebarItem[] = [{ href: '/team', label: 'My Team', icon: Users }];
+
 // Analytics, Attendance Console (monthly report download) and Insights stay in the menu until
 // the HR Management switch retires them; never hard-removed (staging's switch rule).
 export const MANAGER_NAV: SidebarItem[] = [
@@ -54,6 +59,8 @@ export interface SidebarNavInput {
   role: string;
   isHR: boolean;
   hrAccess?: HrAccess | null;
+  /** GET /work-analytics/access: Work and Productivity and Team (switches off or unknown: nothing new). */
+  workAccess?: WorkAccess | null;
   /** The Insights item (insightsNavItem), or null when the person may open no tab. */
   insightsItem?: SidebarItem | null;
 }
@@ -86,8 +93,9 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
   const mainExtra = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
   const hrItem = hrManagementNavItem(hrAccess);
   const reports = isTeamLead ? withoutRetired(MANAGER_NAV, hrAccess) : [];
+  const team = isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : [];
   return {
-    main: [...main, ...mainExtra],
+    main: [...main, ...team, ...mainExtra],
     analytics: [...(hrItem ? [hrItem] : []), ...reports],
     selfService: selfService as SidebarItem[],
     admin: isAdmin ? withoutRetired(ADMIN_NAV, hrAccess) : [],
@@ -130,6 +138,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   const insights = nav.main.filter((item) => item.href === INSIGHTS_HREF);
   const analytics: SidebarEntry[] = [
     ...nav.analytics.filter((item) => item.href === HR_BASE).map((item) => ({ ...item, children: allowedTabs(input.hrAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) })),
+    // Work and Productivity (with its tabs) and Team, right under HR Management, only while switched on.
+    ...workNavItems(input.workAccess).map((item) => (item.href === WP_BASE ? { ...item, children: allowedWpTabs(input.workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) } : item)),
     ...insights,
     ...nav.analytics.filter((item) => item.href !== HR_BASE),
   ];
@@ -148,13 +158,13 @@ const under = (pathname: string, href: string) => pathname === href || pathname.
 /**
  * The one href to highlight for this page: the longest visible href the path is on or under,
  * so /attendance/admin lights Attendance Console, not My Attendance. The ticket Analytics
- * item is never the current page inside HR Management (/analytics/hr).
+ * item is never the current page inside HR Management, Work and Productivity or Team.
  */
 export function activeHref(pathname: string, hrefs: string[]): string | null {
   let best: string | null = null;
   for (const href of hrefs) {
     if (!under(pathname, href)) continue;
-    if (href === '/analytics' && under(pathname, HR_BASE)) continue;
+    if (href === '/analytics' && (under(pathname, HR_BASE) || under(pathname, WP_BASE) || under(pathname, TEAM_HREF))) continue;
     if (!best || href.length > best.length) best = href;
   }
   return best;

@@ -19,6 +19,8 @@ const PERSON_SELECT = {
   dateOfBirth: true,
   joiningDate: true,
   lastWorkingDate: true,
+  probationEndsOn: true,
+  contractEndsOn: true,
   employmentState: true,
   scheduledActivationOn: true,
   role: { select: { name: true } },

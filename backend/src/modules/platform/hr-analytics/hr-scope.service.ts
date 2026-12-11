@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { OperationalHierarchyScopeService } from '../../../common/services/operational-hierarchy-scope.service';
 import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
-import { EXCLUDED_DEPARTMENT_NAMES } from './hr-scope.constants';
+import { notExcludedDepartmentWhere } from '../../../common/analytics/excluded-departments';
 
 export type HrScopeKind = 'COMPANY' | 'TEAM' | 'NONE';
 
@@ -67,7 +67,7 @@ export class HrScopeService {
     if (scope.kind === 'NONE') return { id: { in: [] } };
     const parts: Prisma.UserWhereInput[] = [
       { isSystemAccount: false },
-      { OR: [{ departmentId: null }, { department: { is: { name: { notIn: [...EXCLUDED_DEPARTMENT_NAMES] } } } }] },
+      notExcludedDepartmentWhere(),
     ];
     if (scope.kind === 'COMPANY' && scope.departmentId) parts.push(viewDepartmentPeopleWhere(scope.departmentId));
     if (scope.kind === 'TEAM') parts.push({ id: { in: scope.userIds } });

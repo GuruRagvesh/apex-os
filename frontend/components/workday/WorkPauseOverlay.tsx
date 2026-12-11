@@ -5,6 +5,7 @@ import { animate, splitText, stagger } from 'animejs';
 import { ArrowLeft, Coffee, Phone, Play } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/ModalPortal';
 import styles from './WorkPauseOverlay.module.css';
+import { MeetingNotesButton, MeetingNotesPanel } from './MeetingNotesPanel';
 
 type WorkPauseOverlayProps = {
   /** 'call' (owner, 8 Dec 2026) is a break that only records its time; it reads CALL with a phone icon. */
@@ -19,6 +20,11 @@ type WorkPauseOverlayProps = {
   onCancelMeeting?: () => void;
   meetingAgenda?: string | null;
   meetingPeople?: { name: string; status: string }[];
+  /** Meeting only: the shared notes and how to save them. */
+  meetingNotes?: string | null;
+  onSaveNotes?: (text: string) => Promise<unknown>;
+  /** The meeting (or quick-meeting break) the notes belong to. */
+  notesKey?: string;
 };
 
 function elapsedLabel(minutes: number) {
@@ -28,7 +34,8 @@ function elapsedLabel(minutes: number) {
   return hours ? `${hours}h ${remainder}m elapsed` : `${remainder} min elapsed`;
 }
 
-export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resuming, onResume, onBackToApex, onCancelMeeting, meetingAgenda, meetingPeople }: WorkPauseOverlayProps) {
+export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resuming, onResume, onBackToApex, onCancelMeeting, meetingAgenda, meetingPeople, meetingNotes, onSaveNotes, notesKey }: WorkPauseOverlayProps) {
+  const [notesOpen, setNotesOpen] = useState(false);
   const layerRef = useRef<HTMLElement | null>(null);
   const wordRef = useRef<HTMLHeadingElement | null>(null);
   const isMeeting = kind === 'meeting';
@@ -92,6 +99,7 @@ export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resumin
         ref={layerRef}
         className={styles.layer}
         data-kind={kind}
+        data-note-side-host=""
         role="dialog"
         aria-modal="true"
         aria-labelledby="work-pause-title"
@@ -126,12 +134,14 @@ export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resumin
                   Back to Apex
                 </button>
               )}
+              {onSaveNotes && <MeetingNotesButton open={notesOpen} onToggle={() => setNotesOpen((v) => !v)} />}
               <button type="button" className={styles.meetingResume} onClick={onResume} disabled={resuming}>
                 <Play size={17} fill="currentColor" aria-hidden="true" />
                 {resuming ? 'Resuming…' : 'Resume Work'}
               </button>
             </div>
           )}
+          {isMeeting && onSaveNotes && notesKey && <MeetingNotesPanel key={notesKey} open={notesOpen} draftKey={notesKey} notes={meetingNotes} onSave={onSaveNotes} />}
           {isMeeting && onCancelMeeting && (
             <button type="button" className={styles.cancelMeeting} onClick={onCancelMeeting} disabled={resuming}>
               Cancel meeting (it didn't happen)

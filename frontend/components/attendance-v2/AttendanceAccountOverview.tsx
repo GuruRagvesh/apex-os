@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Gift, Plane } from 'lucide-react';
 import { getHolidayCalendar, upcomingHolidays } from '../attendance/holiday-api';
-import { getMyLeaveBalance, getMyCompOffCredits, LEAVE_TYPE_LABEL, type PersonalLeaveType } from '../attendance/leave-balance-api';
+import { countedOnLabel, getMyLeaveBalance, getMyCompOffCredits, LEAVE_TYPE_LABEL, type PersonalLeaveType } from '../attendance/leave-balance-api';
 import s from './qc.module.css';
 export function AttendanceAccountOverview() {
   const holidays = useQuery({ queryKey: ['holiday-calendar-v2'], queryFn: () => getHolidayCalendar(), staleTime: 600_000, retry: false });
@@ -29,7 +29,7 @@ function LeaveRow({ type }: { type: PersonalLeaveType }) {
     {query.isError && <p role="alert">Leave balance unavailable. <button onClick={() => query.refetch()}>Try again</button></p>}
     {query.isPending ? <p>Loading balance…</p> : <>
       <div className={s.leaveBalance}><strong>{value('balance') ?? '—'}</strong><span>{value('balance') === null ? 'Remaining unavailable' : 'days remaining'}</span></div>
-      <dl>{([['allocation', 'Allocated'], ['approved', 'Approved'], ['pending', 'Pending']] as const).map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{value(field) ?? '—'}<small>{value(field) !== null ? ' days' : ''}</small></dd></div>)}</dl>
+      <dl>{([['allocation', countedOnLabel(data) ? `Left on ${countedOnLabel(data)}` : 'Allocated'], ['approved', countedOnLabel(data) ? 'Approved since' : 'Approved'], ['pending', 'Pending']] as const).map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{value(field) ?? '—'}<small>{value(field) !== null ? ' days' : ''}</small></dd></div>)}</dl>
     </>}
   </article>;
 }

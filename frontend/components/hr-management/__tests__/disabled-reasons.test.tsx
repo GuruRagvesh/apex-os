@@ -24,6 +24,20 @@ describe('disabled controls say why', () => {
     expect(next).toHaveAttribute('title', expect.stringMatching(/today/i));
   });
 
+  it('Daily: Download Excel on a day not yet processed is off and says why', () => {
+    render(<AttendanceDaily data={{ ...FX.daily, processed: false, canExport: true }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    const dl = screen.getByRole('button', { name: /Download Excel/ });
+    expect(dl).toBeDisabled();
+    expect(dl).toHaveAttribute('title', expect.stringMatching(/not (been )?processed/i));
+  });
+
+  it('Daily: Download Excel on a processed day is on and carries no reason', () => {
+    render(<AttendanceDaily data={{ ...FX.daily, processed: true, canExport: true }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    const dl = screen.getByRole('button', { name: /Download Excel/ });
+    expect(dl).toBeEnabled();
+    expect(dl).not.toHaveAttribute('title');
+  });
+
   it('Monthly: Next on this month is off and says so', () => {
     render(<AttendanceMonthly data={{ ...FX.monthly, month: FX.monthly.thisMonth }} onPrev={noop} onNext={noop} canPrev onDownload={noop} downloading={false} filtered={false} target={90} />);
     const next = screen.getByRole('button', { name: 'Next' });
@@ -31,13 +45,18 @@ describe('disabled controls say why', () => {
     expect(next).toHaveAttribute('title', expect.stringMatching(/this month/i));
   });
 
-  it('People: probation and contract chips are off, keep "—", and carry the data-gap reason', () => {
-    render(<PeopleUpcoming data={PEOPLE_DESIGN_FIXTURE} />);
+  it('People: an older server that still marks the chips unavailable keeps them off with the reason', () => {
+    const old = { ...PEOPLE_DESIGN_FIXTURE, upcoming: { ...PEOPLE_DESIGN_FIXTURE.upcoming, notAvailable: [
+      { key: 'probationEnds' as const, label: 'Probation ending', reason: 'No probation end date is stored.' },
+      { key: 'contractEnds' as const, label: 'Internships / contracts ending', reason: 'No contract or internship end date is stored.' },
+    ] } };
+    render(<PeopleUpcoming data={old} />);
     for (const name of [/Probation ending/, /Internships \/ contracts ending/]) {
       const chip = screen.getByRole('button', { name });
       expect(chip).toHaveAttribute('aria-disabled', 'true');
       expect(chip).toHaveTextContent('—');
-      expect(chip.getAttribute('title')).toMatch(/not (stored|recorded)/i);
+      expect(chip.getAttribute('title')).toMatch(/(not|no .*) (stored|recorded)|is stored/i);
+      expect(chip.getAttribute('title')).not.toMatch(/6 months/);
     }
   });
 });

@@ -39,7 +39,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The five switches as stored; anything but `true` is off. */
+/** Every switch as stored; anything but `true` is off. */
 function flagMap(stored: Record<string, unknown>): FeatureFlagMap {
   return Object.fromEntries(FEATURE_FLAGS.map((k) => [k, stored[k] === true])) as FeatureFlagMap;
 }

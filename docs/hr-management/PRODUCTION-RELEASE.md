@@ -76,6 +76,43 @@ Recommended for production: **two releases.**
 Alternative (one release): accept a few minutes of 500s on asset pages between deploy
 and `migrate deploy`, as happened on staging. Not recommended.
 
+### 2.3 Rule for every new column: release 1 contains only migration folders (owner, 11 Dec 2026)
+
+Owner, 11 Dec 2026: the first production release for any new column contains ONLY
+the migration folders, never `schema.prisma` or code that reads the new columns.
+Prisma reads every column of a model on a query without a `select`. Shared selects
+such as `user-row-select.ts` list every column. So as soon as a build knows a column,
+it reads that column, and until the migration is applied that read fails with P2022.
+
+Staging got this wrong again: #338 (a5810320, 11 Dec) was called "migration only"
+but also added the `schema.prisma` fields and the `user-row-select.ts` columns. From
+the staging backend redeploy until the owner applies the migration, user reads on
+staging fail.
+
+**Plan for the next production release (main 3c5dc761 → staging):**
+
+| Release | Contains | Production Render Shell |
+|---|---|---|
+| **1. Migration folders only** | A PR to main that adds only `backend/prisma/migrations/20261211090000_people_probation_contract_end/` (two nullable columns on `users`: `probationEndsOn`, `contractEndsOn`). No `schema.prisma`, no `user-row-select.ts`, no code. Build it from main (`git checkout github/staging -- <folder>`), not as a merge of staging. | After deploy: `migrate status` must list exactly `20261211090000_people_probation_contract_end` as pending. Back up (section 3, step 1), then `migrate deploy`, then `migrate status`: up to date. The running code ignores the new columns. |
+| **2. Everything else** | The usual `staging → main` PR: the `schema.prisma` fields, `user-row-select.ts`, #328 (HR enters the dates) and the other staging work. | No migration step: `migrate status` is already up to date. |
+
+**Release 1 migration list (checked 11 Dec 2026, staging dd9c8dac against main 3c5dc761):**
+`git diff --name-only --diff-filter=A github/main github/staging -- backend/prisma/migrations`
+lists exactly one folder, `20261211090000_people_probation_contract_end/`. No migration
+was removed or changed. Run the same command again on the day of the release; any new
+folder joins release 1.
+
+Order on production: **1. migration folders only → 2. code (staging → main) → 3. switches**
+(section 3), each step only after the previous one is checked.
+
+Checks before opening release 1:
+- `git diff --name-only github/main <release-1 branch>` lists only files under
+  `backend/prisma/migrations/`.
+- The folder name sorts after every migration on main (main's newest is
+  `20261210090000_employee_leave_balances`).
+- Any later column follows the same two steps. The new column must exist in
+  production before any `schema.prisma` that names it reaches main.
+
 ### 2.2 Fixes main needs
 
 - None for P2022: main has neither the #259 schema nor its code.

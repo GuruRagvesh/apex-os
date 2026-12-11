@@ -283,6 +283,8 @@ export class TicketsService {
       select: { content: true, createdAt: true, author: { select: { id: true, name: true } } }
     },
     _count: { select: { comments: true } },
+    // Meeting tickets show the meeting's stage in lists: Open, In progress, Approved / Rejected.
+    meeting: { select: { status: true, approvalStatus: true, startedAt: true } },
   };
 
 
@@ -812,6 +814,14 @@ export class TicketsService {
       },
       attachments: { orderBy: { createdAt: 'desc' }, include: ATTACHMENT_INCLUDE },
       reviewCycles: { orderBy: { cycleNo: 'asc' } },
+      // A meeting ticket shows the meeting's own steps: Open, In progress, Approved (owner, 9 Dec 2026).
+      meeting: {
+        select: {
+          id: true, kind: true, status: true, approvalStatus: true, createdAt: true, scheduledStartAt: true,
+          startedAt: true, endedAt: true, decidedAt: true, decidedById: true, notes: true,
+          approvalResponses: { select: { approverId: true, approverNameSnapshot: true, status: true } },
+        },
+      },
     };
     const ticket = user
       ? await this.ticketAccess.findAccessibleTicket(id, user, include)
