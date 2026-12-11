@@ -1157,6 +1157,35 @@
   height: 100%;
 }
 
+/* A card with room (the design's layout): the little chart sits beside the number, as in the design.
+   Narrower cards keep it on its own line under the number, so nothing pokes out of the card. */
+@container (min-width: 128px) {
+  .as .kr {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .as .k2 .kv {
+    font-size: clamp(20px, 1.7vw, 24px);
+  }
+
+  .as .kvz {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .as .kvz svg {
+    max-height: none;
+  }
+
+  .as .kvz .ring {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .as .k2 .ks {
   margin-top:5px;
   font-size:11px;
