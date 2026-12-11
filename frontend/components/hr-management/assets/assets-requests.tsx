@@ -200,7 +200,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                 return (
                   <tr key={f.id}>
                     <td><b><Link href={`/asset-forms/${encodeURIComponent(f.id)}`} title={`Open ${f.code}`}>{f.code}</Link></b></td>
-                    <td>{f.recipient}{sub(null)}</td>
+                    <td>{f.recipient}{sub(f.department)}</td>
                     <td>{f.purpose}</td>
                     <td className={cx('n')}>{f.items}</td>
                     <td className={cx('num')}>{day(f.sentOn)}</td>
@@ -229,7 +229,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                   <td><span className={cx('pill')} style={{ ['--c' as string]: m.kind === 'GIVEN' ? 'var(--s2)' : 'var(--s4)' }}>{m.kind === 'GIVEN' ? 'Given' : 'Returned'}</span></td>
                   <td><b>{m.code}</b>{sub(m.type)}</td>
                   <td>{m.person}</td>
-                  <td>{DASH}</td>
+                  <td>{m.department ?? DASH}</td>
                 </tr>
               ))}
             </tbody>
