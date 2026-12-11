@@ -96,6 +96,15 @@ staging fail.
 | **1. Migration folders only** | A PR to main that adds only `backend/prisma/migrations/20261211090000_people_probation_contract_end/` (two nullable columns on `users`: `probationEndsOn`, `contractEndsOn`). No `schema.prisma`, no `user-row-select.ts`, no code. Build it from main (`git checkout github/staging -- <folder>`), not as a merge of staging. | After deploy: `migrate status` must list exactly `20261211090000_people_probation_contract_end` as pending. Back up (section 3, step 1), then `migrate deploy`, then `migrate status`: up to date. The running code ignores the new columns. |
 | **2. Everything else** | The usual `staging → main` PR: the `schema.prisma` fields, `user-row-select.ts`, #328 (HR enters the dates) and the other staging work. | No migration step: `migrate status` is already up to date. |
 
+**Release 1 migration list (checked 11 Dec 2026, staging dd9c8dac against main 3c5dc761):**
+`git diff --name-only --diff-filter=A github/main github/staging -- backend/prisma/migrations`
+lists exactly one folder, `20261211090000_people_probation_contract_end/`. No migration
+was removed or changed. Run the same command again on the day of the release; any new
+folder joins release 1.
+
+Order on production: **1. migration folders only → 2. code (staging → main) → 3. switches**
+(section 3), each step only after the previous one is checked.
+
 Checks before opening release 1:
 - `git diff --name-only github/main <release-1 branch>` lists only files under
   `backend/prisma/migrations/`.

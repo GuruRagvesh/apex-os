@@ -124,12 +124,11 @@ If anything is wrong:
 
 ## 8. What staging needs before this checklist
 
-1. **Migrations.** None of the PRs in this round adds one. In the staging backend Render Shell run `npx prisma migrate status`. It must say "Database schema is up to date". If it lists any of #287's three migrations (`20261130120000_department_photo`, `20261202120000_notification_categories`, `20261203120000_leave_rejection_reason`) as not applied, apply them with the usual procedure first. Starting the app never applies them.
-2. **Redeploy:**
-   - **Backend:** for #306, #309, #310, #311, #313 and #320 (auto-close reads the date and the cutoff in the company timezone).
-   - **Frontend:** for #307, #308, #312, #314 and #322.
-   - **No redeploy:** #315 and #316, and this docs PR (docs and tests only).
-   - Redeploy both to the staging tip once; that covers every PR above.
+1. **Migrations.** In the staging backend Render Shell run `npx prisma migrate status` first. It must say "Database schema is up to date" with 122 migrations, the last one `20261211090000_people_probation_contract_end` (probation and contract end dates, #338, applied 11 Dec). No PR after it adds a migration. Starting the app never applies one.
+2. **Redeploy.** Redeploy both services to the staging tip once; that covers every PR below.
+   - **Backend:** #321 (Tickets), #328 (probation and contract dates), #337 (asset re-import), #342 (Workday), #348 (Team), #350 (job title and departments in Assets).
+   - **Frontend:** #326, #327, #330, #341, #346, #347 and #349, plus the frontend parts of #321, #328, #342, #348 and #350.
+   - **No redeploy:** #329, #339 and #340, and this docs PR (docs and tests only).
 3. **Switch states:** as in section 0. `analytics.hrManagement`, People and Attendance on; Assets and My assets off until you turn them on in section 1. Leave `attendance_v2` and `correctionDecisionEnabled` as they are.
 4. **Data gaps, read only.** In the staging backend Render Shell, which opens in `backend/`:
 
@@ -137,7 +136,7 @@ If anything is wrong:
    psql "$DATABASE_URL" -f ../docs/hr-management/staging-data-gaps.sql
    ```
 
-   It runs in one `READ ONLY` transaction, prints counts only and rolls back. If a read-only database role is available, use its URL instead of `DATABASE_URL`. The counts tell you how many "—" and "Not recorded" values the cards will show, and what data entry would fill them.
+   It runs in one `READ ONLY` transaction, prints counts only and rolls back. If a read-only database role is available, use its URL instead of `DATABASE_URL`. The counts tell you how many "—" and "Not recorded" values the cards will show, and what data entry would fill them. Section 10 of the file counts people on probation or needing a contract end date whose date is still "Not recorded" (same rule as the People chips); HR fills them on each profile's Employment section.
 5. **Allocation backfill, dry run:** section 6.
 
 ## 9. Every control, per role
