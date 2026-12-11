@@ -1,7 +1,8 @@
 'use client';
-// Analytics -> Work and Productivity -> Tickets. Built in its own PR; until then the server's scope only.
-import { BeingBuilt } from '@/components/work-analytics/work-shell';
+// Analytics -> Work and Productivity -> Tickets. The shell (WpShell, in the
+// area's layout) checks access and the switch; this renders the tab.
+import { TicketsTab } from '@/components/work-analytics/tickets/tickets-tab';
 
 export default function TicketsPage() {
-  return <BeingBuilt tab="tickets" view="analytics" />;
+  return <TicketsTab />;
 }

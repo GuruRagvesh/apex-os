@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { COMPANY_TIME_ZONE, DEFINITIONS_VERSION } from './work-analytics.definitions';
 import { WorkAccessService, type WorkScope } from './work-access.service';
+import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
+import type { TicketsPeopleData, TicketsQuery } from './tickets/tickets-analytics.types';
+import { toCsv } from '../../../common/analytics/safe-csv';
 
 /**
  * The response every Work and Productivity and Team view returns. PR 1 sends
@@ -23,8 +26,14 @@ export interface WorkViewResponse {
   /** When "now" values were read. */
   snapshotAt: string;
   definitionsVersion: string;
-  /** not_built until the view's PR lands. */
-  state: 'not_built';
+  /** not_built until the view's PR lands; ready once it sends data. */
+  state: 'not_built' | 'ready';
+  /** The filters the numbers were worked out for (ready views only). */
+  filters?: unknown;
+  /** What the filters may be set to (ready views only). */
+  options?: unknown;
+  /** The view's numbers (ready views only). Typed per page, e.g. tickets/tickets-analytics.types.ts. */
+  data?: unknown;
   kpis: unknown[];
   charts: unknown[];
   rows: unknown[];
@@ -35,11 +44,28 @@ export class WorkAnalyticsService {
   constructor(
     private readonly access: WorkAccessService,
     private readonly prisma: PrismaService,
+    private readonly tickets: TicketsAnalyticsService,
   ) {}
 
-  async wpView(viewer: any, tab: string, view: string): Promise<WorkViewResponse> {
+  async wpView(viewer: any, tab: string, view: string, query: TicketsQuery = {}): Promise<WorkViewResponse> {
     const scope = await this.access.assertTab(viewer, tab, view);
-    return this.frame(`workProductivity.${tab}`, view, scope);
+    const frame = await this.frame(`workProductivity.${tab}`, view, scope);
+    if (tab !== 'tickets') return frame;
+    const built = await this.tickets.view(scope, view, query);
+    return { ...frame, state: 'ready', ...built };
+  }
+
+  /** Work by person as CSV: the same rows, same scope and filters as the people view. */
+  async ticketsPeopleCsv(viewer: any, query: TicketsQuery): Promise<{ filename: string; body: string }> {
+    const scope = await this.access.assertTab(viewer, 'tickets', 'people');
+    const { filters, data } = await this.tickets.view(scope, 'people', query);
+    const rows = (data as TicketsPeopleData).rows;
+    const dash = (v: number | null) => (v === null ? '—' : v);
+    const body = toCsv(
+      ['Person', 'Department', 'Team lead', 'Hours tracked', 'Finished', 'Open now', 'Waiting for review', 'Overdue', 'Timers over 10 hours', 'Self-approved', 'General %', 'Needs a look'],
+      rows.map((r) => [r.name, r.department ?? '—', r.isTeamLead ? 'Yes' : '', dash(r.hours), r.finished, r.openNow, r.waitingForReview, r.overdue, r.longTimers, r.selfApproved, dash(r.generalShare), r.reasons.join('; ')]),
+    );
+    return { filename: `tickets-work-by-person-${filters.from}-to-${filters.to}.csv`, body };
   }
 
   async teamView(viewer: any, view: string): Promise<WorkViewResponse> {
