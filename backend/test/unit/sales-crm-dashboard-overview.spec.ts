@@ -329,7 +329,7 @@ describe('AnalyticsService: Dashboard block queries stay in scope and use the ri
     const prisma: any = { followUp: track('followUp'), requirement: track('requirement'), lead: track('lead'), leadActivity: track('leadActivity', [{ leadId: 'l1', occurredAt: new Date(), lead: { company: 'Acme', leadStage: 'Level 2' } }]) };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective) };
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true } };
-    return { service: new AnalyticsService(prisma, access, {} as any), calls, user };
+    return { service: new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any), calls, user };
   };
   const from = new Date('2026-10-31T18:30:00.000Z');
   const to = new Date('2026-11-26T18:30:00.000Z');

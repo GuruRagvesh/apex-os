@@ -178,7 +178,7 @@ describe('AnalyticsService canonical loaders (scope and filters)', () => {
       resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'DEPARTMENT', userIds: ['u1', 'u2'], departmentIds: ['d1', 'd2'] }),
       buildLeadWhereForUser: jest.fn().mockResolvedValue({ deletedAt: null }),
     };
-    const service = new AnalyticsService(prisma, access, {} as any);
+    const service = new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any);
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true } };
     return { service, prisma, user };
   };

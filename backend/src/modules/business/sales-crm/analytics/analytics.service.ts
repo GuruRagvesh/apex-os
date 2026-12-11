@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { ResolvedCrmScope, SalesAccessService, narrowToReporting, peerTeamUserIds, reportingPeopleWhere } from '../../../../common/services/sales-access.service';
@@ -101,13 +101,13 @@ export class AnalyticsService {
     private readonly prisma: PrismaService,
     private readonly access: SalesAccessService,
     private readonly leadOwners: LeadOwnerEligibilityService,
-    /** Decides who sees a lead's phone and email on Today's Action Board. Absent (unit tests): contact details are withheld. */
-    @Optional() private readonly leadPolicy?: LeadAccessPolicy,
+    /** Decides who sees a lead's phone and email on Today's Action Board (the Leads screen's contact rule). */
+    private readonly leadPolicy: LeadAccessPolicy,
   ) {}
 
   /** The lead's phone and email for Today's Action Board, only for a viewer the Leads screen would show them to (lead-access.policy). */
   private boardContact(lead: { ownerId?: string | null; departmentId?: string | null; email?: string | null; phone?: string | null; alternatePhone?: string | null; accessGrants?: Array<{ userId?: string | null; revokedAt?: Date | null }> } | null | undefined, user: any) {
-    if (!lead || !this.leadPolicy?.canViewContact(lead, user)) return { phone: '', email: '' };
+    if (!lead || !this.leadPolicy.canViewContact(lead, user)) return { phone: '', email: '' };
     return { phone: (lead.phone || lead.alternatePhone || '').trim(), email: (lead.email ?? '').trim() };
   }
 
