@@ -59,3 +59,55 @@ describe('the import report in plain words', () => {
     ]));
   });
 });
+
+// Like the database: an asset may have only one open (not returned) assignment.
+function writableDb(asset: any) {
+  const rows = asset.allocations.map((a: any) => ({ ...a }));
+  const db: any = fakeDb(asset);
+  db.assetAuditEvent.create = jest.fn().mockResolvedValue({});
+  db.companyAsset.update = jest.fn().mockResolvedValue({});
+  db.assetAllocation.update = jest.fn(({ where, data }: any) => { Object.assign(rows.find((r: any) => r.id === where.id), data); return Promise.resolve({}); });
+  db.assetAllocation.create = jest.fn(({ data }: any) => {
+    if (!data.returned && rows.some((r: any) => r.assetId !== 'other' && !r.returned)) {
+      return Promise.reject(Object.assign(new Error('Unique constraint failed on the fields: (`assetId`)'), { code: 'P2002' }));
+    }
+    const made = { id: `new${rows.length}`, ...data };
+    rows.push(made);
+    return Promise.resolve(made);
+  });
+  return { db, rows };
+}
+
+describe('a new holder on a re-import (11 Dec production 500)', () => {
+  it('closes the old holder first, then adds the new one', async () => {
+    const asset = {
+      id: 'a3', assetCode: 'L-07', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
+      allocations: [{ id: 'x3', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, workflowStatus: 'ACTIVE_ASSIGNMENT' }],
+    };
+    // The sheet no longer lists Test One; Test Two holds it now.
+    const plan: AssetPlan = { code: 'L-07', status: 'ALLOCATED', holder: 'Test Two', vendorReturnDate: null, notes: [], rows: [row({ person: 'Test Two', from: d('2026-11-01') })] };
+    const { db, rows } = writableDb(asset);
+
+    const report = await mergeWorkbookPlans(db, [plan], { apply: true, actor: { id: 'p', name: 'Import' } });
+
+    expect(rows.filter((r: any) => !r.returned).map((r: any) => r.employeeName)).toEqual(['Test Two']);
+    expect(rows.find((r: any) => r.id === 'x3')).toEqual(expect.objectContaining({ returned: true }));
+    expect(report.created).toBe(1);
+  });
+
+  it('flags it for HR instead of failing when someone kept from Apex still holds it', async () => {
+    const asset = {
+      id: 'a4', assetCode: 'L-08', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
+      allocations: [{ id: 'x4', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, workflowStatus: 'ACTIVE_ASSIGNMENT' }],
+    };
+    const plan: AssetPlan = { code: 'L-08', status: 'ALLOCATED', holder: 'Test Two', vendorReturnDate: null, notes: [], rows: [row({ person: 'Test Two', from: d('2026-11-01') })] };
+    const { db, rows } = writableDb(asset);
+    // x4 was assigned in Apex, so the sheet may not close it.
+    db.assetAuditEvent.findMany = jest.fn().mockResolvedValue([{ entityId: 'x4' }]);
+
+    const report = await mergeWorkbookPlans(db, [plan], { apply: true, actor: { id: 'p', name: 'Import' } });
+
+    expect(rows.filter((r: any) => !r.returned).map((r: any) => r.employeeName)).toEqual(['Test One']);
+    expect(report.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'CHECK', code: 'L-08', person: 'Test Two' })]));
+  });
+});
