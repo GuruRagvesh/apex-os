@@ -55,6 +55,10 @@ model User {
   workMode                  String?                        @default("Office")
   joiningDate               DateTime?
   lastWorkingDate           DateTime?
+  /// Probation end date, entered by HR per person. Null = not recorded (no automatic default). Midnight UTC, like joiningDate.
+  probationEndsOn           DateTime?
+  /// Contract or internship end date, entered by HR per person. Null = not recorded.
+  contractEndsOn            DateTime?
   /// Tokens issued before this instant are rejected. Set on archive, rehire,
   /// permanent delete and admin password reset.
   sessionsRevokedAt         DateTime?
