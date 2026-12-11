@@ -1,5 +1,5 @@
 /**
- * Feature switches for the HR Management rollout (owner decision, 4 Dec 2026).
+ * Feature switches for the Analytics rollout (owner decisions, 4 and 9 Dec 2026).
  *
  * Stored in ONE AppSetting row (`feature_flags`) as `{ "<flag>": true }`.
  * Nothing stored, or anything but literal `true`, means OFF, so the product
@@ -13,6 +13,13 @@ export const FEATURE_FLAGS = [
   'analytics.hrManagement.attendance',
   'analytics.hrManagement.assets',
   'selfService.myAssets',
+  // Analytics -> Work and Productivity and Team (owner, 9 Dec 2026). A tab
+  // switch counts only while analytics.workProductivity is on (WorkAccessService).
+  'analytics.workProductivity',
+  'analytics.workProductivity.tickets',
+  'analytics.workProductivity.workday',
+  'analytics.workProductivity.productivity',
+  'analytics.team',
 ] as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAGS)[number];

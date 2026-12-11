@@ -192,7 +192,8 @@ export function AttendanceRequests({
         <h3>
           Employee requests <Info tip="Every leave and attendance correction request, with how long it has waited. Decide here; every decision is recorded with who and when." />
         </h3>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {/* Wraps on narrow screens: on a phone the three controls do not fit on one line. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }}>
           <div className={cx('dsel')}>
             <IconCalendar />
             <Select aria-label="Raised" align="right" value={q.within} onChange={(e) => setQ({ ...q, within: e.target.value as RequestFilters['within'] })}>

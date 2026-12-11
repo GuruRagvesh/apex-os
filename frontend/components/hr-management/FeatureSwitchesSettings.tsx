@@ -15,6 +15,11 @@ const LABELS: Record<FeatureFlagKey, { name: string; help: string }> = {
   'analytics.hrManagement.attendance': { name: 'HR Management · Attendance', help: 'Attendance tab for HR, admins and team leaders.' },
   'analytics.hrManagement.assets': { name: 'HR Management · Assets', help: 'Assets tab for HR, admins and team leaders.' },
   'selfService.myAssets': { name: 'My assets', help: 'Self-service page for every signed-in person.' },
+  'analytics.workProductivity': { name: 'Work and Productivity', help: 'Main switch. The three tabs below only show while this is on.' },
+  'analytics.workProductivity.tickets': { name: 'Work and Productivity · Tickets', help: 'Tickets tab for admins and team leaders.' },
+  'analytics.workProductivity.workday': { name: 'Work and Productivity · Workday', help: 'Workday tab for admins and team leaders.' },
+  'analytics.workProductivity.productivity': { name: 'Work and Productivity · Productivity', help: 'Productivity tab for admins and team leaders.' },
+  'analytics.team': { name: 'Team', help: 'Team page for admins, HR and team leaders.' },
 };
 
 const card = 'apex-card space-y-3 p-4 sm:p-5';

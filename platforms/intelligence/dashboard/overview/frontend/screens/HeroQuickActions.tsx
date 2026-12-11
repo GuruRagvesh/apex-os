@@ -46,11 +46,11 @@ export function HeroQuickActions() {
   return <>
     {!(notStarted && !meetingLive) && <div className="apex-hero-quick-actions max-sm:order-2" aria-label="Quick workday actions">
       <button type="button" onClick={() => setPauseType('break')} disabled={!canStartPause} title={canStartPause ? 'Start a tracked break' : 'Start work to take a tracked break'} className="apex-hero-quick-action apex-hero-quick-action-break"><Coffee size={18} aria-hidden="true" />Break</button>
-      <button type="button" onClick={onMeetingButton} disabled={!canStartPause && !meetingLive} title={meetingLive ? 'Meeting in progress. Click to return to it' : canStartPause ? 'Start a tracked meeting' : 'Start work to begin a meeting'} className={`relative apex-hero-quick-action apex-hero-quick-action-meeting${meetingLive ? ' apex-hero-quick-action-meeting-live' : ''}${quickMeetings.pulseClass ? ` ${quickMeetings.pulseClass}` : ''}`} aria-live="polite"><UsersRound size={18} aria-hidden="true" />{meetingLive ? 'In meeting' : 'Meeting'}<QuickMeetingCountBadge count={quickMeetings.count} /></button>
+      <button type="button" onClick={onMeetingButton} disabled={!canStartPause && !meetingLive && !quickMeetings.count} title={meetingLive ? 'Meeting in progress. Click to return to it' : canStartPause ? 'Start a tracked meeting' : 'Start work to begin a meeting'} className={`relative apex-hero-quick-action apex-hero-quick-action-meeting${meetingLive ? ' apex-hero-quick-action-meeting-live' : ''}${quickMeetings.pulseClass ? ` ${quickMeetings.pulseClass}` : ''}`} aria-live="polite"><UsersRound size={18} aria-hidden="true" />{meetingLive ? 'In meeting' : 'Meeting'}<QuickMeetingCountBadge count={quickMeetings.count} /></button>
       <button type="button" onClick={() => void startCall()} disabled={!canStartPause || startingCall} title={canStartPause ? 'Start a tracked call' : 'Start work to take a tracked call'} className="apex-hero-quick-action apex-hero-quick-action-call"><Phone size={18} aria-hidden="true" />Call</button>
     </div>}
 
     {pauseType === 'break' && <BreakModal onClose={closePause} onBreakStarted={onPauseStarted} />}
-    {pauseType === 'meeting' && <MeetingChooser onClose={closePause} onStarted={onPauseStarted} />}
+    {pauseType === 'meeting' && <MeetingChooser onClose={closePause} onStarted={onPauseStarted} canStartNew={canStartPause} />}
   </>;
 }

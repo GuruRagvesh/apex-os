@@ -1,0 +1,196 @@
+import { api, unwrap as r } from '@apex/shared-auth';
+
+// HR Management › Attendance › Leave balances. Everyone's paid-leave balance
+// for a financial year with the pro rata check; one person's balance set by an
+// Admin / Super Admin; and HR's balance sheet, read first then saved at once.
+
+export type BalanceKind = 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
+export type BalanceField = 'employeeId' | 'employeeName' | 'allowed' | 'left' | 'used' | 'ignore';
+
+export interface LeaveBalanceLine {
+  userId: string;
+  name: string;
+  employeeId: string | null;
+  department: string | null;
+  joinedOn: string | null;
+  leftOn: string | null;
+  kind: BalanceKind;
+  days: number | null;
+  asOfDate: string | null;
+  source: 'POLICY' | 'SHEET' | 'MANUAL';
+  note: string | null;
+  updatedOn: string | null;
+  updatedBy: string | null;
+  used: number;
+  waiting: number;
+  left: number | null;
+  policyDays: number | null;
+  proRataYear: number | null;
+  proRataToDate: number | null;
+}
+
+export interface LeaveBalancesData {
+  year: number;
+  label: string;
+  from: string;
+  to: string;
+  today: string;
+  years: number[];
+  departments: Array<{ id: string; label: string }>;
+  can: { change: boolean };
+  lines: LeaveBalanceLine[];
+}
+
+export interface BalanceSetup {
+  sheet?: string;
+  headerRow?: number;
+  columns?: Record<string, BalanceField>;
+  year?: number;
+  asOfDate?: string;
+  picks?: Record<string, string | null>;
+}
+
+export interface BalanceSheetLine {
+  row: number;
+  sheetName: string;
+  sheetId: string;
+  allowed: number | null;
+  left: number | null;
+  used: number | null;
+  userId: string | null;
+  name: string | null;
+  employeeId: string | null;
+  how: 'id' | 'name' | 'picked' | 'ambiguous' | 'none';
+  candidates: Array<{ id: string; name: string; employeeId: string | null }>;
+  before: string;
+  after: string | null;
+  status: 'CHANGE' | 'SAME' | 'PROBLEM';
+  problem: string | null;
+}
+
+export interface BalanceSheetReading {
+  fileName: string;
+  sheets: Array<{ name: string; rows: number }>;
+  sheet: string;
+  headerRow: number;
+  columns: Array<{ index: number; heading: string; field: BalanceField; samples: string[] }>;
+  year: number;
+  yearLabel: string;
+  from: string;
+  to: string;
+  asOfDate: string;
+  saves: 'LEFT_ON_DATE' | 'ALLOWED';
+  policyDays: number | null;
+  missing: string[];
+  counts: { rows: number; change: number; same: number; problems: number };
+  lines: BalanceSheetLine[];
+  people: Array<{ id: string; name: string; employeeId: string | null }>;
+}
+
+export interface BalanceImportResult {
+  alreadyImported: boolean;
+  importedAt?: string;
+  importedByName?: string;
+  rows: number;
+  change: number;
+  same: number;
+  problems: number;
+  changed: number;
+  lines: BalanceSheetLine[];
+}
+
+export interface BalanceImportEntry {
+  id: string;
+  fileName: string;
+  at: string;
+  by: string;
+  saves: 'LEFT_ON_DATE' | 'ALLOWED' | null;
+  asOfDate: string | null;
+  changed: number;
+  same: number;
+  problems: number;
+  undone: { at: string; by: string; restored: number; skipped: number } | null;
+}
+
+export interface BalanceHistoryEntry {
+  now: boolean;
+  kind: 'ALLOWED' | 'LEFT_ON_DATE';
+  days: number;
+  asOfDate: string | null;
+  source: 'SHEET' | 'MANUAL';
+  note: string | null;
+  by: string | null;
+  at: string;
+}
+
+export interface BalanceFilters {
+  year: string;
+  departmentId: string;
+  search: string;
+}
+
+const BASE = '/leave-balances';
+const LONG = { timeout: 120_000 };
+/** The shared client sends JSON by default, which turns a FormData body into empty JSON (the file is lost). Uploads say multipart; the browser adds the boundary. */
+const UPLOAD = { ...LONG, headers: { 'Content-Type': 'multipart/form-data' } };
+const clean = (f: BalanceFilters) => Object.fromEntries(Object.entries(f).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, v.trim()]));
+const form = (file: File, setup?: BalanceSetup) => {
+  const body = new FormData();
+  body.append('file', file);
+  if (setup) body.append('setup', JSON.stringify(setup));
+  return body;
+};
+
+export const leaveBalanceKeys = {
+  all: ['hr-leave-balances'] as const,
+  imports: (year: number) => [...leaveBalanceKeys.all, 'imports', year] as const,
+  history: (userId: string, year: number) => [...leaveBalanceKeys.all, 'history', userId, year] as const,
+  list: (f: BalanceFilters) => [...leaveBalanceKeys.all, f] as const,
+};
+
+export const leaveBalancesApi = {
+  imports: (year: number) => r<{ year: number; can: { undo: boolean }; imports: BalanceImportEntry[] }>(api.get(`${BASE}/imports`, { params: { year } })),
+  undo: (id: string) => r<{ restored: number; skipped: number }>(api.post(`${BASE}/imports/${encodeURIComponent(id)}/undo`)),
+  history: (userId: string, year: number) => r<{ year: number; entries: BalanceHistoryEntry[] }>(api.get(`${BASE}/${encodeURIComponent(userId)}/history`, { params: { year } })),
+  list: (f: BalanceFilters) => r<LeaveBalancesData>(api.get(BASE, { params: clean(f), ...LONG })),
+  setOne: (userId: string, body: { year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate?: string; note: string }) => r<{ ok: boolean }>(api.put(`${BASE}/${encodeURIComponent(userId)}`, body)),
+  read: (file: File, setup?: BalanceSetup) => r<BalanceSheetReading>(api.post(`${BASE}/import/read`, form(file, setup), UPLOAD)),
+  apply: (file: File, setup: BalanceSetup) => r<BalanceImportResult>(api.post(`${BASE}/import`, form(file, setup), UPLOAD)),
+  downloadCsv: async (f: BalanceFilters) => {
+    const blob = await r<Blob>(api.get(`${BASE}/export.csv`, { params: clean(f), responseType: 'blob', ...LONG }));
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `leave-balances${f.year ? `-${f.year}` : ''}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  },
+};
+
+/** The setup the server read, with HR's picks, as the window sends it back. */
+export function setupOf(reading: BalanceSheetReading, picks: Record<string, string | null>, change: Partial<BalanceSetup> = {}): BalanceSetup {
+  return {
+    sheet: reading.sheet,
+    headerRow: reading.headerRow,
+    columns: Object.fromEntries(reading.columns.map((c) => [String(c.index), c.field])),
+    year: reading.year,
+    asOfDate: reading.asOfDate,
+    picks,
+    ...change,
+  };
+}
+
+/** The server's sentence for a refused call. */
+export function failText(error: unknown, fallback: string): string {
+  const m = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  if (typeof m === 'string') return m;
+  if (Array.isArray(m) && typeof m[0] === 'string') return m[0];
+  return fallback;
+}
+
+/** The company's day (yyyy-MM-dd) and time (HH:mm) of a stored moment: India time, as the rest of Apex shows. */
+export const companyDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+export const companyTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+
+/** 6.5 -> "6.5", 7 -> "7". */
+export const daysText = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));

@@ -96,4 +96,28 @@ FROM attendance_regularizations;
 \echo '9. HR Management switches (names and on/off only)'
 SELECT key, value FROM app_settings WHERE key = 'feature_flags';
 
+\echo '10. Probation and contract end dates (#328): entered, and still Not recorded'
+-- Same rule as People > Upcoming: people working today, not system accounts,
+-- not the Testing department. On probation = an open PROBATION employment period.
+-- Needs a contract end = an intern, or neither full-time nor on probation.
+WITH here AS (
+  SELECT u.id, u."probationEndsOn", u."contractEndsOn",
+         (r.name = 'INTERN' OR u."employmentType" ILIKE '%intern%') AS intern,
+         EXISTS (SELECT 1 FROM employment_periods ep
+                 WHERE ep."userId" = u.id AND ep."probationStatus" = 'PROBATION'
+                   AND ep."startDate" <= current_date AND (ep."endDate" IS NULL OR ep."endDate" >= current_date)) AS on_probation,
+         (u."employmentType" IS NULL OR btrim(u."employmentType") = '' OR u."employmentType" ~* '^full[ -]*time$') AS full_time
+  FROM users u
+  LEFT JOIN departments d ON d.id = u."departmentId"
+  LEFT JOIN roles r ON r.id = u."roleId"
+  WHERE u."isSystemAccount" = false AND (d.name IS NULL OR d.name <> 'Testing')
+    AND u."joiningDate" <= current_date AND (u."lastWorkingDate" IS NULL OR u."lastWorkingDate" >= current_date)
+)
+SELECT
+  count(*) FILTER (WHERE NOT intern AND on_probation)                                    AS on_probation,
+  count(*) FILTER (WHERE NOT intern AND on_probation AND "probationEndsOn" IS NULL)       AS probation_end_not_recorded,
+  count(*) FILTER (WHERE intern OR (NOT on_probation AND NOT full_time))                  AS need_contract_end,
+  count(*) FILTER (WHERE (intern OR (NOT on_probation AND NOT full_time)) AND "contractEndsOn" IS NULL) AS contract_end_not_recorded
+FROM here;
+
 ROLLBACK;

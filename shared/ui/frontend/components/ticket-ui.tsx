@@ -18,7 +18,24 @@ const STATUS: Record<string, { label: string; color: string }> = {
   DONE: { label: 'Done', color: '#6CC08B' },
   CLOSED: { label: 'Closed', color: '#646C7C' },
   BLOCKED: { label: 'Blocked', color: '#B91C1C' },
+  // Meeting tickets only (owner, 9 Dec 2026).
+  APPROVED: { label: 'Approved', color: '#6CC08B' },
+  REJECTED: { label: 'Rejected', color: '#B91C1C' },
+  CANCELLED: { label: 'Cancelled', color: '#646C7C' },
 };
+
+/**
+ * A meeting ticket's stage, from its meeting: Open (booked), In progress
+ * (running, then waiting for approval), Approved or Rejected. Null for other tickets.
+ */
+export function meetingTicketStatus(meeting?: { status?: string | null; approvalStatus?: string | null; startedAt?: string | Date | null } | null): string | null {
+  if (!meeting) return null;
+  if (meeting.approvalStatus === 'REJECTED') return 'REJECTED';
+  if (meeting.approvalStatus === 'APPROVED' || meeting.approvalStatus === 'NOT_REQUIRED') return 'APPROVED';
+  if (meeting.status === 'CANCELLED') return 'CANCELLED';
+  if (meeting.startedAt || meeting.status === 'IN_PROGRESS' || meeting.status === 'COMPLETED') return 'IN_PROGRESS';
+  return 'OPEN';
+}
 
 export function ticketStatusLabel(status: string) {
   return STATUS[status]?.label ?? status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());

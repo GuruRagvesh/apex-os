@@ -22,7 +22,8 @@
  *  - Age from date of birth; no date of birth is "Not recorded", never dropped.
  *  - Leavers: last working days in the range; when the last day counted is
  *    today, only days before today (today's leaver still works today).
- *  - No exit reason and no probation end date are stored: both are left out.
+ *  - No exit reason is stored: leavers are not split by reason. Probation and
+ *    contract end dates are entered by HR; without one a person is "Not recorded".
  */
 import { addDays, businessDateOf } from '../../insights/insights-period';
 import { countsOn, spansOf, type Span } from '../../insights/people/people.definitions';
@@ -33,7 +34,6 @@ import {
   EVERYONE_LIST_LIMIT,
   HEATMAP_MAX_YEARS,
   NEW_JOINER_MONTHS,
-  PROBATION_LENGTH_MONTHS,
   QUARTERS_ABOVE_MONTHS,
   SMALL_GROUP_MIN,
   UPCOMING_DAYS,
@@ -78,6 +78,9 @@ export interface PersonInput {
   scheduledActivationOn: Date | null;
   department: { id: string; name: string } | null;
   employmentPeriods: Array<{ startDate: Date; endDate: Date | null; probationStatus: string | null }>;
+  /** Entered by HR per person (owner, 9 Dec 2026). Null or absent = not recorded. */
+  probationEndsOn?: Date | null;
+  contractEndsOn?: Date | null;
 }
 
 /** A resignation that was not withdrawn. */
@@ -404,6 +407,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const typeToday = (x: Prepared) => (works(x, today) ? typeOn(x, today, true) : filterType(x));
   const upcomingPeople = all.filter((x) => inDept(x.dept) && (!input.type || typeToday(x) === input.type));
   const seenLwd = new Set<string>();
+  const notRecorded = { probationEnds: 0, contractEnds: 0 };
   for (const x of upcomingPeople) {
     const here = works(x, today);
     const base = { personId: x.p.id, name: x.p.name, department: x.dept.label };
@@ -424,6 +428,20 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
         events.push({ ...base, kind: 'lastWorkingDay', date: s.end, dayLabel: dayLabel(s.end), detail: 'Handover due' });
       }
     }
+    // Probation and contract/internship endings HR has entered. Nothing is worked out from a default length.
+    if (here) {
+      const bucket = typeOn(x, today, false);
+      const probationEnd = x.p.probationEndsOn ? businessDateOf(x.p.probationEndsOn) : null;
+      const contractEnd = x.p.contractEndsOn ? businessDateOf(x.p.contractEndsOn) : null;
+      if (probationEnd && probationEnd >= today && probationEnd <= upTo) {
+        events.push({ ...base, kind: 'probationEnd', date: probationEnd, dayLabel: dayLabel(probationEnd), detail: 'Probation ends' });
+      }
+      if (contractEnd && contractEnd >= today && contractEnd <= upTo) {
+        events.push({ ...base, kind: 'contractEnd', date: contractEnd, dayLabel: dayLabel(contractEnd), detail: bucket === 'INTERN' ? 'Internship ends' : 'Contract ends' });
+      }
+      if (bucket === 'PROBATION' && !probationEnd) notRecorded.probationEnds++;
+      if ((bucket === 'INTERN' || bucket === 'OTHER') && !contractEnd) notRecorded.contractEnds++;
+    }
     for (const e of x.exits) {
       if (e.lastWorkingDay >= today && e.lastWorkingDay <= upTo && e.resignedOn <= today && !seenLwd.has(x.p.id)) {
         seenLwd.add(x.p.id);
@@ -440,7 +458,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     if (input.type && type !== input.type) continue;
     events.push({ kind: 'joining', date, dayLabel: dayLabel(date), personId: p.id, name: p.name, department: dept.label, detail: `Starts as ${BUCKET_LABEL[type].toLowerCase()}` });
   }
-  const order: UpcomingKind[] = ['lastWorkingDay', 'joining', 'birthday', 'anniversary'];
+  const order: UpcomingKind[] = ['lastWorkingDay', 'joining', 'probationEnd', 'contractEnd', 'birthday', 'anniversary'];
   events.sort((a, b) => a.date.localeCompare(b.date) || order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
   const counts = Object.fromEntries(order.map((k) => [k, events.filter((e) => e.kind === k).length])) as Record<UpcomingKind, number>;
 
@@ -482,10 +500,13 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   everyoneAll.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 
   const dataGaps: PeopleTabData['dataGaps'] = [
-    { key: 'probationEnd', text: 'Probation end dates are not stored, so they show "—" and are not in Upcoming events.' },
     { key: 'exitReason', text: 'No reason for leaving is stored, so leavers are not split by reason.' },
     { key: 'departmentHistory', text: "Departments are each person's department today; past moves between departments are not used." },
   ];
+  const missingEnds = notRecorded.probationEnds + notRecorded.contractEnds;
+  if (missingEnds > 0) {
+    dataGaps.unshift({ key: 'probationEnd', text: 'Probation or contract end date not recorded: HR enters it on their profile. Until then it shows "Not recorded" and is not in Upcoming events.', count: missingEnds });
+  }
   if (noDates > 0) dataGaps.push({ key: 'noDates', text: 'People with no joining date or employment record are left out.', count: noDates });
 
   // "All time" in the date picker: the first month anyone in view was employed, at most ten years back.
@@ -498,7 +519,6 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     canExportCsv: input.canExportCsv,
     assumptions: {
       attritionFlagLevel: { value: ATTRITION_FLAG_LEVEL, toConfirm: true },
-      probationLengthMonths: { value: PROBATION_LENGTH_MONTHS, toConfirm: true },
       newJoinerMonths: NEW_JOINER_MONTHS,
       smallGroupMin: SMALL_GROUP_MIN,
     },
@@ -527,10 +547,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
       to: upTo,
       counts,
       events,
-      notAvailable: [
-        { key: 'probationEnds', label: 'Probation ending', reason: 'No probation end date is stored.' },
-        { key: 'contractEnds', label: 'Internships / contracts ending', reason: 'No contract or internship end date is stored.' },
-      ],
+      // Both are stored now (HR enters them); kept empty so older pages still read the field.
+      notAvailable: [],
+      notRecorded,
     },
     makeup: {
       byDepartment,

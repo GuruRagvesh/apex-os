@@ -575,22 +575,40 @@
 
 .kr {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   margin-top: 4px;
 }
 
 .k2 .kv {
   margin: 0;
-  font-size: clamp(20px, 1.7vw, 24px);
+  font-size: clamp(18px, 17cqi, 24px);
+  max-width: 100%;
   white-space: nowrap;
 }
 
+/* Every card shows its little chart on its own line under the number, at every width,
+   so the number and the chart never fight for room and nothing pokes out of the card. */
+.kc.k2 {
+  container-type: inline-size;
+}
+
 .kvz {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
+  height: 24px;
+  max-width: 100%;
+}
+
+.kvz svg {
+  max-height: 24px;
+  max-width: 100%;
+}
+
+.kvz .ring {
+  width: 24px;
+  height: 24px;
 }
 
 .k2 .ks {
@@ -938,6 +956,7 @@
   position: fixed;
   inset: 0;
   background: rgb(5 20 14 / 45%);
+  backdrop-filter: blur(3px);
   display: grid;
   place-items: center;
   z-index: 60;
@@ -1109,4 +1128,41 @@ button.attnL:hover,
   margin: 8px 0 0;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+/* ── Company scope: Leave balances + Import sheet make six cards (three a row, six on wide screens) ── */
+.vsw.imp {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (min-width: 1440px) {
+  .vsw.imp {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.vsw button.act {
+  border-style: dashed;
+  background: #fafcfb;
+}
+
+.vsw button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vsw button:disabled:hover {
+  border-color: var(--line);
+}
+
+@media (max-width: 1024px) {
+  .vsw.imp {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .vsw.imp {
+    grid-template-columns: 1fr;
+  }
 }

@@ -43,6 +43,10 @@ export const PAGES = [
   { id: 'my-assets-waiting', path: '/my-assets?tab=waiting' },
   { id: 'asset-forms', path: '/asset-forms' },
   { id: 'dashboard', path: '/dashboard' },
+  // Work and Productivity, Tickets (#321): audited with its switch on locally only.
+  { id: 'tickets', path: '/analytics/work/tickets' },
+  // My Team: a page while HR Management is off; with the switches on, /team redirects.
+  { id: 'my-team', path: '/team' },
 ];
 export const REDIRECTS = ['/insights', '/team', '/analytics', '/attendance/admin', '/assets', '/asset-forms', '/leave', '/analytics/hr'];
 const WIDTHS = [1680, 1280, 1024, 820, 390];
@@ -51,7 +55,17 @@ const NO_CLICK = /(delete|remove|retire|sign ?out|log ?out|logout|confirm|submit
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Sign in once per role; one retry, so a single slow sign-in does not end the whole run. */
 async function login(browser, role) {
+  try {
+    return await loginOnce(browser, role);
+  } catch (e) {
+    console.log(`sign-in for ${role} failed once (${String(e.message || e).split(String.fromCharCode(10))[0]}); retrying`);
+    return loginOnce(browser, role);
+  }
+}
+
+async function loginOnce(browser, role) {
   const statePath = path.join(OUT, `state-${role}.json`);
   if (fs.existsSync(statePath)) return statePath;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -166,6 +180,7 @@ async function probeOnce(page, ctrl) {
   const onReq = (r) => { if (r.url().includes('/api/')) requests++; };
   page.on('request', onReq);
   let error = null;
+  let accepted = false; // a text field that kept what was typed works, even if nothing else on the page moves
   try {
     if (!found) throw new Error('gone');
     const handle = page.locator('[data-audit-probe]').first();
@@ -178,6 +193,10 @@ async function probeOnce(page, ctrl) {
       await handle.fill(new Date().toISOString().slice(0, 7));
     } else if (ctrl.tag === 'input' && !['checkbox', 'radio', 'button', 'submit'].includes(ctrl.type)) {
       await handle.fill('a');
+      accepted = (await handle.inputValue()) === 'a';
+    } else if (ctrl.tag === 'textarea') {
+      await handle.fill('audit note');
+      accepted = (await handle.inputValue()) === 'audit note';
     } else {
       await handle.click({ timeout: 4000 });
     }
@@ -187,8 +206,18 @@ async function probeOnce(page, ctrl) {
   }
   page.off('request', onReq);
   const after = { url: page.url(), html: await page.evaluate(() => (() => { const h = document.body.innerHTML; let x = 0; for (let i = 0; i < h.length; i++) x = (x * 31 + h.charCodeAt(i)) | 0; return document.body.innerText.length + ':' + x; })()), dialog: await page.locator('[role="dialog"], dialog[open]').count() };
-  const changed = after.url !== before.url || after.html !== before.html || after.dialog > 0 || requests > 0;
-  return { changed, urlAfter: after.url !== before.url ? after.url : null, dialog: after.dialog > 0, requests, error };
+  const changed = accepted || after.url !== before.url || after.html !== before.html || after.dialog > 0 || requests > 0;
+  return { changed, accepted, urlAfter: after.url !== before.url ? after.url : null, dialog: after.dialog > 0, requests, error };
+}
+
+/** A work-status break (e.g. "Call") from an earlier probe covers the page; end it so controls can be clicked. */
+async function resumeIfOnBreak(page) {
+  // The product asks for a second click ("Click again to resume") before it ends the break.
+  for (let i = 0; i < 2; i++) {
+    const btn = page.getByRole("button", { name: /resume/i });
+    if (!(await btn.count())) return;
+    try { await btn.first().click({ timeout: 4000 }); await sleep(1500); } catch { return; /* overlay stays; the rows will show it */ }
+  }
 }
 
 async function reload(page, pg) {
@@ -197,6 +226,7 @@ async function reload(page, pg) {
   await page.goto(`${BASE}${pg.path}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   try { await page.waitForLoadState('networkidle', { timeout: 20000 }); } catch { /* */ }
   await sleep(500);
+  await resumeIfOnBreak(page);
 }
 
 /** Click one control; on a probe failure, retry once on a freshly loaded page so earlier clicks can't hide it. */
@@ -229,13 +259,17 @@ async function auditPage(browser, statePath, role, pg, doProbe) {
     await sleep(500);
   }
   const loadMs = Date.now() - t0;
+  await resumeIfOnBreak(page);
   const finalUrl = page.url().replace(BASE, '');
   const text = (await page.evaluate(() => (document.querySelector('main')?.innerText ?? document.body.innerText))).slice(0, 4000);
   await page.screenshot({ path: path.join(OUT, `${role}-${pg.id}.png`), fullPage: false });
   const controls = await inventory(page);
   const scroll = await sideways(page);
   const unfocusable = controls.filter((c) => !c.disabled && !c.focusable).map((c) => c.label);
-  if (doProbe) {
+  // A retired page that redirects to the home dashboard (e.g. /team for an employee) is checked for
+  // health only, like the dashboard itself: the dashboard's controls are outside this audit.
+  const landedOnDashboard = /^\/dashboard(\?|$)/.test(finalUrl) && pg.id !== 'dashboard';
+  if (doProbe && !landedOnDashboard) {
     for (const c of controls) {
       if (c.disabled || NO_CLICK.test(c.label) || (c.href && /^https?:/.test(c.href))) continue;
       c.probe = await probe(page, c, pg);
@@ -282,7 +316,12 @@ for (const role of roles) {
   for (const pg of PAGES.filter((p) => pageIds.includes(p.id))) {
     process.stdout.write(`${role} ${pg.id} … `);
     try {
-      const r = await auditPage(browser, statePath, role, pg, doProbe && pg.id !== 'dashboard');
+      // One stuck page (an open dialog, a hung request) must not hold the whole run.
+      const PAGE_LIMIT_MS = Number(process.env.AUDIT_PAGE_LIMIT_MS || 240000);
+      const r = await Promise.race([
+        auditPage(browser, statePath, role, pg, doProbe && pg.id !== 'dashboard'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`page did not finish within ${PAGE_LIMIT_MS / 1000}s`)), PAGE_LIMIT_MS)),
+      ]);
       result.pages.push(r);
       console.log(`${r.loadMs}ms, ${r.controls.length} controls, ${r.consoleErrors.length} console, ${r.failed.length} failed`);
     } catch (e) {

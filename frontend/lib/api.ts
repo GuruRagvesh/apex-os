@@ -145,6 +145,11 @@ export const workdayApi = {
   startQuickMeeting: () => r(api.post('/workday/meetings/v2/quick/start', {})),
   getPendingQuickMeetings: () => r(api.get('/workday/meetings/v2/quick/pending')),
   saveQuickMeetingDetails: (breakLogId: string, data: any) => r(api.post(`/workday/meetings/v2/quick/${breakLogId}/details`, data)),
+  // Who a meeting goes to for approval, for the people picked so far.
+  getMeetingApprovers: (participantIds: string[]) => r(api.get('/workday/meetings/v2/approvers', { params: { participantIds: participantIds.join(',') } })),
+  // Shared meeting notes (minutes), written on the meeting screen.
+  saveMeetingNotes: (id: string, notes: string) => r(api.post(`/workday/meetings/v2/${id}/notes`, { notes })),
+  saveQuickMeetingNotes: (breakLogId: string, notes: string) => r(api.post(`/workday/meetings/v2/quick/${breakLogId}/notes`, { notes })),
 };
 
 // Sales CRM — Leads: moved in Phase 2C to the Sales CRM shared component,

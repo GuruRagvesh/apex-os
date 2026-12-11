@@ -14,11 +14,14 @@
 
 import {
   assessSettlement,
+  type CorrectionAuthority,
   type SettlementReason,
 } from '../evaluation/attendance-settlement';
 import type { NormalizedRow, RowProblem, RowWarning } from './import-normalize';
+import { KEPT_MESSAGE } from './sheet-layout';
 
-export type RowClassification = 'NEW' | 'MATCH' | 'CHANGE' | 'CONFLICT' | 'INVALID';
+/** KEPT: a row of HR's own sheet that is stored and shown but never applied (sheet-layout.ts). */
+export type RowClassification = 'NEW' | 'MATCH' | 'CHANGE' | 'CONFLICT' | 'INVALID' | 'KEPT';
 
 export type ConflictCode =
   | 'LOCKED_DAY'
@@ -67,6 +70,14 @@ export interface ClassifyContext {
   approvedLeaveByKey: Map<string, { kind: string; leaveType?: string | null }>;
   /** Employee-days duplicated within this file, and whether they disagree. */
   duplicateRows: Map<string, { rows: number[]; conflicting: boolean }>;
+  /** Who is asking to change settled days. Default BULK_IMPORT (refused by any settled state). */
+  authority?: CorrectionAuthority;
+  /**
+   * HR's own sheet (owner decision, 9 Dec 2026): a day the sheet marks as leave
+   * is recorded as Leave on attendance only. No leave request is created and the
+   * leave balance is not touched (it will come from the leave balance sheet).
+   */
+  leaveWithoutRecord?: boolean;
 }
 
 export interface ClassifiedRow {
@@ -99,6 +110,10 @@ export interface ClassifiedRow {
     leaveType: string | null;
     reason: string | null;
   } | null;
+  /** A KEPT row: why it is not applied, and the code the sheet used. */
+  kept?: { code: string; message: string; value: string | null };
+  /** HR's own sheet: every cell of the sheet row (sheet-layout RowSource). */
+  source?: unknown;
 }
 
 const CONFLICT_MESSAGE: Record<ConflictCode, string> = {
@@ -217,7 +232,7 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
       day: current ? { locked: current.locked, evaluationState: current.evaluationState } : null,
       monthClose: { status: context.monthStatusByMonth.get(p.businessDate.slice(0, 7)) ?? null },
     },
-    'BULK_IMPORT',
+    context.authority ?? 'BULK_IMPORT',
   );
 
   const conflicts: ConflictReason[] = settlement.blocked.map((reason) => ({
@@ -236,7 +251,7 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
   // is the exact divergence this import must not create. The row is refused,
   // and the refusal names what is missing so HR can resolve it in the place
   // that owns it.
-  if (p.proposedStatus === 'LEAVE' || p.proposedStatus === 'LWP') {
+  if (!context.leaveWithoutRecord && (p.proposedStatus === 'LEAVE' || p.proposedStatus === 'LWP')) {
     const leave = context.approvedLeaveByKey.get(rowKey);
     if (!leave || leave.kind === 'NONE') {
       conflicts.push({
@@ -293,6 +308,8 @@ export interface ImportSummary {
   conflictRows: number;
   invalidRows: number;
   warningRows: number;
+  /** Rows of HR's sheet stored and shown but not applied. */
+  keptRows: number;
   /**
    * Whether this batch could be approved as it stands.
    *
@@ -303,7 +320,7 @@ export interface ImportSummary {
   approvable: boolean;
 }
 
-export function summarise(rows: ClassifiedRow[]): ImportSummary {
+export function summarise(rows: ClassifiedRow[], options: { skipProblems?: boolean } = {}): ImportSummary {
   const count = (c: RowClassification) => rows.filter((r) => r.classification === c).length;
   const invalidRows = count('INVALID');
   const conflictRows = count('CONFLICT');
@@ -316,7 +333,12 @@ export function summarise(rows: ClassifiedRow[]): ImportSummary {
     conflictRows,
     invalidRows,
     warningRows: rows.filter((r) => r.warnings.length > 0).length,
-    approvable: rows.length > 0 && invalidRows === 0 && conflictRows === 0,
+    keptRows: count('KEPT'),
+    // HR's own sheet: the good rows are imported and every other row stays
+    // listed with its reason, rather than one bad line holding back the month.
+    approvable: options.skipProblems
+      ? rows.some((r) => r.classification === 'NEW' || r.classification === 'CHANGE' || r.classification === 'MATCH')
+      : rows.length > 0 && invalidRows === 0 && conflictRows === 0,
   };
 }
 
@@ -403,7 +425,7 @@ function suggestionFor(code: ConflictCode): string {
 
 /** The human sentence for a stored code. Presentation, never the record. */
 export function describeCode(code: string): string {
-  return (CONFLICT_MESSAGE as Record<string, string>)[code] ?? code.replace(/_/g, ' ').toLowerCase();
+  return (CONFLICT_MESSAGE as Record<string, string>)[code] ?? (KEPT_MESSAGE as Record<string, string>)[code] ?? code.replace(/_/g, ' ').toLowerCase();
 }
 
 /** What to do about a stored code. */

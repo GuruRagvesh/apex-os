@@ -212,6 +212,8 @@ export interface MonthlyRow {
   unresolved: number;
   attendancePct: number | null;
   codes: DayCode[];
+  /** Paid leave left for the financial year of this month (HR's sheet or an edit, else the leave policy). Null = not known. */
+  leaveLeft?: number | null;
 }
 
 export interface MonthlyRegisterData {

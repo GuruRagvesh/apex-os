@@ -1,0 +1,278 @@
+'use client';
+
+// Import balance sheet: HR's leave balance sheet, any layout. Picking a file
+// reads it (nothing saved) and shows, per person, the balance before and after.
+// HR fixes a column, the year, the counted-on day or a person, and Import saves
+// every row that can be saved at once. Rows that cannot be saved are listed
+// with why; none is dropped silently.
+import { useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select } from '@apex/shared-ui';
+import { cx, fullDate } from './attendance-ui';
+import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, setupOf, type BalanceField, type BalanceImportResult, type BalanceSetup, type BalanceSheetLine, type BalanceSheetReading } from './leave-balances-api';
+
+const FIELD_LABEL: Record<BalanceField, string> = {
+  employeeId: 'Employee ID',
+  employeeName: 'Employee name',
+  allowed: 'Days allowed for the year',
+  left: 'Days left (balance)',
+  used: 'Days taken (shown only)',
+  ignore: 'Not used',
+};
+const LEAVE_OUT = '__out__';
+const fyLabel = (y: number) => `FY ${String(y % 100).padStart(2, '0')}–${String((y + 1) % 100).padStart(2, '0')}`;
+
+function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
+  const colour = tone === 'bad' ? 'var(--alert)' : 'var(--accent)';
+  return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
+}
+
+function Tiles({ tiles }: { tiles: Array<{ label: string; n: number; alert?: boolean }> }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 8, marginTop: 12 }}>
+      {tiles.map((t) => (
+        <div key={t.label} style={{ border: `1px solid ${t.alert && t.n ? 'var(--alert)' : 'var(--line)'}`, borderRadius: 10, padding: '8px 10px', opacity: t.n ? 1 : 0.6 }}>
+          <small style={{ display: 'block', fontSize: 12, color: t.alert && t.n ? 'var(--alert)' : 'var(--muted)' }}>{t.label}</small>
+          <b style={{ fontSize: 20, color: t.alert && t.n ? 'var(--alert)' : 'var(--text)' }}>{t.n}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One sheet row: who, and the balance before → after. */
+function ChangeRow({ l }: { l: BalanceSheetLine }) {
+  return (
+    <li style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+      <span style={{ minWidth: 0 }}>
+        <b>{l.name ?? l.sheetName}</b>
+        {l.employeeId && <span style={{ color: 'var(--muted)' }}> · {l.employeeId}</span>}
+        {l.how === 'picked' && <span style={{ color: 'var(--muted)' }}> · picked by you</span>}
+      </span>
+      <span style={{ whiteSpace: 'nowrap' }}>
+        <span style={{ color: 'var(--muted)' }}>{l.before}</span>
+        {l.after && <> <span style={{ color: 'var(--muted)' }}>→</span> <b>{l.after}</b></>}
+      </span>
+    </li>
+  );
+}
+
+function Group({ title, lines, open, alert, children }: { title: string; lines: BalanceSheetLine[]; open?: boolean; alert?: boolean; children?: (l: BalanceSheetLine) => ReactNode }) {
+  if (!lines.length) return null;
+  return (
+    <details open={open} style={{ border: `1px solid ${alert ? 'var(--alert)' : 'var(--line)'}`, borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5, color: alert ? 'var(--alert)' : 'var(--text)' }}>{title} ({lines.length})</summary>
+      <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0 }}>
+        {lines.map((l) => (children ? <li key={l.row} style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>{children(l)}</li> : <ChangeRow key={l.row} l={l} />))}
+      </ul>
+    </details>
+  );
+}
+
+export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: number[]; onClose: () => void; onDone: (msg: string) => void }) {
+  const client = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [reading, setReading] = useState<BalanceSheetReading | null>(null);
+  const [picks, setPicks] = useState<Record<string, string | null>>({});
+  const [busy, setBusy] = useState<'' | 'read' | 'import'>('');
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<BalanceImportResult | null>(null);
+
+  const read = async (f: File, setup?: BalanceSetup) => {
+    setBusy('read');
+    setError('');
+    try {
+      setReading(await leaveBalancesApi.read(f, setup));
+    } catch (e) {
+      setError(failText(e, 'The sheet could not be read. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+  const choose = (picked?: File) => {
+    setFile(picked ?? null);
+    setReading(null);
+    setPicks({});
+    if (picked) void read(picked);
+  };
+  /** Any change HR makes: read again with it, nothing saved. */
+  const change = (patch: Partial<BalanceSetup>, nextPicks = picks) => {
+    if (!file || !reading) return;
+    setPicks(nextPicks);
+    void read(file, setupOf(reading, nextPicks, patch));
+  };
+  const pick = (l: BalanceSheetLine, value: string) => change({}, { ...picks, [String(l.row)]: value === LEAVE_OUT || value === '' ? null : value });
+
+  const go = async () => {
+    if (!file || !reading) return;
+    setBusy('import');
+    setError('');
+    try {
+      const res = await leaveBalancesApi.apply(file, setupOf(reading, picks));
+      await client.invalidateQueries({ queryKey: leaveBalanceKeys.all });
+      setResult(res);
+    } catch (e) {
+      setError(failText(e, 'The balances could not be saved. Nothing was changed.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const doneText = (r: BalanceImportResult) => (r.alreadyImported ? 'This sheet was already imported. Nothing changed.' : `Leave balances updated for ${r.changed} ${r.changed === 1 ? 'person' : 'people'}`);
+  const finish = () => (result ? onDone(doneText(result)) : onClose());
+  const of = (s: BalanceSheetLine['status'], src = result?.lines ?? reading?.lines ?? []) => src.filter((l) => l.status === s);
+
+  return (
+    <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="lb-import-title">
+      <div className={cx('mbox')} style={{ width: 'min(820px, calc(100vw - 24px))' }}>
+        <div className={cx('ch')} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 id="lb-import-title">{result ? 'Leave balances imported' : 'Import leave balance sheet'}</h3>
+          <button type="button" className={cx('ib')} aria-label="Close" disabled={busy === 'import'} onClick={finish}>×</button>
+        </div>
+        <div className={cx('bd')} style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+          {result ? (
+            <>
+              {result.alreadyImported ? (
+                <Box tone="ok">
+                  <b>This exact sheet was already imported{result.importedAt ? ` on ${fullDate(companyDay(result.importedAt))}` : ''}{result.importedByName ? ` by ${result.importedByName}` : ''}.</b>
+                  <span style={{ display: 'block', marginTop: 4, color: 'var(--muted)' }}>Nothing changed.</span>
+                </Box>
+              ) : (
+                <Box tone="ok"><b>Balances updated for {result.changed} {result.changed === 1 ? 'person' : 'people'}.</b> Every page that shows leave balance uses them now.</Box>
+              )}
+              <Tiles tiles={[{ label: 'Updated', n: result.alreadyImported ? 0 : result.changed }, { label: 'Already the same', n: result.same }, { label: 'Not saved', n: result.problems, alert: true }]} />
+              <Group title="Not saved" lines={of('PROBLEM')} open alert>{(l) => <ProblemText l={l} />}</Group>
+              {!result.alreadyImported && <Group title="Updated" lines={of('CHANGE')} open />}
+              <Group title="Already the same" lines={of('SAME')} />
+            </>
+          ) : (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose the leave balance sheet'}</b>
+                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : '.xlsx or .csv · any layout'}</small>
+                </span>
+                <span className={cx('btn')}>Browse</span>
+                <input ref={input} type="file" accept=".xlsx,.csv" className="sr-only" aria-label="Leave balance sheet" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
+              </label>
+
+              {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
+              {error && <Box tone="bad"><b>{error}</b></Box>}
+
+              {reading && (
+                <>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12, alignItems: 'end' }}>
+                    {reading.sheets.length > 1 && (
+                      <label style={{ fontSize: 12.5 }}>
+                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Sheet</span>
+                        <Select aria-label="Sheet" value={reading.sheet} onChange={(e) => change({ sheet: e.target.value, headerRow: undefined, columns: undefined })}>
+                          {reading.sheets.map((s) => <option key={s.name} value={s.name}>{s.name} · {s.rows} rows</option>)}
+                        </Select>
+                      </label>
+                    )}
+                    <label style={{ fontSize: 12.5 }}>
+                      <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Financial year</span>
+                      <Select aria-label="Financial year" value={String(reading.year)} onChange={(e) => change({ year: Number(e.target.value), asOfDate: undefined })}>
+                        {[...new Set([...years, reading.year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{fyLabel(y)}</option>)}
+                      </Select>
+                    </label>
+                    {reading.saves === 'LEFT_ON_DATE' && (
+                      <label style={{ fontSize: 12.5 }}>
+                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Balance counted on</span>
+                        <input type="date" aria-label="Balance counted on" className={cx('btn')} style={{ fontWeight: 400 }} min={reading.from} max={reading.to} value={reading.asOfDate} onChange={(e) => e.target.value && change({ asOfDate: e.target.value })} />
+                      </label>
+                    )}
+                  </div>
+                  <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    {reading.saves === 'LEFT_ON_DATE'
+                      ? `Apex saves the days left on ${fullDate(reading.asOfDate)}; leave after that day counts against them.`
+                      : 'Apex saves the days allowed for the whole year; leave in Apex counts against them.'}
+                  </p>
+
+                  <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }} open={reading.missing.length > 0}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>Columns ({reading.columns.filter((c) => c.field !== 'ignore').length} used of {reading.columns.length})</summary>
+                    <table style={{ width: '100%', marginTop: 6, fontSize: 13, borderCollapse: 'collapse' }}>
+                      <tbody>
+                        {reading.columns.map((c) => (
+                          <tr key={c.index} style={{ borderTop: '1px solid var(--line)' }}>
+                            <td style={{ padding: '6px 0', fontWeight: 600 }}>{c.heading}</td>
+                            <td style={{ padding: '6px 8px', color: 'var(--muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.samples.join(', ')}</td>
+                            <td style={{ padding: '6px 0', width: 230 }}>
+                              <Select aria-label={`What "${c.heading}" holds`} value={c.field} onChange={(e) => change({ columns: { ...Object.fromEntries(reading.columns.map((x) => [String(x.index), x.field])), [String(c.index)]: e.target.value as BalanceField } })}>
+                                {(Object.keys(FIELD_LABEL) as BalanceField[]).map((f) => <option key={f} value={f}>{FIELD_LABEL[f]}</option>)}
+                              </Select>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+
+                  {reading.missing.length > 0 && <Box tone="bad">{reading.missing.map((m) => <b key={m} style={{ display: 'block' }}>{m}</b>)}</Box>}
+
+                  {reading.missing.length === 0 && (
+                    <>
+                      <Tiles tiles={[{ label: 'Will change', n: reading.counts.change }, { label: 'Already the same', n: reading.counts.same }, { label: 'Need you', n: reading.counts.problems, alert: true }]} />
+                      <Group title="Need you" lines={of('PROBLEM')} open alert>
+                        {(l) => (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 240px', gap: 10, alignItems: 'center', fontSize: 13 }}>
+                            <ProblemText l={l} />
+                            {(l.how === 'none' || l.how === 'ambiguous' || l.how === 'picked' || l.problem?.includes('more than one row')) && (l.sheetName || l.sheetId) && !/total line/i.test(l.problem ?? '') ? (
+                              <SearchableSelect
+                                aria-label={`Who is row ${l.row}`}
+                                searchPlaceholder="Type a name…"
+                                value={String(l.row) in picks ? picks[String(l.row)] ?? LEAVE_OUT : ''}
+                                onChange={(e) => pick(l, e.target.value)}
+                              >
+                                <option value="">Pick who this is…</option>
+                                <option value={LEAVE_OUT}>Leave this row out</option>
+                                {(l.candidates.length ? l.candidates : reading.people).map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
+                              </SearchableSelect>
+                            ) : <span />}
+                          </div>
+                        )}
+                      </Group>
+                      <Group title="Will change" lines={of('CHANGE')} open={reading.counts.change <= 40} />
+                      <Group title="Already the same" lines={of('SAME')} />
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <div className={cx('mfoot')}>
+          {result ? (
+            <>
+              <span />
+              <button type="button" className={cx('btn', 'p')} onClick={finish}>Done</button>
+            </>
+          ) : (
+            <>
+              <span />
+              <span style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className={cx('btn')} disabled={busy === 'import'} onClick={onClose}>Cancel</button>
+                <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0} onClick={() => void go()}>
+                  {busy === 'import' ? 'Saving…' : reading && reading.counts.change ? `Import ${reading.counts.change} ${reading.counts.change === 1 ? 'balance' : 'balances'}` : 'Import'}
+                </button>
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Row N · what the sheet says · why it cannot be saved. */
+function ProblemText({ l }: { l: BalanceSheetLine }) {
+  const values = [l.left !== null && !Number.isNaN(l.left) ? `${daysText(l.left)} left` : null, l.allowed !== null && !Number.isNaN(l.allowed) ? `${daysText(l.allowed)} allowed` : null].filter(Boolean).join(' · ');
+  return (
+    <span style={{ minWidth: 0 }}>
+      <b>{l.sheetName || l.sheetId || `Row ${l.row}`}</b>
+      <span style={{ color: 'var(--muted)' }}> · row {l.row}{values ? ` · ${values}` : ''}</span>
+      <span style={{ display: 'block', color: 'var(--text)' }}>{l.problem}</span>
+    </span>
+  );
+}

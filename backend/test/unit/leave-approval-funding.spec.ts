@@ -29,6 +29,8 @@ interface SettleFixtures {
   compOffCreditsAvailable?: number;
   leave?: any;
   allocation?: number;
+  /** The person's own balance (employee_leave_balances), when they have one. */
+  own?: any;
   requestedDays?: number;
   otherApproved?: any[];
   compOffCredit?: any;
@@ -65,6 +67,7 @@ function settlementRig(f: SettleFixtures = {}) {
 
   const balanceCalls: string[] = [];
   const balance: any = {
+    ownBalance: jest.fn(() => Promise.resolve(f.own ?? null)),
     getYearlyAllocation: jest.fn(() => {
       balanceCalls.push('allocation');
       return Promise.resolve(f.allocation ?? 14);
@@ -714,6 +717,18 @@ describe('LH-2 migration invents no history', () => {
     });
     await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
     expect(balance.getYearlyAllocation).toHaveBeenCalledWith('emp-1', 2026, bucket, LEAVE.startDate);
+  });
+
+  it('16b. a balance left on a day (sheet import) only loses the leave after that day', async () => {
+    const { service, tx } = settlementRig({
+      leave: { ...LEAVE, type: 'ANNUAL' },
+      allocation: 3,
+      own: { kind: 'LEFT_ON_DATE', days: 3, asOfDate: '2026-11-30', source: 'SHEET', countFrom: '2026-12-01' },
+      requestedDays: 1,
+    });
+    await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
+    const range = tx.leaveRequest.findMany.mock.calls[0][0].where.startDate;
+    expect(range.gte).toEqual(tvaOf().companyDayStart(new Date('2026-12-01T12:00:00.000Z')));
   });
 
   it('16a. an intern settles against the same versioned policy, over the financial year', async () => {

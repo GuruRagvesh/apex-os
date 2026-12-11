@@ -1,0 +1,328 @@
+/* Work and Productivity -> Tickets: the rules of the owner's design
+   (docs/design/work-productivity/wp-tickets.html) that People and Attendance do
+   not already have. Elements carry the People, Attendance and Tickets classes
+   of the same name together (see tx() in tickets-ui.tsx), so the design's
+   selectors port as they are. Rules that must beat an Attendance rule of the
+   same weight are written with one more class. */
+
+/* ── KPI groups: Output (3) · Reviews and due dates (3) · Can we trust the data (2) ── */
+section.tkg.tkg {
+  grid-template-columns: 3fr 3fr 2fr;
+}
+
+.sbar {
+  display: flex;
+  width: 46px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #e3eee8;
+}
+
+.sbar i {
+  height: 100%;
+  transition: width 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.mb5 {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 24px;
+}
+
+.mb5 i {
+  width: 5px;
+  border-radius: 2px 2px 0 0;
+  background: var(--s3);
+  transition: height 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.spkN polyline {
+  stroke: var(--s4);
+}
+
+.spkN circle {
+  fill: var(--s4);
+}
+
+.tfBars rect {
+  transition: width 0.9s var(--ease);
+}
+
+/* ── tiles ──────────────────────────────────────────────────────────────── */
+.t4.t4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.t5.t5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.t4.t4 em {
+  color: var(--faint);
+  margin-top: 2px;
+}
+
+.still {
+  cursor: default;
+}
+
+/* ── tables ─────────────────────────────────────────────────────────────── */
+.nw td,
+.nw th {
+  white-space: nowrap;
+}
+
+.tsub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.kpill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--c);
+  white-space: nowrap;
+}
+
+.why {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2f0;
+  color: var(--s4);
+  margin: 1px 2px 1px 0;
+}
+
+.whyR {
+  background: #fdecec;
+  color: #b4282d;
+}
+
+.afb {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--s1);
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.afb:hover {
+  border-color: var(--accent);
+  background: #f1f7f4;
+  color: var(--accent);
+}
+
+.afb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.zero {
+  color: var(--faint);
+}
+
+.red {
+  color: var(--alert);
+}
+
+.err {
+  color: var(--alert);
+  font-size: 12.5px;
+  margin: 0 0 10px;
+}
+
+/* ── Not recorded yet ───────────────────────────────────────────────────── */
+.nry {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nry > div {
+  border: 1.5px dashed var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fbfcfb;
+}
+
+.nry b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.nry span {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* ── narrower screens (the design's breakpoints) ────────────────────────── */
+@media (max-width: 1360px) {
+  section.tkg.tkg {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tkg > :first-child:first-child {
+    grid-column: auto;
+  }
+
+  .tkg > :last-child:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1200px) {
+  .nry {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .t4.t4,
+  .t5.t5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  section.tkg.tkg {
+    grid-template-columns: 1fr;
+  }
+
+  .tkg > :last-child:last-child {
+    grid-column: auto;
+  }
+
+  .tkg > :nth-child(1):nth-child(1) > :last-child,
+  .tkg > :nth-child(2):nth-child(2) > :last-child {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tkg > :nth-child(3):nth-child(3) > :last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .nry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .tkg > :nth-child(n):nth-child(n) > :last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .tkg > :nth-child(n):nth-child(n) > :last-child {
+    grid-template-columns: 1fr;
+  }
+
+  .nry {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The design stops every animation and transition under reduced motion
+     (its global rule); this covers the views below the hero, whose chart bars
+     the People rules (.tab *, .kpis *) do not reach. */
+  .calm *,
+  .calm *::before,
+  .calm *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .sbar i,
+  .mb5 i,
+  .tfBars rect {
+    transition: none !important;
+  }
+}
+
+/* ── Filter row: the design's own rule (after its media queries, so it wins at
+   every width): the row wraps, selects keep their own width, and the search box
+   takes the rest with a 200px basis. At 820px the search wraps onto its own row;
+   at 390px the selects sit side by side at their own width and Reset stays next
+   to the search. One more class beats People's media rules of the same weight. */
+.fr.fr {
+  flex-wrap: wrap;
+}
+
+.fr.fr .sel {
+  flex: 0 1 auto;
+}
+
+.fr.fr .search {
+  flex: 1 1 200px;
+}
+
+/* From 721 to 1024px the design puts the search box on its own full-width
+   second row, after Reset. */
+@media (min-width: 721px) and (max-width: 1024px) {
+  .fr.fr .search {
+    flex: 1 1 100%;
+    order: 9;
+  }
+}
+
+/* KPI row as in the Tickets design (wp-tickets.html): the little chart sits beside
+   the number. Attendance stacks them (its own choice, e5a7a370); Tickets borrows the
+   Attendance classes through tx(), so these two-class rules win over that shared
+   one-class rule and keep the Tickets design. */
+.kc.k2 .kr {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kc.k2 .kv {
+  font-size: clamp(20px, 1.7vw, 24px);
+  max-width: none;
+}
+
+.kc.k2 .kvz {
+  flex: 0 0 auto;
+  height: auto;
+  max-width: none;
+}
+
+/* The design's chart sizes: Attendance caps them at 24 px. */
+.kc.k2 .kvz svg {
+  max-height: none;
+  max-width: none;
+}
+
+.kc.k2 .kvz .ring {
+  width: 40px;
+  height: 40px;
+}
+
+/* The design hides the little charts on narrow screens. */
+@media (max-width: 560px) {
+  .kc.k2 .kvz {
+    display: none;
+  }
+}
