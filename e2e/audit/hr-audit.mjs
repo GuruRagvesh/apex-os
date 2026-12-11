@@ -51,7 +51,17 @@ const NO_CLICK = /(delete|remove|retire|sign ?out|log ?out|logout|confirm|submit
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Sign in once per role; one retry, so a single slow sign-in does not end the whole run. */
 async function login(browser, role) {
+  try {
+    return await loginOnce(browser, role);
+  } catch (e) {
+    console.log(`sign-in for ${role} failed once (${String(e.message || e).split(String.fromCharCode(10))[0]}); retrying`);
+    return loginOnce(browser, role);
+  }
+}
+
+async function loginOnce(browser, role) {
   const statePath = path.join(OUT, `state-${role}.json`);
   if (fs.existsSync(statePath)) return statePath;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -166,6 +176,7 @@ async function probeOnce(page, ctrl) {
   const onReq = (r) => { if (r.url().includes('/api/')) requests++; };
   page.on('request', onReq);
   let error = null;
+  let accepted = false; // a text field that kept what was typed works, even if nothing else on the page moves
   try {
     if (!found) throw new Error('gone');
     const handle = page.locator('[data-audit-probe]').first();
@@ -178,6 +189,10 @@ async function probeOnce(page, ctrl) {
       await handle.fill(new Date().toISOString().slice(0, 7));
     } else if (ctrl.tag === 'input' && !['checkbox', 'radio', 'button', 'submit'].includes(ctrl.type)) {
       await handle.fill('a');
+      accepted = (await handle.inputValue()) === 'a';
+    } else if (ctrl.tag === 'textarea') {
+      await handle.fill('audit note');
+      accepted = (await handle.inputValue()) === 'audit note';
     } else {
       await handle.click({ timeout: 4000 });
     }
@@ -187,8 +202,8 @@ async function probeOnce(page, ctrl) {
   }
   page.off('request', onReq);
   const after = { url: page.url(), html: await page.evaluate(() => (() => { const h = document.body.innerHTML; let x = 0; for (let i = 0; i < h.length; i++) x = (x * 31 + h.charCodeAt(i)) | 0; return document.body.innerText.length + ':' + x; })()), dialog: await page.locator('[role="dialog"], dialog[open]').count() };
-  const changed = after.url !== before.url || after.html !== before.html || after.dialog > 0 || requests > 0;
-  return { changed, urlAfter: after.url !== before.url ? after.url : null, dialog: after.dialog > 0, requests, error };
+  const changed = accepted || after.url !== before.url || after.html !== before.html || after.dialog > 0 || requests > 0;
+  return { changed, accepted, urlAfter: after.url !== before.url ? after.url : null, dialog: after.dialog > 0, requests, error };
 }
 
 async function reload(page, pg) {

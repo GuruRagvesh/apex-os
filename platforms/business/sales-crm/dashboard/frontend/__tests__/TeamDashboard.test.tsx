@@ -94,7 +94,8 @@ beforeEach(() => {
 describe("Team Dashboard (Team Lead and above)", () => {
   it("shows KPI cards, then the filter bar, then the two rows of panels in the agreed order", async () => {
     renderUi(<SalesCrmDashboard />);
-    expect(await screen.findByRole("heading", { level: 1, name: "Asha Rao's Team Dashboard" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Welcome back, Asha Rao" })).toBeInTheDocument();
+    expect(screen.queryByText(/pipeline and activity overview/)).toBeNull();
     const kpis = await screen.findByTestId("team-kpis");
     expect([...kpis.querySelectorAll("[data-kpi]")].map((el) => el.getAttribute("data-kpi"))).toEqual(["totalLeads", "activeLeads", "newLeads", "overdueFollowups"]);
     const filterBar = getSelect("Date");
@@ -164,9 +165,10 @@ describe("headings and routes", () => {
     mockEntitlement = entitle(BASE);
     mockSection.mockResolvedValue({ section: "dashboard", snapshotAt: "2026-12-07T06:30:00.000Z", scopeLevel: "OWN", range: { from: "2026-12-01", to: "2026-12-07", basis: "period", period: "month", month: null }, groupBy: "day", filters: {}, data: { kpis: {} } });
     renderUi(<SalesCrmDashboard />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Asha Rao's Today's Dashboard");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Welcome back, Asha Rao");
     expect(mockDashboard).not.toHaveBeenCalled();
-    expect(todaysDashboardHeading("")).toBe("Today's Dashboard");
+    expect(todaysDashboardHeading("")).toBe("Welcome back");
+    expect(todaysDashboardHeading("  Snehal   Pokharkar ")).toBe("Welcome back, Snehal Pokharkar");
   });
 
   it("a section the person may not open shows the forbidden notice and requests nothing", () => {
@@ -188,12 +190,20 @@ describe("headings and routes", () => {
 describe("Analytics reports", () => {
   it("a pending report shows its open questions and no figures", async () => {
     mockEntitlement = entitle(MANAGER);
-    mockPath = "/sales-crm/analytics/reports/duplicates";
-    mockReport.mockResolvedValue({ report: { slug: "duplicates", title: "Lead Duplicate Report", definition: "Possible duplicates.", dateBasis: "Snapshot", person: "Owner", status: "pending", openQuestions: ["Which fields identify a duplicate?"] }, status: "pending", snapshotAt: "2026-12-07T06:30:00.000Z", scopeLevel: "TEAM", range: RANGE, filters: { date: RANGE.label, person: null, stage: null, source: null } });
-    renderUi(<ReportPage slug="duplicates" />);
+    mockPath = "/sales-crm/analytics/reports/pipeline";
+    mockReport.mockResolvedValue({ report: { slug: "pipeline", title: "Pipeline Report", definition: "Days since the last connect.", dateBasis: "Snapshot", person: "Owner", status: "pending", openQuestions: ["Which records count as a connect?"] }, status: "pending", snapshotAt: "2026-12-07T06:30:00.000Z", scopeLevel: "TEAM", range: RANGE, filters: { date: RANGE.label, person: null, stage: null, source: null } });
+    renderUi(<ReportPage slug="pipeline" />);
     expect(await screen.findByTestId("report-pending")).toBeInTheDocument();
-    expect(screen.getByText("Which fields identify a duplicate?")).toBeInTheDocument();
+    expect(screen.getByText("Which records count as a connect?")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("the removed Last Connect report is not found (owner 2026-12-09: the Contact Report replaces it)", () => {
+    mockEntitlement = entitle(MANAGER);
+    mockPath = "/sales-crm/analytics/reports/last-connect";
+    renderUi(<ReportPage slug="last-connect" />);
+    expect(screen.getByText("Report not found")).toBeInTheDocument();
+    expect(mockReport).not.toHaveBeenCalled();
   });
 
   it("an employee is refused a report and nothing is requested", () => {
@@ -202,8 +212,9 @@ describe("Analytics reports", () => {
     expect(mockReport).not.toHaveBeenCalled();
   });
 
-  it("the catalogue lists the 13 spec reports", () => {
-    expect(REPORT_CATALOGUE).toHaveLength(13);
+  it("the catalogue lists the 12 spec reports (Last Connect removed 2026-12-09)", () => {
+    expect(REPORT_CATALOGUE).toHaveLength(12);
+    expect(isReportSlug("last-connect")).toBe(false);
     expect(isReportSlug("follow-ups")).toBe(true);
     expect(isReportSlug("../leads")).toBe(false);
   });

@@ -7,7 +7,7 @@ import { CheckCircle, AlertCircle, CalendarClock, Pencil, Trash2 } from "lucide-
 import { Lead, FollowUp, classifyCrmError, useAuth, ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmFollowupsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { mapBackendFollowUp } from "../api/lead-adapter";
-import { getLocalTomorrowISO, isStrictFutureDate } from "../../shared/types/date-utils";
+import { getLocalTodayISO, isFutureDateTime, isTodayOrFutureDate, minTimeForDate } from "../../shared/types/date-utils";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import FollowupCompleteDialog from "./FollowupCompleteDialog";
 import FollowupEditDialog from "./FollowupEditDialog";
@@ -51,8 +51,9 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
     if (saving) return;
     const found: Record<string, string> = {};
     if (!date) found.date = "Date is required";
-    else if (!isStrictFutureDate(date)) found.date = "Date must be in the future";
+    else if (!isTodayOrFutureDate(date)) found.date = "Date cannot be in the past";
     if (!time) found.time = "Time is required";
+    else if (!found.date && !isFutureDateTime(date, time)) found.time = "Pick a time later than now";
     setErrors(found);
     if (Object.keys(found).length) return;
 
@@ -107,12 +108,12 @@ function AddFollowupDialog({ lead, onClose, onSaved }: { lead: Lead; onClose: ()
       <div className={ui["ui-form-grid"]} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
         <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
           <label className={ui["ui-label"]} htmlFor="followup-date">Follow-up date *</label>
-          <input id="followup-date" data-autofocus type="date" className={`${ui["ui-input"]} ${errors.date ? styles["lead-field-error-input"] : ""}`} min={getLocalTomorrowISO()} value={date} aria-invalid={Boolean(errors.date)} aria-describedby={errors.date ? "followup-date-error" : undefined} onChange={(e) => { setDate(e.target.value); setErrors((p) => ({ ...p, date: "" })); }} disabled={saving} />
+          <input id="followup-date" data-autofocus type="date" className={`${ui["ui-input"]} ${errors.date ? styles["lead-field-error-input"] : ""}`} min={getLocalTodayISO()} value={date} aria-invalid={Boolean(errors.date)} aria-describedby={errors.date ? "followup-date-error" : undefined} onChange={(e) => { setDate(e.target.value); setErrors((p) => ({ ...p, date: "" })); }} disabled={saving} />
           {errors.date && <div id="followup-date-error" role="alert" className={styles["lead-field-error-text"]}>{errors.date}</div>}
         </div>
         <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
           <label className={ui["ui-label"]} htmlFor="followup-time">Follow-up time *</label>
-          <input id="followup-time" type="time" className={`${ui["ui-input"]} ${errors.time ? styles["lead-field-error-input"] : ""}`} value={time} aria-invalid={Boolean(errors.time)} aria-describedby={errors.time ? "followup-time-error" : undefined} onChange={(e) => { setTime(e.target.value); setErrors((p) => ({ ...p, time: "" })); }} disabled={saving} />
+          <input id="followup-time" type="time" min={minTimeForDate(date)} className={`${ui["ui-input"]} ${errors.time ? styles["lead-field-error-input"] : ""}`} value={time} aria-invalid={Boolean(errors.time)} aria-describedby={errors.time ? "followup-time-error" : undefined} onChange={(e) => { setTime(e.target.value); setErrors((p) => ({ ...p, time: "" })); }} disabled={saving} />
           {errors.time && <div id="followup-time-error" role="alert" className={styles["lead-field-error-text"]}>{errors.time}</div>}
         </div>
         <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>

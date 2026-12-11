@@ -70,10 +70,8 @@ export class AssetsFilterDto {
   @IsOptional()
   @IsIn(['missing'])
   rent?: 'missing';
-}
 
-/** GET /hr-analytics/assets. Missing dates = this financial year so far. */
-export class AssetsQueryDto extends AssetsFilterDto {
+  /** The dates picked: only items added in these months. Both missing = All time. */
   @IsOptional()
   @Matches(MONTH, { message: 'from must be written yyyy-MM' })
   from?: string;
@@ -82,6 +80,9 @@ export class AssetsQueryDto extends AssetsFilterDto {
   @Matches(MONTH, { message: 'to must be written yyyy-MM' })
   to?: string;
 }
+
+/** GET /hr-analytics/assets. Missing dates = this financial year so far. */
+export class AssetsQueryDto extends AssetsFilterDto {}
 
 /** GET /hr-analytics/assets/register (and its CSV). */
 export class AssetsRegisterQueryDto extends AssetsFilterDto {

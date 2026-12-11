@@ -24,6 +24,20 @@ describe('disabled controls say why', () => {
     expect(next).toHaveAttribute('title', expect.stringMatching(/today/i));
   });
 
+  it('Daily: Download Excel on a day not yet processed is off and says why', () => {
+    render(<AttendanceDaily data={{ ...FX.daily, processed: false, canExport: true }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    const dl = screen.getByRole('button', { name: /Download Excel/ });
+    expect(dl).toBeDisabled();
+    expect(dl).toHaveAttribute('title', expect.stringMatching(/not (been )?processed/i));
+  });
+
+  it('Daily: Download Excel on a processed day is on and carries no reason', () => {
+    render(<AttendanceDaily data={{ ...FX.daily, processed: true, canExport: true }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    const dl = screen.getByRole('button', { name: /Download Excel/ });
+    expect(dl).toBeEnabled();
+    expect(dl).not.toHaveAttribute('title');
+  });
+
   it('Monthly: Next on this month is off and says so', () => {
     render(<AttendanceMonthly data={{ ...FX.monthly, month: FX.monthly.thisMonth }} onPrev={noop} onNext={noop} canPrev onDownload={noop} downloading={false} filtered={false} target={90} />);
     const next = screen.getByRole('button', { name: 'Next' });

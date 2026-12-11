@@ -5,7 +5,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { TimezoneUtil, DEFAULT_COMPANY_TIMEZONE } from '../../../common/utils/timezone.util';
 import { calculateWorkdayRuntime } from './workday.calculation';
-import { buildCompanyDateTimeUtc } from './workday.policy.helper';
+import { buildCompanyDateTimeUtc, autoCloseConsentDue } from './workday.policy.helper';
 import { TicketLedgerService, LEDGER_PAUSE_REASONS, ticketLogSessionScope } from '../../operations/tickets/ticket-ledger.service';
 import { NotificationEventService } from '../../operations/notifications/notification-event.service';
 import { NotificationType, Prisma } from '@prisma/client';
@@ -353,7 +353,8 @@ export class WorkdayService {
 
     const policySetting = await tx.appSetting.findUnique({ where: { key: 'workday_policy' } });
     const policy = (policySetting?.value as any) ?? null;
-    const timezone = policy?.timezone || DEFAULT_COMPANY_TIMEZONE;
+    // Same timezone as the scheduler's stale-session close: the company timezone.
+    const timezone = this.tva.companyTimezone();
     const autoCloseTime = policy?.autoCloseTime || '23:59';
 
     for (const s of stale) {
@@ -1258,13 +1259,10 @@ export class WorkdayService {
     if (session?.status === 'WORKING' && !inMeeting) {
       const policySetting = await this.prisma.appSetting.findUnique({ where: { key: 'workday_policy' } });
       const policy = (policySetting?.value as any) ?? null;
-      if (policy?.autoClose === true) {
-        const timezone = policy.timezone || DEFAULT_COMPANY_TIMEZONE;
-        const currentCompanyDateStr = formatInTimeZone(now, timezone, 'yyyy-MM-dd');
-        autoCloseTime = policy.autoCloseTime || '23:59';
-        const cutoffUtc = buildCompanyDateTimeUtc(currentCompanyDateStr, autoCloseTime, timezone);
-        needsAutoCloseConsent = now.getTime() >= cutoffUtc.getTime();
-      }
+      // Due at the same instant the scheduler would stop the day.
+      const consent = autoCloseConsentDue(now, policy, this.tva.companyTimezone());
+      needsAutoCloseConsent = consent.due;
+      autoCloseTime = consent.autoCloseTime;
     }
 
     return {

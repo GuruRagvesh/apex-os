@@ -15,6 +15,10 @@ export interface AssetsRange {
   until: string;
   today: string;
   fyStartMonth: number;
+  /** The month the oldest item in stock was added ("All time" starts here). */
+  earliestMonth?: string | null;
+  /** True when dates were picked: only items added in them are counted. False = All time. */
+  datesPicked?: boolean;
 }
 
 export interface FilterOption {

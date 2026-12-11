@@ -119,9 +119,14 @@
   padding:0 6px;
 }
 
-.as .reset:hover {
+.as .reset:hover:not(:disabled) {
   color:#fff;
   text-decoration:underline;
+}
+
+.as .reset:disabled {
+  opacity:.5;
+  cursor:not-allowed;
 }
 
 .as .btn {
@@ -142,6 +147,16 @@
 
 .as .btn.p:hover {
   background:#096B4D;
+}
+
+/* Not in the design: a button that cannot be used yet looks it (e.g. Import before a sheet is checked). */
+.as .btn:disabled {
+  opacity:.45;
+  cursor:not-allowed;
+}
+
+.as .btn.p:disabled:hover {
+  background:var(--brand);
 }
 
 .as .kpis {
@@ -1092,22 +1107,54 @@
 
 .as .kr {
   display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:6px;
   margin-top:4px;
 }
 
 .as .k2 .kv {
   margin:0;
-  font-size:clamp(20px,1.7vw,24px);
+  font-size: clamp(18px, 17cqi, 24px);
+  max-width: 100%;
   white-space:nowrap;
 }
 
+/* Every card shows its little chart on its own line under the number, at every width,
+   so the number and the chart never fight for room and nothing pokes out of the card. */
+.as .kc.k2 {
+  container-type: inline-size;
+}
+
 .as .kvz {
-  flex:0 0 auto;
-  display:flex;
-  align-items:center;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  max-width: 100%;
+}
+
+.as .kvz svg {
+  max-height: 24px;
+  max-width: 100%;
+}
+
+.as .kvz .ring {
+  width: 24px;
+  height: 24px;
+}
+
+/* Total assets: owned vs rented split bar (same look as the Attendance split bar). */
+.as .sbar {
+  display: flex;
+  width: 46px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #e3eee8;
+}
+
+.as .sbar i {
+  height: 100%;
 }
 
 .as .k2 .ks {
@@ -1551,7 +1598,7 @@
 }
 
 .as .vsw.av {
-  grid-template-columns:1.2fr 1.2fr 1fr 1fr;
+  grid-template-columns:1.2fr 1.2fr 1fr 1fr 1fr;
 }
 
 .as .vsw.av button.act {
@@ -1918,7 +1965,19 @@
 }
 
 .as .vsw.av {
-  grid-template-columns:1.1fr 1fr 1.1fr .9fr;
+  grid-template-columns:1.1fr 1fr 1.1fr .9fr .9fr .9fr;
+}
+
+@media (max-width:1024px) {
+  .as .vsw.av {
+    grid-template-columns:1fr 1fr 1fr;
+  }
+}
+
+@media (max-width:480px) {
+  .as .vsw.av {
+    grid-template-columns:1fr 1fr;
+  }
 }
 
 .as .fchips {
@@ -2237,5 +2296,123 @@
   .as .fr > button:first-child {
     flex: 1 1 100%;
     min-width: 0;
+  }
+}
+
+/* Add / Edit asset: the design's wide form dialog (.mb2x, .bd2, .fg). One two-column grid filled row by
+   row; 34px controls, 12px labels; the spec fields share one row. Owned, vendor, price, serial and
+   the fields the design lacks sit five to a row (.fmx), and a short hint sits at the right of its label,
+   so the form keeps the design's height.
+   Phones keep two columns, as the design. */
+.as .mbox.mform {
+  width: min(680px, calc(100vw - 24px));
+}
+.as .mbox.mform .bd {
+  padding: 12px 16px;
+}
+.as .fg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+  align-items: start;
+}
+.as .fg > *,
+.as .fg .specs > *,
+.as .fg .fmx > * {
+  min-width: 0;
+}
+.as .fg .fl {
+  margin-top: 0;
+  font-size: 12px;
+}
+.as .fg .fl input:not([type='checkbox']),
+.as .fg .fl select,
+.as .fg .fl button[aria-haspopup='listbox'] {
+  height: 34px;
+  margin-top: 4px;
+  padding: 0 8px;
+}
+.as .fg .fl textarea {
+  margin-top: 4px;
+}
+.as .fg .fl small {
+  font-size: 11px;
+}
+.as .fg .specs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr 1fr;
+  column-gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.as .fg .fmx {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 10px;
+  align-items: start;
+}
+/* Notes starts one line high (it still grows); the serial numbers box keeps its rows. */
+.as .fg textarea.fmxt {
+  height: 34px;
+  min-height: 34px;
+  padding: 7px 8px;
+  resize: vertical;
+}
+.as .fg .fmxn {
+  margin: 0 0 10px;
+  align-self: end;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+@media (min-width: 641px) {
+  .as .fg label.fl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .as .fg label.fl > input,
+  .as .fg label.fl > textarea {
+    flex: 0 0 100%;
+    order: 2;
+  }
+  /* The required mark (its leading space is dropped in a flex row). */
+  .as .fg label.fl > span {
+    padding-left: 4px;
+  }
+  .as .fg label.fl > small {
+    order: 1;
+    margin-left: auto;
+    padding-left: 6px;
+    margin-top: 0 !important;
+  }
+  .as .fg .fmx > label.fl:has(textarea) {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 640px) {
+  .as .fg .specs,
+  .as .fg .fmx {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Requests view on phones: as the design shows it at 390px, each card's count line (and its button)
+   sits on its own line under the title instead of squeezing beside it. */
+@media (max-width: 480px) {
+  .as .ch.chs > :not(h3) {
+    flex-basis: 100%;
+  }
+  /* The forms table keeps room for the employee's department line, as the design's column does. */
+  .as th.fem {
+    min-width: 98px;
+  }
+  /* The movements table keeps room for the asset's type and model line. */
+  .as th.fas {
+    min-width: 170px;
   }
 }

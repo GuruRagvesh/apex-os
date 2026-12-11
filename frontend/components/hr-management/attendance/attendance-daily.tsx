@@ -124,7 +124,7 @@ export function AttendanceDaily({
             <Link href="/attendance/import" className={cx('btn')}>Imports</Link>
           )}
           {data.canExport && (
-            <button type="button" className={cx('dl')} onClick={onDownload} disabled={downloading || !data.processed}>
+            <button type="button" className={cx('dl')} onClick={onDownload} disabled={downloading || !data.processed} title={!data.processed ? 'This day has not been processed yet, so there is nothing to download' : undefined}>
               <IconDownload />
               {downloading ? 'Preparing…' : 'Download Excel'}
             </button>

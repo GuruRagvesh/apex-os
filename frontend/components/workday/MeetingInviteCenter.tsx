@@ -1,16 +1,30 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Check, ClipboardCheck, UsersRound, X } from 'lucide-react';
+import { Check, UsersRound, X } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
 import { ModalPortal } from '../ui/ModalPortal';
 import { pollWhileHealthy } from '@apex/shared-auth';
+import { MeetingApprovalsPopup, meetingPeople, meetingSubline } from './MeetingApprovalCard';
+
+/**
+ * Approves or rejects several meetings, one request each, and says how it went.
+ * A meeting someone else decided first just drops out of the list.
+ */
+async function decideMeetings(ids: string[], approve: boolean): Promise<number> {
+  const results = await Promise.allSettled(ids.map((id) => workdayApi.decideMeeting(id, approve)));
+  const done = results.filter((r) => r.status === 'fulfilled').length;
+  const failed = results.length - done;
+  if (done) toast.success(`${done} meeting${done === 1 ? '' : 's'} ${approve ? 'approved' : 'rejected'}`);
+  if (failed) toast.error(`${failed} could not be saved: already decided, or try again`);
+  return done;
+}
 
 // The button blue (owner, 2026-11-26) — one blue for every meeting pop-up.
-const MEETING_ACCENT = '#18468B';
+const MEETING_ACCENT = 'var(--accent)';
 const TYPE_LABEL: Record<string, string> = { ONE_ON_ONE: 'One-on-one', INTERNAL: 'Internal', EXTERNAL: 'External', CUSTOM: 'Custom' };
 const PURPOSE_LABEL: Record<string, string> = { REVIEW: 'Review', PLANNING: 'Planning', TRAINING: 'Training / knowledge share', CLIENT: 'Client', STATUS_UPDATE: 'Status update', OTHER: 'Other' };
 
@@ -34,13 +48,15 @@ function minutesBetween(start?: string | null, end?: string | null) {
  *
  * Invites open as a flickering popup over the whole screen: Approve & join
  * pauses their work and opens the meeting; Reject means nothing is recorded
- * for them. Approvals arrive as notifications; opening one shows that
- * meeting's Approve / Reject card (link: ?meetingApproval=<id>).
+ * for them. Approvals arrive as a notification AND a pop-up (owner, 9 Dec
+ * 2026): a request that sits unseen in the bell never gets decided. Opening
+ * a notification shows that meeting's card (link: ?meetingApproval=<id>).
  */
 export function MeetingInviteCenter() {
   return <>
     <MeetingInvites />
     <Suspense fallback={null}><MeetingApprovalFromLink /></Suspense>
+    <Suspense fallback={null}><MeetingApprovalPopup /></Suspense>
   </>;
 }
 
@@ -124,7 +140,7 @@ export function useMeetingApprovals(enabled = true) {
     queryKey: ['meeting-v2-approvals'],
     queryFn: () => workdayApi.getMeetingApprovals() as Promise<any[]>,
     enabled,
-    refetchInterval: pollWhileHealthy(60_000),
+    refetchInterval: pollWhileHealthy(30_000),
     refetchOnWindowFocus: true,
   });
 }
@@ -160,15 +176,12 @@ export function MeetingApprovalsList({ onOpenTicket }: { onOpenTicket?: (href: s
   if (!approvals.length) return <p className="px-3 py-6 text-center text-[14px] text-[var(--text-tertiary)]">Nothing waiting for your approval</p>;
   return <>
     {approvals.map((meeting: any) => {
-      const minutes = minutesBetween(meeting.startedAt, meeting.endedAt);
-      const joined = (meeting.attendees ?? []).filter((p: any) => p.status === 'ACCEPTED' || p.status === 'LEFT').map((p: any) => p.name);
-      const mentioned = (meeting.attendees ?? []).filter((p: any) => p.userId !== meeting.organizer?.id).map((p: any) => p.name);
+      const people = meetingPeople(meeting);
       return <div key={meeting.id} className="space-y-1 border-b border-[var(--border-subtle)] p-3">
         <p className="text-[14px] font-semibold text-[var(--text-primary)]">{meeting.agenda}</p>
-        <p className="text-[12px] text-[var(--text-secondary)]">{meeting.organizer?.name} · {meeting.kind === 'QUICK' ? 'Quick · ' : ''}{meetingLine(meeting)}{minutes !== null ? ` · ${minutes} min` : ''}</p>
-        {meeting.kind === 'QUICK'
-          ? mentioned.length > 0 && <p className="text-[12px] text-[var(--text-secondary)]">With: {mentioned.join(', ')}</p>
-          : joined.length > 0 && <p className="text-[12px] text-[var(--text-secondary)]">Attended: {joined.join(', ')}</p>}
+        <p className="text-[12px] text-[var(--text-secondary)]">{meetingSubline(meeting)}</p>
+        {people.names.length > 0 && <p className="text-[12px] text-[var(--text-secondary)]">{people.label}: {people.names.join(', ')}</p>}
+        {meeting.notes && <p className="whitespace-pre-wrap rounded-[12px] bg-[var(--bg-secondary)] px-2.5 py-2 text-[12px] text-[var(--text-primary)]">{meeting.notes}</p>}
         {meeting.ticketId && <button type="button" onClick={() => onOpenTicket?.(`/tickets/${meeting.ticketId}`)} className="text-[12px] font-semibold text-[var(--accent)] hover:underline">Open ticket</button>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" disabled={busy === meeting.id} onClick={() => decide(meeting.id, false)} className="inline-flex h-8 items-center rounded-[12px] bg-[#B91C1C] px-3 text-[12px] font-semibold text-white hover:bg-[#991818] disabled:opacity-50">Reject</button>
@@ -201,54 +214,80 @@ function MeetingApprovalFromLink() {
   };
 
   if (!meetingId || !isFetched) return null;
-  const meeting = (approvals ?? []).find((item) => item.id === meetingId);
+  const meeting = (approvals ?? []).find((item) => item.id === meetingId) ?? null;
 
-  const decide = async (approve: boolean) => {
+  const decide = async (ids: string[], approve: boolean) => {
     setBusy(true);
     try {
-      await workdayApi.decideMeeting(meetingId, approve);
-      toast.success(approve ? 'Meeting approved' : 'Meeting rejected');
-      close();
-    } catch (error: any) {
-      toast.error(error?.message || 'Your decision could not be saved');
+      if (await decideMeetings(ids, approve)) close();
     } finally {
       setBusy(false);
       await queryClient.invalidateQueries({ queryKey: ['meeting-v2-approvals'] });
     }
   };
 
-  const minutes = meeting ? minutesBetween(meeting.startedAt, meeting.endedAt) : null;
-  const joined = (meeting?.attendees ?? []).filter((p: any) => p.status === 'ACCEPTED' || p.status === 'LEFT').map((p: any) => p.name);
-  const mentioned = (meeting?.attendees ?? []).filter((p: any) => p.userId !== meeting?.organizer?.id).map((p: any) => p.name);
+  return <MeetingApprovalsPopup meetings={meeting ? [meeting] : []} busy={busy} onDecide={decide} onClose={close} />;
+}
 
-  return (
-    <ModalPortal>
-      <div className="fixed inset-0 z-[9990] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }} onClick={close}>
-        <section className="apex-scale-in apex-modal w-full max-w-md overflow-hidden rounded-panel" role="dialog" aria-modal="true" aria-labelledby="meeting-approval-title" onClick={(event) => event.stopPropagation()}>
-          <header className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
-            <h2 id="meeting-approval-title" className="flex items-center gap-2 text-xl font-bold text-[var(--text-primary)]"><ClipboardCheck size={18} aria-hidden="true" />Meeting approval</h2>
-            <button type="button" onClick={close} aria-label="Close" className="apex-btn apex-btn-ghost apex-btn-icon rounded-control"><X size={16} /></button>
-          </header>
-          {meeting ? (
-            <>
-              <div className="space-y-1 px-6 py-5">
-                <p className="text-base font-semibold text-[var(--text-primary)]">{meeting.agenda}</p>
-                <p className="text-sm text-[var(--text-secondary)]">{meeting.organizer?.name} · {meeting.kind === 'QUICK' ? 'Quick · ' : ''}{meetingLine(meeting)}{minutes !== null ? ` · ${minutes} min` : ''}</p>
-                {meeting.kind === 'QUICK'
-                  ? mentioned.length > 0 && <p className="text-sm text-[var(--text-secondary)]">With: {mentioned.join(', ')}</p>
-                  : joined.length > 0 && <p className="text-sm text-[var(--text-secondary)]">Attended: {joined.join(', ')}</p>}
-                {meeting.ticketId && <a href={`/tickets/${meeting.ticketId}`} className="inline-block pt-1 text-sm font-semibold text-[var(--accent)] hover:underline">Open ticket</a>}
-              </div>
-              <footer className="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
-                <button type="button" disabled={busy} onClick={() => decide(false)} className="apex-btn rounded-control border border-[#B91C1C] bg-[#B91C1C] text-white hover:bg-[#991B1B]">Reject</button>
-                <button type="button" disabled={busy} onClick={() => decide(true)} className="apex-btn apex-btn-primary rounded-control">Approve</button>
-              </footer>
-            </>
-          ) : (
-            <p className="px-6 py-5 text-sm text-[var(--text-secondary)]">This meeting has already been decided.</p>
-          )}
-        </section>
-      </div>
-    </ModalPortal>
+/**
+ * The approval pop-up: every meeting waiting for this person in one list
+ * (owner, 9 Dec 2026). × hides the ones listed now until the next sign-in (owner, 9 Dec
+ * 2026); a new request shows straight away. Only for listed approvers (a
+ * Super Admin can still decide any meeting from the bell).
+ */
+const HIDDEN_KEY = 'apex-meeting-approvals-hidden';
+
+function signInMark(): string {
+  if (typeof window === 'undefined') return '';
+  return (window.localStorage.getItem('apex_token') ?? '').slice(-24);
+}
+
+function readHidden(): string[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? 'null');
+    return saved && saved.mark === signInMark() && Array.isArray(saved.ids) ? saved.ids : [];
+  } catch {
+    return [];
+  }
+}
+
+function MeetingApprovalPopup() {
+  const queryClient = useQueryClient();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // Sales CRM pages keep their own bell without meeting approvals.
+  const crm = pathname?.startsWith('/sales-crm') ?? false;
+  const { data: approvals = [] } = useMeetingApprovals(!crm);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setHidden(readHidden()); }, []);
+
+  const waiting = useMemo(
+    () => approvals.filter((meeting: any) => meeting.isApprover && !meeting.isOrganizer && !hidden.includes(meeting.id)),
+    [approvals, hidden],
   );
+  // The notification's own card is open: don't stack a second one.
+  if (crm || searchParams.get('meetingApproval') || !waiting.length) return null;
+
+  const hideAll = () => {
+    const ids = [...new Set([...hidden, ...waiting.map((m: any) => m.id)])];
+    setHidden(ids);
+    try { window.localStorage.setItem(HIDDEN_KEY, JSON.stringify({ mark: signInMark(), ids })); } catch { /* private mode */ }
+  };
+
+  const decide = async (ids: string[], approve: boolean) => {
+    setBusy(true);
+    try {
+      await decideMeetings(ids, approve);
+    } finally {
+      setBusy(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['meeting-v2-approvals'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications-count'] }),
+      ]);
+    }
+  };
+
+  return <MeetingApprovalsPopup meetings={waiting} busy={busy} onDecide={decide} onClose={hideAll} />;
 }

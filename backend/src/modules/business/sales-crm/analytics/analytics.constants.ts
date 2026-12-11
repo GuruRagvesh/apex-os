@@ -53,6 +53,9 @@ export const ANALYTICS_SYSTEM_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
   'Note',
   'Created',
   'Stage Change',
+  // Written by the Duplicate Leads merge (2026-12-08).
+  'Lead Merged',
+  'Merged Into Lead',
 ]);
 
 /**

@@ -24,7 +24,7 @@ export interface StageFieldConfig {
   required?: boolean;
   min?: number;
   options?: Array<{ value: string; label: string }>;
-  datePolicy?: "strict-future" | "today-or-past" | "unrestricted";
+  datePolicy?: "today-or-future" | "today-or-past" | "unrestricted";
   fullWidth?: boolean;
   visibleWhen?: {
     field: string;
@@ -74,7 +74,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "leadTemperature", label: "Lead Type", type: "select", options: [{value: "Hot", label: "Hot"}, {value: "Warm", label: "Warm"}], required: true },
       { key: "leadSource", label: "Lead Source", type: "text", required: true },
       { key: "firstContactOwner", label: "First Contact Owner", type: "owner", required: true },
-      { key: "firstContactDueDate", label: "First Contact Due Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "firstContactDueDate", label: "First Contact Due Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "firstContactDueTime", label: "First Contact Due Time", type: "time", required: true }
     ],
     scheduledAction: { dateField: "firstContactDueDate", timeField: "firstContactDueTime", followupType: "Follow-up" }
@@ -85,7 +85,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "dataSource", label: "Data Source", type: "text", required: true },
       { key: "coldCallOwner", label: "Cold Call Owner", type: "owner", required: true },
-      { key: "firstCallPlannedDate", label: "First Call Planned Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "firstCallPlannedDate", label: "First Call Planned Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "firstCallPlannedTime", label: "First Call Planned Time", type: "time", required: true }
     ],
     scheduledAction: { dateField: "firstCallPlannedDate", timeField: "firstCallPlannedTime", followupType: "Follow-up" }
@@ -97,7 +97,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "callAttemptDate", label: "Call Attempt Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "callAttemptTime", label: "Call Attempt Time", type: "time", required: true },
       { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}], required: true },
-      { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "nextRetryTime", label: "Next Retry Time", type: "time", required: true }
     ],
     scheduledAction: { dateField: "nextRetryDate", timeField: "nextRetryTime", followupType: "Follow-up" }
@@ -109,7 +109,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "coldCallAttemptDate", label: "Cold Call Attempt Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "coldCallAttemptTime", label: "Cold Call Attempt Time", type: "time", required: true },
       { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}], required: true },
-      { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "nextRetryTime", label: "Next Retry Time", type: "time", required: true }
     ],
     scheduledAction: { dateField: "nextRetryDate", timeField: "nextRetryTime", followupType: "Follow-up" }
@@ -118,7 +118,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 1",
     title: "Level 1 - Asked to call back",
     fields: [
-      { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "callbackTime", label: "Callback Time", type: "time", required: true },
       { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackReason", label: "Callback Reason", type: "text", required: true, fullWidth: true }
@@ -130,7 +130,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 1(A)",
     title: "Level 1(A) - Cold lead asked to call back",
     fields: [
-      { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "callbackTime", label: "Callback Time", type: "time", required: true },
       { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackNote", label: "Callback Note", type: "textarea", required: true, fullWidth: true }
@@ -145,7 +145,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "pitchedDate", label: "Product Pitched Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "productOrService", label: "Product/Service", type: "text", required: true },
       { key: "interestLevel", label: "Interest Level", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}, {value: "Undecided", label: "Undecided"}], required: true },
-      { key: "followupDate", label: "Follow-up Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "followupDate", label: "Follow-up Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "followupTime", label: "Follow-up Time", type: "time", required: true }
     ],
     scheduledAction: { dateField: "followupDate", timeField: "followupTime", followupType: "Follow-up" }
@@ -154,7 +154,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Level 3",
     title: "Level 3 - Meeting scheduled",
     fields: [
-      { key: "meetingDate", label: "Meeting Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "meetingDate", label: "Meeting Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "meetingTime", label: "Meeting Time", type: "time", required: true },
       { key: "meetingMode", label: "Meeting Mode", type: "select", options: [{value: "Online", label: "Online"}, {value: "Onsite", label: "Onsite"}, {value: "Phone", label: "Phone"}], required: true },
       { key: "meetingLinkOrLocation", label: "Meeting Link/Location", type: "text", required: true },
@@ -230,10 +230,11 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "closureReason", label: "Closure Reason", type: "select", options: [{value: "Not interested", label: "Not interested"}, {value: "Wrong number", label: "Wrong number"}, {value: "Budget", label: "Budget"}, {value: "Timing", label: "Timing"}, {value: "Competitor", label: "Competitor"}, {value: "Other", label: "Other"}], required: true },
       { key: "closedDate", label: "Closed Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "canRecontact", label: "Can Re-contact?", type: "select", options: [{value: "Yes", label: "Yes"}, {value: "No", label: "No"}], required: true },
-      { key: "recontactDate", label: "Re-contact Date", type: "date", datePolicy: "strict-future", required: true, visibleWhen: { field: "canRecontact", equals: "Yes" } },
+      { key: "recontactDate", label: "Re-contact Date", type: "date", datePolicy: "today-or-future", required: true, visibleWhen: { field: "canRecontact", equals: "Yes" } },
+      { key: "recontactTime", label: "Re-contact Time", type: "time", required: true, visibleWhen: { field: "canRecontact", equals: "Yes" } },
       { key: "finalRemark", label: "Final Remark", type: "textarea", required: true, fullWidth: true }
     ],
-    scheduledAction: { dateField: "recontactDate", timeField: "", followupType: "Follow-up", noteField: "finalRemark" },
+    scheduledAction: { dateField: "recontactDate", timeField: "recontactTime", followupType: "Follow-up", noteField: "finalRemark" },
     commentField: "finalRemark",
     // Time won't be required when scheduling recontact unless we add recontactTime, we'll set default time 09:00 if absent.
   },
@@ -251,7 +252,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     title: "Hold - Parked for future need",
     fields: [
       { key: "holdReason", label: "Hold Reason", type: "text", required: true },
-      { key: "revisitDate", label: "Revisit Date", type: "date", datePolicy: "strict-future", required: true },
+      { key: "revisitDate", label: "Revisit Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "revisitTime", label: "Revisit Time", type: "time", required: true },
       { key: "futureRequirementNote", label: "Future Requirement Note", type: "textarea", required: true, fullWidth: true }
     ],

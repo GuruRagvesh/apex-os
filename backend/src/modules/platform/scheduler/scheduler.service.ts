@@ -381,7 +381,7 @@ export class SchedulerService {
 
         if (sessionCompanyDateStr >= currentCompanyDateStr) {
           // It's from today (or the future), check policy auto-stop
-          const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr);
+          const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr, timezone);
           
           if (shouldStop && cutoffUtc) {
             // Session close, break closure, timer pause and LOGGED_OUT commit

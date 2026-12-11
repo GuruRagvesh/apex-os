@@ -2396,3 +2396,6 @@
   opacity: 1;
   color: var(--nb-brand, var(--color-primary));
 }
+
+/* Owner, Stage and Source multi-selects in the filter row (2026-12-09). */
+.lead-filter-multi { min-width: 150px; }

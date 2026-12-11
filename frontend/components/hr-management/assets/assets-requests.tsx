@@ -106,7 +106,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
   return (
     <>
       <section className={cx('card', 'mt')} aria-label="Asset requests">
-        <div className={cx('ch')}>
+        <div className={cx('ch', 'chs')}>
           <h3>Open requests</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={cx('sub')}><b>{waiting}</b> waiting for a decision · <b>{toHandOver}</b> to hand over</span>
@@ -182,7 +182,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
       </section>
 
       <section className={cx('card', 'mt')} aria-label="Asset forms">
-        <div className={cx('ch')}>
+        <div className={cx('ch', 'chs')}>
           <h3>Asset forms</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={cx('sub')}><b>{waitingForms}</b> still open</span>
@@ -191,7 +191,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
         </div>
         <div className={cx('tw')}>
           <table>
-            <thead><tr><th>Form no.</th><th>Employee</th><th>Type</th><th className={cx('n')}>Items</th><th>Date</th><th>Prepared by</th><th>Status</th></tr></thead>
+            <thead><tr><th>Form no.</th><th className={cx('fem')}>Employee</th><th>Type</th><th className={cx('n')}>Items</th><th>Date</th><th>Prepared by</th><th>Status</th></tr></thead>
             <tbody>
               {data.forms.length === 0 ? (
                 <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>No forms sent</td></tr>
@@ -216,10 +216,10 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
       </section>
 
       <section className={cx('card', 'mt')} aria-label="Recent movements">
-        <div className={cx('ch')}><h3>Recent movements</h3><span className={cx('sub')}>{data.movements.length} movements · newest first</span></div>
+        <div className={cx('ch', 'chs')}><h3>Recent movements</h3><span className={cx('sub')}>{data.movements.length} movements · newest first</span></div>
         <div className={cx('tw')}>
           <table>
-            <thead><tr><th>Month</th><th>Movement</th><th>Asset</th><th>Person</th><th>Department</th></tr></thead>
+            <thead><tr><th>Month</th><th>Movement</th><th className={cx('fas')}>Asset</th><th>Person</th><th>Department</th></tr></thead>
             <tbody>
               {data.movements.length === 0 ? (
                 <tr><td colSpan={5} className={cx('empty')}>No movements for these filters</td></tr>

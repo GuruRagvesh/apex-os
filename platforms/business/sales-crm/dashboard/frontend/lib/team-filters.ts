@@ -5,12 +5,13 @@ import type { TeamFilterParams } from "@apex/sales-crm-shared/api";
  * shared links reproduce the view). Only well-formed values are read; the server checks every value again (a person outside the
  * viewer's evaluated scope is refused there, so a hand-edited address can never widen what is shown).
  *
- *   datePreset   one of DATE_PRESET_KEYS (absent = Today, the owner-confirmed default)
+ *   datePreset   one of DATE_PRESET_KEYS (absent = the page default: Today on the Dashboard, All time on a report page)
  *   date         yyyy-MM-dd, with datePreset=date
  *   from, to     yyyy-MM-dd, with datePreset=custom (From not after To)
  *   personId, stage, source
  */
 export const DATE_PRESET_OPTIONS = [
+  { key: "all-time", label: "All time" },
   { key: "today", label: "Today" },
   { key: "yesterday", label: "Yesterday" },
   { key: "last-week", label: "Last week" },
@@ -27,6 +28,8 @@ export const DATE_PRESET_OPTIONS = [
 export type DatePresetKey = (typeof DATE_PRESET_OPTIONS)[number]["key"];
 const PRESETS = new Set<string>(DATE_PRESET_OPTIONS.map((option) => option.key));
 export const DEFAULT_PRESET: DatePresetKey = "today";
+/** Report pages open on All time (owner 2026-12-10); the Dashboard keeps Today. */
+export const REPORT_DEFAULT_PRESET: DatePresetKey = "all-time";
 
 export const TEAM_FILTER_KEYS = ["datePreset", "date", "from", "to", "personId", "stage", "source"] as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,11 +43,11 @@ export function isCalendarDay(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-export function parseTeamFilters(params: ParamsLike): TeamFilterParams {
+export function parseTeamFilters(params: ParamsLike, defaultPreset: DatePresetKey = DEFAULT_PRESET): TeamFilterParams {
   const value = (key: string) => (params.get(key) ?? "").trim();
   const out: TeamFilterParams = {};
   const preset = value("datePreset");
-  if (PRESETS.has(preset) && preset !== DEFAULT_PRESET) {
+  if (PRESETS.has(preset) && preset !== defaultPreset) {
     if (preset === "date") {
       if (isCalendarDay(value("date"))) { out.datePreset = preset; out.date = value("date"); }
     } else if (preset === "custom") {
@@ -54,9 +57,10 @@ export function parseTeamFilters(params: ParamsLike): TeamFilterParams {
       out.datePreset = preset;
     }
   }
-  if (ID.test(value("personId"))) out.personId = value("personId");
-  if (value("stage")) out.stage = value("stage").slice(0, 50);
-  if (value("source")) out.source = value("source").slice(0, 100);
+  const people = value("personId").split(",").map((id) => id.trim()).filter(Boolean);
+  if (people.length && people.every((id) => ID.test(id))) out.personId = [...new Set(people)].join(",");
+  if (value("stage")) out.stage = value("stage").slice(0, 1000);
+  if (value("source")) out.source = value("source").slice(0, 2000);
   return out;
 }
 
@@ -71,10 +75,10 @@ export function writeTeamFilters(current: URLSearchParams, filters: TeamFilterPa
 export const hasTeamFilters = (filters: TeamFilterParams) => TEAM_FILTER_KEYS.some((key) => Boolean(filters[key]));
 
 /** Choosing a preset keeps only the date keys it uses. */
-export function withPreset(filters: TeamFilterParams, preset: DatePresetKey, extra: { date?: string; from?: string; to?: string } = {}): TeamFilterParams {
+export function withPreset(filters: TeamFilterParams, preset: DatePresetKey, extra: { date?: string; from?: string; to?: string } = {}, defaultPreset: DatePresetKey = DEFAULT_PRESET): TeamFilterParams {
   const next: TeamFilterParams = { ...filters };
   delete next.datePreset; delete next.date; delete next.from; delete next.to;
-  if (preset !== DEFAULT_PRESET) next.datePreset = preset;
+  if (preset !== defaultPreset) next.datePreset = preset;
   if (preset === "date" && extra.date) next.date = extra.date;
   if (preset === "custom") { if (extra.from) next.from = extra.from; if (extra.to) next.to = extra.to; }
   return next;

@@ -13,6 +13,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { AssetsAnalytics } from '../assets/assets-analytics';
 import { ASSETS_DESIGN_FIXTURE } from '../assets/assets-design-fixture';
 import type { AssetsHealth, AssetsTabData } from '../assets/assets-types';
+import { AMBER } from '../assets/assets-ui';
 
 const HEALTH: AssetsHealth = {
   byCompany: [
@@ -91,9 +92,25 @@ describe('Assets analytics: health, problems, configurations', () => {
     expect(within(card('Configuration explorer')).getByText('Core i5')).toBeTruthy();
   });
 
-  it('right laptop for the job says it waits for an owner decision, not a schema change', () => {
+  it('right laptop for the job is hidden (owner, 9 Dec 2026: laptop tiers were dropped)', () => {
     show(HEALTH);
-    expect(card('Right laptop for the job').textContent).toMatch(/speed levels per role from the owner \(decision pending\)/i);
+    expect(screen.queryByRole('region', { name: 'Right laptop for the job' })).toBeNull();
+  });
+
+  it('Damaged and Missing are amber in every condition legend, never red (owner, 9 Dec 2026)', () => {
+    show(HEALTH);
+    const swatches = (title: string, name: string) =>
+      within(card(title)).getAllByText(name).map((el) => (el as HTMLElement).style.getPropertyValue('--c')).filter(Boolean);
+    for (const title of ['Health by company', 'Condition by type', 'Condition by department']) {
+      for (const name of ['Damaged', 'Missing']) {
+        const cs = swatches(title, name);
+        expect(cs.length).toBeGreaterThan(0);
+        for (const c of cs) {
+          expect(c).not.toMatch(/alert|#E07A7E/i);
+          expect([AMBER.damaged, AMBER.missing]).toContain(c);
+        }
+      }
+    }
   });
 
   it('holder figures come from the server', () => {

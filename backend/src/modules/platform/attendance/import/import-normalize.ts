@@ -104,6 +104,14 @@ export interface NormalizeContext {
   mode: ImportMode;
   /** Keyed by UPPER-CASED employeeId. Identity is never resolved by name. */
   employeesByEmployeeId: Map<string, EmployeeRef>;
+  /**
+   * HR's own sheet (the flexible import): each row already carries the account
+   * HR confirmed for it (`resolvedUserId`), looked up here. When set, identity
+   * comes from that pick and never from a typed ID alone.
+   */
+  employeesByUserId?: Map<string, EmployeeRef>;
+  /** HR's sheets rarely say which half of a half day; the session is then optional. */
+  halfDaySessionOptional?: boolean;
   /** Company today, so a file cannot assert attendance that has not happened. */
   companyToday: string;
   /**
@@ -238,20 +246,36 @@ export function normalizeRow(raw: RawImportRow, context: NormalizeContext): Norm
   const warnings: RowWarning[] = [];
 
   // ── Identity: the Employee ID, never the name ───────────────────────────
+  // HR's own sheet: the person was matched (or picked by HR) before this step.
+  const picked = Boolean(context.employeesByUserId) && 'resolvedUserId' in raw;
   const employeeKey = upperId(raw.rawEmployeeId);
-  if (!employeeKey) {
-    problems.push(problem('EMPLOYEE_ID_MISSING', 'An Employee ID is required.'));
-  }
-  const employee = employeeKey ? context.employeesByEmployeeId.get(employeeKey) : undefined;
-  if (employeeKey && !employee) {
-    problems.push(
-      problem('EMPLOYEE_UNKNOWN', 'No employee has this ID.', raw.rawEmployeeId, 'Check the ID against the employee list.'),
-    );
+  let employee: EmployeeRef | undefined;
+  if (picked) {
+    const userId = (raw as RawImportRow & { resolvedUserId?: string | null }).resolvedUserId;
+    employee = userId ? context.employeesByUserId!.get(userId) : undefined;
+    if (!employee) {
+      const who = [raw.rawEmployeeId, raw.rawEmployeeName].filter(Boolean).join(' · ');
+      problems.push(
+        who
+          ? problem('EMPLOYEE_UNKNOWN', 'This person is not matched to anyone in Apex.', who, 'Pick the person in the import window, or add them to Apex first.')
+          : problem('EMPLOYEE_ID_MISSING', 'This row does not say who it is about.'),
+      );
+    }
+  } else {
+    if (!employeeKey) {
+      problems.push(problem('EMPLOYEE_ID_MISSING', 'An Employee ID is required.'));
+    }
+    employee = employeeKey ? context.employeesByEmployeeId.get(employeeKey) : undefined;
+    if (employeeKey && !employee) {
+      problems.push(
+        problem('EMPLOYEE_UNKNOWN', 'No employee has this ID.', raw.rawEmployeeId, 'Check the ID against the employee list.'),
+      );
+    }
   }
 
   // A name that disagrees is worth saying out loud and is never the identity:
   // two people can share a name, and nobody shares an Employee ID.
-  if (employee && raw.rawEmployeeName) {
+  if (!picked && employee && raw.rawEmployeeName) {
     const typed = raw.rawEmployeeName.trim().toLowerCase();
     const actual = employee.name.trim().toLowerCase();
     if (typed !== actual && !actual.startsWith(typed) && !typed.startsWith(actual)) {
@@ -327,7 +351,9 @@ export function normalizeRow(raw: RawImportRow, context: NormalizeContext): Norm
   const halfDay = halfDayText && halfDayText !== 'NONE' ? halfDayText : '';
 
   if (status === 'HALF_DAY') {
-    if (!halfDay) {
+    if (!halfDay && context.halfDaySessionOptional) {
+      // HR's sheet says half day without saying which half: recorded as given.
+    } else if (!halfDay) {
       problems.push(problem('HALF_DAY_SESSION_REQUIRED', 'A half day must say which half.', '', 'Use FIRST_HALF or SECOND_HALF.'));
     } else if (!HALF_DAY_SESSIONS.includes(halfDay as any)) {
       problems.push(problem('HALF_DAY_SESSION_UNKNOWN', 'That is not a half-day session.', raw.rawHalfDay,

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, NotFoundPanel, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
@@ -14,8 +14,11 @@ import { dashboardAccess } from "../lib/dashboard-access";
 import { linksFor } from "../lib/dashboard-view";
 import { leadHref } from "../lib/dashboard-url";
 import { REPORT_CATALOGUE, SNAPSHOT_REPORTS, isReportSlug } from "../lib/report-catalogue";
-import { hasTeamFilters, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
+import { REPORT_DEFAULT_PRESET, hasTeamFilters, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
 import { teamQueryBase } from "./TeamDashboard";
+import LeadReportPage from "./lead-reports/LeadReportPage";
+import ReportHero from "./ReportHero";
+import { isLeadReportSlug } from "../lib/lead-reports";
 import styles from "../styles/sales-analytics.module.css";
 import team from "../styles/team-dashboard.module.css";
 
@@ -27,7 +30,19 @@ const BASES = [{ key: "scheduled", label: "Scheduled date" }, { key: "completed"
 export default function ReportPage({ slug }: { slug: string }) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
+  if (slug === "lead-stages") return <RetiredReport />;
+  if (isLeadReportSlug(slug)) {
+    const entry = REPORT_CATALOGUE.find((report) => report.slug === slug)!;
+    return <LeadReportPage key={`${userId}:${slug}`} slug={slug} title={entry.title} userId={userId} />;
+  }
   return <ReportView key={`${userId}:${slug}`} slug={slug} userId={userId} />;
+}
+
+/** The former Lead Stage Analysis now lives in the Lead Stage Change Report (By Stage); old links move there. */
+function RetiredReport() {
+  const router = useRouter();
+  useEffect(() => { router.replace("/sales-crm/analytics/reports/stage-changes"); }, [router]);
+  return <main className={styles.workspace}><LoadingSkeleton rows={2} label="Opening Lead Stage Change Report" /></main>;
 }
 
 function ReportView({ slug, userId }: { slug: string; userId: string }) {
@@ -37,14 +52,20 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
   const access = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
   const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
-  const filters = useMemo(() => parseTeamFilters(params), [params]);
+  const filters = useMemo(() => parseTeamFilters(params, REPORT_DEFAULT_PRESET), [params]);
   const basisParam = params.get("basis");
   const basis = BASES.some((b) => b.key === basisParam) ? (basisParam as (typeof BASES)[number]["key"]) : "scheduled";
   const [offset, setOffset] = useState(0);
   const known = isReportSlug(slug);
   const snapshot = SNAPSHOT_REPORTS.has(slug);
+  const [draft, setDraft] = useState<TeamFilterParams>(filters);
+  const appliedKey = JSON.stringify(filters);
+  // Back and Forward change the applied filters: the form follows them.
+  useEffect(() => { setDraft(JSON.parse(appliedKey) as TeamFilterParams); }, [appliedKey]);
+  const dirty = JSON.stringify(draft) !== appliedKey;
   const navigate = useCallback((next: URLSearchParams) => { setOffset(0); router.push(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false }); }, [router, pathname]);
-  const requestFilters: TeamFilterParams = snapshot ? { personId: filters.personId, stage: filters.stage, source: filters.source } : filters;
+  // No Date choice in the address means All time here (owner 2026-12-10), so it is sent explicitly: the server default is Today.
+  const requestFilters: TeamFilterParams = snapshot ? { personId: filters.personId, stage: filters.stage, source: filters.source } : { ...filters, datePreset: filters.datePreset ?? REPORT_DEFAULT_PRESET };
 
   const optionsQuery = useQuery({
     queryKey: [...teamQueryBase(userId), "options"],
@@ -69,30 +90,28 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
 
   return (
     <main className={styles.workspace}>
-      <header className={styles.hero}>
-        <div className={styles.heroTop}>
-          <div className={styles.heroTitle}>
-            <p className={styles.eyebrow}><Link href="/sales-crm/analytics" className={styles.link}>Analytics and Reports</Link></p>
-            <h1 className={styles.title}>{entry.title}</h1>
-            {data && <p className={team.definition}>{data.report.definition}</p>}
-            {data && <p className={team.definition}><strong>Date basis:</strong> {data.report.dateBasis}. <strong>Person:</strong> {data.report.person}.</p>}
-          </div>
-        </div>
+      <ReportHero title={entry.title}>
         <TeamFilterBar
-          filters={filters}
+          filters={draft}
           options={optionsQuery.data ?? null}
-          range={data?.range ?? null}
-          onChange={(next) => navigate(writeTeamFilters(new URLSearchParams(params.toString()), next))}
-          onReset={() => navigate(writeTeamFilters(new URLSearchParams(params.toString()), {}))}
-          showReset={hasTeamFilters(filters)}
+          range={dirty ? null : data?.range ?? null}
+          onChange={setDraft}
+          onReset={() => setDraft({})}
+          showReset={false}
           hideDate={snapshot}
+          defaultPreset={REPORT_DEFAULT_PRESET}
         />
+        <div className={styles.reportActions}>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => navigate(writeTeamFilters(new URLSearchParams(params.toString()), draft))}>Build Report</button>
+          <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} disabled={!dirty && !hasTeamFilters(filters)} onClick={() => { setDraft({}); navigate(writeTeamFilters(new URLSearchParams(params.toString()), {})); }}>Reset</button>
+          {dirty && <p className={styles.reportDirty} role="status">Filters changed. Select Build Report to update.</p>}
+        </div>
         {slug === "follow-ups" && (
           <div role="group" aria-label="Date basis" className={`${styles.segment} ${team.basisToggle}`}>
             {BASES.map((option) => <button key={option.key} type="button" aria-pressed={basis === option.key} onClick={() => setBasis(option.key)}>{option.label}</button>)}
           </div>
         )}
-      </header>
+      </ReportHero>
 
       {failure && failure.kind !== "cancelled" && (failure.kind === "forbidden"
         ? <ForbiddenPanel message={failure.message} />
@@ -118,11 +137,11 @@ function ReportBody({ data, canOpenLeads, offset, onOffset }: { data: AnalyticsR
   }
   const lead: Column<Row> = { key: "lead", label: "Lead", render: (row) => (canOpenLeads && row.leadId ? <Link className={styles.link} href={leadHref(String(row.leadId))}>{text(row.lead)}</Link> : text(row.lead)) };
   const recordColumns: Record<string, Column<Row>[]> = {
-    activity: [lead, { key: "type", label: "Type", render: (r) => text(r.type) }, { key: "actor", label: "By", render: (r) => text(r.actor) }, { key: "at", label: "When", render: (r) => when(r.occurredAt) }],
-    "stage-changes": [lead, { key: "from", label: "From", render: (r) => text(r.previousStage) }, { key: "to", label: "To", render: (r) => text(r.newStage) }, { key: "now", label: "Current stage", render: (r) => text(r.currentStage) }, { key: "actor", label: "Changed by", render: (r) => text(r.actor) }, { key: "at", label: "When", render: (r) => when(r.changedAt) }],
-    "new-leads": [lead, { key: "created", label: "Created", render: (r) => when(r.createdAt) }, { key: "creator", label: "Created by", render: (r) => text(r.creator) }, { key: "owner", label: "Current owner", render: (r) => text(r.owner) }, { key: "stage", label: "Stage", render: (r) => text(r.stage) }, { key: "source", label: "Source", render: (r) => text(r.source) }],
-    "leads-no-task": [lead, { key: "stage", label: "Stage", render: (r) => text(r.stage) }, { key: "owner", label: "Owner", render: (r) => text(r.owner) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
-    "follow-ups": [lead, { key: "type", label: "Type", render: (r) => text(r.type) }, { key: "due", label: "Scheduled", render: (r) => when(r.dueAt) }, { key: "done", label: "Completed", render: (r) => when(r.completedAt) }, { key: "state", label: "State", render: (r) => text(r.state) }, { key: "who", label: "Assignee", render: (r) => text(r.assignee) }],
+    activity: [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "type", label: "Type", render: (r) => text(r.type) }, { key: "actor", label: "By", render: (r) => text(r.actor) }, { key: "at", label: "When", render: (r) => when(r.occurredAt) }],
+    "stage-changes": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "from", label: "From", render: (r) => text(r.previousStage) }, { key: "to", label: "To", render: (r) => text(r.newStage) }, { key: "now", label: "Current stage", render: (r) => text(r.currentStage) }, { key: "actor", label: "Changed by", render: (r) => text(r.actor) }, { key: "at", label: "When", render: (r) => when(r.changedAt) }],
+    "new-leads": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }, { key: "creator", label: "Created by", render: (r) => text(r.creator) }, { key: "owner", label: "Current owner", render: (r) => text(r.owner) }, { key: "stage", label: "Stage", render: (r) => text(r.stage) }, { key: "source", label: "Source", render: (r) => text(r.source) }],
+    "leads-no-task": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "stage", label: "Stage", render: (r) => text(r.stage) }, { key: "owner", label: "Owner", render: (r) => text(r.owner) }, { key: "created", label: "Created", render: (r) => when(r.createdAt) }],
+    "follow-ups": [lead, { key: "company", label: "Company", render: (r) => text(r.company) }, { key: "type", label: "Type", render: (r) => text(r.type) }, { key: "due", label: "Scheduled", render: (r) => when(r.dueAt) }, { key: "done", label: "Completed", render: (r) => when(r.completedAt) }, { key: "state", label: "State", render: (r) => text(r.state) }, { key: "who", label: "Assignee", render: (r) => text(r.assignee) }],
   };
   const slug = data.report.slug;
   const summaryItems = Object.entries(data.summary ?? {}).filter(([key]) => key !== "label").map(([key, value]) => ({ key, label: key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()), value }));
@@ -131,9 +150,8 @@ function ReportBody({ data, canOpenLeads, offset, onOffset }: { data: AnalyticsR
   const pageSize = data.pageSize ?? 100;
   return (
     <>
-      {summaryItems.length > 0 && <div className={styles.heroKpis}><KpiCards label="Report totals" layout="default" items={summaryItems} /></div>}
+      {summaryItems.length > 0 && slug !== "leads-no-task" && <div className={styles.heroKpis}><KpiCards label="Report totals" layout="default" items={summaryItems} /></div>}
       {typeof data.summary?.label === "string" && <p className={styles.blocksFor} role="status">{data.summary.label}</p>}
-      {data.dateApplied === false && <p className={team.muted}>Current snapshot: the Date filter does not apply to this report.</p>}
       <div className={styles.grid}>
         {data.byPerson && <Card title="By person"><div className={team.scroll}><BarList label="By person" empty="Nothing in this period." rows={data.byPerson.map((row) => ({ key: row.personId ?? "unassigned", label: row.personName, value: row.count }))} /></div></Card>}
         {data.byType && <Card title="By type"><BarList label="By type" empty="Nothing in this period." rows={data.byType.map((row) => ({ key: row.type, label: `${row.type} (${row.leads} leads)`, value: row.count }))} /></Card>}

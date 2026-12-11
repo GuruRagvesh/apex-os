@@ -4,7 +4,7 @@ import { Select } from "@apex/shared-ui";
 import { useState, type FormEvent } from "react";
 import { X, PhoneCall } from "lucide-react";
 import { Lead, crmErrorMessage } from "@apex/sales-crm-shared";
-import { getLocalTodayISO } from "../../shared/types/date-utils";
+import { isFutureDateTime, minTimeForDate, getLocalTodayISO } from "../../shared/types/date-utils";
 import type { CallLogInput } from "../api/lead-actions";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -38,7 +38,8 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const hasPartialFollowupSchedule = Boolean(followupDate || followupTime) && !(followupDate && followupTime);
-  const canSave = Boolean(phoneUsed && notes.trim() && !hasPartialFollowupSchedule);
+  const followupInPast = Boolean(followupDate && followupTime) && !isFutureDateTime(followupDate, followupTime);
+  const canSave = Boolean(phoneUsed && notes.trim() && !hasPartialFollowupSchedule && !followupInPast);
 
   if (!isOpen) return null;
 
@@ -133,7 +134,8 @@ export default function CallActionModal({ isOpen, onClose, lead, onLogCall, onSt
               </div>
               <div className={ui["ui-form-group"]}>
                 <label className={ui["ui-label"]} htmlFor="call-followup-time">Follow-up Time (Optional)</label>
-                <input id="call-followup-time" type="time" className={ui["ui-input"]} value={followupTime} onChange={(e) => setFollowupTime(e.target.value)} />
+                <input id="call-followup-time" type="time" className={ui["ui-input"]} min={minTimeForDate(followupDate)} value={followupTime} onChange={(e) => setFollowupTime(e.target.value)} aria-invalid={followupInPast || undefined} />
+                {followupInPast && <div role="alert" className={styles["lead-field-error-text"]}>Pick a time later than now</div>}
               </div>
 
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>

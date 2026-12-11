@@ -394,6 +394,8 @@ interface BalanceFixtures {
   leaves?: any[];
   firstProfileEffectiveFrom?: Date;
   workingDayError?: Error;
+  /** The person's own balance row (employee_leave_balances). */
+  own?: any;
 }
 
 function balanceRig(f: BalanceFixtures = {}) {
@@ -424,6 +426,7 @@ function balanceRig(f: BalanceFixtures = {}) {
     },
     dailyAttendance: { upsert: jest.fn(), update: jest.fn() },
     workSession: { update: jest.fn(), updateMany: jest.fn() },
+    ...('own' in f ? { employeeLeaveBalance: { findUnique: jest.fn().mockResolvedValue(f.own) } } : {}),
   };
 
   const settings: any = {
@@ -459,6 +462,26 @@ function balanceRig(f: BalanceFixtures = {}) {
 }
 
 describe('LH-1 leave balance authority', () => {
+  it('21a. a person own balance (sheet import or an edit) replaces the policy days', async () => {
+    const { service } = balanceRig({ v2: true, leavePolicy: { id: 'lp-1', totalPaidLeaves: 14 }, own: { kind: 'ALLOWED', days: 18, asOfDate: null, source: 'MANUAL' } });
+    expect(await service.getYearlyAllocation('emp-1', 2026)).toBe(18);
+    expect(await service.policyAllocation('emp-1', 2026)).toBe(14);
+    expect(await service.getLeaveBalance('emp-1', 2026)).toMatchObject({ allocation: 18, source: 'MANUAL', countedFrom: null });
+  });
+
+  it('21b. a balance left on a day only loses the leave after that day', async () => {
+    const { service, prisma, tva } = balanceRig({ v2: true, leavePolicy: { id: 'lp-1', totalPaidLeaves: 14 }, own: { kind: 'LEFT_ON_DATE', days: 6.5, asOfDate: new Date('2026-11-30T00:00:00.000Z'), source: 'SHEET' } });
+    const result = await service.getLeaveBalance('emp-1', 2026);
+    expect(result).toMatchObject({ allocation: 6.5, source: 'SHEET', countedFrom: '2026-12-01' });
+    const where = prisma.leaveRequest.findMany.mock.calls[0][0].where;
+    expect(where.startDate.gte).toEqual(tva.companyDayStart(new Date('2026-12-01T12:00:00.000Z')));
+  });
+
+  it('21c. no own balance: the policy days, as before', async () => {
+    const { service } = balanceRig({ v2: true, leavePolicy: { id: 'lp-1', totalPaidLeaves: 14 }, own: null });
+    expect(await service.getLeaveBalance('emp-1', 2026)).toMatchObject({ allocation: 14, source: 'POLICY' });
+  });
+
   it('21. with the flag OFF the legacy path answers and the new authority is untouched', async () => {
     const { service, workingDays } = balanceRig({ v2: false });
 

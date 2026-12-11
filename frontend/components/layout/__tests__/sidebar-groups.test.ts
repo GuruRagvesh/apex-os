@@ -43,11 +43,11 @@ const HRM = 'HR Management [People · Attendance · Assets]';
 
 describe('switches off: the old items in their groups, as before HR Management', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
-    ADMIN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
+    SUPER_ADMIN: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
+    ADMIN: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, ADMIN: ['Users & Roles', 'Departments', 'Inventory Management'], bottom: ['Settings'] },
     HR: { MAIN: MAIN_SCOPED, 'MY WORK': MY_WORK_OFF, ANALYTICS: ['Insights'], ADMIN: ['Inventory Management'], bottom: ['Settings'] },
-    MANAGER: { MAIN: MAIN_SCOPED, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
-    TEAM_LEAD: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
+    MANAGER: { MAIN: [...MAIN_SCOPED, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
+    TEAM_LEAD: { MAIN: [...MAIN4, 'My Team'], 'MY WORK': MY_WORK_OFF, ANALYTICS: OLD_ANALYTICS, bottom: ['Settings'] },
     EMPLOYEE: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, bottom: ['Settings'] },
     INTERN: { MAIN: MAIN4, 'MY WORK': MY_WORK_OFF, bottom: ['Settings'] },
   };

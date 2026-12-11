@@ -341,6 +341,8 @@ export class AssetWorkbookService {
       sheets: existingBatch.sheets,
       ignoredSheets,
       alreadyImported: true,
+      importedAt: existingBatch.createdAt,
+      importedByName: (existingBatch as any).importedByName ?? null,
     };
     let mergeReport: MergeReport | null = null;
     return this.prisma.$transaction(async tx => {

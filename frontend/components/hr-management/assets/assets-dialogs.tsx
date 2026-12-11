@@ -37,10 +37,10 @@ type FormState = Required<Pick<AssetFields, 'brand' | 'model' | 'serialNumber' |
 };
 
 /** The form as a register row fills it (empty for Add). */
-function formOf(row?: RegisterAssetRow): FormState {
+function formOf(row?: RegisterAssetRow, initialTypeId = ''): FormState {
   return {
     assetCode: '',
-    assetTypeId: row?.typeId ?? '',
+    assetTypeId: row?.typeId ?? initialTypeId,
     brand: row?.brand ?? '',
     model: row?.model ?? '',
     serialNumber: row?.serial ?? '',
@@ -93,9 +93,9 @@ function serialList(text: string, count: number): string[] | null | string {
  * entity; the server keeps the older brandModel / modelNumber / specification
  * columns filled from them. New type: name and ID prefix, as Inventory.
  */
-export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
+export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void; /** Dev fixture only: the type Add opens with (the real page opens with none). */ initialTypeId?: string }) {
   const edit = !!row;
-  const [f, setF] = useState<FormState>(() => formOf(row));
+  const [f, setF] = useState<FormState>(() => formOf(row, edit ? '' : initialTypeId));
   const [specs, setSpecs] = useState<AssetSpecs>(() => ({ ...(row?.specs ?? {}) }));
   const [typeName, setTypeName] = useState('');
   const [prefix, setPrefix] = useState('');
@@ -160,89 +160,91 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
   };
   const rented = f.ownership === 'RENTED';
   return (
-    <Dialog title={edit ? `Edit ${row!.code}` : 'Add asset'} id="as-form-title" busy={busy} onClose={onClose} wide foot={<Foot err={e} busy={busy} onClose={onClose} label={edit ? 'Save' : 'Add'} onGo={go} />}>
-      <div className={cx('g2')} style={{ gap: 12 }}>
-        <div>
-          <PickField label="Type" required>
-            <Select aria-label="Type" value={f.assetTypeId} onChange={set('assetTypeId')}>
-              <option value="">Choose a type</option>
-              {types.map((t) => <option key={t.id} value={t.id}>{t.label}{t.codePrefix ? ` (${t.codePrefix}-)` : ''}</option>)}
-              {!edit && <option value={NEW_TYPE}>+ New type</option>}
-            </Select>
-          </PickField>
-          {isNew && (
-            <>
-              <Field label="New type name" required><input value={typeName} maxLength={60} onChange={(x) => setTypeName(x.target.value)} placeholder="e.g. Tablet" /></Field>
-              <Field label="ID prefix" hint="New items of this type get IDs like TAB-01, TAB-02."><input value={prefix} maxLength={6} onChange={(x) => setPrefix(x.target.value.toUpperCase())} placeholder="TAB" /></Field>
-            </>
-          )}
-          {!edit && (
-            <Field label="How many" hint="Each gets its own asset ID">
-              <input type="number" inputMode="numeric" min={1} max={BULK_MAX} step={1} value={qty} onChange={(x) => setQty(x.target.value)} />
-            </Field>
-          )}
-          {!edit && !many && (
-            <Field label="Asset ID" hint={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'}>
-              <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
-            </Field>
-          )}
-          <Field label="Brand" required={!legacyName} hint={legacyName ? `Saved as “${legacyName}”. Fill in brand and model to replace it.` : undefined}>
-            <input value={f.brand} maxLength={80} onChange={set('brand')} placeholder="e.g. Dell" />
+    <Dialog title={edit ? `Edit ${row!.code}` : 'Add asset'} id="as-form-title" busy={busy} onClose={onClose} wide form foot={<Foot err={e} busy={busy} onClose={onClose} label={edit ? 'Save' : 'Add'} onGo={go} />}>
+      {/* One two-column grid, filled row by row in the design's order (type and count, brand and model,
+          specs, owned and vendor, price and serial); the fields the design lacks follow in pairs. */}
+      <div className={cx('fg')}>
+        <PickField label="Type" required>
+          <Select aria-label="Type" value={f.assetTypeId} onChange={set('assetTypeId')}>
+            <option value="">Choose a type</option>
+            {types.map((t) => <option key={t.id} value={t.id}>{t.label}{t.codePrefix ? ` (${t.codePrefix}-)` : ''}</option>)}
+            {!edit && <option value={NEW_TYPE}>+ New type</option>}
+          </Select>
+        </PickField>
+        {!edit && (
+          <Field label="How many" hint="Each gets its own asset ID">
+            <input type="number" inputMode="numeric" min={1} max={BULK_MAX} step={1} value={qty} onChange={(x) => setQty(x.target.value)} />
           </Field>
-          <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. Latitude 5440" /></Field>
-          {many ? (
-            <Field label="Serial numbers, one per line" hint={`Optional. ${qtyNum} lines, in the order the IDs are given; leave empty for none.`}>
-              <textarea rows={Math.min(qtyNum, 6)} value={serialLines} onChange={(x) => setSerialLines(x.target.value)} />
-            </Field>
-          ) : (
-            <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
-          )}
-          {hasSpecs ? (
-            <fieldset style={{ border: 0, padding: 0, margin: 0 }} aria-label="Specs">
-              {SPEC_FIELDS.map(([k, label, hint]) => (
-                <Field key={k} label={label}><input value={specs[k] ?? ''} maxLength={80} placeholder={hint} onChange={(x) => setSpecs({ ...specs, [k]: x.target.value })} /></Field>
-              ))}
-            </fieldset>
-          ) : (
-            <Field label="Specification" hint="Size, colour, plan or anything that tells items apart."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
-          )}
-        </div>
-        <div>
-          <PickField label="Owned or rented" required>
-            <Select aria-label="Owned or rented" value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></Select>
-          </PickField>
-          <PickField label="Entity">
-            <Select aria-label="Entity" value={f.entityName} onChange={set('entityName')}>
-              <option value="">{NOT_RECORDED}</option>
-              {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-            <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400, marginTop: 3 }}>The company that owns or rents it.</small>
-          </PickField>
-          <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
-          <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
-          {rented ? (
-            <Field label="Rent (₹ a month)"><input type="number" min={0} step="0.01" value={f.monthlyRent} onChange={set('monthlyRent')} /></Field>
-          ) : (
-            <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
-          )}
-          <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
-          <PickField label="Condition">
-            <Select aria-label="Condition" value={f.condition} onChange={set('condition')}>
-              <option value="">{NOT_RECORDED}</option>
-              {CONDITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </Select>
-          </PickField>
-          <PickField label="Charger included">
-            <Select aria-label="Charger included" value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></Select>
-          </PickField>
-          <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
+        )}
+        {isNew && (
+          <>
+            <Field label="New type name" required><input value={typeName} maxLength={60} onChange={(x) => setTypeName(x.target.value)} placeholder="e.g. Tablet" /></Field>
+            <Field label="ID prefix" hint="New items of this type get IDs like TAB-01, TAB-02."><input value={prefix} maxLength={6} onChange={(x) => setPrefix(x.target.value.toUpperCase())} placeholder="TAB" /></Field>
+          </>
+        )}
+        <Field label="Brand" required={!legacyName} hint={legacyName ? `Saved as “${legacyName}”. Fill in brand and model to replace it.` : undefined}>
+          <input value={f.brand} maxLength={80} onChange={set('brand')} placeholder="e.g. Dell" />
+        </Field>
+        <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. Latitude 5440" /></Field>
+        {hasSpecs && (
+          <fieldset className={cx('specs')} aria-label="Specs">
+            {SPEC_FIELDS.map(([k, label, hint]) => (
+              <Field key={k} label={label}><input value={specs[k] ?? ''} maxLength={80} placeholder={hint} onChange={(x) => setSpecs({ ...specs, [k]: x.target.value })} /></Field>
+            ))}
+          </fieldset>
+        )}
+        {/* Owned, vendor, price and serial, then the fields the design lacks: five to a row from 641px, so the
+            form keeps the design's height. */}
+        <div className={cx('fmx')}>
+        <PickField label="Owned or rented" required>
+          <Select aria-label="Owned or rented" value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></Select>
+        </PickField>
+        <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
+        {rented ? (
+          <Field label="Rent (₹ a month)"><input type="number" min={0} step="0.01" value={f.monthlyRent} onChange={set('monthlyRent')} /></Field>
+        ) : (
+          <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
+        )}
+        {many ? (
+          <Field label="Serial numbers, one per line" hint={`Optional. ${qtyNum} lines, in the order the IDs are given; leave empty for none.`}>
+            <textarea rows={Math.min(qtyNum, 6)} value={serialLines} onChange={(x) => setSerialLines(x.target.value)} />
+          </Field>
+        ) : (
+          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
+        )}
+        {!edit && !many && (
+          <Field label="Asset ID">
+            <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} title={next.data?.assetCode ? `Leave empty to use ${next.data.assetCode}.` : 'Leave empty to give the next ID for the type.'} />
+          </Field>
+        )}
+        <PickField label="Entity">
+          <Select aria-label="Entity" title="The company that owns or rents it." value={f.entityName} onChange={set('entityName')}>
+            <option value="">{NOT_RECORDED}</option>
+            {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
+          </Select>
+        </PickField>
+        <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
+        <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
+        <PickField label="Condition">
+          <Select aria-label="Condition" value={f.condition} onChange={set('condition')}>
+            <option value="">{NOT_RECORDED}</option>
+            {CONDITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </Select>
+        </PickField>
+        <PickField label="Charger included">
+          <Select aria-label="Charger included" value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></Select>
+        </PickField>
+        {!hasSpecs && (
+          <Field label="Specification"><input value={f.specification} maxLength={300} onChange={set('specification')} title="Size, colour, plan or anything that tells items apart." /></Field>
+        )}
+        <Field label="Notes"><textarea className={cx('fmxt')} rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
+        {!edit && (
+          <p className={cx('fmxn')}>
+            {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
+          </p>
+        )}
         </div>
       </div>
-      {!edit && (
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-          {many ? `“Give to” is for one item at a time. Add the ${qtyNum} items, then give each one from its row.` : '“Give to” comes with the next approvals.'}
-        </p>
-      )}
     </Dialog>
   );
 }
