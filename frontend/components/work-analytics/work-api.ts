@@ -4,6 +4,8 @@ import { api, unwrap as r } from '@apex/shared-auth';
 import type { HrScopeKind } from '@/components/hr-management/hr-api';
 import type { TicketsFilters, TicketsOptions, TicketsViewData } from './tickets/tickets-types';
 import { ticketsParams, type TicketsServerView, type TicketsUiQuery } from './tickets/tickets-query';
+import type { WorkdayFilters, WorkdayOptions, WorkdayViewData } from './workday/workday-types';
+import { workdayParams, type WorkdayServerView, type WorkdayUiQuery } from './workday/workday-query';
 
 export type WpTab = 'tickets' | 'workday' | 'productivity';
 
@@ -34,6 +36,7 @@ export interface WorkView<T = unknown, F = unknown, O = unknown> {
 }
 
 export type TicketsView = WorkView<TicketsViewData, TicketsFilters, TicketsOptions>;
+export type WorkdayView = WorkView<WorkdayViewData, WorkdayFilters, WorkdayOptions>;
 
 export const workApi = {
   getAccess: () => r<WorkAccess>(api.get('/work-analytics/access')),
@@ -45,6 +48,9 @@ export const workApi = {
   /** The Work by person table as CSV (authenticated: a plain link would 401). */
   ticketsCsv: (query: TicketsUiQuery) =>
     r<Blob>(api.get('/work-analytics/tickets/people/export.csv', { params: ticketsParams(query), responseType: 'blob' })),
+  /** One Workday view (overview | attention | people). The auto-closed list is the server's first page: the latest 25. */
+  getWorkdayView: (view: WorkdayServerView, query: WorkdayUiQuery) =>
+    r<WorkdayView>(api.get(`/work-analytics/workday/${view}`, { params: workdayParams(query) })),
 };
 
 export const workKeys = {
@@ -52,4 +58,5 @@ export const workKeys = {
   wpView: (tab: WpTab, view: string) => ['work-analytics', tab, view] as const,
   teamView: (view: string) => ['team-analytics', view] as const,
   ticketsView: (view: TicketsServerView, query: TicketsUiQuery) => ['work-analytics', 'tickets', view, ticketsParams(query)] as const,
+  workdayView: (view: WorkdayServerView, query: WorkdayUiQuery) => ['work-analytics', 'workday', view, workdayParams(query)] as const,
 };

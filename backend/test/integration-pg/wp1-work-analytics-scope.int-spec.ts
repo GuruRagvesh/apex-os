@@ -16,6 +16,7 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
+import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
@@ -96,7 +97,7 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
     const tva = new TVAService({ get: () => undefined } as any);
-    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access));
+    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access), new WorkdayAnalyticsService(prisma, tva, access));
   });
 
   afterAll(async () => {

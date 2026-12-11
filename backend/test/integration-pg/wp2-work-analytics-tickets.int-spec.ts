@@ -24,6 +24,7 @@ import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/fe
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
+import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
 import type {
   TicketsAnalyticsData,
   TicketsAttentionData,
@@ -96,7 +97,7 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const hierarchy = new OperationalHierarchyScopeService(prisma);
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
-    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access));
+    views = new WorkAnalyticsService(access, prisma, new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access), new WorkdayAnalyticsService(prisma, tva, access));
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

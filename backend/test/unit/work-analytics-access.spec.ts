@@ -15,6 +15,9 @@ import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
 import { TEAM_VIEWS, WP_TABS, WP_VIEWS, WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
+import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { TVAService } from '../../src/common/services/tva.service';
+import { BadRequestException } from '@nestjs/common';
 import { TeamAnalyticsController, WorkAnalyticsController } from '../../src/modules/platform/work-analytics/work-analytics.controller';
 import { DEFINITIONS_VERSION } from '../../src/modules/platform/work-analytics/work-analytics.definitions';
 import { FEATURE_FLAGS } from '../../src/modules/platform/feature-flags/feature-flags.definitions';
@@ -43,10 +46,11 @@ function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a'
   const access = new WorkAccessService(flags(map) as any, h as any, new HrScopeService(h as any));
   // Only a read is available: any write would throw.
   const prisma = { user: { count: jest.fn(async (_args?: unknown) => 7) } };
-  // The Tickets numbers have their own tests; here only who reaches them, with which scope.
+  // The Tickets and Workday numbers have their own tests; here only who reaches them, with which scope.
   const tickets = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
-  const views = new WorkAnalyticsService(access, prisma as any, tickets as any);
-  return { access, views, prisma, h, tickets };
+  const workday = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
+  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any);
+  return { access, views, prisma, h, tickets, workday };
 }
 
 describe('W&P and Team: switches off (the default)', () => {
@@ -164,7 +168,7 @@ describe('scope filter and response frame', () => {
 
   it('returns the time zone, rules version and an empty frame for views not built yet', async () => {
     const { views } = build(ALL_ON);
-    const res = await views.wpView(ADMIN, 'workday', 'overview');
+    const res = await views.wpView(ADMIN, 'productivity', 'coverage');
     expect(res).toMatchObject({ timeZone: 'Asia/Kolkata', definitionsVersion: DEFINITIONS_VERSION, state: 'not_built', kpis: [], charts: [], rows: [] });
     expect(Number.isNaN(Date.parse(res.snapshotAt))).toBe(false);
   });
@@ -176,9 +180,93 @@ describe('scope filter and response frame', () => {
     expect(tickets.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'reviews', { q: 'x' });
   });
 
+  it('the Workday CSV is refused like the page: employees 403, Workday switched off 404, nothing reaches the numbers', async () => {
+    const on = build(ALL_ON);
+    await expect(on.views.workdayPeopleCsv(EMPLOYEE, {})).rejects.toBeInstanceOf(ForbiddenException);
+    const off = build({ ...ALL_ON, 'analytics.workProductivity.workday': false });
+    await expect(off.views.workdayPeopleCsv(ADMIN, {})).rejects.toBeInstanceOf(NotFoundException);
+    expect(on.workday.view).not.toHaveBeenCalled();
+    expect(off.workday.view).not.toHaveBeenCalled();
+  });
+
+  it('the Workday CSV: the people view rows with the same scope and filters, "—" for missing, formula-safe', async () => {
+    const { views, workday } = build(ALL_ON);
+    const row = (over: object) => ({
+      userId: 'a', name: 'Asha Rao', department: 'Alpha', isTeamLead: false, workdays: 20, hours: 160.5, averageWorkdayMinutes: 465,
+      meetingHours: 12, breakHours: 15, autoClosed: 3, now: 'IN_MEETING', reasons: ['3 auto-closed', 'workday still open'], ...over,
+    });
+    workday.view.mockResolvedValueOnce({
+      filters: { from: '2026-04', to: '2026-11', departmentId: null, q: 'a' },
+      options: {},
+      data: { view: 'people', rows: [row({}), row({ userId: 'b', name: '=HYPERLINK("x")', department: null, isTeamLead: true, workdays: null, hours: null, averageWorkdayMinutes: null, meetingHours: null, breakHours: null, autoClosed: null, now: null, reasons: [] })] },
+    } as any);
+    const csv = await views.workdayPeopleCsv(MANAGER, { q: 'a', from: '2026-04' });
+    expect(workday.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'people', { q: 'a', from: '2026-04' });
+    expect(csv.filename).toBe('workday-by-person-2026-04-to-2026-11.csv');
+    const lines = csv.body.replace(/^﻿/, '').trimEnd().split('\r\n');
+    expect(lines[0]).toBe('Person,Department,Team lead,Workdays,Workday hours,Average workday,Meeting hours,Break hours,Auto-closed,Now,Needs a look');
+    expect(lines[1]).toBe('Asha Rao,Alpha,,20,160.5,7h 45m,12,15,3,In a meeting,3 auto-closed; workday still open');
+    expect(lines[2]).toBe(`"'=HYPERLINK(""x"")",—,Yes,—,—,—,—,—,—,—,`);
+  });
+
   it('the Tickets CSV is refused like the page: employees 403, switch off 404', async () => {
     await expect(build(ALL_ON).views.ticketsPeopleCsv(EMPLOYEE, {})).rejects.toBeInstanceOf(ForbiddenException);
     await expect(build(ALL_OFF).views.ticketsPeopleCsv(ADMIN, {})).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('Workday views are built, with the resolved scope (a manager: their team only)', async () => {
+    const { views, workday } = build(ALL_ON);
+    const res = await views.wpView(MANAGER, 'workday', 'people', { from: '2026-10' });
+    expect(res).toMatchObject({ state: 'ready', data: { view: 'people' }, scope: { kind: 'TEAM' } });
+    expect(workday.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'people', { from: '2026-10' });
+  });
+
+  it('Workday: switch off 404, employee and intern 403, unknown view 404, and nothing reaches the numbers', async () => {
+    const off = build({ ...ALL_ON, 'analytics.workProductivity.workday': false });
+    await expect(off.views.wpView(ADMIN, 'workday', 'overview')).rejects.toBeInstanceOf(NotFoundException);
+    const on = build(ALL_ON);
+    for (const viewer of [EMPLOYEE, INTERN, HR_EMPLOYEE]) await expect(on.views.wpView(viewer, 'workday', 'overview')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(on.views.wpView(ADMIN, 'workday', 'reviews')).rejects.toBeInstanceOf(NotFoundException);
+    expect(off.workday.view).not.toHaveBeenCalled();
+    expect(on.workday.view).not.toHaveBeenCalled();
+  });
+});
+
+describe('Workday service: filters narrow, never widen', () => {
+  function workdayService(people: Array<{ id: string; department: { id: string; name: string } | null }>) {
+    const h = hierarchy({ 'u-manager': ['a', 'b'] });
+    const access = new WorkAccessService(flags(ALL_ON) as any, h as any, new HrScopeService(h as any));
+    const tva = new TVAService({ get: () => undefined } as any);
+    jest.spyOn(tva, 'now').mockReturnValue(new Date('2026-11-20T06:00:00.000Z'));
+    // Reads only: any write would throw.
+    const prisma = {
+      user: { findMany: jest.fn(async (_args?: unknown) => people), count: jest.fn(async () => people.length) },
+      workSession: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []), groupBy: jest.fn(async () => []), fields: { startWorkAt: 'startWorkAt' } },
+    };
+    return { service: new WorkdayAnalyticsService(prisma as any, tva, access), prisma };
+  }
+  const TEAM = { kind: 'TEAM' as const, viewerId: 'u-manager', userIds: ['a', 'b'] };
+
+  it('a department outside the scope is 400; bad, reversed, future and too-long months are 400', async () => {
+    const { service } = workdayService([{ id: 'a', department: { id: 'd-alpha', name: 'Alpha' } }]);
+    await expect(service.view(TEAM, 'overview', { departmentId: 'd-beta' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.view(TEAM, 'overview', { from: '2026-13' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.view(TEAM, 'overview', { from: '2026-11', to: '2026-10' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.view(TEAM, 'overview', { to: '2026-12' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.view(TEAM, 'overview', { from: '2023-01', to: '2026-01' })).rejects.toBeInstanceOf(BadRequestException);
+    const ok = await service.view(TEAM, 'overview', { departmentId: 'd-alpha' });
+    expect(ok.filters).toEqual({ from: '2026-04', to: '2026-11', departmentId: 'd-alpha', q: null });
+    expect(ok.options).toEqual({ departments: [{ id: 'd-alpha', name: 'Alpha' }], firstMonth: null, currentMonth: '2026-11', financialYearStart: '2026-04' });
+  });
+
+  it('people are read through the scope filter: the team only, no Testing department, no system accounts', async () => {
+    const { service, prisma } = workdayService([]);
+    const res = await service.view(TEAM, 'people', {});
+    expect(res.data).toMatchObject({ view: 'people', rows: [] });
+    const where = JSON.stringify(prisma.user.findMany.mock.calls[0][0]);
+    expect(where).toContain('"isSystemAccount":false');
+    expect(where).toContain('"notIn":["Testing"]');
+    expect(where).toContain('"in":["a","b"]');
   });
 });
 

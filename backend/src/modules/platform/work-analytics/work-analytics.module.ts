@@ -4,6 +4,7 @@ import { HrAnalyticsModule } from '../hr-analytics/hr-analytics.module';
 import { TeamAnalyticsController, WorkAnalyticsController } from './work-analytics.controller';
 import { WorkAccessService } from './work-access.service';
 import { WorkAnalyticsService } from './work-analytics.service';
+import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
 
 /**
@@ -16,6 +17,6 @@ import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
 @Module({
   imports: [FeatureFlagsModule, HrAnalyticsModule],
   controllers: [WorkAnalyticsController, TeamAnalyticsController],
-  providers: [WorkAccessService, WorkAnalyticsService, TicketsAnalyticsService],
+  providers: [WorkAccessService, WorkAnalyticsService, TicketsAnalyticsService, WorkdayAnalyticsService],
 })
 export class WorkAnalyticsModule {}
