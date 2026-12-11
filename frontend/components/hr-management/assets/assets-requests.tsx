@@ -190,7 +190,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
           </div>
         </div>
         <div className={cx('tw')}>
-          <table>
+          <table className={cx('tfm')}>
             <thead><tr><th>Form no.</th><th className={cx('fem')}>Employee</th><th>Type</th><th className={cx('n')}>Items</th><th>Date</th><th>Prepared by</th><th>Status</th></tr></thead>
             <tbody>
               {data.forms.length === 0 ? (
@@ -218,7 +218,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
       <section className={cx('card', 'mt')} aria-label="Recent movements">
         <div className={cx('ch', 'chs')}><h3>Recent movements</h3><span className={cx('sub')}>{data.movements.length} movements · newest first</span></div>
         <div className={cx('tw')}>
-          <table>
+          <table className={cx('tmv')}>
             <thead><tr><th>Month</th><th>Movement</th><th className={cx('fas')}>Asset</th><th>Person</th><th>Department</th></tr></thead>
             <tbody>
               {data.movements.length === 0 ? (
