@@ -72,6 +72,9 @@ export interface ActionBoardRow {
   company: string;
   /** The lead's POC: the name the CRM shows for a lead (owner 2026-12-09). Empty when not recorded. */
   poc: string;
+  /** The lead's phone and email (2026-12-11), so a call can start from the board. Empty when not recorded or not visible to the viewer. */
+  phone?: string;
+  email?: string;
   leadId: string | null;
   stage: string | null;
   status: string;

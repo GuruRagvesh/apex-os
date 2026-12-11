@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
+import { Lead, LeadStage, ColumnConfig, Role, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
 import { filterAndSearchLeads, LeadFilterState, LeadKpiFilter, leadListFilters, leadSummaryFilters } from "../api/lead-calculations";
@@ -146,7 +146,6 @@ function LeadsPageContent() {
   const leads = useMemo(() => (leadsQuery.data?.pages ?? []).flatMap((page) => page.items).map(mapBackendLead), [leadsQuery.data]);
   const eligibleOwners = ownersQuery.data ?? [];
   const ownerFilterOptions = useMemo(() => ownerFilterQuery.data ?? [], [ownerFilterQuery.data]);
-  const sourceChoices = useMemo(() => Array.from(new Set(leads.map((l) => l.leadSource).filter(Boolean))), [leads]);
   const columns: ColumnConfig[] = (columnsQuery.data as ColumnConfig[] | undefined)?.length ? (columnsQuery.data as ColumnConfig[]) : DEFAULT_COLUMNS;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -401,7 +400,7 @@ function LeadsPageContent() {
           assignableUsers={ownerFilterOptions}
           overdueOnly={overdueOnly}
           onToggleOverdue={handleToggleOverdue}
-          extraSources={sourceChoices}
+          singleOwnerStage={user?.role === Role.EMPLOYEE}
           sortDirection={sortDirection}
           onSortDirectionChange={setSortDirection}
           onOpenSettings={() => setShowColumnManager(true)}

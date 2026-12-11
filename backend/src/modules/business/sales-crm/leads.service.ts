@@ -223,7 +223,7 @@ export class LeadsService {
             leadStage,
             priority: dto.priority || 'Medium',
             entryType: leadEntryType(dto),
-            leadSource: dto.leadSource?.trim() || (leadEntryType(dto) === 'LINKEDIN' ? 'LinkedIn' : null),
+            leadSource: dto.leadSource?.trim() || (leadEntryType(dto) === 'LINKEDIN' ? 'LinkedIn Lead' : null),
             technologies: dto.technologies ?? [],
             tags: dto.tags ?? Prisma.DbNull,
             tagsNext: dto.tags ?? [],

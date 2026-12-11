@@ -34,6 +34,8 @@ interface RowActions { canComplete: boolean; onComplete: (row: ActionBoardRow) =
 
 function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowActions & { row: ActionBoardRow }) {
   const href = actionHref(row);
+  const phone = (row.phone ?? "").trim();
+  const email = (row.email ?? "").trim();
   const name = row.kind === "requirement" && onOpenRequirement
     ? <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => onOpenRequirement(row)}>{leadName(row.poc)}</button>
     : href ? <Link className={styles.link} href={href}>{leadName(row.poc)}</Link> : <strong>{leadName(row.poc)}</strong>;
@@ -42,7 +44,16 @@ function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowA
       <span className={styles.actionWhen}>{row.kind === "requirement" ? day(row.createdAt) : time(row.dueAt)}</span>
       <span className={styles.actionMain}>
         {name}
-        <small>{row.company ? `${row.company} · ` : ""}{row.title}{row.detail ? ` · ${row.detail}` : ""}{row.kind === "requirement" ? ` · ${row.status}` : ""}</small>
+        {/* Owner 2026-12-11: the POC first, then the company, phone and email, so a call can start without opening the lead. */}
+        {row.company && <small className={styles.actionCompany}>{row.company}</small>}
+        {(phone || email) && (
+          <small className={styles.actionContact}>
+            {phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${leadName(row.poc)} on ${phone}`}>{phone}</a>}
+            {phone && email && <span aria-hidden="true"> · </span>}
+            {email && <a href={`mailto:${email}`} aria-label={`Email ${leadName(row.poc)} at ${email}`}>{email}</a>}
+          </small>
+        )}
+        <small>{row.title}{row.detail ? ` · ${row.detail}` : ""}{row.kind === "requirement" ? ` · ${row.status}` : ""}</small>
       </span>
       {row.kind === "followup" && canComplete && (
         <button type="button" className={styles.segmentButton} onClick={() => onComplete(row)} aria-label={`Mark done: ${row.title} for ${leadName(row.poc)}`}>Mark done</button>

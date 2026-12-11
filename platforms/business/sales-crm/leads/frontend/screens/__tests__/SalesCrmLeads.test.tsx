@@ -39,7 +39,7 @@ jest.mock("next/navigation", () => ({
 const row = (n: number, over: Record<string, unknown> = {}) => ({
   id: `l${n}`, ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, company: `Company ${n}`, poc: `Contact ${n}`,
   email: `c${n}@x.test`, phone: `+9190000000${String(n).padStart(2, "0")}`, leadStage: n % 2 ? "Cold" : "Level 3",
-  leadSource: "Referral", priority: "Medium", createdAt: "2026-11-01T10:00:00Z", lastActivityDate: "2026-11-02T10:00:00Z",
+  leadSource: "Reference", priority: "Medium", createdAt: "2026-11-01T10:00:00Z", lastActivityDate: "2026-11-02T10:00:00Z",
   access: { canViewContact: true, canEdit: true, isFormerOwner: false, isReadOnly: false }, ...over,
 });
 
@@ -63,6 +63,7 @@ beforeEach(() => {
     if (options.leadStage) items = items.filter((item: any) => item.leadStage === options.leadStage);
     if (options.leadStages?.length) items = items.filter((item: any) => options.leadStages.includes(item.leadStage));
     if (options.leadSource) items = items.filter((item: any) => item.leadSource === options.leadSource);
+    if (options.leadSources?.length) items = items.filter((item: any) => options.leadSources.includes(item.leadSource));
     if (options.leadId) items = items.filter((item: any) => item.id === options.leadId);
     if (options.createdOn) items = items.filter((item: any) => String(item.createdAt).startsWith(options.createdOn));
     if (options.search) {
@@ -178,10 +179,10 @@ describe("Leads screen: loading and states", () => {
 
 describe("Leads screen: composable filters", () => {
   const rows = () => [
-    row(1, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Cold", leadSource: "Referral", nextFollowUpAt: "2026-12-01T10:00:00Z", createdAt: "2026-11-01T10:00:00Z" }),
-    row(2, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Level 3", leadSource: "Website", nextFollowUpAt: null, createdAt: "2026-11-02T10:00:00Z" }),
-    row(3, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Referral", nextFollowUpAt: "2026-12-02T10:00:00Z", createdAt: "2026-11-01T10:00:00Z" }),
-    row(4, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Website", nextFollowUpAt: null, createdAt: "2026-11-03T10:00:00Z" }),
+    row(1, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Cold", leadSource: "Reference", nextFollowUpAt: "2026-12-01T10:00:00Z", createdAt: "2026-11-01T10:00:00Z" }),
+    row(2, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Level 3", leadSource: "Event", nextFollowUpAt: null, createdAt: "2026-11-02T10:00:00Z" }),
+    row(3, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Reference", nextFollowUpAt: "2026-12-02T10:00:00Z", createdAt: "2026-11-01T10:00:00Z" }),
+    row(4, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Event", nextFollowUpAt: null, createdAt: "2026-11-03T10:00:00Z" }),
   ];
   const visible = () => ["Company 1", "Company 2", "Company 3", "Company 4"].filter((name) => screen.queryByText(name));
   // Stage is the shared Select (a button + listbox) whose option labels are the stage values; Owner and Source are mocked native selects.
@@ -217,10 +218,10 @@ describe("Leads screen: composable filters", () => {
 
   it("owner + stage + source combine", async () => {
     await setup();
-    pick("Owner", "u2"); pick("Stage", "Cold"); pick("Source", "Website");
+    pick("Owner", "u2"); pick("Stage", "Cold"); pick("Source", "Event");
     expect(visible()).toEqual(["Company 4"]);
     const params = new URLSearchParams(lastUrl().split("?")[1]);
-    expect([params.get("owner"), params.get("stage"), params.get("source")]).toEqual(["u2", "Cold", "Website"]);
+    expect([params.get("owner"), params.get("stage"), params.get("source")]).toEqual(["u2", "Cold", "Event"]);
   });
 
   it("date + overdue + KPI combine and survive each other's changes", async () => {
@@ -261,14 +262,14 @@ describe("Leads screen: composable filters", () => {
 
   it("Clear Filters clears everything and the address", async () => {
     await setup();
-    pick("Owner", "u1"); pick("Source", "Website");
+    pick("Owner", "u1"); pick("Source", "Event");
     fireEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
     expect(visible()).toEqual(["Company 1", "Company 2", "Company 3", "Company 4"]);
     expect(lastUrl()).toBe("/sales-crm/leads");
   });
 
   it("reload and back/forward reproduce the filters from the address", async () => {
-    mockParams = new URLSearchParams("owner=u2&stage=Cold&source=Referral&kpi=pendingFollowups");
+    mockParams = new URLSearchParams("owner=u2&stage=Cold&source=Reference&kpi=pendingFollowups");
     const view = mount();
     await screen.findByText("Company 3");
     expect(visible()).toEqual(["Company 3"]);
@@ -280,7 +281,7 @@ describe("Leads screen: composable filters", () => {
     expect(msSelected("Owner")).toBe("u1");
     expect(msSelected("Source")).toBe("");
     // "Forward" again.
-    mockParams = new URLSearchParams("owner=u2&source=Website");
+    mockParams = new URLSearchParams("owner=u2&source=Event");
     view.rerenderScreen();
     await waitFor(() => expect(visible()).toEqual(["Company 4"]));
   });
@@ -333,7 +334,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     expect((mockRouter.push.mock.calls.at(-1) as string[])[0]).toContain("owner=u3");
     // the selection survives other filter changes
     msPick("Stage", "Cold");
-    msPick("Source", "Referral");
+    msPick("Source", "Reference");
     fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
     expect(msSelected("Owner")).toBe("u3");
     expect(new URLSearchParams((mockRouter.push.mock.calls.at(-1) as string[])[0].split("?")[1]).get("owner")).toBe("u3");
@@ -437,9 +438,9 @@ describe("Leads screen: direct ownership transfer", () => {
 
 describe("Leads screen: KPI cards follow the filters (server summary)", () => {
   const rows = () => [
-    row(1, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Cold", leadSource: "Referral", createdAt: "2026-11-01T10:00:00Z" }),
-    row(2, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Level 3", leadSource: "Website", createdAt: "2026-11-02T10:00:00Z" }),
-    row(3, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Referral", createdAt: "2026-11-01T10:00:00Z" }),
+    row(1, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Cold", leadSource: "Reference", createdAt: "2026-11-01T10:00:00Z" }),
+    row(2, { ownerId: "u1", owner: { id: "u1", name: "Omar Owner" }, leadStage: "Level 3", leadSource: "Event", createdAt: "2026-11-02T10:00:00Z" }),
+    row(3, { ownerId: "u2", owner: { id: "u2", name: "Olga Other" }, leadStage: "Cold", leadSource: "Reference", createdAt: "2026-11-01T10:00:00Z" }),
   ];
   const TOTALS = { totalLeads: 120, activeLeads: 90, pendingFollowups: 30, qualifiedLeads: 12 };
   const ZERO = { totalLeads: 0, activeLeads: 0, pendingFollowups: 0, qualifiedLeads: 0 };
@@ -447,10 +448,10 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
   const answer = (filters: Record<string, unknown>) => {
     if (filters.search === "Company 2") return { totalLeads: 1, activeLeads: 1, pendingFollowups: 0, qualifiedLeads: 1 };
     if (filters.ownerId === "nobody") return ZERO;
-    if (filters.ownerId === "u2" && filters.leadStage === "Cold" && filters.leadSource === "Referral" && filters.createdOn === "2026-11-01") return { totalLeads: 7, activeLeads: 6, pendingFollowups: 5, qualifiedLeads: 0 };
+    if (filters.ownerId === "u2" && filters.leadStage === "Cold" && filters.leadSources?.[0] === "Reference" && filters.createdOn === "2026-11-01") return { totalLeads: 7, activeLeads: 6, pendingFollowups: 5, qualifiedLeads: 0 };
     if (filters.ownerId === "u2") return { totalLeads: 40, activeLeads: 33, pendingFollowups: 9, qualifiedLeads: 4 };
     if (filters.leadStage === "Level 3") return { totalLeads: 15, activeLeads: 15, pendingFollowups: 8, qualifiedLeads: 15 };
-    if (filters.leadSource === "Website") return { totalLeads: 21, activeLeads: 20, pendingFollowups: 3, qualifiedLeads: 2 };
+    if (filters.leadSources?.[0] === "Event") return { totalLeads: 21, activeLeads: 20, pendingFollowups: 3, qualifiedLeads: 2 };
     if (filters.createdOn === "2026-11-02") return { totalLeads: 2, activeLeads: 2, pendingFollowups: 1, qualifiedLeads: 1 };
     if (filters.overdueOnly) return { totalLeads: 5, activeLeads: 5, pendingFollowups: 5, qualifiedLeads: 1 };
     return TOTALS;
@@ -496,9 +497,9 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
 
   it("source filter updates all four cards", async () => {
     await setup();
-    pick("Source", "Website");
+    pick("Source", "Event");
     await waitFor(() => expect(cards()).toEqual([21, 20, 3, 2]));
-    expect(lastSummary()).toEqual({ leadSource: "Website" });
+    expect(lastSummary()).toEqual({ leadSources: ["Event"] });
   });
 
   it("selected date filter updates all four cards", async () => {
@@ -518,10 +519,10 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
 
   it("combined owner + stage + source + date filters are sent together", async () => {
     await setup();
-    pick("Owner", "u2"); pick("Stage", "Cold"); pick("Source", "Referral");
+    pick("Owner", "u2"); pick("Stage", "Cold"); pick("Source", "Reference");
     fireEvent.change(screen.getByLabelText("Created date"), { target: { value: "2026-11-01" } });
     await waitFor(() => expect(cards()).toEqual([7, 6, 5, 0]));
-    expect(lastSummary()).toEqual({ ownerId: "u2", leadStage: "Cold", leadSource: "Referral", createdOn: "2026-11-01" });
+    expect(lastSummary()).toEqual({ ownerId: "u2", leadStage: "Cold", leadSources: ["Reference"], createdOn: "2026-11-01" });
   });
 
   it("a zero-result filter shows 0 on every card, and clearing it restores the scoped totals", async () => {

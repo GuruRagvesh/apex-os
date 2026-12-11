@@ -846,6 +846,18 @@ a.kpi:hover {
   white-space: nowrap;
   color: var(--nb-muted);
 }
+.actionMain small.actionCompany {
+  color: var(--nb-text);
+}
+.actionContact a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.actionContact a:hover,
+.actionContact a:focus-visible {
+  color: var(--nb-text);
+}
 .segmentButton {
   min-height: 32px;
   padding: 4px 10px;

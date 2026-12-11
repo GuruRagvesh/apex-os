@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { ResolvedCrmScope, SalesAccessService, narrowToReporting, peerTeamUserIds, reportingPeopleWhere } from '../../../../common/services/sales-access.service';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
+import { LeadAccessPolicy } from '../leads/lead-access.policy';
 import { MoneyRule } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
 import { classifyFollowup, completedFollowupId, informationAddedCount, normalizedCompanyKey, percentage } from './analytics-metrics';
@@ -100,7 +101,15 @@ export class AnalyticsService {
     private readonly prisma: PrismaService,
     private readonly access: SalesAccessService,
     private readonly leadOwners: LeadOwnerEligibilityService,
+    /** Decides who sees a lead's phone and email on Today's Action Board. Absent (unit tests): contact details are withheld. */
+    @Optional() private readonly leadPolicy?: LeadAccessPolicy,
   ) {}
+
+  /** The lead's phone and email for Today's Action Board, only for a viewer the Leads screen would show them to (lead-access.policy). */
+  private boardContact(lead: { ownerId?: string | null; departmentId?: string | null; email?: string | null; phone?: string | null; alternatePhone?: string | null; accessGrants?: Array<{ userId?: string | null; revokedAt?: Date | null }> } | null | undefined, user: any) {
+    if (!lead || !this.leadPolicy?.canViewContact(lead, user)) return { phone: '', email: '' };
+    return { phone: (lead.phone || lead.alternatePhone || '').trim(), email: (lead.email ?? '').trim() };
+  }
 
   async filterOptions(query: AnalyticsQueryDto, user: any) {
     const scope = await this.scope(user);
@@ -496,7 +505,7 @@ export class AnalyticsService {
             department ? { OR: [{ assignedDepartmentId: department }, { assignedDepartmentId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, poc: true, leadStage: true } } },
+        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, poc: true, leadStage: true, ownerId: true, departmentId: true, email: true, phone: true, alternatePhone: true, accessGrants: { select: { userId: true, revokedAt: true } } } } },
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.requirement.findMany({
@@ -506,13 +515,13 @@ export class AnalyticsService {
             department ? { OR: [{ owner: { departmentId: department } }, { ownerId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true, poc: true } }, client: { select: { companyName: true } } },
+        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true, poc: true, ownerId: true, departmentId: true, email: true, phone: true, alternatePhone: true, accessGrants: { select: { userId: true, revokedAt: true } } } }, client: { select: { companyName: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
     ]);
     return {
-      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', stage: row.lead.leadStage })),
-      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record', poc: row.lead?.poc ?? '' })),
+      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', stage: row.lead.leadStage, ...this.boardContact(row.lead, user) })),
+      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record', poc: row.lead?.poc ?? '', ...this.boardContact(row.lead, user) })),
     };
   }
 
