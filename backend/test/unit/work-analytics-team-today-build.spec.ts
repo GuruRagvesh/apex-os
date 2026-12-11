@@ -59,6 +59,15 @@ describe('Team -> Today line-up', () => {
     expect(d.kpis.onLeave).toBeNull();
   });
 
+  it('HR Attendance switched off: attendance off, no attendance reasons, the rest unchanged', () => {
+    const d = buildTeamToday(input({ register: null }));
+    expect(d.attendanceOn).toBe(false);
+    expect(d.kpis.inToday).toBeNull();
+    expect(d.kpis.onLeave).toBeNull();
+    expect(d.rows.map((r) => [r.attendance, r.reasons])).toEqual([[null, ['overdue']], [null, []]]);
+    expect(d.kpis.overdue).toEqual({ total: 3, people: 1 });
+  });
+
   it('review over two days is no reason for "oldest" when none waits that long', () => {
     expect(buildTeamToday(input()).kpis.reviewOverTwoDays).toEqual({ total: 0, oldestDays: null });
   });

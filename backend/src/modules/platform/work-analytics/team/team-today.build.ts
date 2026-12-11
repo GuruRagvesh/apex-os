@@ -29,8 +29,8 @@ export interface TeamTodayInput {
   date: string;
   /** People of the team today, any order. */
   members: TeamMember[];
-  /** HR Management -> Attendance daily register for today, same scope. */
-  register: DailyRegisterData;
+  /** HR Management -> Attendance daily register for today, same scope; null while its switch is off. */
+  register: DailyRegisterData | null;
   /** Workday: kpis and Workday by person rows (this month), same scope. */
   workday: { kpis: WorkdayKpis; rows: WorkdayPersonRow[] };
   /** Tickets: kpis, Work by person rows and the attention list, same scope. */
@@ -41,10 +41,11 @@ export interface TeamTodayInput {
   nextLeave: Map<string, { from: string; to: string }>;
 }
 
-export function reasonsOf(row: Omit<TeamPersonRow, 'reasons'>): TeamReason[] {
+/** attendanceOn false: attendance is not read, so no reason that depends on it. */
+export function reasonsOf(row: Omit<TeamPersonRow, 'reasons'>, attendanceOn = true): TeamReason[] {
   const out: TeamReason[] = [];
-  if (NOT_IN.includes(row.attendance)) out.push('notInYet');
-  if (isNoWorkday(row)) out.push('noWorkday');
+  if (attendanceOn && NOT_IN.includes(row.attendance)) out.push('notInYet');
+  if (attendanceOn && isNoWorkday(row)) out.push('noWorkday');
   if (row.overdue >= TEAM_OVERDUE_LEVEL) out.push('overdue');
   if (row.reviewOverTwoDays > 0) out.push('reviewOverTwoDays');
   return out;
@@ -57,7 +58,7 @@ export function isNoWorkday(row: Pick<TeamPersonRow, 'attendance' | 'workdayNow'
 
 export function buildTeamToday(input: TeamTodayInput): TeamTodayData {
   const { register, workday, tickets } = input;
-  const regRow = new Map(register.rows.map((r) => [r.personId, r]));
+  const regRow = new Map((register?.rows ?? []).map((r) => [r.personId, r]));
   const wdRow = new Map(workday.rows.map((r) => [r.userId, r]));
   const tkRow = new Map(tickets.rows.map((r) => [r.userId, r]));
   const byName = new Map(input.members.map((m) => [m.id, m]));
@@ -89,7 +90,7 @@ export function buildTeamToday(input: TeamTodayInput): TeamTodayData {
         reviewOverTwoDays: reviewCount.get(m.id) ?? 0,
         nextLeave: input.nextLeave.get(m.id) ?? null,
       };
-      return { ...base, reasons: reasonsOf(base) };
+      return { ...base, reasons: reasonsOf(base, register !== null) };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -111,9 +112,9 @@ export function buildTeamToday(input: TeamTodayInput): TeamTodayData {
     })
     .sort((a, b) => b.days - a.days || a.number.localeCompare(b.number));
 
-  const tile = (key: string) => register.tiles.find((t) => t.key === key)?.count ?? 0;
-  const recorded = register.processed;
-  const onLeaveNames = register.rows
+  const tile = (key: string) => register?.tiles.find((t) => t.key === key)?.count ?? 0;
+  const recorded = register?.processed === true;
+  const onLeaveNames = (register?.rows ?? [])
     .filter((r) => r.status === 'lv')
     .map((r) => r.name)
     .sort((a, b) => a.localeCompare(b));
@@ -124,6 +125,7 @@ export function buildTeamToday(input: TeamTodayInput): TeamTodayData {
   return {
     view: 'today',
     date: input.date,
+    attendanceOn: register !== null,
     kpis: {
       members: { total: input.members.length, departments: departments.size, department: departments.size === 1 ? [...departments][0] : null },
       inToday: recorded ? { present: tile('in'), late: tile('lt'), expected: tile('all') - tile('lv') } : null,

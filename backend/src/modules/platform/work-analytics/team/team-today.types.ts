@@ -43,7 +43,7 @@ export interface TeamPersonRow {
   name: string;
   department: string | null;
   isTeamLead: boolean;
-  /** Today's status on the HR daily register; null when the person has no stored record yet ("Not recorded"). */
+  /** Today's status on the HR daily register; null when the person has no stored record yet ("Not recorded"), or attendance is off. */
   attendance: DailyStatus | null;
   /** First in today, HH:mm in the company time zone, from the register. */
   firstIn: string | null;
@@ -82,9 +82,11 @@ export interface TeamTodayData {
   view: 'today';
   /** Company date, yyyy-MM-dd. */
   date: string;
+  /** False while HR Management -> Attendance is switched off: attendance is then not shown (never "Not recorded"). */
+  attendanceOn: boolean;
   kpis: TeamTodayKpis;
   /** One row per person, A to Z. */
   rows: TeamPersonRow[];
-  /** Overdue tickets and reviews waiting over two days, oldest first (at most ATTENTION_LIMIT). */
+  /** Overdue tickets and reviews waiting over two days, oldest first. */
   attention: TeamAttentionRow[];
 }

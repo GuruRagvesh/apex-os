@@ -65,6 +65,11 @@ describe('Team page, Today (design fixture)', () => {
     expect(screen.getAllByText('Not recorded yet today')).toHaveLength(2);
   });
 
+  it('HR Attendance switched off: says so, never 0 or "Not recorded"', () => {
+    render(<TeamKpis kpis={{ ...DATA.kpis, inToday: null, onLeave: null }} scope="TEAM" attendanceOn={false} />);
+    expect(screen.getAllByText('Attendance is switched off')).toHaveLength(2);
+  });
+
   it('Next leave in the design’s words', () => {
     expect(leaveWords({ from: '2026-11-30', to: '2026-12-01' }, '2026-11-30')).toBe('On leave till Tue 1 Dec');
     expect(leaveWords({ from: '2026-12-03', to: '2026-12-04' }, '2026-11-30')).toBe('Thu 3 – Fri 4 Dec');

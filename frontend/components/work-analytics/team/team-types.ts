@@ -53,6 +53,8 @@ export interface TeamAttentionRow {
 export interface TeamTodayData {
   view: 'today';
   date: string;
+  /** False while HR Management -> Attendance is switched off: attendance is not shown. */
+  attendanceOn: boolean;
   kpis: TeamTodayKpis;
   rows: TeamPersonRow[];
   attention: TeamAttentionRow[];

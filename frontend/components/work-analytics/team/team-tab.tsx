@@ -74,7 +74,7 @@ function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
   return (
     <TipProvider>
       <WpHero>
-        <TeamKpis kpis={data?.kpis} scope={res?.scope.kind} />
+        <TeamKpis kpis={data?.kpis} scope={res?.scope.kind} attendanceOn={data?.attendanceOn ?? true} />
       </WpHero>
 
       <div className={tm('calm')} aria-busy={query.isFetching}>

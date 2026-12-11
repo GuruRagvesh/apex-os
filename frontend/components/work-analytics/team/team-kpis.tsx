@@ -26,7 +26,7 @@ const Clock = () => (
   </svg>
 );
 
-export function TeamKpis({ kpis, scope }: { kpis: TeamTodayKpis | undefined; scope: 'COMPANY' | 'TEAM' | undefined }) {
+export function TeamKpis({ kpis, scope, attendanceOn = true }: { kpis: TeamTodayKpis | undefined; scope: 'COMPANY' | 'TEAM' | undefined; attendanceOn?: boolean }) {
   const k = kpis;
   const sub = (node: React.ReactNode) => (k ? node : '');
   const m = k?.members;
@@ -36,6 +36,7 @@ export function TeamKpis({ kpis, scope }: { kpis: TeamTodayKpis | undefined; sco
   const od = k?.overdue;
   const r2 = k?.reviewOverTwoDays;
   const whose = scope === 'TEAM' ? 'your team' : 'admin view';
+  const noAttendance = attendanceOn ? 'Not recorded yet today' : 'Attendance is switched off';
 
   return (
     <section className={`${tm('kpis', 'kg')} ${tm('tkg', 'wdk')}`} aria-label="Key numbers">
@@ -51,13 +52,13 @@ export function TeamKpis({ kpis, scope }: { kpis: TeamTodayKpis | undefined; sco
           tip={tipText('In today', <>People marked in today by attendance, out of those expected. Read from the stored attendance status (In · Late · On leave · No-show · Missing punch-out · Off · Checking), the same one HR Management → Attendance shows. The late rule is the attendance policy’s.<br />Bar: on time · late.</>)}
           value={<Count value={it?.present} format={IN} />}
           viz={it && <Bar parts={[[it.present - it.late, 'var(--s2)'], [it.late, 'var(--s4)'], [Math.max(0, it.expected - it.present), '#E3EEE8']]} />}
-          sub={sub(it ? <>of <b>{it.expected}</b> expected · <b>{it.late}</b> late</> : 'Not recorded yet today')}
+          sub={sub(it ? <>of <b>{it.expected}</b> expected · <b>{it.late}</b> late</> : noAttendance)}
         />
         <KpiCard
           label={<Now label="On leave" />}
           tip={tipText('On leave', 'People on leave today. Comes from HR Management → Attendance.')}
           value={<Count value={lv?.total} format={IN} />}
-          sub={sub(lv ? (lv.total ? lv.names.join(', ') + (lv.total > 2 ? ` and ${lv.total - 2} more` : '') : 'No one today') : 'Not recorded yet today')}
+          sub={sub(lv ? (lv.total ? lv.names.join(', ') + (lv.total > 2 ? ` and ${lv.total - 2} more` : '') : 'No one today') : noAttendance)}
         />
       </KpiGroup>
 

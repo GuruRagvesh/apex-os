@@ -84,7 +84,7 @@ export function TeamToday({ data, snapshotAt, timeZone, peopleInScope, canOpenWo
                     <td><Who name={r.name} lead={r.isTeamLead} /></td>
                     <td>{r.department ?? '—'}</td>
                     <td>
-                      <span className={tm('kd', a.shade)}>{a.label}</span>
+                      {data.attendanceOn ? <span className={tm('kd', a.shade)}>{a.label}</span> : '—'}
                       {r.firstIn && (r.attendance === 'in' || r.attendance === 'lt' || r.attendance === 'mp') && <> <span className={tm('num')} style={{ color: 'var(--muted)', fontSize: 12 }}>{r.firstIn}</span></>}
                     </td>
                     <td><WorkdayCell row={r} /></td>

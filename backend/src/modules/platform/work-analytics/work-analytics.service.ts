@@ -117,7 +117,7 @@ export class WorkAnalyticsService {
     const scope = await this.access.assertTeam(viewer, view);
     const frame = await this.frame('team', view, scope);
     // Today only; Weekly overview and Approvals are not built yet.
-    if (view === 'today') return { ...frame, state: 'ready', data: await this.team.today(scope) };
+    if (view === 'today') return { ...frame, state: 'ready', data: await this.team.today(scope, viewer) };
     return frame;
   }
 

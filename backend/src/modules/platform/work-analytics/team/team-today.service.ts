@@ -1,11 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { addDays, businessDateOf, dateOnly } from '../../insights/insights-period';
 import { HrAttendanceService } from '../../hr-analytics/attendance/hr-attendance.service';
 import type { DailyRegisterData } from '../../hr-analytics/attendance/hr-attendance.types';
-import type { HrScope } from '../../hr-analytics/hr-scope.service';
 import { WorkAccessService, type WorkScope } from '../work-access.service';
 import { TicketsAnalyticsService } from '../tickets/tickets-analytics.service';
 import type { TicketsAttentionData, TicketsPeopleData } from '../tickets/tickets-analytics.types';
@@ -16,14 +15,13 @@ import type { TeamTodayData } from './team-today.types';
 
 const TEAM_LEAD_ROLE = 'TEAM_LEAD';
 
-/** HrAttendanceService's register for a scope already resolved (the Team gate ran; the HR switch is not Team's). */
-type RegisterReader = { dailyFor(scope: HrScope, query: Record<string, never>): Promise<DailyRegisterData> };
-
 /**
  * Analytics -> Team -> Today. Reads only, and counts nothing itself:
  *
  *  - attendance: HR Management -> Attendance's daily register for today
- *    (HrAttendanceService, the same code path as GET /hr-analytics/attendance/daily);
+ *    (HrAttendanceService.daily, the public method behind GET /hr-analytics/attendance/daily,
+ *    for the same viewer: its scope is resolved the same way as Team's). While the
+ *    HR Attendance switch is off it answers 404, and Team shows attendance as off;
  *  - workday state: Workday (WorkdayAnalyticsService, Workday by person, this month);
  *  - tickets and reviews: Tickets (TicketsAnalyticsService, Work by person and
  *    Needs attention, this month: the "now" numbers do not depend on the dates).
@@ -44,14 +42,13 @@ export class TeamTodayService {
     private readonly tickets: TicketsAnalyticsService,
   ) {}
 
-  async today(scope: WorkScope): Promise<TeamTodayData> {
+  async today(scope: WorkScope, viewer: unknown): Promise<TeamTodayData> {
     const date = this.tva.companyToday();
     const month = date.slice(0, 7);
     const dates = { from: month, to: month };
-    const register = (this.attendance as unknown as RegisterReader).dailyFor(scope, {});
     const [members, reg, wd, tkPeople, tkAttention] = await Promise.all([
       this.members(scope, date),
-      register,
+      this.register(viewer),
       this.workday.view(scope, 'people', dates),
       this.tickets.view(scope, 'people', dates),
       this.tickets.view(scope, 'attention', dates),
@@ -74,6 +71,16 @@ export class TeamTodayService {
       ticketOwner: new Map(owners.map((o) => [o.id, o.assignedToId])),
       nextLeave,
     });
+  }
+
+  /** HR Attendance's register for this viewer, or null while its switch is off. */
+  private async register(viewer: unknown): Promise<DailyRegisterData | null> {
+    try {
+      return await this.attendance.daily(viewer, {});
+    } catch (e) {
+      if (e instanceof NotFoundException) return null;
+      throw e;
+    }
   }
 
   /** The team today: the scope's people still with the company, joined, last day not passed (the register's own rule). */

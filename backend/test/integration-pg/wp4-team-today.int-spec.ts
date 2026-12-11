@@ -31,7 +31,6 @@ import { TicketTimingService } from '../../src/common/services/ticket-timing.ser
 import { OperationalHierarchyScopeService } from '../../src/common/services/operational-hierarchy-scope.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope.service';
-import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import type { HrAttendanceService } from '../../src/modules/platform/hr-analytics/attendance/hr-attendance.service';
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
@@ -107,7 +106,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     const tickets = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workday = new WorkdayAnalyticsService(prisma, tva, access);
     views = new WorkAnalyticsService(access, prisma, tickets, workday, teamTodayOf(prisma, tva, access, hierarchy, tickets, workday));
-    hrAttendance = hrAttendanceOf(prisma, tva, hierarchy, new HrAccessService(flags, new HrScopeService(hierarchy), prisma));
+    hrAttendance = hrAttendanceOf(prisma, tva, hierarchy);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -209,6 +208,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
   it('lines up each person from the owning services (hand-written expectations)', async () => {
     const data = await today(ADM);
     expect(data.date).toBe(TODAY);
+    expect(data.attendanceOn).toBe(true);
     const row = (id: string) => data.rows.find((r) => r.userId === id)!;
     expect(row(E1)).toMatchObject({ attendance: 'in', firstIn: '09:30', workdayNow: 'WORKING', open: 2, overdue: 1, waitingForReview: 0, reviewOverTwoDays: 0, nextLeave: { from: '2026-11-25', to: '2026-11-26' }, reasons: [] });
     expect(row(E2)).toMatchObject({ attendance: 'lt', firstIn: '09:50', open: 1, overdue: 1, waitingForReview: 1, reviewOverTwoDays: 1, nextLeave: null, reasons: ['noWorkday', 'reviewOverTwoDays'] });
@@ -262,6 +262,20 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     const before = await rowCounts();
     for (const id of [SUP, ADM, HR, MGR, TL]) await today(id);
     expect(await rowCounts()).toEqual(before);
+  });
+
+  it('HR Attendance switched off: Team still opens; attendance is off, never "Not recorded" or 0', async () => {
+    await setFlags({ ...ALL_ON, 'analytics.hrManagement.attendance': false });
+    try {
+      const data = await today(ADM);
+      expect(data.attendanceOn).toBe(false);
+      expect(data.kpis.inToday).toBeNull();
+      expect(data.kpis.onLeave).toBeNull();
+      expect(data.rows.every((r) => r.attendance === null && !r.reasons.includes('notInYet') && !r.reasons.includes('noWorkday'))).toBe(true);
+      expect(data.kpis.overdue.total).toBe(2);
+    } finally {
+      await setFlags(ALL_ON);
+    }
   });
 
   it('switched off: 404 for every role, Today included', async () => {

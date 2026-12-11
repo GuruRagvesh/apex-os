@@ -15,6 +15,7 @@ export const TEAM_DESIGN_FIXTURE: TeamTodayView = {
   data: {
     view: 'today',
     date: '2026-11-30',
+    attendanceOn: true,
     kpis: {
       members: {
         total: 8,
