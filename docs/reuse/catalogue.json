@@ -1093,7 +1093,7 @@
       "summary": "Work analytics endpoints and React Query keys.",
       "howToUse": "`useQuery({ queryKey: [...workKeys.wpView('tickets', view)], queryFn: () => workApi.getTicketsView(view, query) })`.",
       "limits": "Access hook: useWorkAccess in work-analytics/use-work-access.ts.",
-      "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
+      "lastVerifiedCommit": "9c775565d2c4b7c4833427652f1057d7cab5845e"
     },
     {
       "id": "wp-ticket-charts",
@@ -1195,7 +1195,7 @@
       "summary": "Dev-only fixture page that renders a tab with design data inside the design frame, for pixel diffs.",
       "howToUse": "Add your tab to FIXTURES with `fixture={MY_DESIGN_FIXTURE}`; open /dev/wp-fixture/<tab>; compare with entry pixel-diff.",
       "limits": "The FRAME CSS string is repeated in four fixture pages under frontend/app/dev/. Routes 404 in production.",
-      "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
+      "lastVerifiedCommit": "9c775565d2c4b7c4833427652f1057d7cab5845e"
     },
     {
       "id": "crm-errors",
@@ -2241,7 +2241,7 @@
       "summary": "Work and Productivity metric rules: counted tickets, buckets, tracked seconds, rates, review flags.",
       "howToUse": "`ticketBucket(row)`, `rateOf(numerator, denominator)`, `needsReview({ workMinutes, hasOpenPastSession })`.",
       "limits": "Several rules re-implement Insights rules (see DUPLICATES-AND-GAPS.md); it already imports finishedAt and LONG_RUNNING_TIMER_HOURS from Insights.",
-      "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
+      "lastVerifiedCommit": "9c775565d2c4b7c4833427652f1057d7cab5845e"
     },
     {
       "id": "test-env-guard",
@@ -2621,6 +2621,9 @@
       "frontend/components/transitions/transitions-api.ts#messageFor",
       "frontend/components/transitions/transitions-api.ts#newKey",
       "frontend/components/transitions/transitions-api.ts#transitionsApi",
+      "frontend/components/work-analytics/productivity/productivity-query.ts#pct",
+      "frontend/components/work-analytics/productivity/productivity-tab.tsx#ProductivityTab",
+      "frontend/components/work-analytics/productivity/productivity-ui.tsx#px",
       "frontend/components/work-analytics/team/team-tab.tsx#TeamTab",
       "frontend/components/work-analytics/team/team-ui.tsx#tm",
       "frontend/components/work-analytics/tickets/tickets-query.ts#DASH",
@@ -2638,6 +2641,7 @@
       "frontend/components/work-analytics/work-nav.ts#allowedWpTabs",
       "frontend/components/work-analytics/workday/workday-query.ts#NOW_COLOR",
       "frontend/components/work-analytics/workday/workday-query.ts#NOW_LABEL",
+      "frontend/components/work-analytics/workday/workday-query.ts#dayLabel",
       "frontend/components/work-analytics/workday/workday-query.ts#hm",
       "frontend/components/work-analytics/workday/workday-tab.tsx#WorkdayTab",
       "frontend/components/work-analytics/workday/workday-ui.tsx#Who",
@@ -3488,11 +3492,15 @@
       "backend/src/modules/platform/settings/settings.service.ts#SettingsService",
       "backend/src/modules/platform/task-types/task-types.service.ts#TaskTypesService",
       "backend/src/modules/platform/uploads/uploads.service.ts#UploadsService",
+      "backend/src/modules/platform/work-analytics/productivity/productivity-analytics.service.ts#ProductivityAnalyticsService",
+      "backend/src/modules/platform/work-analytics/productivity/productivity-analytics.types.ts#GAP_KINDS",
       "backend/src/modules/platform/work-analytics/team/team-today.service.ts#TeamTodayService",
       "backend/src/modules/platform/work-analytics/tickets/tickets-analytics.service.ts#TicketsAnalyticsService",
       "backend/src/modules/platform/work-analytics/work-access.service.ts#WorkAccessService",
       "backend/src/modules/platform/work-analytics/work-analytics.definitions.ts#MIN_GROUP_SIZE",
+      "backend/src/modules/platform/work-analytics/work-analytics.definitions.ts#TRACKED_WORK_LOGS",
       "backend/src/modules/platform/work-analytics/work-analytics.service.ts#WorkAnalyticsService",
+      "backend/src/modules/platform/work-analytics/workday/workday-analytics.build.ts#WorkdayNumbers",
       "backend/src/modules/platform/work-analytics/workday/workday-analytics.service.ts#WorkdayAnalyticsService",
       "backend/src/modules/platform/workday/dto/create-workday-note.dto.ts#CreateWorkdayNoteDto",
       "backend/src/modules/platform/workday/meeting-tickets.ts#createPlannedMeetingTicket",

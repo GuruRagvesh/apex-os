@@ -36,6 +36,7 @@ import { WorkAccessService } from '../../src/modules/platform/work-analytics/wor
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { ProductivityAnalyticsService } from '../../src/modules/platform/work-analytics/productivity/productivity-analytics.service';
 import type { TicketsAttentionData } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.types';
 import type { WorkdayPeopleData } from '../../src/modules/platform/work-analytics/workday/workday-analytics.types';
 import type { TeamTodayData } from '../../src/modules/platform/work-analytics/team/team-today.types';
@@ -105,7 +106,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     const access = new WorkAccessService(flags, hierarchy, new HrScopeService(hierarchy));
     const tickets = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workday = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, tickets, workday, teamTodayOf(prisma, tva, access, hierarchy, tickets, workday));
+    views = new WorkAnalyticsService(access, prisma, tickets, workday, teamTodayOf(prisma, tva, access, hierarchy, tickets, workday), new ProductivityAnalyticsService(prisma, tva, access, tickets));
     hrAttendance = hrAttendanceOf(prisma, tva, hierarchy);
 
     await prisma.$executeRawUnsafe(`

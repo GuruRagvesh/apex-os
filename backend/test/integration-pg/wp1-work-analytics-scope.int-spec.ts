@@ -17,6 +17,7 @@ import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/fe
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { ProductivityAnalyticsService } from '../../src/modules/platform/work-analytics/productivity/productivity-analytics.service';
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { TVAService } from '../../src/common/services/tva.service';
 import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
@@ -100,7 +101,7 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService));
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService));
   });
 
   afterAll(async () => {

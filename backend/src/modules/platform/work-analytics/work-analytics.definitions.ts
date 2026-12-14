@@ -19,7 +19,7 @@ import { nowStateOf, type SessionRow } from '../insights/workday/workday.definit
 import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
 
 /** Sent with every response, so a page and a CSV can say which rules made a number. */
-export const DEFINITIONS_VERSION = 'wp-2026-12-11.1';
+export const DEFINITIONS_VERSION = 'wp-2026-12-14.1';
 
 /** Company time zone. Weeks run Monday to Sunday; the financial year starts in the month TVAService gives. */
 export const COMPANY_TIME_ZONE = 'Asia/Kolkata';
@@ -376,11 +376,14 @@ export const WORKDAY_NOT_RECORDED = [
 // ── Productivity ───────────────────────────────────────────────────────────
 
 /**
- * Comparable day: a person-day with a workday record and no auto-closed
- * session (auto-closed hours are shown apart and left out of coverage, Q7).
+ * Comparable day: a person-day with a workday record that is neither
+ * auto-closed nor marked NEEDS_REVIEW (open from an earlier day, or over 16
+ * hours). Those days are left out of coverage and counted as "Days left out"
+ * (Q7; owner, 14 Dec 2026: same rule as Workday). Productivity decides it per
+ * workday through WorkdayNumbers (productivity/productivity-analytics.build.ts).
  */
-export function isComparableDay(day: { hasSession: boolean; hasAutoClosed: boolean }): boolean {
-  return day.hasSession && !day.hasAutoClosed;
+export function isComparableDay(day: { hasSession: boolean; hasAutoClosed: boolean; needsReview: boolean }): boolean {
+  return day.hasSession && !day.hasAutoClosed && !day.needsReview;
 }
 
 // ── Numbers ────────────────────────────────────────────────────────────────

@@ -157,9 +157,10 @@ describe('workday', () => {
 
 describe('productivity and rates', () => {
   it('a comparable day has a session and no auto-close', () => {
-    expect(isComparableDay({ hasSession: true, hasAutoClosed: false })).toBe(true);
-    expect(isComparableDay({ hasSession: true, hasAutoClosed: true })).toBe(false);
-    expect(isComparableDay({ hasSession: false, hasAutoClosed: false })).toBe(false);
+    expect(isComparableDay({ hasSession: true, hasAutoClosed: false, needsReview: false })).toBe(true);
+    expect(isComparableDay({ hasSession: true, hasAutoClosed: true, needsReview: false })).toBe(false);
+    expect(isComparableDay({ hasSession: true, hasAutoClosed: false, needsReview: true })).toBe(false);
+    expect(isComparableDay({ hasSession: false, hasAutoClosed: false, needsReview: false })).toBe(false);
   });
 
   it('a rate with no denominator is null (shown "—"), never 0% or 100%', () => {

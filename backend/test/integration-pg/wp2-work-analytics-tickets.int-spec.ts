@@ -25,6 +25,7 @@ import { WorkAccessService } from '../../src/modules/platform/work-analytics/wor
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
 import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { ProductivityAnalyticsService } from '../../src/modules/platform/work-analytics/productivity/productivity-analytics.service';
 import type {
   TicketsAnalyticsData,
   TicketsAttentionData,
@@ -85,6 +86,8 @@ function log(id: string, ticketId: string, userId: string, startedAt: Date, seco
 describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
   let prisma: PrismaService;
   let views: WorkAnalyticsService;
+  let ticketsService: TicketsAnalyticsService;
+  let access: WorkAccessService;
   const n = async (sql: string) => Number(((await prisma.$queryRawUnsafe(sql)) as Array<{ n: unknown }>)[0].n ?? 0);
   const ids = async (sql: string) => ((await prisma.$queryRawUnsafe(sql)) as Array<{ id: string }>).map((r) => r.id).sort();
 
@@ -97,10 +100,10 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     jest.spyOn(tva, 'now').mockImplementation(() => new Date(NOW));
     const hierarchy = new OperationalHierarchyScopeService(prisma);
-    const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
-    const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
+    access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
+    ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService));
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService));
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
@@ -282,6 +285,24 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
       ['O4', 'Person e3', true, 4],
     ]);
     expect(data.tiles).toMatchObject({ waiting: 2, overTwoDays: 1, oldestDays: 3 });
+  });
+
+  it('approvalCounts (read-only, for Productivity) equals the people view\'s approval totals for the same scope and dates', async () => {
+    const cases: Array<[string, Record<string, string>]> = [
+      [ADM, QUERY],
+      [MGR, QUERY],
+      [ADM, { ...QUERY, departmentId: DB }],
+      [ADM, { ...QUERY, q: 'e2' }],
+      [ADM, { from: '2026-11', to: '2026-11' }],
+      [ADM, { from: '2026-10', to: '2026-10' }],
+    ];
+    for (const [who, query] of cases) {
+      const scope = await access.assertTab(viewer(who), 'tickets', 'people');
+      const people = await ticketsService.view(scope, 'people', query);
+      const counts = await ticketsService.approvalCounts(scope, query);
+      const self = people.data.kpis.selfApproved;
+      expect({ who, query, approvals: counts.approvals, selfApproved: counts.selfApproved }).toEqual({ who, query, approvals: self.denominator, selfApproved: self.numerator });
+    }
   });
 
   it('filters narrow and never widen: department outside the scope and bad months are refused', async () => {
