@@ -76,7 +76,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     };
   }, [realtimeUserId, queryClient]);
 
-  // The workspace's single socket (the Apex TopBar is not mounted under /sales-crm).
+  // The CRM's socket events. Since 14 Dec 2026 the Apex top bar is mounted here too; useSocket shares one connection per tab.
   useSocket({
     onSalesCrmChanged: (envelope) => realtimeRef.current?.applySalesCrmRealtime(envelope),
     onSalesCrmAccessChanged: () => {
@@ -152,7 +152,7 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: gate.page }} role="status" aria-live="polite">
+      <div className="min-h-[50vh] rounded-2xl flex items-center justify-center" style={{ backgroundColor: gate.page }} role="status" aria-live="polite">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: gate.spinner }} />
         <span className="sr-only">Checking your Sales CRM access…</span>
       </div>
@@ -215,14 +215,14 @@ export default function SalesCrmLayout({ children }: { children: React.ReactNode
     );
   }
 
-  // The shared Apex bell is injected here (platforms may not import frontend/). It is the only bell in the workspace and opens
-  // no socket: the one socket above feeds it through the realtime helper's bell-query refresh.
+  // Inside the main Apex screen (owner, 14 Dec 2026) the Apex top bar carries the bell, so the embedded shell does not show
+  // this one; it is still passed for the standalone layout, which is kept (switched off), not deleted.
   return <SalesCrmShell entitlement={entitlement} notificationBell={<NotificationBell variant="crm" />}>{content}</SalesCrmShell>;
 }
 
 function GateCard({ colors, icon, title, body, action }: { colors: GateColors; icon: React.ReactNode; title: string; body: string; action?: { label: string; onClick: () => void } }) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: colors.page }}>
+    <div className="min-h-[50vh] rounded-2xl flex items-center justify-center p-6" style={{ backgroundColor: colors.page }}>
       <div role="alert" className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: colors.card, border: `1px solid ${colors.edge}` }}>
         <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: colors.iconBg }}>
           {icon}
