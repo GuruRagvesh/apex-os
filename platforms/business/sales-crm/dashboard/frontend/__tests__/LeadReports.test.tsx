@@ -233,7 +233,7 @@ describe("Lead Stage Change Report", () => {
     await user.keyboard("{Escape}");
     await user.click(build());
     const table = await screen.findByRole("table");
-    expect(headers(table)).toEqual(["Lead Owner", "Lead", "Total Stage Change", "Created", "Stages"]);
+    expect(headers(table)).toEqual(["Lead Owner", "Lead", "Total Stage Change", "Created Action", "Stages"]);
     const mona = within(table).getByText("Mona").closest("tr")!;
     expect(within(mona).getByRole("button", { name: "2 changes to Cold for Mona" })).toBeInTheDocument();
     expect(within(mona).queryByText("Level 0")).toBeNull(); // a stage without changes is not shown
@@ -418,26 +418,29 @@ describe("Leads with Incomplete Information and Lead Source Report", () => {
 });
 
 describe("Contact Report", () => {
-  const record = { leadId: "l1", lead: "Asha Rao", owner: "Bo Owner", createdAt: "2026-11-10T04:30:00.000Z", stage: "Level 1", lastActivity: { type: "Status Changed", at: "2026-12-05T06:30:00.000Z" }, firstContactAt: "2026-11-11T04:30:00.000Z" };
-  const result = (view: "first" | "last") => ({ ...base("first-contact"), view, totals: { leads: 1 }, records: [record], total: 1, offset: 0, pageSize: 100 });
-  const headers = () => within(screen.getByRole("table")).getAllByRole("columnheader").map((h) => h.textContent);
+  const record = { leadId: "l1", lead: "Asha Rao", owner: "Bo Owner", createdAt: "2026-11-10T04:30:00.000Z", stage: "Level 1", lastActivity: { type: "Stage Change (Created) → Level 1", at: "2026-12-05T06:30:00.000Z" }, firstActivity: { type: "Stage Change (Created) → Cold", at: "2026-11-11T04:30:00.000Z" }, timeToFirstContact: "1d 0h" };
+  const result = (view: "first" | "last") => ({ ...base("first-contact"), view, totals: { leads: 1, averageMs: 86_400_000, average: "1d 0h" }, owners: [{ key: "u2", label: "Bo Owner", leads: 1, averageMs: 86_400_000, average: "1d 0h" }], records: [record], total: 1, offset: 0, pageSize: 100 });
+  const headers = (index = 0) => within(screen.getAllByRole("table")[index]).getAllByRole("columnheader").map((h) => h.textContent);
 
-  it("starts on First Contact with Hold, Closed and Invalid unticked; the switch shows Last Contact with its column order", async () => {
+  it("starts on First Contact with every stage ticked; First Activity, its time and an owner average table; the switch shows Last Contact", async () => {
     const user = userEvent.setup();
     mockBuild.mockImplementation((_slug: string, filters: any) => Promise.resolve(result(filters.contact)));
     renderUi(<ReportPage slug="first-contact" />);
     expect(screen.getByRole("button", { name: "First Contact" })).toHaveAttribute("aria-pressed", "true");
     await user.click(build());
-    await screen.findByRole("table");
+    await screen.findAllByRole("table");
     const sent = mockBuild.mock.calls.at(-1)![1];
     expect(sent.contact).toBe("first");
-    expect(sent.stages).not.toEqual(expect.arrayContaining(["Hold"]));
-    expect(sent.stages).toEqual(expect.arrayContaining(["Created", "Cold", "Level 1", "Level 6"]));
-    expect(sent.stages.some((stage: string) => ["Hold", "Closed", "Invalid"].includes(stage))).toBe(false);
-    expect(headers()).toEqual(["Lead", "Lead Owner", "Created", "Level", "Last Activity", "Last Activity Date & Time"]);
-    expect(screen.getByText("Status Changed")).toBeInTheDocument();
+    expect(sent.stages).toEqual(expect.arrayContaining(["Created", "Cold", "Level 1", "Level 6", "Hold", "Closed", "Invalid"]));
+    expect(headers()).toEqual(["Lead", "Lead Owner", "Created", "Level", "First Activity", "First Activity Date & Time", "Time to First Contact"]);
+    expect(screen.getByText("Stage Change (Created) → Cold")).toBeInTheDocument();
+    // Below the lead list: each owner's average time to first contact, with a Total row.
+    expect(headers(1)).toEqual(["Lead Owner", "Leads", "Average Time to First Contact"]);
+    const owners = screen.getAllByRole("table")[1];
+    expect(within(owners).getAllByText("1d 0h")).toHaveLength(2);
+    expect(within(owners).getByText("Total")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Last Contact Report by Days" }));
+    await user.click(screen.getByRole("button", { name: "Last Contact" }));
     await waitFor(() => expect(mockBuild.mock.calls.at(-1)![1].contact).toBe("last"));
     await waitFor(() => expect(headers()).toEqual(["Lead", "Created At", "Last Activity Date & Time", "Last Activity", "Level", "Lead Owner"]));
   });
@@ -466,15 +469,15 @@ describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
 describe('Activity Report (lead-report layout, 2026-12-10)', () => {
   it('has the six filters in the header, the cards inside the header, and one row per user', async () => {
     const user = userEvent.setup();
-    mockBuild.mockResolvedValue({ ...base('activity'), kinds: ['stage-change', 'activity'], totals: { activities: 6, leads: 2, created: 4 },
-      records: [{ key: 'u2', label: 'Bo Owner', leads: 1, activities: 3, created: 1, createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Add Requirement', at: '2027-01-06T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
+    mockBuild.mockResolvedValue({ ...base('activity'), kinds: ['stage-change', 'activity'], totals: { activities: 6, leads: 2, created: 4, stages: [{ stage: 'Cold', count: 2 }] },
+      records: [{ key: 'u2', label: 'Bo Owner', leads: 1, activities: 3, created: 1, stages: [{ stage: 'Cold', count: 1 }], createdAt: '2026-12-01T04:30:00.000Z', lastActivity: { type: 'Add Requirement', at: '2027-01-06T04:30:00.000Z' } }], total: 1, offset: 0, pageSize: 100 });
     renderUi(<ReportPage slug="activity" />);
     expect(screen.getByRole('button', { name: 'Date Range: All time' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Created At: All time' })).toBeInTheDocument();
     for (const label of ['Activity Type', 'Lead Owner', 'Stage', 'Source']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     await user.click(build());
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Leads', 'Total Activity', 'Created', 'Last Activity']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['User', 'Unique Lead', 'Total Activity', 'Created Actions', 'Last Activity', 'Stages']);
     expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
     expect(within(table).getByText('Add Requirement')).toBeInTheDocument();
     // Total row: unique leads, every activity and the work at Created, for everyone shown.

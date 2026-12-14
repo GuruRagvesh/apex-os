@@ -71,6 +71,9 @@
       "@apex/sales-crm-shell": [
         "../platforms/business/sales-crm/shell/index.ts"
       ],
+      "@apex/sales-crm-shell/crm-routes": [
+        "../platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts"
+      ],
       "@apex/sales-crm-shell/components/*": [
         "../platforms/business/sales-crm/shell/frontend/components/*"
       ],

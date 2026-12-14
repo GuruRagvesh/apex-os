@@ -9,7 +9,7 @@ import type { LeadFilterState, LeadKpiFilter } from "./lead-calculations";
  * number does not move when a table filter changes; clicking a card adds that KPI as one more filter on the table
  * (and replaces only the previously chosen KPI).
  */
-const KPI_VALUES: ReadonlySet<string> = new Set<LeadKpiFilter>(["active", "pendingFollowups", "qualified"]);
+const KPI_VALUES: ReadonlySet<string> = new Set<LeadKpiFilter>(["active", "pendingFollowups", "qualified", "noTask"]);
 
 /** Query keys owned by the filters. Everything else in the address (search, leadId, tab, action…) is left alone. */
 export const LEAD_FILTER_KEYS = ["owner", "stage", "stages", "source", "alert", "created", "kpi", "overdue", "inScope", "createdFrom", "createdTo", "overdueFollowups"] as const;

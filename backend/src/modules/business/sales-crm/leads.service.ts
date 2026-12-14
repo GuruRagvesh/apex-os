@@ -25,7 +25,7 @@ import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity }
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
 import { CRM_PERSON, crmDisplayName } from './common/sales-crm-person';
 import { ArchivedLeadsQueryDto } from './leads/dto/archived-leads-query.dto';
-import { LEAD_KPI_CONDITIONS, LeadKpiCounts } from './leads/lead-kpis';
+import { LEAD_KPI_CONDITIONS, LEAD_KPI_FILTERS, LeadKpiCounts } from './leads/lead-kpis';
 
 /** Scalar columns copied from a create or update body (trimmed; blank optional values become null). */
 const OPTIONAL_TEXT_FIELDS = [
@@ -64,7 +64,7 @@ export class LeadsService {
   async findAll(query: LeadListQueryDto, user: any) {
     // Shared directory: every active lead for a leads.view holder. Rows outside the viewer's operational scope are redacted and read-only.
     const baseWhere = await this.access.buildLeadReadWhereForUser(query ?? {}, user);
-    const where = query?.kpi ? { AND: [baseWhere, LEAD_KPI_CONDITIONS[query.kpi]] } : baseWhere;
+    const where = query?.kpi ? { AND: [baseWhere, LEAD_KPI_FILTERS[query.kpi] as any] } : baseWhere;
     const include = leadListInclude(user);
     const paged = query?.page !== undefined || query?.pageSize !== undefined;
     if (!paged) {

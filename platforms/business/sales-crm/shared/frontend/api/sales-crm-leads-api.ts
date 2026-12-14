@@ -56,7 +56,7 @@ export interface SalesCrmLeadSummaryFilters {
   createdTo?: string;
   overdueFollowups?: boolean;
   /** Narrows the table only; summary callers deliberately omit it so all four cards remain comparable. */
-  kpi?: 'active' | 'pendingFollowups' | 'qualified';
+  kpi?: 'active' | 'pendingFollowups' | 'qualified' | 'noTask';
 }
 
 /** Query params for the summary: empty values are left out, a stage group travels comma separated. */

@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '@/store/auth.store';
 import { showsSalesCrmWorkspace, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 import { cn } from '@apex/shared-utilities';
@@ -22,6 +22,19 @@ import { MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
 import { roleFlags, sidebarGroups } from './sidebar-nav';
 import { useWorkAccess } from '@/components/work-analytics/use-work-access';
 import { SidebarMenu } from './sidebar-groups';
+
+/**
+ * The old workspace switcher at the top of the sidebar (Apex OS Home · HRMS · Sales CRM).
+ * Off since 14 Dec 2026: Sales CRM and HRMS open inside this screen and are listed in the
+ * sections below. Kept, not deleted; true brings it back.
+ */
+const SHOW_WORKSPACE_SWITCHER = false;
+
+/** The menu with the page's query string (/hrms?section=…), read under its own Suspense boundary. */
+function MenuWithSearch(props: Omit<React.ComponentProps<typeof SidebarMenu>, 'search'>) {
+  const search = useSearchParams()?.toString() ?? '';
+  return <SidebarMenu {...props} search={search} />;
+}
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -212,9 +225,9 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // SALES role exists and none is inferred here; the backend still authorizes
   // every CRM request on its own.
   const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
-  // MAIN · MY WORK · ANALYTICS · SALES · ADMIN, then Settings; empty groups are left out.
-  const menu = sidebarGroups({ role, isHR, hrAccess, workAccess, insightsItem, salesCrm: showCRM });
-  const showModuleSwitcher = showHRMS || showCRM;
+  // APEX HOME · BUSINESS · WORKFORCE · OPERATIONS · INTELLIGENCE; empty sections are left out.
+  const menu = sidebarGroups({ role, isHR, hrAccess, workAccess, insightsItem, salesCrm: showCRM, crmEntitlement: salesCrm.entitlement });
+  const showModuleSwitcher = SHOW_WORKSPACE_SWITCHER && (showHRMS || showCRM);
 
   const moduleItems = [
     { href: '/dashboard', label: 'Apex OS Home', icon: LayoutDashboard },
@@ -346,14 +359,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
 
       {/* Navigation: labelled groups that open and close (sidebar-groups.tsx); who sees what is in sidebar-nav.ts. */}
       <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
-        <SidebarMenu
-          groups={menu.groups}
-          settings={menu.settings}
-          pathname={pathname ?? ''}
-          userId={user?.id ?? null}
-          rail={collapsed}
-          counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }}
-        />
+        <Suspense fallback={<SidebarMenu groups={menu.groups} settings={menu.settings} pathname={pathname ?? ''} userId={user?.id ?? null} rail={collapsed} counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }} />}>
+          <MenuWithSearch
+            groups={menu.groups}
+            settings={menu.settings}
+            pathname={pathname ?? ''}
+            userId={user?.id ?? null}
+            rail={collapsed}
+            counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }}
+          />
+        </Suspense>
       </nav>
 
       {/* Footer area */}

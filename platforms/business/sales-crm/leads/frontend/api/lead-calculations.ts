@@ -6,7 +6,8 @@ import { matchesSourceFilter } from "../../shared/types/lead-sources";
 import type { SalesCrmLeadSummaryFilters } from "@apex/sales-crm-shared/api";
 import { getLocalDateString } from "../../shared/types/date-utils";
 
-export type LeadKpiFilter = "active" | "pendingFollowups" | "qualified";
+/** `noTask` (2026-12-11): the Personal Dashboard's Leads with No Task card. The server applies the full rule; the browser only knows the stage. */
+export type LeadKpiFilter = "active" | "pendingFollowups" | "qualified" | "noTask";
 
 const INACTIVE_STAGES = new Set(["Closed", "Invalid", "Hold"]);
 const QUALIFIED_STAGES = new Set(["Level 3", "Level 3(A)", "Level 4", "Level 4(A)", "Level 4(B)", "Level 5", "Level 6"]);
@@ -25,6 +26,7 @@ export const matchesLeadKpiFilter = (lead: Lead, kpi?: LeadKpiFilter): boolean =
   if (kpi === "active") return isActiveLead(lead);
   if (kpi === "pendingFollowups") return hasPendingFollowup(lead);
   if (kpi === "qualified") return isQualifiedLead(lead);
+  if (kpi === "noTask") return lead.leadStage === "Created";
   return true;
 };
 export interface LeadsStatsData {

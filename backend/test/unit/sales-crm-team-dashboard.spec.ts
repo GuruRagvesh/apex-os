@@ -239,8 +239,10 @@ function makeService(opts: { people?: Array<{ id: string; name: string }>; unres
   const access: any = { buildLeadWhereForUser: jest.fn(async () => SCOPE) };
   const analytics: any = { scopePeople: jest.fn(async () => ({ level: 'TEAM', unrestricted: Boolean(opts.unrestricted), people: opts.people ?? [{ id: 'u1', name: 'Uma' }, { id: 'u2', name: 'Ravi' }] })) };
   const tva: any = { financialYearStartMonth: () => 4 };
-  const service = new TeamDashboardService(prisma, access, analytics, tva);
-  return { service, calls, access, analytics, SCOPE };
+  // The Stage Changes and Activities panels run the Lead Stage Change Report and Activity Report code (2026-12-11).
+  const reports: any = { stageChangeData: jest.fn(async () => ({ transitions: [] })), activityEvents: jest.fn(async () => ({ events: [] })) };
+  const service = new TeamDashboardService(prisma, access, analytics, tva, reports);
+  return { service, calls, access, analytics, reports, SCOPE };
 }
 const lead = { id: 'u1', salesCrmEntitlement: { actions: ['crm.workspace.open', 'dashboard.analytics.view', 'dashboard.reports.view', 'leads.view'] } };
 
@@ -380,16 +382,16 @@ describe('Confirmed live dashboard rules', () => {
     expect(callPeriodFlags({ status: 'Pending', dueAt: from, completedAt: from }, from, until)).toEqual({ planned: true, done: false });
   });
 
-  it('uses creator and excludes Closed / Invalid in both count and popup; ownership never changes credit', async () => {
+  it('Leads by Person counts the leads each person owns, every stage, in both count and popup (owner 2026-12-11)', async () => {
     const { service, calls } = makeService();
     await service.dashboard({ ...dateQuery, personId: 'u2' }, lead);
     await service.records('leads-by-person', { ...dateQuery, personId: 'u2', subjectId: 'u2' }, lead);
-    const count = calls.find(c => c.model === 'lead' && c.op === 'groupBy' && c.args.by.includes('createdById'))!;
+    const count = calls.find(c => c.model === 'lead' && c.op === 'groupBy' && c.args.by.includes('ownerId'))!;
     const popup = calls.find(c => c.model === 'lead' && c.op === 'findMany' && c.args.take === 100)!;
     for (const where of [count.args.where, popup.args.where]) {
-      expect(where.AND).toContainEqual({ leadStage: { notIn: ['Invalid', 'Closed'] } });
-      expect(where.AND).toContainEqual({ createdById: { in: ['u2'] } }); // the Person filter is a list (multi-select, 2026-12-09)
-      expect(JSON.stringify(where)).not.toContain('ownerId');
+      expect(where.AND).toContainEqual({ ownerId: { in: ['u2'] } }); // the Person filter is a list (multi-select, 2026-12-09)
+      expect(JSON.stringify(where)).not.toContain('leadStage');
+      expect(JSON.stringify(where)).not.toContain('createdById');
     }
   });
 
@@ -418,9 +420,11 @@ describe('Confirmed live dashboard rules', () => {
   });
 
   it('returns every activity event, including repeated activity on the same lead', async () => {
-    const { service } = makeService();
+    const { service, reports } = makeService();
     const prisma = (service as any).prisma;
-    prisma.leadActivity = { findMany: jest.fn(async () => [1, 2, 3].map(id => ({ id: 'a'+id, leadId: 'l1', activityType: 'Call', occurredAt: from, createdById: 'u2', lead: { company: 'Acme' } }))) };
+    // Activities by Person runs the Activity Report's own entries (owner 2026-12-11).
+    reports.activityEvents.mockResolvedValue({ events: [1, 2, 3].map(id => ({ id: 'a'+id, leadId: 'l1', activityType: 'Call', occurredAt: from, createdById: 'u2' })) });
+    prisma.lead = { ...prisma.lead, findMany: jest.fn(async () => [{ id: 'l1', poc: 'Asha', company: 'Acme', leadStage: 'Created' }]) };
     const result: any = await service.records('activities', { ...dateQuery, subjectId: 'u2' }, lead);
     expect(result.total).toBe(3);
     expect(result.records.map((r: any) => r.id)).toEqual(['a1', 'a2', 'a3']);

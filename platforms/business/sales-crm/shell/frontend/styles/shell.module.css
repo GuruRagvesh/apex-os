@@ -977,3 +977,32 @@
   .sidebar-footer-divider { display: none; }
   .sidebar-nav { padding-inline: var(--space-2); }
 }
+
+/* ============================================================
+   EMBEDDED (owner, 14 Dec 2026): the CRM inside the main Apex screen.
+   No CRM sidebar, so no sidebar margin; the Apex page frame scrolls,
+   so nothing here is fixed to the viewport height and the header is
+   a normal page header (not sticky over the Apex top bar).
+   ============================================================ */
+.shell--embedded {
+  display: block;
+  min-height: 0;
+  border-radius: var(--nb-radius-card, 16px);
+  border: 1px solid var(--color-border);
+}
+
+.shell--embedded .shell-main {
+  margin-left: 0;
+  min-height: 0;
+}
+
+.shell--embedded .topbar {
+  position: static;
+  z-index: auto;
+}
+
+@media (max-width: 768px) {
+  .shell--embedded .shell-content {
+    padding: var(--space-4) var(--space-3);
+  }
+}

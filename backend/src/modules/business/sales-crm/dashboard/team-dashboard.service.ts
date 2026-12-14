@@ -32,6 +32,8 @@ import {
   tally,
 } from './team-dashboard-rules';
 import { ReportQueryDto, TeamFilterQueryDto, TeamRecordsQueryDto } from './dto/team-dashboard-query.dto';
+import { LeadReportContext, LeadReportsService, NONE } from './lead-reports.service';
+import { ReportPeriod } from './lead-reports-rules';
 
 /** One message for every refused report, panel or filter, so a refusal never tells whether a report, person or record exists. */
 const REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This view is not part of your Sales CRM access' };
@@ -41,8 +43,8 @@ const FILTER_REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This f
 export const TEAM_PANELS = ['leads-by-person', 'funnel', 'calls-by-person', 'new-leads', 'stage-changes', 'activities'] as const;
 export type TeamPanel = (typeof TEAM_PANELS)[number];
 
-/** Panels whose rows are leads (by owner or creator): they may name a former member, unlike the work panels. */
-const OWNER_PANELS: ReadonlySet<TeamPanel> = new Set<TeamPanel>(['leads-by-person', 'funnel', 'new-leads']);
+/** Panels whose rows are leads or owners: they may name a former member, unlike the work panels. */
+const OWNER_PANELS: ReadonlySet<TeamPanel> = new Set<TeamPanel>(['leads-by-person', 'funnel', 'new-leads', 'stage-changes']);
 
 /** Rows a popup or report list returns per page (scope and filters are applied in the database before the page is cut). */
 export const RECORD_PAGE = 100;
@@ -96,6 +98,7 @@ export class TeamDashboardService {
     private readonly access: SalesAccessService,
     private readonly analytics: AnalyticsService,
     private readonly tva: TVAService,
+    private readonly reports: LeadReportsService,
   ) {}
 
   // ── context ───────────────────────────────────────────────────────────────
@@ -169,7 +172,7 @@ export class TeamDashboardService {
 
   async dashboard(query: TeamFilterQueryDto, user: any) {
     const ctx = await this.context(query, user);
-    const [kpis, panels] = await Promise.all([this.kpis(ctx), ctx.date.status === 'ok' ? this.panels(ctx) : Promise.resolve(null)]);
+    const [kpis, panels] = await Promise.all([this.kpis(ctx), ctx.date.status === 'ok' ? this.panels(ctx, user) : Promise.resolve(null)]);
     return {
       snapshotAt: new Date().toISOString(),
       scopeLevel: ctx.scopeLevel,
@@ -228,27 +231,60 @@ export class TeamDashboardService {
     return ctx.personIds ? ctx.people.filter((person) => ctx.personIds!.includes(person.id)) : ctx.people;
   }
 
-  private creatorLeadWhere(ctx: TeamContext, subject?: string | null): Prisma.LeadWhereInput {
+  /**
+   * Leads by Person (owner 2026-12-11): the leads each person OWNS, every stage (Closed and Invalid included), created in the period,
+   * inside the Stage and Source filters: the same leads the Leads page lists for that Lead Owner.
+   */
+  private ownedLeadWhere(ctx: TeamContext, subject?: string | null): Prisma.LeadWhereInput {
     return { AND: [ctx.leadFilter, this.inRange(ctx, 'createdAt'),
-      { leadStage: { notIn: ['Invalid', 'Closed'] } },
-      ctx.personIds ? { createdById: { in: ctx.personIds } } : {},
-      subject !== undefined ? { createdById: subject } : {}] };
+      ctx.personIds ? { ownerId: { in: ctx.personIds } } : {},
+      subject !== undefined ? { ownerId: subject } : {}] };
   }
 
-  private async panels(ctx: TeamContext) {
+  /**
+   * The Lead Stage Change Report and Activity Report context for the Dashboard's filters (owner 2026-12-11: the person panels run the
+   * reports' own code). The Dashboard date is the report's Date Range; Lead Created is All time; Source applies; Person is the report's
+   * Lead Owner on Stage Changes and the person who did the work on Activities; Stage applies to Activities (the lead's current stage) and
+   * not to Stage Changes, whose report filters by From/To stage instead.
+   */
+  private reportContext(ctx: TeamContext, user: any, filters: LeadReportContext['filters']): LeadReportContext {
+    if (ctx.date.status !== 'ok') throw new Error('Report range unavailable');
+    const activity: ReportPeriod = { bounded: true, preset: ctx.date.preset as any, label: ctx.date.label, from: ctx.date.from, to: ctx.date.to, fromInstant: ctx.date.fromInstant, toExclusive: ctx.date.toExclusive, timezone: ctx.date.timezone };
+    const created: ReportPeriod = { bounded: false, preset: 'all-time', label: 'All time', timezone: ctx.date.timezone };
+    return { user, actions: ctx.actions, people: ctx.people, peopleIds: ctx.peopleIds, scopeLevel: ctx.scopeLevel, leadScope: ctx.leadScope, created, activity, filters };
+  }
+
+  private sourceList(ctx: TeamContext): string[] | undefined {
+    return filterList(ctx.applied.source) ?? undefined;
+  }
+
+  /** Stage Changes by Person = the Lead Stage Change Report's transitions (owner at the time, creations included). */
+  private async reportTransitions(ctx: TeamContext, user: any) {
+    const { transitions } = await this.reports.stageChangeData(this.reportContext(ctx, user, { ownerIds: ctx.personIds ?? undefined, sources: this.sourceList(ctx) }));
+    return transitions;
+  }
+
+  /** Activities by Person = the Activity Report's entries (every kind of work, by who did it). */
+  private async reportActivities(ctx: TeamContext, user: any) {
+    const { events } = await this.reports.activityEvents(this.reportContext(ctx, user, { stages: filterList(ctx.applied.stage) ?? undefined, sources: this.sourceList(ctx) }));
+    return ctx.personIds ? events.filter((event) => event.createdById && ctx.personIds!.includes(event.createdById)) : events;
+  }
+
+  private async panels(ctx: TeamContext, user: any) {
     const created = this.inRange(ctx, 'createdAt');
     const owner = ctx.personIds ? { ownerId: { in: ctx.personIds } } : {};
-    const [byCreator, byStage, calls, newLeads, transitions, activities] = await Promise.all([
-      this.prisma.lead.groupBy({ by: ['createdById'], where: this.creatorLeadWhere(ctx), _count: { _all: true } }),
-      this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [ctx.leadFilter, created, owner] }, _count: { _all: true } }),
+    const [byOwner, byStage, calls, newLeads, transitions, activities] = await Promise.all([
+      this.prisma.lead.groupBy({ by: ['ownerId'], where: this.ownedLeadWhere(ctx), _count: { _all: true } }),
+      // Lead Funnel (owner 2026-12-14): the same leads as Leads by Person (owned, created in the period, every stage), by current stage.
+      this.prisma.lead.groupBy({ by: ['leadStage'], where: this.ownedLeadWhere(ctx), _count: { _all: true } }),
       this.callRows(ctx),
       this.newLeadRows(ctx, 0, 10),
-      this.transitionRows(ctx),
-      this.activityRows(ctx),
+      this.reportTransitions(ctx, user),
+      this.reportActivities(ctx, user),
     ]);
-    const creators = new Map(byCreator.map((row) => [row.createdById, { count: row._count._all }]));
+    const owners = new Map(byOwner.map((row) => [row.ownerId, { count: row._count._all }]));
     const directory = this.directory(ctx);
-    const creatorNames = await this.names(byCreator.map((row) => row.createdById));
+    const ownerNames = await this.names(byOwner.map((row) => row.ownerId));
 
     const callTally = new Map<string | null, { count: number; leads: number; extra: Record<string, number> }>();
     for (const row of calls) {
@@ -259,13 +295,26 @@ export class TeamDashboardService {
       callTally.set(row.createdById, entry);
     }
     const callNames = await this.names([...callTally.keys()]);
-    const transitionTally = tally(transitions, (row) => row.createdById, (row) => row.leadId);
+    // Stage changes: the owner at the time; Leads = unique phone numbers, as in the Lead Stage Change Report.
+    const transitionTally = new Map<string | null, { count: number; leads: number }>();
+    const phones = new Map<string | null, Set<string>>();
+    for (const row of transitions) {
+      const key = row.ownerKey === NONE ? null : row.ownerKey;
+      const entry = transitionTally.get(key) ?? { count: 0, leads: 0 };
+      entry.count++;
+      const set = phones.get(key) ?? new Set<string>();
+      if (row.phone) set.add(row.phone);
+      phones.set(key, set);
+      entry.leads = set.size;
+      transitionTally.set(key, entry);
+    }
+    // Activities: who did the work; Leads = unique leads, as in the Activity Report.
     const activityTally = tally(activities, (row) => row.createdById, (row) => row.leadId);
     const workNames = await this.names([...transitionTally.keys(), ...activityTally.keys()]);
     const activityLeads = new Set(activities.map((row) => row.leadId)).size;
 
     return {
-      leadsByPerson: { basis: 'Leads created in the period, by creator, excluding Invalid and Closed', rows: personRows(directory, creators, creatorNames), total: byCreator.reduce((sum, row) => sum + row._count._all, 0) },
+      leadsByPerson: { basis: 'Leads created in the period, by lead owner, every stage', rows: personRows(directory, owners, ownerNames), total: byOwner.reduce((sum, row) => sum + row._count._all, 0) },
       funnel: { basis: 'Leads created in the period, by current stage (counts only)', rows: stageRows(new Map(byStage.map((row) => [row.leadStage, row._count._all]))) },
       callsByPerson: {
         basis: 'Done by completion date; planned by scheduled date, by follow-up assignee',
@@ -274,9 +323,9 @@ export class TeamDashboardService {
         planned: calls.filter((row) => row.plannedInPeriod).length,
       },
       newLeads: { basis: 'Leads created in the period, by creator', total: newLeads.total, rows: newLeads.records, byCreator: newLeads.byCreator },
-      stageChanges: { basis: 'Genuine stage changes in the period, by who made them (repeats count separately)', rows: personRows(directory, transitionTally, workNames), total: transitions.length },
+      stageChanges: { basis: 'Lead Stage Change Report: stage changes and creations in the period, by the lead owner at the time', rows: personRows(directory, transitionTally, workNames), total: transitions.length },
       activities: {
-        basis: 'Manually recorded activities in the period, by who recorded them',
+        basis: 'Activity Report: every kind of work on a lead in the period, by who did it',
         rows: personRows(directory, activityTally, workNames),
         total: activities.length,
         leads: activityLeads,
@@ -381,14 +430,8 @@ export class TeamDashboardService {
     switch (panel) {
       case 'leads-by-person':
       case 'funnel': {
-        const where: Prisma.LeadWhereInput = panel === 'leads-by-person' ? this.creatorLeadWhere(ctx, subject) : {
-          AND: [
-            ctx.leadFilter, this.inRange(ctx, 'createdAt'),
-            ctx.personIds ? { ownerId: { in: ctx.personIds } } : {},
-            subject !== undefined ? { ownerId: subject } : {},
-            subjectStage ? { leadStage: subjectStage } : {},
-          ],
-        };
+        const where: Prisma.LeadWhereInput = panel === 'leads-by-person' ? this.ownedLeadWhere(ctx, subject)
+          : { AND: [this.ownedLeadWhere(ctx, subject), subjectStage ? { leadStage: subjectStage } : {}] };
         const [total, rows] = await Promise.all([
           this.prisma.lead.count({ where }),
           this.prisma.lead.findMany({ where, select: { id: true, company: true, poc: true, leadStage: true, createdAt: true, ownerId: true, createdById: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: offset, take: RECORD_PAGE }),
@@ -412,15 +455,32 @@ export class TeamDashboardService {
         return out({ total: result.total, offset, pageSize: RECORD_PAGE, records: result.records });
       }
       case 'stage-changes': {
-        const rows = await this.transitionRows(ctx, subject);
-        return out(page(rows.map((row) => ({ id: row.id, leadId: row.leadId, lead: pocName(row.lead.poc), company: row.lead.company, previousStage: row.previousStage, newStage: row.newStage, currentStage: row.lead.leadStage, changedAt: row.occurredAt.toISOString() }))));
+        // The Lead Stage Change Report's own entries for the clicked owner (creations included), newest first.
+        const rows = (await this.reportTransitions(ctx, user)).filter((row) => subject === undefined || (row.ownerKey === NONE ? null : row.ownerKey) === subject);
+        const cut = rows.slice(offset, offset + RECORD_PAGE);
+        const leads = await this.leadLabels(cut.map((row) => row.leadId));
+        return out({ total: rows.length, offset, pageSize: RECORD_PAGE, records: cut.map((row) => ({
+          id: row.id, leadId: row.leadId, lead: pocName(leads.get(row.leadId)?.poc), company: leads.get(row.leadId)?.company ?? '',
+          previousStage: row.previousStage || (row.creation ? 'New lead' : ''), newStage: row.newStage, currentStage: leads.get(row.leadId)?.leadStage ?? '', changedAt: row.occurredAt.toISOString(),
+        })) });
       }
       case 'activities': {
-        const rows = await this.activityRows(ctx, subject);
+        // The Activity Report's own entries for the clicked person, newest first.
+        const rows = (await this.reportActivities(ctx, user)).filter((row) => subject === undefined || row.createdById === subject);
+        const cut = rows.slice(offset, offset + RECORD_PAGE);
+        const leads = await this.leadLabels(cut.map((row) => row.leadId));
         return out({ label: activitiesAcrossLeads(rows.length, new Set(rows.map((row) => row.leadId)).size), activities: rows.length,
-          ...page(rows.map((row) => ({ id: row.id, leadId: row.leadId, lead: pocName(row.lead.poc), company: row.lead.company, activityType: row.activityType, occurredAt: row.occurredAt.toISOString() }))) });
+          total: rows.length, offset, pageSize: RECORD_PAGE,
+          records: cut.map((row) => ({ id: row.id, leadId: row.leadId, lead: pocName(leads.get(row.leadId)?.poc), company: leads.get(row.leadId)?.company ?? '', activityType: row.activityType, occurredAt: row.occurredAt.toISOString() })) });
       }
     }
+  }
+
+  /** POC, company and current stage of the leads on one popup page. */
+  private async leadLabels(ids: string[]) {
+    if (!ids.length) return new Map<string, { poc: string; company: string; leadStage: string }>();
+    const rows = await this.prisma.lead.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, poc: true, company: true, leadStage: true } });
+    return new Map(rows.map((row) => [row.id, row]));
   }
 
   // ── reports ───────────────────────────────────────────────────────────────

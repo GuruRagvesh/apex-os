@@ -1,10 +1,13 @@
 'use client';
 
-// The sidebar's menu: labelled groups that open and close (MAIN · MY WORK · ANALYTICS ·
-// SALES · ADMIN), then Settings. Which items each person sees comes from sidebar-nav.ts.
+// The sidebar's menu: five sections that open and close (APEX HOME · APEX BUSINESS ·
+// APEX WORKFORCE · APEX OPERATIONS · APEX INTELLIGENCE). Which items each person sees
+// comes from sidebar-nav.ts.
 //
-// - A group with no items is not shown.
-// - The current page is highlighted and its group opens by itself.
+// - A group with no items is not shown. Several can be open at once.
+// - The current page is highlighted and its group opens by itself (also for pages with no
+//   link of their own, such as a CRM record or /hrms itself: see sectionForPath).
+// - A heading (Admin, Pipeline, Inventory) is a label over its links, not a link.
 // - Which groups are closed is remembered per user (localStorage, keyed by user id).
 // - Group headers are buttons with aria-expanded / aria-controls.
 // - The tucked icon rail shows every item without headers (groups split by a line).
@@ -12,7 +15,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
-import { activeGroupId, activeHref, allHrefs, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
+import { activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
 
 export const groupsStorageKey = (userId: string) => `apex.sidebar.groups.${userId}`;
 
@@ -67,10 +70,12 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
 
 const Divider = () => <div role="separator" className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
 
-export function SidebarMenu({ groups, settings, pathname, userId, rail = false, counts = {} }: {
+export function SidebarMenu({ groups, settings, pathname, search = '', userId, rail = false, counts = {} }: {
   groups: SidebarGroup[];
   settings: SidebarItem[];
   pathname: string;
+  /** The page's query string (?section=employees), for links that carry one. */
+  search?: string;
   /** Closed groups are remembered for this user; nothing is saved without one. */
   userId?: string | null;
   /** The tucked icon rail: no group headers, every item shown. */
@@ -79,8 +84,9 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
   counts?: Record<string, number | null | undefined>;
 }) {
   const shown = groups.filter((group) => group.items.length > 0);
-  const current = activeHref(pathname, allHrefs(shown, settings));
-  const currentGroup = activeGroupId(shown, current);
+  const current = activeHref(pathname, allHrefs(shown, settings), search);
+  const sectionOfPage = sectionForPath(pathname);
+  const currentGroup = activeGroupId(shown, current) ?? (shown.some((group) => group.id === sectionOfPage) ? sectionOfPage : null);
   const [closed, setClosed] = useState<SidebarGroupId[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
 
@@ -103,7 +109,23 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
 
   const toggle = (id: SidebarGroupId) => setClosed((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const renderItem = (item: SidebarGroup['items'][number]) => (
+  const renderItem = (item: SidebarEntry) => item.heading ? (
+    rail ? (
+      <div key={item.href} role="group" aria-label={item.label} className="space-y-0.5">
+        {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail count={counts[child.href]} />)}
+      </div>
+    ) : (
+      <div key={item.href} role="group" aria-labelledby={`apex-sidebar-heading-${item.href.slice(1)}`}>
+        <div id={`apex-sidebar-heading-${item.href.slice(1)}`} className="flex h-9 items-center gap-3 px-3 text-[13px] font-semibold text-white/60">
+          <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+          <span className="flex-1 leading-none">{item.label}</span>
+        </div>
+        <div className="space-y-0.5">
+          {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+        </div>
+      </div>
+    )
+  ) : (
     <div key={item.href}>
       <NavLink item={item} active={current === item.href} rail={rail} count={counts[item.href]} />
       {!rail && item.children?.length ? (
@@ -148,8 +170,8 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
         );
       })}
 
-      {/* Settings — everyone, at the bottom */}
-      <Divider />
+      {/* Anything below the sections (none since the five sections: Settings sits in APEX HOME). */}
+      {settings.length > 0 && <Divider />}
       {settings.map((item) => <NavLink key={item.href} item={item} active={current === item.href} rail={rail} />)}
     </>
   );

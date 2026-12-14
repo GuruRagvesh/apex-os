@@ -51,7 +51,7 @@ export class LeadListQueryDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdFrom must be YYYY-MM-DD' }) createdFrom?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdTo must be YYYY-MM-DD' }) createdTo?: string;
   @IsOptional() @Transform(({ value }) => value === 'true' || value === true || value === '1' || value === 1) @IsBoolean() overdueFollowups?: boolean;
-  @IsOptional() @IsIn(['active', 'pendingFollowups', 'qualified']) kpi?: 'active' | 'pendingFollowups' | 'qualified';
+  @IsOptional() @IsIn(['active', 'pendingFollowups', 'qualified', 'noTask']) kpi?: 'active' | 'pendingFollowups' | 'qualified' | 'noTask';
   @IsOptional() @IsIn(['createdAt', 'createdDate', 'lastActivityAt', 'lastActivityDate', 'leadScore', 'score']) sortBy?: string;
   @IsOptional() @IsIn(['asc', 'desc']) sortDirection?: 'asc' | 'desc';
 }

@@ -118,6 +118,7 @@ function rowMatchesFilters(row: Row | null, userId: string, filters: Record<stri
   if (filters.kpi === "active" && ["Closed", "Invalid", "Hold"].includes(stage)) return false;
   if (filters.kpi === "qualified" && !["Level 3", "Level 3(A)", "Level 4", "Level 4(A)", "Level 4(B)", "Level 5", "Level 6"].includes(stage)) return false;
   if (filters.kpi === "pendingFollowups" && !row.nextFollowUpAt) return false;
+  if (filters.kpi === "noTask" && stage !== "Created") return false;
   return true;
 }
 

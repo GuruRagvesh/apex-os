@@ -16,6 +16,7 @@ import {
   type FollowUpAnalysisResult,
   type FollowUpAnalysisRow,
   type ContactRecord,
+  type ContactOwnerRow as ContactRecordOwner,
   type ContactResult,
   type NoTaskRecord,
   type NoTaskResult,
@@ -131,7 +132,7 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
   const contactSwitch = slug === "first-contact" ? (
     <div className={styles.switch} role="group" aria-label="Contact view">
       <button type="button" aria-pressed={contactView === "first"} onClick={() => switchContact("first")}>First Contact</button>
-      <button type="button" aria-pressed={contactView === "last"} onClick={() => switchContact("last")}>Last Contact Report by Days</button>
+      <button type="button" aria-pressed={contactView === "last"} onClick={() => switchContact("last")}>Last Contact</button>
     </div>
   ) : undefined;
   const open = (request: RecordsRequest) => { returnFocus.current = document.activeElement as HTMLElement | null; setPopup(request); };
@@ -419,7 +420,7 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
             { key: "label", label: "Lead Owner", render: (r) => r.label },
             { key: "leads", label: "Lead", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads with a stage change for ${r.label}`} onOpen={() => onOpen({ title: `Leads · ${r.label}`, metric: "leads", row: r.key })} /> },
             { key: "changes", label: "Total Stage Change", numeric: true, render: (r) => <CountButton value={r.changes} label={`stage changes for ${r.label}`} onOpen={() => onOpen({ title: `Stage changes · ${r.label}`, metric: "changes", row: r.key })} /> },
-            { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`leads at Created for ${r.label}`} onOpen={() => onOpen({ title: `Leads at Created · ${r.label}`, metric: "created", row: r.key })} /> },
+            { key: "created", label: "Created Action", numeric: true, render: (r) => <CountButton value={r.created} label={`leads at Created for ${r.label}`} onOpen={() => onOpen({ title: `Leads at Created · ${r.label}`, metric: "created", row: r.key })} /> },
             { key: "stages", label: "Stages", render: (r) => chips(r.stages, r.key, r.label) },
           ]}
           footer={(
@@ -513,6 +514,15 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
       // Owner 2026-12-10: User, Leads (unique leads, opens the list), Total Activity (every kind of work, opens the list), Created (work done
       // while the lead was still at Created, opens the list) and Last Activity (name, date and time). No Created At (owner 2026-12-10).
       const data = result as ActivityReportResult;
+      // Stages (owner 2026-12-10): each user's unique leads by current stage, Created left out; a chip opens those leads.
+      const stageChips = (list: ActivityReportResult["totals"]["stages"], key: string | undefined, who: string) => (list?.length
+        ? <span className={styles.stageChips}>{list.map((item) => (
+            <button key={item.stage} type="button" className={styles.stageChip} aria-label={`${item.count} leads at ${item.stage} for ${who}`}
+              onClick={() => onOpen({ title: `${who} · Leads at ${item.stage}`, metric: "stage", row: key, stage: item.stage })}>
+              <span>{item.stage}</span><strong>{n(item.count)}</strong>
+            </button>
+          ))}</span>
+        : <span className={styles.muted}>—</span>);
       return (
         <>
           <ReportTable<ActivityReportRow>
@@ -520,12 +530,14 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
             rows={data.records}
             rowKey={(row) => row.key}
             empty="No activity matches these filters."
+            wide
             columns={[
               { key: "user", label: "User", render: (r) => r.label },
-              { key: "leads", label: "Leads", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads`, metric: "leads", row: r.key })} /> },
+              { key: "leads", label: "Unique Lead", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads`, metric: "leads", row: r.key })} /> },
               { key: "activities", label: "Total Activity", numeric: true, render: (r) => <CountButton value={r.activities} label={`activities for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities`, metric: "all", row: r.key })} /> },
-              { key: "created", label: "Created", numeric: true, render: (r) => <CountButton value={r.created} label={`activities at Created for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities at Created`, metric: "created", row: r.key })} /> },
+              { key: "created", label: "Created Actions", numeric: true, render: (r) => <CountButton value={r.created} label={`activities at Created for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Activities at Created`, metric: "created", row: r.key })} /> },
               { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
+              { key: "stages", label: "Stages", className: styles.stagesCol, render: (r) => stageChips(r.stages, r.key, r.label) },
             ]}
             footer={(
               <tr>
@@ -534,6 +546,7 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
                 <td className={styles.num}><CountButton value={data.totals.activities} label="activities for everyone" onOpen={() => onOpen({ title: "All activities", metric: "all" })} /></td>
                 <td className={styles.num}><CountButton value={data.totals.created} label="activities at Created for everyone" onOpen={() => onOpen({ title: "All activities at Created", metric: "created" })} /></td>
                 <td />
+                <td className={styles.stagesCol}>{stageChips(data.totals.stages, undefined, "Everyone")}</td>
               </tr>
             )}
           />
@@ -575,7 +588,11 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
       const level = { key: "level", label: "Level", render: (r: ContactRecord) => r.stage || "—" };
       const activity = { key: "activity", label: "Last Activity", render: (r: ContactRecord) => r.lastActivity.type };
       const activityAt = { key: "activity-at", label: "Last Activity Date & Time", render: (r: ContactRecord) => formatDateTime(r.lastActivity.at, timeZone) };
-      const title = data.view === "last" ? "Last Contact Report by Days" : "First Contact";
+      // First Contact (owner 2026-12-10): the first real work on the lead after it was created, its date and time, and how long it took.
+      const firstActivity = { key: "first", label: "First Activity", render: (r: ContactRecord) => r.firstActivity?.type ?? "—" };
+      const firstAt = { key: "first-at", label: "First Activity Date & Time", render: (r: ContactRecord) => formatDateTime(r.firstActivity?.at ?? null, timeZone) };
+      const took = { key: "took", label: "Time to First Contact", render: (r: ContactRecord) => r.timeToFirstContact ?? "—" };
+      const title = data.view === "last" ? "Last Contact" : "First Contact";
       return (
         <>
           <p className={styles.resultsMeta}>Leads <CountButton value={data.totals.leads} label={`leads in ${title}`} onOpen={() => onOpen({ title: `${title} · Leads`, metric: "leads" })} /></p>
@@ -583,10 +600,31 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
             caption={title}
             rows={data.records}
             rowKey={(row) => row.leadId}
-            empty={data.view === "last" ? "No leads match these filters." : "No lead was moved out of Created in this period."}
-            columns={data.view === "last" ? [lead, created, activityAt, activity, level, owner] : [lead, owner, created, level, activity, activityAt]}
+            empty={data.view === "last" ? "No leads match these filters." : "No lead had a first contact in this period."}
+            columns={data.view === "last" ? [lead, created, activityAt, activity, level, owner] : [lead, owner, created, level, firstActivity, firstAt, took]}
           />
           <Pager label="Leads" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />
+          {/* Owner 2026-12-11: each lead owner's average time to first contact, below the lead list. */}
+          {data.view === "first" && (
+            <ReportTable<ContactRecordOwner>
+              caption="Average time to first contact by lead owner"
+              rows={data.owners ?? []}
+              rowKey={(row) => row.key}
+              empty="No lead had a first contact in this period."
+              columns={[
+                { key: "owner", label: "Lead Owner", render: (r) => r.label },
+                { key: "leads", label: "Leads", numeric: true, render: (r) => <CountButton value={r.leads} label={`leads for ${r.label}`} onOpen={() => onOpen({ title: `First Contact · ${r.label}`, metric: "leads", row: r.key })} /> },
+                { key: "average", label: "Average Time to First Contact", render: (r) => r.average },
+              ]}
+              footer={(
+                <tr>
+                  <td>Total</td>
+                  <td className={styles.num}><CountButton value={data.totals.leads} label="leads for everyone" onOpen={() => onOpen({ title: "First Contact · Leads", metric: "leads" })} /></td>
+                  <td>{data.totals.average}</td>
+                </tr>
+              )}
+            />
+          )}
         </>
       );
     }

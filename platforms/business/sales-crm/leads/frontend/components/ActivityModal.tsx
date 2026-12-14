@@ -7,6 +7,7 @@ import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, isFutureDateTime, isTodayOrFutureDate, isTodayOrPastDate, minTimeForDate } from "../../shared/types/date-utils";
 import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
+import { MEETING_SET } from "../api/lead-actions";
 import { X } from "lucide-react";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -51,6 +52,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
   const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
   const [normalActivityType, setNormalActivityType] = useState(DEFAULT_ACTIVITY_TYPE);
+  const isMeetingSet = normalActivityType === MEETING_SET;
   const [includeFollowup, setIncludeFollowup] = useState(false);
   const [followupDate, setFollowupDate] = useState("");
   const [followupTime, setFollowupTime] = useState("");
@@ -90,7 +92,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
 
     let hasErr = false;
     const newErr: Record<string, string> = {};
-    if (includeFollowup) {
+    // Meeting Set (owner 2026-12-11): the meeting's date and time are required, never in the past; it is saved as a meeting follow-up.
+    const schedules = includeFollowup || isMeetingSet;
+    if (schedules) {
       if (!followupDate) { newErr.followupDate = "Date is required"; hasErr = true; }
       else if (!isTodayOrFutureDate(followupDate)) { newErr.followupDate = "Date cannot be in the past"; hasErr = true; }
       if (!followupTime) { newErr.followupTime = "Time is required"; hasErr = true; }
@@ -110,9 +114,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
       stage: currentStage,
       createdBy: "Current User",
       message: comment.trim(),
-      followupDate: includeFollowup ? followupDate : undefined,
-      followupTime: includeFollowup ? followupTime : undefined,
-      followupNote: includeFollowup ? followupNote.trim() : undefined,
+      followupDate: schedules ? followupDate : undefined,
+      followupTime: schedules ? followupTime : undefined,
+      followupNote: schedules ? followupNote.trim() : undefined,
     });
   };
 
@@ -274,6 +278,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                 />
               </div>
 
+              {!isMeetingSet && (
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-followup-toggle"]} ${styles["lead-activity-full-span"]}`}>
                 <label className={styles["lead-checkbox-row"]}>
                   <input
@@ -292,11 +297,12 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                   <span>Schedule a follow-up</span>
                 </label>
               </div>
+              )}
 
-              {includeFollowup && (
+              {(includeFollowup || isMeetingSet) && (
                 <div className={`${styles["lead-activity-followup-panel"]} ${styles["lead-activity-full-span"]} ${styles["lead-activity-create-grid"]}`} style={{ gap: 'var(--space-4)', marginTop: 0 }}>
                   <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
-                    <label className={ui["ui-label"]} htmlFor="followupDate">Follow-up date *</label>
+                    <label className={ui["ui-label"]} htmlFor="followupDate">{isMeetingSet ? "Meeting date *" : "Follow-up date *"}</label>
                     <input
                       id="followupDate"
                       type="date"
@@ -311,7 +317,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                     {errors.followupDate && <div className={styles["lead-field-error-text"]}>{errors.followupDate}</div>}
                   </div>
                   <div className={ui["ui-form-group"]} style={{ marginBottom: 0 }}>
-                    <label className={ui["ui-label"]} htmlFor="followupTime">Follow-up time *</label>
+                    <label className={ui["ui-label"]} htmlFor="followupTime">{isMeetingSet ? "Meeting time *" : "Follow-up time *"}</label>
                     <input
                       id="followupTime"
                       type="time"
@@ -326,10 +332,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyM
                     {errors.followupTime && <div className={styles["lead-field-error-text"]}>{errors.followupTime}</div>}
                   </div>
                   <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginBottom: 0 }}>
-                    <label className={ui["ui-label"]}>Follow-up note</label>
+                    <label className={ui["ui-label"]}>{isMeetingSet ? "Meeting note" : "Follow-up note"}</label>
                     <textarea
                       className={ui["ui-textarea"]}
-                      placeholder="Add follow-up note"
+                      placeholder={isMeetingSet ? "Add meeting note" : "Add follow-up note"}
                       rows={3}
                       value={followupNote}
                       onChange={e => setFollowupNote(e.target.value)}

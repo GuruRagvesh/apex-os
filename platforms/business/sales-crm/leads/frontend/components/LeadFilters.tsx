@@ -69,6 +69,7 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
     filters.inScope ? { key: "inScope", label: "Leads in your scope", clear: { inScope: undefined } } : null,
     filters.createdFrom && filters.createdTo ? { key: "created", label: filters.createdFrom === filters.createdTo ? `Created on ${filters.createdFrom}` : `Created ${filters.createdFrom} to ${filters.createdTo}`, clear: { createdFrom: undefined, createdTo: undefined } } : null,
     filters.overdueFollowups ? { key: "overdueFollowups", label: "With an overdue follow-up", clear: { overdueFollowups: undefined } } : null,
+    filters.kpi === "noTask" ? { key: "noTask", label: "No Task", clear: { kpi: undefined } } : null,
   ] as Array<Chip | null>).filter((chip): chip is Chip => chip !== null);
   const ownerOptions = assignableUsers ?? [];
   // 2026-12-11: only the fixed Lead Source list plus "Not specified" (every other stored source). A value chosen earlier (an older link)
