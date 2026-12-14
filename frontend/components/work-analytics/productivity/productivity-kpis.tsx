@@ -77,7 +77,7 @@ export function ProductivityKpis({ kpis }: { kpis: Kpis | undefined }) {
         />
         <KpiCard
           label="Matched ticket hours"
-          tip={tipText('Matched ticket hours', 'The part of comparable work hours when a ticket timer was running. Overlapping timers are counted once.')}
+          tip={tipText('Matched ticket hours', 'The part of comparable work hours when a ticket timer was running. Overlapping timers are counted once. A timer entry longer than 10 hours counts only in the workday it started in, and adds nothing to later workdays.')}
           value={<Count value={has ? H(mh?.minutes) : null} format={IN} />}
           sub={sub(<>ticket timers inside the workday</>)}
         />
@@ -115,7 +115,7 @@ export function ProductivityKpis({ kpis }: { kpis: Kpis | undefined }) {
       <KpiGroup title="Can we trust the data" d={2}>
         <KpiCard
           label="Timer overlap"
-          tip={tipText('Timer overlap', 'Extra hours created when one person had two ticket timers running at the same time. A timer entry longer than 10 hours is left out of timer overlap; it still counts for matched hours inside the workday.')}
+          tip={tipText('Timer overlap', 'Extra hours created when one person had two ticket timers running at the same time. A timer entry longer than 10 hours is left out of timer overlap; it counts for matched hours only in the workday it started in.')}
           value={<Count value={has ? H(ov?.minutes) : null} format={IN} />}
           viz={<Spark values={has ? ov?.lastSix.map((m) => m.minutes) ?? [] : []} />}
           sub={sub(ov && <><b>{ov.peopleOverFiveHours}</b> people over 5 hours</>)}

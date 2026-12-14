@@ -56,6 +56,16 @@ describe('Productivity page (design fixture)', () => {
     expect(document.body.textContent).toContain('Timers still running are counted up to now.');
   });
 
+  it('Matched ticket hours tooltip says a timer over 10 hours counts only in the workday it started in', () => {
+    render(<FixturePage tab="productivity" />);
+    const card = screen.getAllByText('Matched ticket hours').find((e) => e.closest('[tabindex]'))!.closest('[tabindex]') as HTMLElement;
+    act(() => {
+      fireEvent.mouseEnter(card);
+      fireEvent.focus(card);
+    });
+    expect(document.body.textContent).toContain('A timer entry longer than 10 hours counts only in the workday it started in, and adds nothing to later workdays.');
+  });
+
   it('Timer overlap tooltip says a timer over 10 hours is left out of overlap only', () => {
     render(<FixturePage tab="productivity" />);
     const card = screen.getAllByText('Timer overlap').find((e) => e.closest('[tabindex]'))!.closest('[tabindex]') as HTMLElement;
@@ -63,7 +73,7 @@ describe('Productivity page (design fixture)', () => {
       fireEvent.mouseEnter(card);
       fireEvent.focus(card);
     });
-    expect(document.body.textContent).toContain('A timer entry longer than 10 hours is left out of timer overlap; it still counts for matched hours inside the workday.');
+    expect(document.body.textContent).toContain('A timer entry longer than 10 hours is left out of timer overlap; it counts for matched hours only in the workday it started in.');
   });
 
   it('Recording gaps: seven tiles with the server counts, newest first, links shown as coming soon', () => {

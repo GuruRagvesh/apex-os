@@ -10,10 +10,13 @@
  *    WorkdayNumbers (the Workday page's own rule, imported, not repeated).
  *  - Matched: comparable work that overlaps the UNION of the person's timers,
  *    so two timers running together count once. A running timer counts to now.
- *  - Timer overlap: total timer time minus the union: the extra minutes. A
- *    timer entry over 10 hours (LONG_TIMER_HOURS) is left out of overlap only;
- *    it still counts for matching inside the workday, and each one is listed
- *    in Recording gaps on the day it started (owner, 14 Dec 2026).
+ *  - Timer overlap: total timer time minus the union: the extra minutes.
+ *  - A timer entry over 10 hours (LONG_TIMER_HOURS), owner 14 Dec 2026: left
+ *    out of timer overlap; counts for matching only in the workday it started
+ *    in, so it is cut at the later of that workday's end and the end of the
+ *    company day it started on (a timer started outside any workday: the end of
+ *    that day). Nothing of it reaches later workdays. Each one is listed in
+ *    Recording gaps on the day it started, with its full length.
  *  - Every interval is split at company midnight; minutes are exact (ms / 60000).
  *  - Days (compared, left out, no ticket work) belong to the workday's company
  *    date; minutes belong to the company day they fall on.
@@ -253,11 +256,25 @@ export class ProductivityNumbers {
       if (!leftOut) for (const { day, iv } of this.comparableOf(d).flatMap((x) => this.split(x))) this.facts(d.userId, day).comparable.push(iv);
     }
     const now = this.input.now.getTime();
+    // Each person's workday spans (start of work to end), for long timers only.
+    const spansByUser = new Map<string, Iv[]>();
+    for (const d of this.workdays) {
+      const spans = this.spansOf(d);
+      if (spans.length === 0) continue;
+      const list = spansByUser.get(d.userId) ?? [];
+      list.push([spans[0][0], spans[spans.length - 1][1]]);
+      spansByUser.set(d.userId, list);
+    }
     for (const t of this.input.timers) {
       if (!this.personById.has(t.userId)) continue;
       const iv: Iv = [t.startedAt.getTime(), t.endedAt?.getTime() ?? now];
       const long = iv[1] - iv[0] > LONG_TIMER_HOURS * 3_600_000;
-      if (long) this.longTimers.push({ userId: t.userId, day: this.input.dayOf(t.startedAt), minutes: (iv[1] - iv[0]) / MIN });
+      if (long) {
+        this.longTimers.push({ userId: t.userId, day: this.input.dayOf(t.startedAt), minutes: (iv[1] - iv[0]) / MIN });
+        const endOfStartDay = this.split(iv)[0].iv[1];
+        const home = (spansByUser.get(t.userId) ?? []).find(([a, b]) => a <= iv[0] && iv[0] < b);
+        iv[1] = Math.min(iv[1], Math.max(endOfStartDay, home ? home[1] : 0));
+      }
       for (const piece of this.split(iv)) {
         const f = this.facts(t.userId, piece.day);
         f.timers.push(piece.iv);
