@@ -76,7 +76,7 @@ describe('Productivity page (design fixture)', () => {
     expect(document.body.textContent).toContain('A timer entry longer than 10 hours is left out of timer overlap; it counts for matched hours only in the workday it started in.');
   });
 
-  it('Recording gaps: seven tiles with the server counts, newest first, links shown as coming soon', () => {
+  it('Recording gaps: seven tiles with the server counts, newest first, links greyed out with Coming soon on hover', () => {
     render(<FixturePage tab="productivity" />);
     open(/recording gaps/i);
     expect(window.location.hash).toBe('#gaps');
@@ -86,8 +86,12 @@ describe('Productivity page (design fixture)', () => {
     expect(screen.getByRole('button', { name: new RegExp(`^Timer ran over 10 h\\s*${g.counts.longTimer}$`) })).toBeInTheDocument();
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(g.rows.length);
-    const links = screen.getAllByRole('button', { name: /open (workday|timers)/i });
-    expect(links.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    // Greyed out, not clickable: no button or link, "Coming soon" as hover text and in the accessible name.
+    expect(screen.queryAllByRole('button', { name: /open (workday|timers)/i })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: /open (workday|timers)/i })).toHaveLength(0);
+    const soon = screen.getAllByTitle('Coming soon').filter((e) => /^Open (workday|timers) ›$/.test(e.textContent ?? ''));
+    expect(soon).toHaveLength(g.rows.length);
+    expect(soon.every((e) => /^Open (workday|timers), coming soon$/.test(e.getAttribute('aria-label') ?? ''))).toBe(true);
   });
 
   it('Recording gaps: a tile asks for that kind from page 1; the pager asks for the next page', () => {

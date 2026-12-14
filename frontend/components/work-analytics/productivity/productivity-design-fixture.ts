@@ -64,6 +64,8 @@ const gapRows: GapRow[] = [
   { kind: 'noTicketWork', userId: 'u-14', person: 'Harish J.', department: 'Retail Business', isTeamLead: false, day: '2026-11-26', minutes: 516 },
   { kind: 'noTicketWork', userId: 'u-22', person: 'Kunal P.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-26', minutes: 460 },
   { kind: 'noTicketWork', userId: 'u-14', person: 'Harish J.', department: 'Retail Business', isTeamLead: false, day: '2026-11-25', minutes: 469 },
+  { kind: 'longTimer', userId: 'u-17', person: 'Mansi C.', department: 'Retail Business', isTeamLead: false, day: '2026-11-25', minutes: 3427 },
+  { kind: 'longTimer', userId: 'u-10', person: 'Aakash T.', department: 'Retail Business', isTeamLead: false, day: '2026-11-24', minutes: 1547 },
   { kind: 'noTicketWork', userId: 'u-07', person: 'Imran Q.', department: 'QC Team', isTeamLead: false, day: '2026-11-24', minutes: 462 },
   { kind: 'autoClosed', userId: 'u-22', person: 'Kunal P.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-23', minutes: null },
   { kind: 'autoClosed', userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', isTeamLead: true, day: '2026-11-23', minutes: null },
@@ -74,12 +76,10 @@ const gapRows: GapRow[] = [
   { kind: 'noTicketWork', userId: 'u-21', person: 'Esha B.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-19', minutes: 495 },
   { kind: 'noTicketWork', userId: 'u-12', person: 'Faisal K.', department: 'Retail Business', isTeamLead: false, day: '2026-11-19', minutes: 491 },
   { kind: 'noTicketWork', userId: 'u-13', person: 'Geeta N.', department: 'Retail Business', isTeamLead: false, day: '2026-11-19', minutes: 458 },
-  { kind: 'outsideWorkday', userId: 'u-23', person: 'Neel V.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-19', minutes: 64 },
-  { kind: 'noTicketWork', userId: 'u-03', person: 'Chetan R.', department: 'QC Team', isTeamLead: false, day: '2026-11-18', minutes: 475 },
 ];
 
-const gapCounts = { all: 59, noTicketWork: 28, noWorkday: 2, overlappingTimers: 2, outsideWorkday: 13, autoClosed: 14, longTimer: 0 };
-const GAP_TOTAL = 59;
+const gapCounts = { all: 65, noTicketWork: 28, noWorkday: 2, overlappingTimers: 2, outsideWorkday: 13, longTimer: 6, autoClosed: 14 };
+const GAP_TOTAL = 65;
 
 const personRows: ProductivityPersonRow[] = [
   { userId: 'u-10', name: 'Aakash T.', department: 'Retail Business', isTeamLead: false, daysCompared: 105, comparableMinutes: 47222, matchedMinutes: 26879, coverage: { value: 56.920503155308964, numerator: 26879, denominator: 47222 }, unmatchedMinutes: 20343, daysNoTicketWork: 10, overlapMinutes: 42, daysLeftOut: 3, reasons: ['10 days no ticket work'] },

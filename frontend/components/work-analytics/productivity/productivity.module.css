@@ -39,6 +39,11 @@
   }
 }
 
+/* Recording gaps table: one line a cell, as the design (#tdTab td); Detail wraps (inline style). */
+.gt td {
+  white-space: nowrap;
+}
+
 /* ── "Open workday ›" / "Open timers ›" ─────────────────────────────────── */
 .olk {
   color: var(--brand);
@@ -52,7 +57,7 @@
   font-family: inherit;
 }
 
-.olk:disabled {
+.olk.soon {
   color: var(--faint);
   cursor: default;
 }

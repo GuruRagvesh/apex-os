@@ -570,8 +570,8 @@ table td{vertical-align:middle}
 <section class="kpis kg" id="kpis">
 <div class="kgp" style="--d:0"><div class="kgh"><i></i>Work record coverage</div><div class="kgi">
 <div class="kc k2" id="kCHc" data-tip="<span class=tl>Comparable work hours</span><br>Workday hours on days that can be compared with ticket timers: meetings taken out (breaks are never inside workday hours), and auto-closed workdays left out."><div class="kl">Comparable work hours</div><div class="kr"><div class="kv num" id="kCH">—</div><div class="kvz"></div></div><div class="ks" id="kCHs"></div></div>
-<div class="kc k2" id="kMHc" data-tip="<span class=tl>Matched ticket hours</span><br>The part of comparable work hours when a ticket timer was running. Overlapping timers are counted once."><div class="kl">Matched ticket hours</div><div class="kr"><div class="kv num" id="kMH">—</div><div class="kvz"></div></div><div class="ks" id="kMHs"></div></div>
-<div class="kc k2" id="kCVc" data-tip="<span class=tl>Work coverage</span><br>Matched ticket hours ÷ comparable work hours. Added up in minutes first, never an average of people.<br>Ring = coverage."><div class="kl">Work coverage</div><div class="kr"><div class="kv num" id="kCV">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kCVr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s2)"/></svg></div></div><div class="ks" id="kCVs"></div></div>
+<div class="kc k2" id="kMHc" data-tip="<span class=tl>Matched ticket hours</span><br>The part of comparable work hours when a ticket timer was running. Overlapping timers are counted once. A timer entry longer than 10 hours counts only in the workday it started in, and adds nothing to later workdays."><div class="kl">Matched ticket hours</div><div class="kr"><div class="kv num" id="kMH">—</div><div class="kvz"></div></div><div class="ks" id="kMHs"></div></div>
+<div class="kc k2" id="kCVc" data-tip="<span class=tl>Work coverage</span><br>Matched ticket hours ÷ comparable work hours. Added up in minutes first, never an average of people. Timers still running are counted up to now.<br>Ring = coverage."><div class="kl">Work coverage</div><div class="kr"><div class="kv num" id="kCV">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kCVr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s2)"/></svg></div></div><div class="ks" id="kCVs"></div></div>
 </div></div>
 <div class="kgp" style="--d:1"><div class="kgh"><i></i>Gaps and outcomes</div><div class="kgi">
 <div class="kc k2" id="kUHc" data-tip="<span class=tl>Unmatched work hours</span><br>Comparable work hours with no ticket timer running. It means the work has no ticket record. It does not mean the time was wasted."><div class="kl">Unmatched work hours</div><div class="kr"><div class="kv num" id="kUH">—</div><div class="kvz"></div></div><div class="ks" id="kUHs"></div></div>
@@ -579,7 +579,7 @@ table td{vertical-align:middle}
 <div class="kc k2" id="kIAc" data-tip="<span class=tl>Approved by another person</span><br>Approvals in the dates picked given by someone other than the person who did the work. The count comes from Tickets.<br>Ring = share of all approvals."><div class="kl">Approved by another person</div><div class="kr"><div class="kv num" id="kIA">—</div><div class="kvz"><svg class="ring" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="rb"/><circle cx="20" cy="20" r="16" class="rf" id="kIAr" pathLength="100" stroke-dasharray="0 100" style="stroke:var(--s2)"/></svg></div></div><div class="ks" id="kIAs"></div></div>
 </div></div>
 <div class="kgp" style="--d:2"><div class="kgh"><i></i>Can we trust the data</div><div class="kgi">
-<div class="kc k2" id="kOVc" data-tip="<span class=tl>Timer overlap</span><br>Extra hours created when one person had two ticket timers running at the same time."><div class="kl">Timer overlap</div><div class="kr"><div class="kv num" id="kOV">—</div><div class="kvz"><svg class="spk n" id="kOVv" viewBox="0 0 64 26"></svg></div></div><div class="ks" id="kOVs"></div></div>
+<div class="kc k2" id="kOVc" data-tip="<span class=tl>Timer overlap</span><br>Extra hours created when one person had two ticket timers running at the same time. A timer entry longer than 10 hours is left out of timer overlap; it counts for matched hours only in the workday it started in."><div class="kl">Timer overlap</div><div class="kr"><div class="kv num" id="kOV">—</div><div class="kvz"><svg class="spk n" id="kOVv" viewBox="0 0 64 26"></svg></div></div><div class="ks" id="kOVs"></div></div>
 <div class="kc k2" id="kNCc" data-tip="<span class=tl>Days left out</span><br>Days that cannot be compared and are left out of coverage: an auto-closed workday, or a workday the app marks for review (still open from an earlier day, or over 16 hours)."><div class="kl">Days left out</div><div class="kr"><div class="kv num" id="kNC">—</div><div class="kvz"></div></div><div class="ks" id="kNCs"></div></div>
 </div></div>
 </section>
@@ -591,6 +591,13 @@ table td{vertical-align:middle}
   <button data-v="people"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.3-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c2 .6 3.1 2.4 3.5 5.4"/></svg></i><span><b>Coverage by person</b><small>A to Z, with who needs a look</small></span></button>
 </nav>
 
+<style>
+#tdTiles.tiles.t7,.tiles.t7{grid-template-columns:repeat(7,minmax(0,1fr))}
+@media (max-width:1024px){#tdTiles.tiles.t7,.tiles.t7{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:480px){#tdTiles.tiles.t7,.tiles.t7{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.olk.soon{color:var(--faint);cursor:default}
+.pgr{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted)}.pgr button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}.pgr button:disabled{color:var(--faint);cursor:default}
+</style>
 <div class="note"><span><b>What this page is.</b> It shows how much recorded working time is backed by ticket records, and where records are missing. It does not measure how productive a person is, and people are never ranked.</span></div>
 <div id="v-coverage">
 <div class="sec"><h2>Work coverage</h2><span class="rngx"></span></div>
@@ -614,9 +621,9 @@ table td{vertical-align:middle}
 
 <div id="v-gaps" hidden>
 <section class="card mt"><div class="ch"><h3>Recording gaps <span class="info" data-tip="Days in the dates picked where the workday and the ticket timers do not agree. Tap a tile to show only those rows. Newest first.">i</span></h3><span class="sub">In the dates picked · newest first</span></div>
-<div class="tiles t6" id="tdTiles"></div>
+<div class="tiles t7" id="tdTiles"></div>
 <div class="tw"><table id="tdTab" style="min-width:900px"></table></div>
-<div class="scale">The list shows the latest 40 rows in this preview. In Apex it is paged.</div></section>
+<div class="pgr" id="tdPg"></div></section>
 </div>
 
 <div id="v-people" hidden>
@@ -760,10 +767,10 @@ const SELF={'Aakash T.':.85,'Divya P.':.8,'Kunal P.':.9,'Mansi C.':.7};
 /* derive coverage facts per person per month from the workday sample */
 PEOPLE.forEach(p=>{const base=p.i%8===5?.38:.52+rx(p.i*13)*.4,slf=SELF[p.n]||.08+rx(p.i*2)*.12;for(let i=FIRST;i<=LAST;i++){const r=p.m[i],cd=r.s-r.ac,cm=r.s?Math.round((r.work-r.meet)*cd/r.s):0,cv=Math.min(.97,base*(.92+rx(p.i*17+i)*.16)),fin=Math.round((6+rx(p.i*4+i)*9)*r.s/22);
   Object.assign(r,{cd,cm,mm:Math.round(cm*cv),nd:Math.round(cd*(1-cv)*.22),ov:Math.round((p.i%6===2?120+rx(p.i+i)*260:rx(p.i*3+i)*18)*r.s/22),ap:fin,sa:Math.round(fin*slf)})}});
-const GK=[['nt','Workday, no ticket work'],['nw','Ticket work, no workday'],['ov','Overlapping timers'],['out','Ticket time outside the workday'],['ac','Auto-closed workday']];
+const GK=[['nt','Workday, no ticket work'],['nw','Ticket work, no workday'],['ov','Overlapping timers'],['out','Ticket time outside the workday'],['lt','Timer ran over 10 h'],['ac','Auto-closed workday']];
 const GAPS=[];PEOPLE.forEach(p=>{for(let d=0;d<26;d++){const x=rx(p.i*31+d*7),day=new Date(TODAY-d*DAY);if(day.getDay()===0)continue;let k=null,t='';
   if(x<.05*(p.i%8===5?3:1)){k='nt';t='Workday '+hm(455+x*900)+' · no ticket timer'}else if(x<.065){k='nw';t='Ticket timers '+hm(120+x*2000)+' · no workday recorded'}
-  else if(x<.085&&p.i%6===2){k='ov';t='Two timers ran together for '+hm(40+x*900)}else if(x<.105){k='out';t=hm(25+x*400)+' of ticket time after the workday ended'}else if(x>.985||(p.i%7===3&&x>.93)){k='ac';t='Closed by the system · left out of coverage'}
+  else if(x<.085&&p.i%6===2){k='ov';t='Two timers ran together for '+hm(40+x*900)}else if(x<.105){k='out';t=hm(25+x*400)+' of ticket time outside the workday'}else if(x<.125){k='lt';t='One timer ran '+hm(630+(x-.105)*(x-.105)*7e6)+' · over 10 hours'}else if(x>.985||(p.i%7===3&&x>.93)){k='ac';t='Closed by the system · left out of coverage'}
   if(k)GAPS.push({k,p,day,t})}});
 function kpis(){const P_=pin(),M=MS(),a=agg(P_,M),has=M.length&&a.cm;const m6=[];for(let i=Math.max(FIRST,T-5);i<=T;i++)m6.push(agg(P_,[i]));
   if(has){count('kCH',a.cm/60,IN);$('kCHs').innerHTML=`<b>${IN(a.cd)}</b> comparable days · <b>${P_.length}</b> people`;
@@ -784,11 +791,12 @@ function coverage(){const P_=pin(),M=MS();if(!M.length||!P_.length){['chCM','chC
   colsT('chND',lb,[by.map(x=>x.nd)],{colors:['var(--s4)'],names:['days with no ticket work'],fmt:IN,stack:true,prov:pv});
   colsT('chNC',lb,[by.map(x=>x.cd),by.map(x=>x.ac)],{colors:['var(--s2)','var(--s4)'],names:['days compared','days left out'],fmt:IN,stack:true,prov:pv});
   colsT('chOV',lb,[by.map(x=>H(x.ov))],{colors:['var(--s3)'],names:['hours of timer overlap'],fmt:IN,stack:true,prov:pv})}
-let tdK='all';
+let tdK='all',tdP=0;
 function gaps(){const P_=pin(),lo=new Date(yr(Math.max(F,FIRST)),(Math.max(F,FIRST)%12+3)%12,1),A=GAPS.filter(g=>P_.includes(g.p)&&g.day>=lo&&mIdx(g.day)<=T);
   $('tdTiles').innerHTML=[['all','All']].concat(GK).map(([k,n])=>`<button class="tile${tdK===k?' on':''}" data-k="${k}"><small>${n}</small><b class=num>${k==='all'?A.length:A.filter(g=>g.k===k).length}</b></button>`).join('');
-  const R=A.filter(g=>tdK==='all'||g.k===tdK).sort((a,b)=>b.day-a.day||a.p.n.localeCompare(b.p.n)).slice(0,40),nm=Object.fromEntries(GK);
-  $('tdTab').innerHTML='<thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th></th></tr></thead><tbody>'+(R.length?R.map(g=>`<tr><td><span class="kd${g.k==='ac'?' g':g.k==='ov'||g.k==='nw'?' d':''}">${nm[g.k]}</span></td><td>${who(g.p)}</td><td>${g.p.dep}</td><td>${g.day.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</td><td style="white-space:normal;min-width:240px">${g.t}</td><td><button class=olk data-open="${g.k==='ac'||g.k==='nt'?'this workday':'these timers in Tickets'}">${g.k==='ac'||g.k==='nt'?'Open workday':'Open timers'} ›</button></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">No recording gaps for these filters</td></tr>')+'</tbody>'}
+  const R0=A.filter(g=>tdK==='all'||g.k===tdK).sort((a,b)=>b.day-a.day||a.p.n.localeCompare(b.p.n)),nm=Object.fromEntries(GK),N=R0.length,PG=25;tdP=Math.min(tdP,Math.max(0,Math.ceil(N/PG)-1));const R=R0.slice(tdP*PG,tdP*PG+PG);
+  $('tdPg').innerHTML=N?`<span class=num>${tdP*PG+1}–${Math.min(N,tdP*PG+PG)} of ${N}</span><button data-d="-1"${tdP?'':' disabled'}>‹ Previous</button><button data-d="1"${(tdP+1)*PG<N?'':' disabled'}>Next ›</button>`:'';
+  $('tdTab').innerHTML='<thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th></th></tr></thead><tbody>'+(R.length?R.map(g=>`<tr><td><span class="kd${g.k==='ac'?' g':g.k==='ov'||g.k==='nw'||g.k==='lt'?' d':''}">${nm[g.k]}</span></td><td>${who(g.p)}</td><td>${g.p.dep}</td><td>${g.day.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'})}</td><td style="white-space:normal;min-width:240px">${g.t}</td><td><span class="olk soon" title="Coming soon" aria-label="Coming soon">${g.k==='ac'||g.k==='nt'?'Open workday':'Open timers'} ›</span></td></tr>`).join(''):'<tr><td colspan=6 style="text-align:center;color:var(--muted);padding:18px">No recording gaps for these filters</td></tr>')+'</tbody>'}
 let pM='att';
 function people(){const M=MS(),R=pin().map(p=>{const a=agg([p],M),why=[];if(a.nd>=5)why.push(a.nd+' days no ticket work');if(a.ov>300)why.push(Math.round(a.ov/60)+' h timer overlap');if(a.ac>=5)why.push(a.ac+' days left out');return {p,a,why}}).sort((x,y)=>x.p.n.localeCompare(y.p.n));
   const S=pM==='att'?R.filter(r=>r.why.length):R;$('pNA').textContent=R.filter(r=>r.why.length).length;$('pAll').textContent=R.length;const t=agg(S.map(r=>r.p),M),H=v=>IN((v||0)/60);
@@ -796,7 +804,8 @@ function people(){const M=MS(),R=pin().map(p=>{const a=agg([p],M),why=[];if(a.nd
   (S.length?S.map(({p,a,why})=>a.cm?`<tr><td>${who(p)}</td><td>${p.dep}</td><td class=n>${IN(a.cd)}</td><td class=n>${H(a.cm)}</td><td class=n>${H(a.mm)}</td><td><span class="pbar" style="width:60px;height:6px;display:inline-block;vertical-align:middle;margin-right:8px"><i style="width:${a.mm/a.cm*100}%;background:var(--s2)"></i></span><b>${pc(a.mm,a.cm)}</b></td><td class=n>${H(a.cm-a.mm)}</td><td class=n>${z(a.nd)}</td><td class=n>${z(Math.round(a.ov/60))}</td><td class=n>${z(a.ac)}</td><td style="white-space:normal;min-width:170px">${why.map(x=>`<span class="why">${x}</span>`).join(' ')||'—'}</td></tr>`:`<tr><td>${who(p)}</td><td>${p.dep}</td><td class=n colspan=8 style="text-align:left;color:var(--muted)">No comparable days in these dates</td><td>—</td></tr>`).join(''):'<tr><td colspan=11 style="text-align:center;color:var(--muted);padding:18px">No one needs a look for these filters</td></tr>')+
   `<tr class=tot><td colspan=2>${S.length} of ${R.length} people</td><td class=n>${IN(t.cd||0)}</td><td class=n>${H(t.cm)}</td><td class=n>${H(t.mm)}</td><td>${pc(t.mm||0,t.cm||0)}</td><td class=n>${H((t.cm||0)-(t.mm||0))}</td><td class=n>${IN(t.nd||0)}</td><td class=n>${H(t.ov)}</td><td class=n>${IN(t.ac||0)}</td><td></td></tr></tbody>`}
 const RV={coverage,gaps,people};
-$('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;tdK=tdK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;gaps()});
+$('tdTiles').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;tdK=tdK===b.dataset.k&&b.dataset.k!=='all'?'all':b.dataset.k;tdP=0;gaps()});
+$('tdPg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;tdP+=+b.dataset.d;gaps()});
 $('pTg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pM=b.dataset.p;$('pTg').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));people()});
 
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}

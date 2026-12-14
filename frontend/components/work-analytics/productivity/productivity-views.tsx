@@ -25,8 +25,8 @@ const TILES: Array<[GapKind | 'all', string]> = [
   ['noWorkday', GAP_LABEL.noWorkday],
   ['overlappingTimers', GAP_LABEL.overlappingTimers],
   ['outsideWorkday', GAP_LABEL.outsideWorkday],
-  ['autoClosed', GAP_LABEL.autoClosed],
   ['longTimer', GAP_LABEL.longTimer],
+  ['autoClosed', GAP_LABEL.autoClosed],
 ];
 
 export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGapsData; pick: GapsPick; onPick: (p: GapsPick) => void }) {
@@ -55,7 +55,7 @@ export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGap
         ))}
       </div>
       <div className={px('tw')}>
-        <table className={px('wd')} style={{ minWidth: 900 }}>
+        <table className={px('wd', 'gt')} style={{ minWidth: 900 }}>
           <thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th /></tr></thead>
           <tbody>
             {data.rows.length === 0 && emptyRow(6, 'No recording gaps for these filters')}
@@ -67,10 +67,10 @@ export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGap
                 <td>{dayLabel(g.day)}</td>
                 <td style={{ whiteSpace: 'normal', minWidth: 240 }}>{gapDetail(g)}</td>
                 <td>
-                  {/* No screen opens one person's workday or timers for a day yet: shown, not usable. */}
-                  <button type="button" className={px('olk')} disabled title="Coming soon">
-                    {opensWorkday(g.kind) ? 'Open workday' : 'Open timers'} › Coming soon
-                  </button>
+                  {/* No screen opens one person's workday or timers for a day yet: greyed out, not clickable (design v3.2). */}
+                  <span className={px('olk', 'soon')} title="Coming soon" aria-label={`${opensWorkday(g.kind) ? 'Open workday' : 'Open timers'}, coming soon`}>
+                    {opensWorkday(g.kind) ? 'Open workday' : 'Open timers'} ›
+                  </span>
                 </td>
               </tr>
             ))}
