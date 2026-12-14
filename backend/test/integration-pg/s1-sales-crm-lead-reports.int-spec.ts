@@ -260,7 +260,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const cold = await records('stage-changes', ALL, 'stage', { row: u('c'), stage: 'Cold' });
       expect(cold.total).toBe(2);
       expect(cold.records.every((r: any) => r.newStage === 'Cold')).toBe(true);
-      expect((await records('stage-changes', ALL, 'created', { row: u('b') })).records.map((r: any) => r.leadId)).toEqual(['l3', 'l3']); // its creation and its move back into Created
+      expect((await records('stage-changes', ALL, 'created', { row: u('b') })).records.map((r: any) => r.leadId)).toEqual(['l3']); // the popup lists each lead once
       expect((await records('stage-changes', ALL, 'created', { row: u('a') })).total).toBe(2);
       const ira = await records('stage-changes', ALL, 'changes', { row: u('a') });
       expect(ira.records[0]).toMatchObject({ previousStage: 'Created', newStage: 'Cold', ownerAtTransition: 'Ira Creator', changedBy: 'Ira Creator' });
@@ -430,7 +430,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         // Owner 2026-12-14: the first contact is the first genuine stage change to any stage (or the first manual activity), so l3's
         // Cold → Created on 20 Oct counts (the blank-to-Cold import does not); l10 is at Hold.
         expect(ids(first)).toEqual(['l1', 'l3']);
-        expect(first.records[0]).toMatchObject({ lead: 'Asha Rao', owner: 'Bo Owner', stage: 'Level 1', firstContactAt: ist('2026-11-10', '11:00').toISOString(), lastActivity: { type: 'Lead Merged' } });
+        expect(first.records[0]).toMatchObject({ lead: 'Asha Rao', owner: 'Bo Owner', stage: 'Level 1', firstActivity: { at: ist('2026-11-10', '11:00').toISOString() }, lastActivity: { type: 'Lead Merged' } });
         expect(ids(await build('first-contact', { contact: 'first', stages: [...OPEN, 'Hold'] }))).toEqual(['l1', 'l10', 'l3']);
         expect(ids(await build('first-contact', { contact: 'first' }))).toEqual(['l1', 'l10', 'l3']); // no stage filter = every stage
         // Date Range = the first move out of Created.
