@@ -58,6 +58,8 @@ export function buildStageChangeBody(activity: Activity, requestId: string, expe
   };
 }
 
+export const MEETING_SET = "Meeting Set";
+
 /** An ordinary activity (call, email, meeting…), optionally with a scheduled follow-up. */
 export function buildActivityBody(activity: Activity) {
   return {
@@ -65,7 +67,8 @@ export function buildActivityBody(activity: Activity) {
     comment: activity.comment,
     occurredAt: activity.dateTime,
     followupDueAt: activity.followupDate && activity.followupTime ? istInstant(activity.followupDate, activity.followupTime) : undefined,
-    followupType: activity.followupDate && activity.followupTime ? activity.activityType : undefined,
+    // "Meeting Set" (2026-12-11) schedules a meeting: its follow-up is a Meeting, so it shows under Meetings Scheduled on that day.
+    followupType: activity.followupDate && activity.followupTime ? (activity.activityType === MEETING_SET ? "Meeting" : activity.activityType) : undefined,
     followupNote: activity.followupNote || undefined,
   };
 }

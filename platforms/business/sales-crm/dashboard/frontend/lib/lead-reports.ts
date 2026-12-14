@@ -41,9 +41,8 @@ export const STAGE_CHANGE_DATE_PRESETS = ["today", "yesterday", "this-week", "th
 export const STAGE_CHANGE_CREATED_PRESETS = ["all-time", ...STAGE_CHANGE_DATE_PRESETS] as const;
 export const STAGE_ORDER = ["Created", "Cold", "Level 0", "Level 0(A)", "Level 1", "Level 1(A)", "Level 2", "Level 3", "Level 3(A)", "Level 4", "Level 4(A)", "Level 4(B)", "Level 5", "Level 6", "Hold", "Closed", "Invalid"] as const;
 
-/** Contact Report (owner 2026-12-09): Hold, Closed and Invalid leads are hidden until those stages are ticked. */
-export const CONTACT_HIDDEN_STAGES = ["Hold", "Closed", "Invalid"] as const;
-export const CONTACT_DEFAULT_STAGES: string[] = STAGE_ORDER.filter((stage) => !(CONTACT_HIDDEN_STAGES as readonly string[]).includes(stage));
+/** Contact Report (owner 2026-12-11): every stage is ticked by default, Hold, Closed and Invalid included. */
+export const CONTACT_DEFAULT_STAGES: string[] = [...STAGE_ORDER];
 
 /** Leads with Incomplete Information (owner 2026-12-09): the data fields of Add Lead, in its order. */
 export const LEAD_DATA_FIELD_OPTIONS = [

@@ -45,6 +45,8 @@ function forPeople<T>(rows: T[], idOf: (row: T) => string, people: ReadonlySet<s
 /** The main Dashboard: the six unchanged KPI cards, then the four person blocks (built in `DashboardSectionsService.overviewBlocks`). */
 export function dashboardSection(input: {
   overview: Overview; managers: Managers; noTask: NoTask;
+  /** The one person's cards (`AnalyticsService.personalCards`); absent when the view is a whole department. */
+  personal?: { total: number; active: number; newLeads: number; requirements: number; overdue: number; noTask: number; newLeadsFrom: string; newLeadsTo: string } | null;
   person: { id: string; isSelf: boolean };
   window: { from: string; to: string };
   newLeadsWindow: { from: string; to: string };
@@ -53,9 +55,16 @@ export function dashboardSection(input: {
   stageCounts: Array<{ stage: string; leadCount: number }>;
   transitions: Array<{ previousStage: string; newStage: string; label: string; leads: number }>;
 }) {
-  const { overview, managers, noTask } = input;
+  const { overview, managers, noTask, personal } = input;
   return {
-    kpis: {
+    kpis: personal ? {
+      totalLeads: personal.total,
+      activeLeads: personal.active,
+      newLeads: personal.newLeads,
+      requirements: personal.requirements,
+      overdueFollowups: personal.overdue,
+      leadsWithNoTask: personal.noTask,
+    } : {
       totalLeads: overview.stageDistribution.reduce((sum, row) => sum + row.leadCount, 0),
       activeLeads: overview.activeLeads,
       newLeads: managers.kpis.newLeadsAdded,
@@ -70,6 +79,8 @@ export function dashboardSection(input: {
     newLeadsOverTime: input.newLeads,
     funnel: funnelFromStages(input.stageCounts),
     stageTransitions: input.transitions,
+    /** The cards' click-through: Lead Owner = this person, New Leads = these calendar days. */
+    cardsDrill: personal ? { ownerId: input.person.id, newLeadsFrom: personal.newLeadsFrom, newLeadsTo: personal.newLeadsTo } : null,
   };
 }
 

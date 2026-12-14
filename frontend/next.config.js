@@ -10,6 +10,9 @@ const nextConfig = {
   // change. See platforms/business/sales-crm/leads/docs/README.md.
   experimental: {
     externalDir: true,
+    // Local dev only: Next 16 writes browser console lines to .next/dev/logs for its MCP server. The dev watcher
+    // (repo root, because of externalDir) sees each write as a change, which reloaded every open page about twice a second.
+    mcpServer: false,
   },
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api',

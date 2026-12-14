@@ -71,8 +71,10 @@ export interface IncompleteRecord { leadId: string; lead: string; createdAt: str
 export interface NoTaskRecord { key: string; label: string; leads: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
 export interface NoTaskResult extends BuildBase, Paged<NoTaskRecord> { totals: { leads: number } }
 /** Contact Report (2026-12-09): one row per lead. */
-export interface ContactRecord { leadId: string; lead: string; owner: string; createdAt: string | null; stage: string; lastActivity: { type: string; at: string | null }; firstContactAt: string | null }
-export interface ContactResult extends BuildBase, Paged<ContactRecord> { view: 'first' | 'last'; totals: { leads: number } }
+export interface ContactRecord { leadId: string; lead: string; owner: string; createdAt: string | null; stage: string; lastActivity: { type: string; at: string | null }; firstActivity: { type: string; at: string | null } | null; timeToFirstContact: string | null }
+/** First Contact (2026-12-10): one lead owner's average time from creation to first contact. */
+export interface ContactOwnerRow { key: string; label: string; leads: number; averageMs: number; average: string }
+export interface ContactResult extends BuildBase, Paged<ContactRecord> { view: 'first' | 'last'; totals: { leads: number; averageMs: number; average: string }; owners: ContactOwnerRow[] }
 export interface IncompleteResult extends BuildBase, Paged<IncompleteRecord> { totals: { leads: number } }
 export interface SourceRow { key: string; source: string; totalLeads: number; stages: Array<{ stage: string; leads: number }> | null }
 export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { distinctLeads: number; multiSourceLeads: number }; stageApplied: boolean; detail: Paged<LeadDetailRecord> | null }
@@ -81,8 +83,10 @@ export interface SourceResult extends BuildBase { rows: SourceRow[]; totals: { d
 export type ActivityKind = 'stage-change' | 'activity' | 'follow-up' | 'follow-up-done' | 'requirement'
   | 'note' | 'follow-up-edited' | 'lead-created' | 'lead-edited' | 'owner-changed' | 'requirement-edited' | 'merged';
 /** One row per user (who did the work): unique leads, all activities, the newest lead's creation and the newest activity. */
-export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; created: number; createdAt: string | null; lastActivity: { type: string; at: string | null } }
-export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number; created: number } }
+export interface ActivityReportRow { key: string; label: string; leads: number; activities: number; created: number; createdAt: string | null; lastActivity: { type: string; at: string | null }; stages: StageCount[] }
+/** A current-stage count of unique leads (Created left out). */
+export interface StageCount { stage: string; count: number }
+export interface ActivityReportResult extends BuildBase, Paged<ActivityReportRow> { kinds: ActivityKind[]; totals: { activities: number; leads: number; created: number; stages: StageCount[] } }
 /** New Lead Addition Report (2026-12-10): one row per lead added, newest first. */
 export interface NewLeadRecord { leadId: string; lead: string; company: string; createdAt: string | null; createdBy: string; stage: string; source: string }
 export interface NewLeadsResult extends BuildBase, Paged<NewLeadRecord> { totals: { leads: number } }
