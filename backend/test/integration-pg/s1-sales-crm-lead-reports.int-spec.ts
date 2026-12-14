@@ -210,9 +210,10 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const result = await build('stage-changes', ALL);
       expect(result.rows.map(shape)).toEqual([
         ['Cy Other', 1, 4, 2, 'Cold 2'], // most changes first
+        // Owner 2026-12-14: no "Not recorded" row. l3's move back into Created, made before an owner change from an unknown legacy
+        // id, is credited to the lead's current owner (Bo).
+        ['Bo Owner', 1, 3, 2, 'Level 1 1'],
         ['Ira Creator', 2, 3, 2, 'Cold 1'],
-        ['Bo Owner', 1, 2, 1, 'Level 1 1'],
-        ['Not recorded', 0, 1, 1, ''],
       ]);
       expect(result.totals).toEqual({ leads: 2, changes: 10, created: 6, stages: [{ stage: 'Cold', count: 3 }, { stage: 'Level 1', count: 1 }] });
       // Created has its own column and is left out of the chips: Created + the chips = Total Stage Change.
@@ -225,7 +226,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
 
     it('ascending puts the fewest changes first', async () => {
       const result = await build('stage-changes', { ...ALL, sort: 'asc' });
-      expect(result.rows.map((r: any) => r.label)).toEqual(['Not recorded', 'Bo Owner', 'Ira Creator', 'Cy Other']);
+      expect(result.rows.map((r: any) => r.label)).toEqual(['Bo Owner', 'Ira Creator', 'Cy Other']);
     });
 
     it('Date Range keeps the creations and changes made in the period and judges each lead by its stage at the end of it', async () => {
@@ -247,7 +248,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
 
     it('Lead Owner filters on the owner at the time; popups list the events, unique leads, a stage and the creations', async () => {
       const notRecorded = await build('stage-changes', { ...ALL, ownerIds: ['none'] });
-      expect(notRecorded.totals).toMatchObject({ changes: 1, leads: 0 });
+      expect(notRecorded.totals).toMatchObject({ changes: 0, leads: 0 }); // nothing is left without an owner (owner 2026-12-14)
       const events = await records('stage-changes', ALL, 'changes', { row: u('c') });
       expect(events.kind).toBe('stage-changes');
       expect(events.total).toBe(4);
@@ -259,7 +260,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const cold = await records('stage-changes', ALL, 'stage', { row: u('c'), stage: 'Cold' });
       expect(cold.total).toBe(2);
       expect(cold.records.every((r: any) => r.newStage === 'Cold')).toBe(true);
-      expect((await records('stage-changes', ALL, 'created', { row: u('b') })).records.map((r: any) => r.leadId)).toEqual(['l3']);
+      expect((await records('stage-changes', ALL, 'created', { row: u('b') })).records.map((r: any) => r.leadId)).toEqual(['l3', 'l3']); // its creation and its move back into Created
       expect((await records('stage-changes', ALL, 'created', { row: u('a') })).total).toBe(2);
       const ira = await records('stage-changes', ALL, 'changes', { row: u('a') });
       expect(ira.records[0]).toMatchObject({ previousStage: 'Created', newStage: 'Cold', ownerAtTransition: 'Ira Creator', changedBy: 'Ira Creator' });
@@ -426,10 +427,12 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       try {
         const first = await build('first-contact', { contact: 'first', stages: OPEN });
         expect(first.view).toBe('first');
-        expect(ids(first)).toEqual(['l1']); // l3 was never moved out of Created (its moves are a blank-to-Cold import and Cold back to Created); l10 is at Hold
+        // Owner 2026-12-14: the first contact is the first genuine stage change to any stage (or the first manual activity), so l3's
+        // Cold → Created on 20 Oct counts (the blank-to-Cold import does not); l10 is at Hold.
+        expect(ids(first)).toEqual(['l1', 'l3']);
         expect(first.records[0]).toMatchObject({ lead: 'Asha Rao', owner: 'Bo Owner', stage: 'Level 1', firstContactAt: ist('2026-11-10', '11:00').toISOString(), lastActivity: { type: 'Lead Merged' } });
-        expect(ids(await build('first-contact', { contact: 'first', stages: [...OPEN, 'Hold'] }))).toEqual(['l1', 'l10']);
-        expect(ids(await build('first-contact', { contact: 'first' }))).toEqual(['l1', 'l10']); // no stage filter = every stage
+        expect(ids(await build('first-contact', { contact: 'first', stages: [...OPEN, 'Hold'] }))).toEqual(['l1', 'l10', 'l3']);
+        expect(ids(await build('first-contact', { contact: 'first' }))).toEqual(['l1', 'l10', 'l3']); // no stage filter = every stage
         // Date Range = the first move out of Created.
         expect(ids(await build('first-contact', { contact: 'first', stages: [...OPEN, 'Hold'], activity: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } }))).toEqual(['l1']);
         expect(ids(await build('first-contact', { contact: 'first', stages: [...OPEN, 'Hold'], activity: { preset: 'custom', from: '2026-12-01', to: '2026-12-31' } }))).toEqual(['l10']);
@@ -533,9 +536,9 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         expect(built.kinds).toHaveLength(12);
         // b: stage change, call, note, owner changed, requirement, requirement status = 6 on ar1. c: follow-up done (ar1), ringing,
         // lead edited, follow-up added and lead created (ar2) = 5.
-        expect(built.totals).toEqual({ activities: 11, leads: 2, created: 5 });
+        expect(built.totals).toEqual({ activities: 11, leads: 2, created: 5, stages: [{ stage: 'Level 0', count: 1 }, { stage: 'Level 1', count: 1 }] });
         const row = (key: string) => built.records.find((r: any) => r.key === u(key));
-        expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, created: 4, createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
+        expect(row('b')).toEqual({ key: u('b'), label: 'Bo Owner', leads: 1, activities: 6, created: 4, stages: [{ stage: 'Level 1', count: 1 }], createdAt: ist('2026-12-01').toISOString(), lastActivity: { type: 'Requirement Status Changed', at: ist('2027-01-06', '13:00').toISOString() } });
         expect(row('c')).toMatchObject({ leads: 2, activities: 5, created: 1, createdAt: ist('2027-01-05', '09:00').toISOString(), lastActivity: { type: 'Ringing / No Response', at: ist('2027-01-06', '11:00').toISOString() } });
         expect(built.records[0].key).toBe(u('b'));                                                 // most activity first
         // Activity Type: only the kinds picked are counted.
