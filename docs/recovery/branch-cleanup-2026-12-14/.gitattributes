@@ -1,0 +1,4 @@
+patches/*.patch -text -whitespace
+commit-series/*.mbox -text -whitespace
+*.json text eol=lf
+*.md text eol=lf

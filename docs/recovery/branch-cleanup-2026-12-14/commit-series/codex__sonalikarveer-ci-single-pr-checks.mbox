@@ -1,0 +1,419 @@
+From d0fccd62c53514486e85c27cd3c6d66ee1e439b2 Mon Sep 17 00:00:00 2001
+From: Sonali <sonalikarveerkarveer@gmail.com>
+Date: Tue, 8 Dec 2026 12:26:28 +0530
+Subject: [PATCH 1/3] ci: avoid duplicate staging push and pull request checks
+
+
+diff --git a/.github/workflows/architecture-boundaries.yml b/.github/workflows/architecture-boundaries.yml
+index 037b6edbe797120bbfe3ca07b3d5772a49c40ea8..197d522677c6054e29251fcd7e982b6de9cbaf7f 100644
+--- a/.github/workflows/architecture-boundaries.yml
++++ b/.github/workflows/architecture-boundaries.yml
+@@ -12,14 +12,18 @@ name: Architecture Boundaries
+ 
+ on:
+   pull_request:
++  # Avoid duplicating the pull-request run for staging -> main releases.
+   push:
+     branches:
+       - main
+-      - staging
+ 
+ permissions:
+   contents: read
+ 
++concurrency:
++  group: architecture-boundaries-${{ github.ref }}
++  cancel-in-progress: true
++
+ jobs:
+   boundaries:
+     name: Validate architecture boundaries
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 14f44f98d2bb319da3f4f8559cbec43e1b36bb2b..28bf1bc2f71bdf32f2a28b23dbecbb62d6e79b7e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -11,10 +11,11 @@ name: CI
+ 
+ on:
+   pull_request:
++  # Staging is validated through its pull requests. Listening to staging pushes
++  # as well runs the same jobs twice on staging -> main pull requests.
+   push:
+     branches:
+       - main
+-      - staging
+ 
+ permissions:
+   contents: read
+
+From 0e312bad210402d5e92e1b751c72eb0222badcb2 Mon Sep 17 00:00:00 2001
+From: Sonali <sonalikarveerkarveer@gmail.com>
+Date: Tue, 8 Dec 2026 12:28:27 +0530
+Subject: [PATCH 2/3] ci: validate pull requests only
+
+
+diff --git a/.github/workflows/architecture-boundaries.yml b/.github/workflows/architecture-boundaries.yml
+index 197d522677c6054e29251fcd7e982b6de9cbaf7f..5225510b2ab30f385dc5ea4d8a2bd2a37f469eba 100644
+--- a/.github/workflows/architecture-boundaries.yml
++++ b/.github/workflows/architecture-boundaries.yml
+@@ -12,10 +12,6 @@ name: Architecture Boundaries
+ 
+ on:
+   pull_request:
+-  # Avoid duplicating the pull-request run for staging -> main releases.
+-  push:
+-    branches:
+-      - main
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 28bf1bc2f71bdf32f2a28b23dbecbb62d6e79b7e..81d829f5d3ef6d3ff0361884d197e1b303168f93 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -11,11 +11,6 @@ name: CI
+ 
+ on:
+   pull_request:
+-  # Staging is validated through its pull requests. Listening to staging pushes
+-  # as well runs the same jobs twice on staging -> main pull requests.
+-  push:
+-    branches:
+-      - main
+ 
+ permissions:
+   contents: read
+
+From 926f7a0a417fcc69146474d12b83a15e61041f8b Mon Sep 17 00:00:00 2001
+From: Sonali <sonalikarveerkarveer@gmail.com>
+Date: Tue, 8 Dec 2026 12:40:07 +0530
+Subject: [PATCH 3/3] fix(sales-crm): keep dashboard observer reads inside
+ writer transactions
+
+
+diff --git a/backend/src/common/services/sales-access.service.ts b/backend/src/common/services/sales-access.service.ts
+index 638283e84938c1d5aa8e4da1bd42ac8ca466aa30..f6ec0b8369cb77bf9e3ad96766098df2708c5168 100644
+--- a/backend/src/common/services/sales-access.service.ts
++++ b/backend/src/common/services/sales-access.service.ts
+@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
+ import { PrismaService } from '../../prisma/prisma.service';
+ import { ROLES } from '../../shared/constants/roles';
+ import { AccessPolicyService } from './access-policy.service';
++import { Prisma } from '@prisma/client';
+ 
+ /**
+  * Sales CRM record scope (WP-02). The level and its department/team ids come
+@@ -215,9 +216,9 @@ export class SalesAccessService {
+    * `includeGrants: false` drops live former-owner grants, which give
+    * read-only access (used by every write path).
+    */
+-  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean } = {}): Promise<any> {
++  async buildLeadWhereForUser(filters: any = {}, user?: any, options: { includeGrants?: boolean; archived?: boolean; db?: Prisma.TransactionClient } = {}): Promise<any> {
+     const filterWhere = this.buildFilterWhere(filters, user);
+-    const scopeWhere = await this.buildScope(user, options.includeGrants !== false);
++    const scopeWhere = await this.buildScope(user, options.includeGrants !== false, options.db);
+     // `archived` is only for the administrator's read-only Archived Leads list; every other caller keeps the active-only rule.
+     return this.andWhere(filterWhere, scopeWhere, options.archived ? { deletedAt: { not: null } } : { deletedAt: null });
+   }
+@@ -366,12 +367,12 @@ export class SalesAccessService {
+    * SalesCrmAccessGuard evaluated for this request (SalesCrmAuthorizationService).
+    * No snapshot means the call did not pass the guard: fail closed.
+    */
+-  private async buildScope(user?: any, includeGrants = true): Promise<any> {
++  private async buildScope(user?: any, includeGrants = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<any> {
+     // Leads carry their owner department, so DEPARTMENT scope needs no member lookup.
+-    const resolved = await this.resolveScope(user, false);
++    const resolved = await this.resolveScope(user, false, db);
+     if (!resolved) return NO_RECORDS;
+     if (resolved.level === 'COMPANY') return {};
+-    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id) : []);
++    return leadScopeWhere(user.id, resolved, includeGrants ? await this.activeLeadGrantIds(user.id, db) : []);
+   }
+ 
+   /**
+@@ -379,8 +380,8 @@ export class SalesAccessService {
+    * (SalesCrmLeadAccessGrant, WP-05). The grant gives read access at every
+    * scope level below COMPANY; write paths ignore it.
+    */
+-  protected async activeLeadGrantIds(userId: string): Promise<string[]> {
+-    const grants = await this.prisma.salesCrmLeadAccessGrant.findMany({
++  protected async activeLeadGrantIds(userId: string, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<string[]> {
++    const grants = await db.salesCrmLeadAccessGrant.findMany({
+       where: { userId, revokedAt: null },
+       select: { leadId: true, userId: true, revokedAt: true },
+     });
+@@ -405,27 +406,27 @@ export class SalesAccessService {
+     return entitlement;
+   }
+ 
+-  private async resolveScope(user: any, departmentUsers = true): Promise<ResolvedCrmScope | null> {
++  private async resolveScope(user: any, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope | null> {
+     const entitlement = this.entitlementFor(user);
+     if (!entitlement) return null;
+     const scope = entitlement.scope ?? { level: 'OWN', departmentIds: [], teamIds: [] };
+-    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers);
++    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers, db);
+   }
+ 
+-  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true): Promise<ResolvedCrmScope> {
++  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope> {
+     if (scope.level === 'TEAM' && scope.teamIds.length) {
+       const [members, teams] = await Promise.all([
+-        this.prisma.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
+-        this.prisma.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
++        db.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
++        db.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
+       ]);
+-      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])]);
++      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])], db);
+       return { level: 'TEAM', departmentIds: [], userIds: ids };
+     }
+     if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
+       if (!departmentUsers) return { level: 'DEPARTMENT', departmentIds: scope.departmentIds, userIds: [userId] };
+       // Members only. A member's CRM department (when set) decides where they sit for CRM scope; otherwise their Apex department does.
+       const inDept = { in: scope.departmentIds };
+-      const users = await this.prisma.user.findMany({
++      const users = await db.user.findMany({
+         where: { salesCrmMember: { is: { state: 'ACTIVE', OR: [{ departmentId: inDept }, { departmentId: null, user: { departmentId: inDept } }] } } },
+         select: { id: true },
+       });
+@@ -437,9 +438,9 @@ export class SalesAccessService {
+   }
+ 
+   /** Keeps the caller (already entitled, so already a member) and every other ACTIVE CRM member in the list. */
+-  private async activeMembersOnly(callerId: string, ids: string[]): Promise<string[]> {
++  private async activeMembersOnly(callerId: string, ids: string[], db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<string[]> {
+     const unique = [...new Set(ids)];
+-    const rows = await this.prisma.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
++    const rows = await db.user.findMany({ where: { id: { in: unique }, salesCrmMember: { is: { state: 'ACTIVE' } } }, select: { id: true } });
+     const active = new Set(rows.map((row) => row.id));
+     return unique.filter((id) => id === callerId || active.has(id));
+   }
+diff --git a/backend/src/modules/business/sales-crm/access/sales-crm-authorization.service.ts b/backend/src/modules/business/sales-crm/access/sales-crm-authorization.service.ts
+index bda6ebe33cf7e97b000ab6d42e31639f8507f3ce..62ecf27a3d29b31e3c531d966029f3d4688cba93 100644
+--- a/backend/src/modules/business/sales-crm/access/sales-crm-authorization.service.ts
++++ b/backend/src/modules/business/sales-crm/access/sales-crm-authorization.service.ts
+@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
+ import { TVAService } from '../../../../common/services/tva.service';
+ import { NotificationsService } from '../../../operations/notifications/notifications.service';
+ import { EmailService } from '../../../platform/email/email.service';
+-import { NotificationType } from '@prisma/client';
++import { NotificationType, Prisma } from '@prisma/client';
+ import { AccessChangeMessage, EntitlementLike, describeAccessChange, escapeHtml, frontendBaseUrl, functionLabels, toLike } from './sales-crm-access-messages';
+ import { fromZonedTime } from 'date-fns-tz';
+ import { crmDisplayName } from '../common/sales-crm-person';
+@@ -85,11 +85,12 @@ export class SalesCrmAuthorizationService {
+     return this.tva.now();
+   }
+ 
+-  async snapshot(userOrId: string | { id: string }, now: Date = this.now()): Promise<SalesCrmEntitlement> {
++  async snapshot(userOrId: string | { id: string }, now: Date = this.now(), db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<SalesCrmEntitlement> {
+     const userId = typeof userOrId === 'string' ? userOrId : userOrId?.id;
+     let loaded: Awaited<ReturnType<SalesCrmAuthorizationService['load']>> = null;
+     try {
+-      loaded = userId ? await this.load(this.prisma, userId) : null;
++      // Callers already holding row locks must reuse their transaction connection.
++      loaded = userId ? await this.load(db, userId) : null;
+     } catch (error: any) {
+       // Membership (or anything else the answer depends on) could not be resolved: no access, never a guess.
+       this.logger.error(`Sales CRM entitlement could not be resolved; denying (${error?.message ?? 'unknown error'})`);
+diff --git a/backend/src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service.ts b/backend/src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service.ts
+index acc579e9e7e913f4c6c23ed928cbf4a1d62b77ac..3d96e7457649d65eaa05306bd8bfa3945e824725 100644
+--- a/backend/src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service.ts
++++ b/backend/src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service.ts
+@@ -33,7 +33,7 @@ export class SalesCrmRecipientResolverService {
+     });
+     const result: string[] = [];
+     for (const { id } of candidates) {
+-      const entitlement = await this.authorization.snapshot(id);
++      const entitlement = await this.authorization.snapshot(id, undefined, tx);
+       if (!entitlement?.hasWorkspaceAccess || !entitlement.actions.includes('dashboard.analytics.view')) continue;
+       let leadId = input.leadId;
+       if (!leadId && input.followupId) leadId = (await tx.followUp.findUnique({ where: { id: input.followupId }, select: { leadId: true } }))?.leadId;
+@@ -44,7 +44,7 @@ export class SalesCrmRecipientResolverService {
+         continue;
+       }
+       if (leadId) {
+-        const where = await this.access.buildLeadWhereForUser({}, { id, salesCrmEntitlement: entitlement }, { includeGrants: false });
++        const where = await this.access.buildLeadWhereForUser({}, { id, salesCrmEntitlement: entitlement }, { includeGrants: false, db: tx });
+         // Archiving must also invalidate a lead that was previously visible. Keep all authority predicates.
+         const includeArchived = (value: any): any => Array.isArray(value) ? value.map(includeArchived)
+           : value && typeof value === 'object' && !(value instanceof Date)
+diff --git a/backend/test/unit/sales-crm-dashboard-sections.spec.ts b/backend/test/unit/sales-crm-dashboard-sections.spec.ts
+index 74559b98ffa9d38443ec4263e15deca5081edd97..4af8bc01f284a1fe726a2a43feca4911366a48eb 100644
+--- a/backend/test/unit/sales-crm-dashboard-sections.spec.ts
++++ b/backend/test/unit/sales-crm-dashboard-sections.spec.ts
+@@ -37,8 +37,8 @@ const entitle = (roleName: string, functions: string[] = ['SALES'], overrides: E
+ const REPORTS = ['leads-followup', 'activity', 'requirements-clients', 'revenue', 'trainers'];
+ const MATRIX: Record<string, { sections: string[]; filters: boolean; export: boolean; import: boolean; scope: string }> = {
+   EMPLOYEE: { sections: ['dashboard'], filters: false, export: false, import: false, scope: 'OWN' },
+-  // Sales / Pre-Sales Team Leads hold no `trainers.view` and no Revenue action, so neither tab is theirs.
+-  TEAM_LEAD: { sections: ['leads-followup', 'activity', 'requirements-clients'], filters: true, export: true, import: false, scope: 'TEAM' },
++  // Team Leads can view Trainers; Revenue remains restricted.
++  TEAM_LEAD: { sections: ['leads-followup', 'activity', 'requirements-clients', 'trainers'], filters: true, export: true, import: false, scope: 'TEAM' },
+   MANAGER: { sections: REPORTS, filters: true, export: true, import: false, scope: 'DEPARTMENT' },
+   ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
+   SUPER_ADMIN: { sections: REPORTS, filters: true, export: true, import: true, scope: 'COMPANY' },
+diff --git a/backend/test/unit/sales-crm-frontend-gating.spec.ts b/backend/test/unit/sales-crm-frontend-gating.spec.ts
+index e6c66f40b89f7a1d51d965e5d68feb4ce1b46bc5..4c569243b2f7eb4b3ab901e00c4c6edffb4cc598 100644
+--- a/backend/test/unit/sales-crm-frontend-gating.spec.ts
++++ b/backend/test/unit/sales-crm-frontend-gating.spec.ts
+@@ -60,9 +60,9 @@ describe('Sales CRM navigation from the backend entitlement', () => {
+     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
+     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
+     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
+-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Database', 'Settings']);
++    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Analytics and Reports', 'Database', 'Settings']);
+   });
+-  it('Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Database and Settings are live (Analytics is part of the Dashboard since 2026-11-25) without any flag; the other pages are still unmigrated', () => {
++  it('the Dashboard, Analytics and Reports and other migrated pages are live without a flag', () => {
+     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
+     try {
+       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
+@@ -74,7 +74,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
+       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Deals')!)).toBe(true);
+       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Dashboard')!)).toBe(true);
+       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
+-      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
++      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Analytics and Reports')!)).toBe(true);
++      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Database', 'Settings', 'Analytics and Reports'].includes(r.label)).some(isRouteLive)).toBe(false);
+     } finally {
+       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
+     }
+diff --git a/backend/test/unit/sales-crm-transaction-observers.spec.ts b/backend/test/unit/sales-crm-transaction-observers.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c8f24df69fc648c34eb6cd9faecc0da5b3ed28c
+--- /dev/null
++++ b/backend/test/unit/sales-crm-transaction-observers.spec.ts
+@@ -0,0 +1,63 @@
++import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
++import { SalesAccessService } from '../../src/common/services/sales-access.service';
++
++describe('dashboard observers reuse the writer transaction', () => {
++  const now = new Date('2026-12-08T06:00:00Z');
++  const unavailable = () => { throw new Error('Must not acquire another pool connection'); };
++
++  it.each([true, false])('evaluates current active=%s authority through the supplied connection', async isActive => {
++    const root = { user: { findUnique: jest.fn(unavailable) } };
++    const tx = {
++      user: { findUnique: jest.fn().mockResolvedValue({
++        id: 'admin', isActive, isSystemAccount: false, employmentState: 'ACTIVE', accessEndsAt: null,
++        departmentId: null, role: { name: 'SUPER_ADMIN' }, department: null,
++        salesCrmMember: { state: 'ACTIVE', departmentId: null }, salesCrmAccessProfile: null,
++      }) },
++      employmentPeriod: { findFirst: jest.fn().mockResolvedValue({ id: 'period' }) },
++    };
++    const auth = new SalesCrmAuthorizationService(root as any, { now: () => now } as any, {} as any, {} as any);
++    const result = await auth.snapshot('admin', now, tx as any);
++    expect(result.hasWorkspaceAccess).toBe(isActive);
++    expect(tx.user.findUnique).toHaveBeenCalledTimes(1);
++    expect(root.user.findUnique).not.toHaveBeenCalled();
++  });
++
++  it('resolves team members and membership eligibility without taking another connection', async () => {
++    const root = {
++      team: { findMany: jest.fn(unavailable) },
++      teamMember: { findMany: jest.fn(unavailable) },
++      user: { findMany: jest.fn(unavailable) },
++    };
++    const tx = {
++      team: { findMany: jest.fn().mockResolvedValue([{ teamLeadId: 'lead' }]) },
++      teamMember: { findMany: jest.fn().mockResolvedValue([{ userId: 'peer' }]) },
++      user: { findMany: jest.fn().mockResolvedValue([{ id: 'lead' }, { id: 'peer' }]) },
++    };
++    const service = new SalesAccessService(root as any, {} as any);
++    const where = await service.buildLeadWhereForUser({}, {
++      id: 'lead', salesCrmEntitlement: {
++        userId: 'lead', hasWorkspaceAccess: true,
++        scope: { level: 'TEAM', departmentIds: [], teamIds: ['team'] },
++      },
++    }, { includeGrants: false, db: tx as any });
++    expect(JSON.stringify(where)).toContain('peer');
++    expect(tx.user.findMany).toHaveBeenCalledTimes(1);
++    for (const delegate of Object.values(root)) expect(delegate.findMany).not.toHaveBeenCalled();
++  });
++
++  it('reads live former-owner grants through the supplied connection too', async () => {
++    const root = { salesCrmLeadAccessGrant: { findMany: jest.fn(unavailable) } };
++    const tx = { salesCrmLeadAccessGrant: { findMany: jest.fn().mockResolvedValue([
++      { leadId: 'shared-lead', userId: 'owner', revokedAt: null },
++    ]) } };
++    const service = new SalesAccessService(root as any, {} as any);
++    const where = await service.buildLeadWhereForUser({}, {
++      id: 'owner', salesCrmEntitlement: {
++        userId: 'owner', hasWorkspaceAccess: true,
++        scope: { level: 'OWN', departmentIds: [], teamIds: [] },
++      },
++    }, { db: tx as any });
++    expect(JSON.stringify(where)).toContain('shared-lead');
++    expect(root.salesCrmLeadAccessGrant.findMany).not.toHaveBeenCalled();
++  });
++});
+diff --git a/backend/test/unit/sales-crm-wp02-access.spec.ts b/backend/test/unit/sales-crm-wp02-access.spec.ts
+index ae37ed0a8e19d6bb62d0cda6d46feb42759416ab..cf44d87d6918a114997624eb7947f9b27d3f9442 100644
+--- a/backend/test/unit/sales-crm-wp02-access.spec.ts
++++ b/backend/test/unit/sales-crm-wp02-access.spec.ts
+@@ -73,14 +73,14 @@ const EXPECTED_ACTIONS: SalesCrmAction[] = [
+   'clients.manage', 'trainers.view', 'trainers.manage', 'database.view',
+   'database.manage', 'database.archive', 'database.import', 'database.export',
+   'crm.audit.view',
+-  'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
++  'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
+ ];
+ 
+ describe('WP-02 action catalogue and entitlement matrix', () => {
+-  it('contains exactly the approved 40 unique actions', () => {
++  it('contains exactly the approved 41 unique actions', () => {
+     expect(SALES_CRM_ACTIONS).toEqual(EXPECTED_ACTIONS);
+-    expect(SALES_CRM_ACTIONS).toHaveLength(40);
+-    expect(new Set(SALES_CRM_ACTIONS).size).toBe(40);
++    expect(SALES_CRM_ACTIONS).toHaveLength(41);
++    expect(new Set(SALES_CRM_ACTIONS).size).toBe(41);
+   });
+ 
+   it.each(EXPECTED_ACTIONS)('recognizes the typed action %s', (action) => {
+@@ -89,7 +89,7 @@ describe('WP-02 action catalogue and entitlement matrix', () => {
+     expect(actionsFor('SUPER_ADMIN', [])).toContain(action);
+   });
+ 
+-  it('ADMIN and SUPER_ADMIN receive all 40 actions and COMPANY scope', () => {
++  it('ADMIN and SUPER_ADMIN receive all 41 actions and COMPANY scope', () => {
+     for (const roleName of ['ADMIN', 'SUPER_ADMIN']) {
+       const result = evaluate(baseUser({ roleName }), null);
+       expect(result.actions).toEqual(EXPECTED_ACTIONS);
+diff --git a/backend/test/unit/sales-crm-wp07-common.spec.ts b/backend/test/unit/sales-crm-wp07-common.spec.ts
+index bbbb5b4516d75db1e82f45c202cf31c3718f846b..301ee3b7318ecba835eebbaaf92f542715645a09 100644
+--- a/backend/test/unit/sales-crm-wp07-common.spec.ts
++++ b/backend/test/unit/sales-crm-wp07-common.spec.ts
+@@ -112,7 +112,7 @@ describe('WP-07 Sales CRM common services', () => {
+       for (const removed of ['lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected']) expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).not.toContain(removed);
+       expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toContain('lead.owner_changed');
+       const audit = { record: jest.fn() };
+-      const recipients = { resolve: jest.fn().mockResolvedValue(['u1']) };
++      const recipients = { resolve: jest.fn().mockResolvedValue(['u1']), dashboardObservers: jest.fn().mockResolvedValue([]) };
+       const notifications = { persistNewBatch: jest.fn().mockResolvedValue([{ userId: 'u1' }]), actorEcho: jest.fn((userId: string) => ({ userId, echo: true })), deliverAfterCommit: jest.fn() };
+       const service = new SalesCrmEventsService(audit as any, recipients as any, notifications as any);
+       const result = await service.record({} as any, { eventType: 'lead.created', aggregateId: 'l1', actorId: 'a1', leadId: 'l1' });
+diff --git a/backend/test/unit/sales-crm-wp20-recipients.spec.ts b/backend/test/unit/sales-crm-wp20-recipients.spec.ts
+index 6e796b33042d1556167984baac461e4b2d63d442..1ed0a7f4df93cd2fa3f74be9ca53957c805ebf86 100644
+--- a/backend/test/unit/sales-crm-wp20-recipients.spec.ts
++++ b/backend/test/unit/sales-crm-wp20-recipients.spec.ts
+@@ -316,7 +316,7 @@ describe('WP-20 S2 navigation targets', () => {
+ 
+ describe('Live dashboard observers are separate from notification recipients', () => {
+   it('refreshes only workspace-enabled dashboard viewers with scoped leads, including profile-less administrators', async () => {
+-    const { resolver, tx, access } = build({ users: {
++    const { resolver, tx, access, authorization } = build({ users: {
+       manager: { actions: ['dashboard.analytics.view'] },
+       admin: { actions: ['dashboard.analytics.view'], profile: false },
+       out: { actions: ['dashboard.analytics.view'] },
+@@ -325,7 +325,8 @@ describe('Live dashboard observers are separate from notification recipients', (
+       inactive: { actions: ['dashboard.analytics.view'], active: false },
+     }, scope: new Set(['manager:l1', 'admin:l1', 'employee:l1', 'denied:l1']) });
+     expect(await resolver.dashboardObservers(tx, { eventType: 'lead.activity_added', actorId: 'employee', leadId: 'l1' })).toEqual(['manager', 'admin']);
+-    expect(access.buildLeadWhereForUser).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'manager' }), { includeGrants: false });
++    expect(authorization.snapshot).toHaveBeenCalledWith('manager', undefined, tx);
++    expect(access.buildLeadWhereForUser).toHaveBeenCalledWith({}, expect.objectContaining({ id: 'manager' }), { includeGrants: false, db: tx });
+     expect(tx.user.findMany.mock.calls[0][0].where).toMatchObject({ isActive: true, isSystemAccount: false, salesCrmMember: { is: { state: 'ACTIVE' } } });
+   });
+ });

@@ -1,0 +1,1779 @@
+diff --git a/backend/src/common/services/event-logger.service.ts b/backend/src/common/services/event-logger.service.ts
+index 4889846017b62d2dc0efba0f29d90573bed84782..3fd5ff7b54a16a66408f025b227d9de2f35b2863 100644
+--- a/backend/src/common/services/event-logger.service.ts
++++ b/backend/src/common/services/event-logger.service.ts
+@@ -69,6 +69,7 @@ export enum OperationalAction {
+   ATTENDANCE_ABSENCE_REPORTED = 'ATTENDANCE_ABSENCE_REPORTED',
+   ATTENDANCE_UNREPORTED_ABSENCE_LWP = 'ATTENDANCE_UNREPORTED_ABSENCE_LWP',
+   ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED = 'ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED',
++  ATTENDANCE_LEAVE_REEVALUATED = 'ATTENDANCE_LEAVE_REEVALUATED',
+ 
+   // ── Comp off ──────────────────────────────────────────────────────────────
+   COMP_OFF_GRANTED = 'COMP_OFF_GRANTED',
+diff --git a/backend/src/modules/operations/leave/leave-settlement.service.ts b/backend/src/modules/operations/leave/leave-settlement.service.ts
+index 7b5e12067d0ef0b0bd6bad78a45817790cb4138f..076a7a98a1fe72397eee9b9f3fe94566d081efa1 100644
+--- a/backend/src/modules/operations/leave/leave-settlement.service.ts
++++ b/backend/src/modules/operations/leave/leave-settlement.service.ts
+@@ -1,4 +1,5 @@
+ import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
++import { EventEmitter2 } from '@nestjs/event-emitter';
+ import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { TVAService } from '../../../common/services/tva.service';
+@@ -27,6 +28,19 @@ import { bucketOf, type PaidBucket } from './leave-rules';
+ 
+ export type FundingOutcome = 'PAID' | 'UNPAID' | 'PARTIAL';
+ 
++/**
++ * Emitted after a leave becomes (or is re-settled as) final-approved, so
++ * attendance days already evaluated for its dates can be re-evaluated.
++ * Leave owns no attendance rule; it only says which days may have changed.
++ */
++export const LEAVE_ATTENDANCE_AFFECTED = 'leave.attendance_affected';
++export interface LeaveAttendanceAffectedEvent {
++  leaveId: string;
++  userId: string;
++  startDate: Date;
++  endDate: Date;
++}
++
+ export interface Settlement {
+   fundingOutcome: FundingOutcome;
+   paidDays: number;
+@@ -42,8 +56,20 @@ export class LeaveSettlementService {
+     private readonly tva: TVAService,
+     private readonly balance: LeaveBalanceService,
+     @Optional() private readonly compOff?: CompOffService,
++    @Optional() private readonly events?: EventEmitter2,
+   ) {}
+ 
++  /** After commit only: a listener must never see a leave that rolled back. */
++  private announce(leave: { id: string; userId: string; startDate: Date; endDate: Date }) {
++    const event: LeaveAttendanceAffectedEvent = {
++      leaveId: leave.id,
++      userId: leave.userId,
++      startDate: leave.startDate,
++      endDate: leave.endDate,
++    };
++    this.events?.emit(LEAVE_ATTENDANCE_AFFECTED, event);
++  }
++
+   /**
+    * Splits a requested duration against an available balance.
+    *
+@@ -194,7 +220,7 @@ export class LeaveSettlementService {
+   }): Promise<{ leave: any; settlement: Settlement | null }> {
+     const approverId = input.approverId ?? input.hrApproverId;
+     if (!approverId) throw new ForbiddenException('An approver is required');
+-    return this.prisma.$transaction(async (tx) => {
++    const out = await this.prisma.$transaction(async (tx) => {
+       await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${input.leaveId} FOR UPDATE`;
+       const leave = await tx.leaveRequest.findUnique({ where: { id: input.leaveId } });
+       if (!leave) throw new NotFoundException('Leave request not found');
+@@ -236,6 +262,8 @@ export class LeaveSettlementService {
+ 
+       return { leave: updated, settlement };
+     });
++    this.announce(out.leave);
++    return out;
+   }
+ 
+   /**
+@@ -272,10 +300,12 @@ export class LeaveSettlementService {
+             setupStatus: 'RESOLVED',
+           },
+         });
+-        return true;
++        return leave;
+       });
+-      if (done) settled.push(row.id);
+-      else stillPending += 1;
++      if (done) {
++        settled.push(row.id);
++        this.announce(done);
++      } else stillPending += 1;
+     }
+     return { settled, stillPending };
+   }
+diff --git a/backend/src/modules/platform/analytics/analytics.controller.ts b/backend/src/modules/platform/analytics/analytics.controller.ts
+index 58a6ab1758324f04d213cc546a0b59edb768aae2..dfff19fd2a4f0aed59cc97b939c52bbbee3525e4 100644
+--- a/backend/src/modules/platform/analytics/analytics.controller.ts
++++ b/backend/src/modules/platform/analytics/analytics.controller.ts
+@@ -3,13 +3,23 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
+ import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
+ import { AnalyticsService } from './analytics.service';
++import { DataHealthService } from './data-health.service';
+ 
+ @ApiTags('Analytics')
+ @ApiBearerAuth()
+ @UseGuards(JwtAuthGuard)
+ @Controller('analytics')
+ export class AnalyticsController {
+-  constructor(private readonly analyticsService: AnalyticsService) {}
++  constructor(
++    private readonly analyticsService: AnalyticsService,
++    private readonly dataHealth: DataHealthService,
++  ) {}
++
++  /** Counts of data problems that make analytics untrustworthy. HR and Admin only. */
++  @Get('data-health')
++  async getDataHealth(@CurrentUser() user: any) {
++    return this.dataHealth.summary(user);
++  }
+ 
+   @Get('employee{/:id}')
+   async getEmployeeMetrics(@CurrentUser() user: any, @Param('id') id?: string) {
+diff --git a/backend/src/modules/platform/analytics/analytics.module.ts b/backend/src/modules/platform/analytics/analytics.module.ts
+index 332419163d141487d9a0d5cc74111fcd58a5e40a..491c211ead7cf614a68802c00c2f2f59fce99289 100644
+--- a/backend/src/modules/platform/analytics/analytics.module.ts
++++ b/backend/src/modules/platform/analytics/analytics.module.ts
+@@ -1,12 +1,13 @@
+ import { Module } from '@nestjs/common';
+ import { AnalyticsController } from './analytics.controller';
+ import { AnalyticsService } from './analytics.service';
++import { DataHealthService } from './data-health.service';
+ import { TicketsModule } from '../../operations/tickets/tickets.module';
+ 
+ @Module({
+   imports: [TicketsModule],
+   controllers: [AnalyticsController],
+-  providers: [AnalyticsService],
++  providers: [AnalyticsService, DataHealthService],
+   exports: [AnalyticsService],
+ })
+ export class AnalyticsModule {}
+diff --git a/backend/src/modules/platform/analytics/data-health.service.ts b/backend/src/modules/platform/analytics/data-health.service.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdfad8a9e137a3d8c5e8b95409c414e419b9f1a9
+--- /dev/null
++++ b/backend/src/modules/platform/analytics/data-health.service.ts
+@@ -0,0 +1,121 @@
++import { ForbiddenException, Injectable } from '@nestjs/common';
++import { PrismaService } from '../../../prisma/prisma.service';
++import { TVAService } from '../../../common/services/tva.service';
++import { AccessPolicyService } from '../../../common/services/access-policy.service';
++
++const OPEN_SESSION_STATUSES = ['WORKING', 'LOGGED_IN', 'ON_BREAK', 'IDLE'];
++
++export interface DataHealth {
++  businessDate: string;
++  generatedAt: string;
++  attendance: {
++    /** NEEDS_REVIEW days by age. A day only leaves review through a correction. */
++    needsReview: { today: number; days1to7: number; days8to30: number; olderThan30: number; total: number };
++    /** CALCULATED, unlocked days before yesterday: missed by the nightly finalize. */
++    unfinalizedBeforeYesterday: number;
++  };
++  people: {
++    active: number;
++    missingJoiningDate: number;
++    missingEmployeeId: number;
++    /** Neither a team lead nor a reporting manager code is set. */
++    noSupervisorLink: number;
++    /** A code is set but matches no user's employee ID, so routing cannot use it. */
++    unresolvedSupervisorLink: number;
++  };
++  sessions: {
++    /** Still open (no logout) from an earlier business day. */
++    openFromEarlierDays: number;
++    /** Logged out but still labelled as open. */
++    loggedOutButLabelledOpen: number;
++  };
++  reviews: { waiting: number; waitingOver7Days: number; waitingOver30Days: number };
++}
++
++/**
++ * Data-health counts for HR and Admin (P0-6).
++ *
++ * Counts only: no names, ids or rows leave this service. Each number is a
++ * work queue for somebody, and an analytics figure built over the same data
++ * is not trustworthy while it is large.
++ */
++@Injectable()
++export class DataHealthService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly tva: TVAService,
++    private readonly accessPolicy: AccessPolicyService,
++  ) {}
++
++  async summary(actor: any): Promise<DataHealth> {
++    // Older tokens may not carry isHR, so the stored account decides.
++    const hydrated = await this.accessPolicy.hydrateUser(actor);
++    if (!this.accessPolicy.isHrOrAdmin(hydrated)) {
++      throw new ForbiddenException('Data health is available to HR and administrators');
++    }
++
++    const today = this.tva.companyToday();
++    const day = (offset: number) => this.dateOnly(this.shift(today, offset));
++    const now = this.tva.now();
++    const daysAgo = (n: number) => new Date(now.getTime() - n * 24 * 60 * 60 * 1000);
++    const review = { evaluationState: 'NEEDS_REVIEW' as const };
++
++    const [nrToday, nr1to7, nr8to30, nrOlder, unfinalized] = await Promise.all([
++      this.prisma.dailyAttendance.count({ where: { ...review, date: day(0) } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { gte: day(-7), lt: day(0) } } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { gte: day(-30), lt: day(-7) } } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { lt: day(-30) } } }),
++      this.prisma.dailyAttendance.count({ where: { evaluationState: 'CALCULATED', locked: false, date: { lt: day(-1) } } }),
++    ]);
++
++    const people = await this.prisma.user.findMany({
++      where: { isActive: true, isSystemAccount: false },
++      select: { joiningDate: true, employeeId: true, teamLeadName: true, reportingManager: true },
++    });
++    const codes = [...new Set(people.flatMap((p) => [p.teamLeadName, p.reportingManager]).filter((c): c is string => !!c))];
++    const known = new Set(
++      codes.length
++        ? (await this.prisma.user.findMany({ where: { employeeId: { in: codes } }, select: { employeeId: true } }))
++            .map((u) => u.employeeId)
++        : [],
++    );
++
++    const [openEarlier, mislabelled, waiting, waiting7, waiting30] = await Promise.all([
++      this.prisma.workSession.count({ where: { logoutAt: null, date: { lt: day(0) } } }),
++      this.prisma.workSession.count({ where: { logoutAt: { not: null }, status: { in: OPEN_SESSION_STATUSES } } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW' } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW', submittedAt: { lt: daysAgo(7) } } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW', submittedAt: { lt: daysAgo(30) } } }),
++    ]);
++
++    return {
++      businessDate: today,
++      generatedAt: now.toISOString(),
++      attendance: {
++        needsReview: { today: nrToday, days1to7: nr1to7, days8to30: nr8to30, olderThan30: nrOlder, total: nrToday + nr1to7 + nr8to30 + nrOlder },
++        unfinalizedBeforeYesterday: unfinalized,
++      },
++      people: {
++        active: people.length,
++        missingJoiningDate: people.filter((p) => !p.joiningDate).length,
++        missingEmployeeId: people.filter((p) => !p.employeeId).length,
++        noSupervisorLink: people.filter((p) => !p.teamLeadName && !p.reportingManager).length,
++        unresolvedSupervisorLink: people.filter((p) =>
++          [p.teamLeadName, p.reportingManager].some((c) => !!c && !known.has(c)),
++        ).length,
++      },
++      sessions: { openFromEarlierDays: openEarlier, loggedOutButLabelledOpen: mislabelled },
++      reviews: { waiting, waitingOver7Days: waiting7, waitingOver30Days: waiting30 },
++    };
++  }
++
++  private dateOnly(businessDate: string) {
++    return this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
++  }
++
++  private shift(date: string, days: number) {
++    const d = new Date(`${date}T12:00:00.000Z`);
++    d.setUTCDate(d.getUTCDate() + days);
++    return d.toISOString().slice(0, 10);
++  }
++}
+diff --git a/backend/src/modules/platform/attendance/absence/unreported-absence.service.ts b/backend/src/modules/platform/attendance/absence/unreported-absence.service.ts
+index 512cf33c995c7ccd9f1ee579821113b7d7688a17..e633d36671319a2dfd96dd1c113b704b87d98dab 100644
+--- a/backend/src/modules/platform/attendance/absence/unreported-absence.service.ts
++++ b/backend/src/modules/platform/attendance/absence/unreported-absence.service.ts
+@@ -10,6 +10,7 @@ import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-
+ import { describeSettlement, businessMonthOf } from '../evaluation/attendance-settlement';
+ import { lockAttendanceMonth } from '../evaluation/attendance-month-lock';
+ import { LeaveWorkingDayService } from '../../../operations/leave/leave-working-day.service';
++import { AttendanceProcessingService } from '../processing/attendance-processing.service';
+ import { findUnreportedRuns, type DayFact } from './unreported-absence';
+ 
+ /** How far back each run looks for the start of an unreported run. */
+@@ -53,6 +54,7 @@ export class UnreportedAbsenceService {
+     private readonly eventLogger: EventLoggerService,
+     private readonly evaluator: DailyAttendanceEvaluatorService,
+     private readonly workingDays: LeaveWorkingDayService,
++    private readonly processing: AttendanceProcessingService,
+   ) {}
+ 
+   private addDays(date: string, days: number) {
+@@ -196,6 +198,14 @@ export class UnreportedAbsenceService {
+   /** Daily, after the post-workday evaluation pass. */
+   @Cron('0 1 * * *', { name: 'attendance-unreported-absence', timeZone: COMPANY_CRON_TIMEZONE })
+   async runDaily() {
++    // Applied decisions write official LWP days, so like the 02:00 finalize
++    // this only runs in OFFICIAL mode: DISABLED and SHADOW must write nothing
++    // official, and CONFIGURATION_ERROR is refused outright.
++    const state = await this.processing.mode();
++    if (state.mode !== 'OFFICIAL') {
++      this.logger.log(`Unreported-absence run skipped: processing mode is ${state.mode}`);
++      return { users: 0, applied: 0, skipped: state.mode };
++    }
+     const users = await this.prisma.user.findMany({
+       where: { isActive: true, isSystemAccount: false },
+       select: { id: true },
+diff --git a/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts b/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
+index 84bf51cc364e0693599a15d39ea59c3739e18297..1530e23adb0a6e702ad3f98b21c7d99912daefb5 100644
+--- a/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
++++ b/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
+@@ -5,17 +5,19 @@ import { DailyAttendanceModule } from '../evaluation/daily-attendance.module';
+ import { SettingsModule } from '../../settings/settings.module';
+ import { NotificationsModule } from '../../../operations/notifications/notifications.module';
+ import { AttendanceRegularizationReminderService } from './attendance-regularization-reminder.service';
++import { LeaveAttendanceReevaluationListener } from './leave-attendance-reevaluation.listener';
+ 
+ /**
+  * Attendance processing and scheduling (SS-1).
+  *
+  * The cron service and the HR console both depend on AttendanceProcessingService,
+  * which depends on the AE-1 evaluator. That is the whole chain: one evaluator,
+- * one processing service, two triggers.
++ * one processing service, two triggers. Leave final approval is a third: it
++ * re-evaluates the leave's already-evaluated days through the same evaluator.
+  */
+ @Module({
+   imports: [DailyAttendanceModule, SettingsModule, NotificationsModule],
+-  providers: [AttendanceProcessingService, AttendanceSchedulerService, AttendanceRegularizationReminderService],
++  providers: [AttendanceProcessingService, AttendanceSchedulerService, AttendanceRegularizationReminderService, LeaveAttendanceReevaluationListener],
+   exports: [AttendanceProcessingService],
+ })
+ export class AttendanceProcessingModule {}
+diff --git a/backend/src/modules/platform/attendance/processing/attendance-processing.service.ts b/backend/src/modules/platform/attendance/processing/attendance-processing.service.ts
+index a7ea6f9c0a9b0a7e6bde49ea677fbe389c11db77..849fa1eff0c061484a4add4bd0ea9e736e8f2ebe 100644
+--- a/backend/src/modules/platform/attendance/processing/attendance-processing.service.ts
++++ b/backend/src/modules/platform/attendance/processing/attendance-processing.service.ts
+@@ -60,6 +60,12 @@ export interface ProcessingModeState {
+ 
+ /** Longest span one call may process. */
+ const MAX_RANGE_DAYS = 31;
++/**
++ * How many days back the nightly finalize also picks up days it missed.
++ * Bounded on purpose: older CALCULATED history is finalized by an explicit HR
++ * decision, never swept up automatically in one night.
++ */
++export const FINALIZE_CATCH_UP_DAYS = 7;
+ /** Employees evaluated concurrently. Small on purpose — see processDate. */
+ const CONCURRENCY = 5;
+ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+@@ -368,6 +374,47 @@ export class AttendanceProcessingService {
+     return { businessDate, finalized, skipped, failed };
+   }
+ 
++  /**
++   * The nightly finalize: `throughDate` (yesterday) plus any older day in the
++   * catch-up window that a missed or failed night left CALCULATED.
++   *
++   * Each date goes through finalizeEligible, so the same guard and the same
++   * finalize() rules apply: NEEDS_REVIEW, locked and already-final days are
++   * never touched. Dates older than the window are left for HR.
++   */
++  async finalizeWithCatchUp(
++    throughDate: string,
++    options: { actorId?: string } = {},
++  ): Promise<Array<{ businessDate: string; finalized: number; skipped: number; failed: number }>> {
++    this.assertDate(throughDate);
++    const from = this.shiftDate(throughDate, -(FINALIZE_CATCH_UP_DAYS - 1));
++    const missed = await this.prisma.dailyAttendance.findMany({
++      where: {
++        date: {
++          gte: this.tva.companyDateOnly(new Date(`${from}T00:00:00.000Z`)),
++          lt: this.tva.companyDateOnly(new Date(`${throughDate}T00:00:00.000Z`)),
++        },
++        evaluationState: 'CALCULATED',
++        locked: false,
++      },
++      select: { date: true },
++      distinct: ['date'],
++    });
++    // throughDate always runs, as before, so every night leaves its audit row.
++    const dates = [...new Set(missed.map((row) => row.date.toISOString().slice(0, 10)))].sort();
++    dates.push(throughDate);
++
++    const out: Array<{ businessDate: string; finalized: number; skipped: number; failed: number }> = [];
++    for (const date of dates) out.push(await this.finalizeEligible(date, options));
++    return out;
++  }
++
++  private shiftDate(date: string, days: number) {
++    const d = new Date(`${date}T12:00:00.000Z`);
++    d.setUTCDate(d.getUTCDate() + days);
++    return d.toISOString().slice(0, 10);
++  }
++
+   /**
+    * Run summary for the audit trail.
+    *
+diff --git a/backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts b/backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts
+index 9819e13f9dcf161711354d688309de2c748c6ae1..e1bf5a436926fa706174ebecd42a2342a90cab05 100644
+--- a/backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts
++++ b/backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts
+@@ -100,7 +100,8 @@ export class AttendanceSchedulerService {
+   }
+ 
+   /**
+-   * Finalization of the previous day, well after it closed.
++   * Finalization of the previous day, well after it closed, plus any day in the
++   * short catch-up window that a missed night left CALCULATED.
+    *
+    * Separate from evaluation on purpose, and only ever over records the
+    * evaluator itself considers eligible: NEEDS_REVIEW and already-locked days
+@@ -116,9 +117,10 @@ export class AttendanceSchedulerService {
+     if (state.mode !== 'OFFICIAL') return;
+ 
+     const businessDate = this.previousBusinessDate();
+-    const out = await this.processing.finalizeEligible(businessDate);
+-    this.logger.log(
+-      `[attendance] finalize ${businessDate} finalized=${out.finalized} skipped=${out.skipped} failed=${out.failed}`,
+-    );
++    for (const out of await this.processing.finalizeWithCatchUp(businessDate)) {
++      this.logger.log(
++        `[attendance] finalize ${out.businessDate} finalized=${out.finalized} skipped=${out.skipped} failed=${out.failed}`,
++      );
++    }
+   }
+ }
+diff --git a/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts b/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f31ee9097321edc45fc467ec994adfb06ed6798
+--- /dev/null
++++ b/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts
+@@ -0,0 +1,152 @@
++import { Injectable, Logger } from '@nestjs/common';
++import { OnEvent } from '@nestjs/event-emitter';
++import { Cron } from '@nestjs/schedule';
++import { LeaveStatus } from '@prisma/client';
++import { PrismaService } from '../../../../prisma/prisma.service';
++import { TVAService } from '../../../../common/services/tva.service';
++import { COMPANY_CRON_TIMEZONE } from '../../../../common/constants/company-time.constants';
++import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
++import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-evaluator.service';
++import { describeSettlement, businessMonthOf } from '../evaluation/attendance-settlement';
++import { AttendanceProcessingService } from './attendance-processing.service';
++import {
++  LEAVE_ATTENDANCE_AFFECTED,
++  type LeaveAttendanceAffectedEvent,
++} from '../../../operations/leave/leave-settlement.service';
++
++/** How far back the daily sweep looks for approvals whose event may have been lost. */
++const SWEEP_LOOKBACK_DAYS = 7;
++
++export interface LeaveReevaluationResult {
++  written: string[];
++  unchanged: string[];
++  /** Settled days (finalized, locked, corrected, payroll-closed): left for HR. */
++  settled: Array<{ businessDate: string; reasons: string[] }>;
++  failed: string[];
++}
++
++/**
++ * Re-evaluates attendance after a leave is final-approved.
++ *
++ * Without this, a leave approved after its days were evaluated stayed
++ * ABSENT / LWP / MISSING_PUNCH, because the scheduled passes only revisit
++ * today and yesterday. Only past days up to today are touched; future days
++ * are evaluated by the ordinary passes when they come.
++ *
++ * Follows the processing-mode gate (OFFICIAL only), and never changes a
++ * settled day (TP11): finalized, locked, manually corrected or in a
++ * finalized/sent payroll month. Those are recorded for HR instead.
++ *
++ * The event is in-process, so a restart between commit and listener loses it.
++ * The daily sweep re-runs the same idempotent pass for recent approvals:
++ * unchanged days stay UNCHANGED, so repeats write nothing.
++ */
++@Injectable()
++export class LeaveAttendanceReevaluationListener {
++  private readonly logger = new Logger(LeaveAttendanceReevaluationListener.name);
++
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly tva: TVAService,
++    private readonly eventLogger: EventLoggerService,
++    private readonly evaluator: DailyAttendanceEvaluatorService,
++    private readonly processing: AttendanceProcessingService,
++  ) {}
++
++  @OnEvent(LEAVE_ATTENDANCE_AFFECTED, { async: true })
++  async onLeaveAffected(event: LeaveAttendanceAffectedEvent) {
++    // A listener failure must never surface as a failed leave approval.
++    try {
++      await this.reevaluate(event);
++    } catch (error: any) {
++      this.logger.warn(`Leave re-evaluation failed for leave ${event.leaveId}: ${error?.message ?? error}`);
++    }
++  }
++
++  /**
++   * Safety net for lost events. After the 00:30 post-day pass and before the
++   * 01:00 LWP job and 02:00 finalize, so a missed correction lands before the
++   * day can be finalized.
++   */
++  @Cron('45 0 * * *', { name: 'attendance-leave-reevaluation-sweep', timeZone: COMPANY_CRON_TIMEZONE })
++  async sweepRecentApprovals() {
++    const state = await this.processing.mode();
++    if (state.mode !== 'OFFICIAL') return { leaves: 0, written: 0 };
++    const since = new Date(this.tva.now().getTime() - SWEEP_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
++    const leaves = await this.prisma.leaveRequest.findMany({
++      where: { status: LeaveStatus.APPROVED, approvalStage: 'COMPLETE', updatedAt: { gte: since } },
++      select: { id: true, userId: true, startDate: true, endDate: true },
++    });
++    let written = 0;
++    for (const leave of leaves) {
++      try {
++        const out = await this.reevaluate(
++          { leaveId: leave.id, userId: leave.userId, startDate: leave.startDate, endDate: leave.endDate },
++          'sweep',
++        );
++        written += out?.written.length ?? 0;
++      } catch (error: any) {
++        this.logger.warn(`Leave re-evaluation sweep failed for leave ${leave.id}: ${error?.message ?? error}`);
++      }
++    }
++    return { leaves: leaves.length, written };
++  }
++
++  async reevaluate(
++    event: LeaveAttendanceAffectedEvent,
++    source: 'event' | 'sweep' = 'event',
++  ): Promise<LeaveReevaluationResult | null> {
++    const state = await this.processing.mode();
++    if (state.mode !== 'OFFICIAL') return null;
++
++    const today = this.tva.companyToday();
++    const from = this.tva.companyBusinessDate(event.startDate);
++    const last = this.tva.companyBusinessDate(event.endDate);
++    const through = last < today ? last : today;
++    const result: LeaveReevaluationResult = { written: [], unchanged: [], settled: [], failed: [] };
++    if (from > through) return result;
++
++    for (let d = from; d <= through; d = this.addDays(d, 1)) {
++      try {
++        const date = new Date(`${d}T00:00:00.000Z`);
++        const [day, monthClose] = await Promise.all([
++          this.prisma.dailyAttendance.findUnique({ where: { userId_date: { userId: event.userId, date } } }),
++          this.prisma.attendanceMonthClose.findUnique({ where: { month: businessMonthOf(d) }, select: { status: true } }),
++        ]);
++        const reasons: string[] = describeSettlement({ day, monthClose });
++        if ((day?.revision ?? 0) > 0) reasons.push('CORRECTED_DAY');
++        if (reasons.length > 0) {
++          result.settled.push({ businessDate: d, reasons });
++          continue;
++        }
++        const out = await this.evaluator.evaluateAndPersist(event.userId, d);
++        if (out.persisted) result.written.push(d);
++        else if (out.reason === 'LOCKED') result.settled.push({ businessDate: d, reasons: ['LOCKED_DAY'] });
++        else result.unchanged.push(d);
++      } catch (error: any) {
++        result.failed.push(d);
++        this.logger.warn(`Leave re-evaluation failed for ${event.userId} ${d}: ${error?.message ?? error}`);
++      }
++    }
++
++    // The event run reports settled days to HR once; the sweep repeats daily, so
++    // it only records when it actually repaired or failed something.
++    const settledToReport = source === 'event' ? result.settled : [];
++    if (result.written.length || settledToReport.length || result.failed.length) {
++      this.eventLogger.log({
++        actorId: 'system',
++        entityType: 'LeaveRequest',
++        entityId: event.leaveId,
++        action: OperationalAction.ATTENDANCE_LEAVE_REEVALUATED,
++        metadata: { source, userId: event.userId, written: result.written, settled: result.settled, failed: result.failed },
++      }).catch(() => {});
++    }
++    return result;
++  }
++
++  private addDays(date: string, days: number) {
++    const d = new Date(`${date}T12:00:00.000Z`);
++    d.setUTCDate(d.getUTCDate() + days);
++    return d.toISOString().slice(0, 10);
++  }
++}
+diff --git a/backend/src/modules/platform/attendance/reports/payroll-report.controller.ts b/backend/src/modules/platform/attendance/reports/payroll-report.controller.ts
+index 8fe623d3cf9e29bb0e48b920cf9deafdafbb45a4..f27402fda42f69b80d56a728a035ecfe8bc4350b 100644
+--- a/backend/src/modules/platform/attendance/reports/payroll-report.controller.ts
++++ b/backend/src/modules/platform/attendance/reports/payroll-report.controller.ts
+@@ -44,6 +44,12 @@ export class PayrollReportController {
+     return this.reports.status(user, month);
+   }
+ 
++  @Post('start-review')
++  @ApiOperation({ summary: 'HR starts the close of a month (OPEN to REVIEWING)' })
++  async startReview(@CurrentUser() user: any, @Body() body: { month: string }) {
++    return this.reports.startReview(user, body?.month);
++  }
++
+   @Post('finalize')
+   @ApiOperation({ summary: 'HR accepts the month as the payroll input' })
+   async finalize(@CurrentUser() user: any, @Body() body: { month: string; acknowledgeUnresolved?: { fingerprint?: string } }) {
+diff --git a/backend/src/modules/platform/attendance/reports/payroll-report.service.ts b/backend/src/modules/platform/attendance/reports/payroll-report.service.ts
+index 2c48a034e4a94f679b1d9a676af8040ecbb0dd40..56cc33dc16366c7ee0ff3db37b798ed16d2de63a 100644
+--- a/backend/src/modules/platform/attendance/reports/payroll-report.service.ts
++++ b/backend/src/modules/platform/attendance/reports/payroll-report.service.ts
+@@ -32,9 +32,10 @@ import { buildRemediation } from '../../../../common/remediation/remediation.ser
+ /**
+  * Monthly attendance close and the payroll workbook Finance receives.
+  *
+- * The lifecycle is OPEN -> REVIEWING -> FINALIZED -> SENT, and nothing skips a
+- * step. A preview may be generated at any time; only HR finalising turns it
+- * into a payroll input, and only an explicit send delivers it.
++ * The lifecycle is OPEN -> REVIEWING -> FINALIZED -> SENT. A preview may be
++ * generated at any time and changes nothing; HR starts the review explicitly,
++ * only HR finalising (from OPEN or REVIEWING) turns it into a payroll input,
++ * and only an explicit send delivers it. FINALIZED and SENT never move back.
+  *
+  * NOTHING IS SENT BECAUSE A MONTH ENDED. There is no scheduler here on purpose:
+  * an automatic dispatch would email unreviewed attendance to Finance as though
+@@ -311,7 +312,10 @@ export class PayrollReportService {
+     return this.render(month, close, (close as any)?.finalizedBy?.name ?? 'HR');
+   }
+ 
+-  /** A preview. Generating one changes no official state beyond REVIEWING. */
++  /**
++   * A preview. Read-only: looking at a month changes no state, so dashboards
++   * and repeated reads cannot start a close. HR starts it with startReview().
++   */
+   async preview(actor: any, month: string): Promise<PreviewResult> {
+     this.assertHr(actor);
+     this.assertMonth(month);
+@@ -322,17 +326,6 @@ export class PayrollReportService {
+     });
+     const rendered = await this.render(month, close, actor?.name ?? 'HR');
+ 
+-    // Looking at a month moves it out of OPEN, which is how the UI can show
+-    // that somebody has begun the close. It never moves it forward from
+-    // FINALIZED or SENT.
+-    if (!close || close.status === 'OPEN') {
+-      await this.prisma.attendanceMonthClose.upsert({
+-        where: { month },
+-        create: { month, status: 'REVIEWING' },
+-        update: { status: 'REVIEWING' },
+-      });
+-    }
+-
+     this.eventLogger
+       .log({
+         actorId: actor?.id ?? actor?.sub,
+@@ -346,7 +339,7 @@ export class PayrollReportService {
+     const frozen = close?.status === 'FINALIZED' || close?.status === 'SENT';
+     return {
+       month,
+-      status: close?.status ?? 'REVIEWING',
++      status: close?.status ?? 'OPEN',
+       totals: rendered.totals,
+       summaries: rendered.summaries,
+       reportDataFingerprint: rendered.dataFingerprint,
+@@ -360,6 +353,42 @@ export class PayrollReportService {
+     };
+   }
+ 
++  /**
++   * HR marks that the close of a month has begun: OPEN -> REVIEWING. An explicit
++   * POST, so no read can do it. Never moves a FINALIZED or SENT month, and runs
++   * under the same month lock as finalize() so the two cannot interleave.
++   */
++  async startReview(actor: any, month: string) {
++    this.assertHr(actor);
++    this.assertMonth(month);
++
++    const started = await this.prisma.$transaction(async (tx) => {
++      await lockAttendanceMonth(tx, month);
++      const existing = await tx.attendanceMonthClose.findUnique({ where: { month } });
++      if (existing && existing.status !== 'OPEN') return false;
++      await tx.attendanceMonthClose.upsert({
++        where: { month },
++        create: { month, status: 'REVIEWING' },
++        update: { status: 'REVIEWING' },
++      });
++      return true;
++    });
++
++    if (started) {
++      this.eventLogger
++        .log({
++          actorId: actor?.id ?? actor?.sub,
++          entityType: 'AttendanceMonthClose',
++          entityId: month,
++          action: 'PAYROLL_REVIEW_STARTED',
++          fromState: 'OPEN',
++          toState: 'REVIEWING',
++        })
++        .catch(() => {});
++    }
++    return this.status(actor, month);
++  }
++
+   private async ackRequired(): Promise<boolean> {
+     const row = await this.prisma.appSetting.findUnique({ where: { key: 'payroll.unresolvedAckRequired' }, select: { value: true } });
+     return row?.value === true;
+diff --git a/backend/src/modules/platform/scheduler/scheduler.service.ts b/backend/src/modules/platform/scheduler/scheduler.service.ts
+index c49d78b18d179b6fd8a1391a63613e92da5421f6..e5e0ec64653601bf05403080abfcb12e1aff53ee 100644
+--- a/backend/src/modules/platform/scheduler/scheduler.service.ts
++++ b/backend/src/modules/platform/scheduler/scheduler.service.ts
+@@ -14,6 +14,14 @@ import { TVAService } from '../../../common/services/tva.service';
+ import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
+ import { AttendanceAuthorityService } from '../../../common/services/attendance-authority.service';
+ 
++/**
++ * A MEETING break still open after this long is treated as abandoned, so it no
++ * longer holds its workday open for ever (and its day in review).
++ * shortcut: fixed constant, not a workday-policy setting; move it into the
++ * policy if HR needs a different limit.
++ */
++export const ABANDONED_MEETING_HOURS = 12;
++
+ @Injectable()
+ export class SchedulerService {
+   private readonly logger = new Logger('SchedulerService');
+@@ -252,85 +260,94 @@ export class SchedulerService {
+ 
+       let closedCount = 0;
+       let policyStopCount = 0;
++      let failedCount = 0;
++      const abandonedBefore = nowGlobal.getTime() - ABANDONED_MEETING_HOURS * 60 * 60 * 1000;
+       for (const session of openSessions) {
+-        // Never auto-close a workday while its owner is in a running meeting,
+-        // even past midnight. The normal rules apply again once it ends.
+-        if (session.breakLogs.some((b: any) => !b.endAt && b.breakType === 'MEETING')) continue;
+-        const sessionAnchor = session.loginAt || session.createdAt;
+-        const sessionCompanyDateStr = formatInTimeZone(sessionAnchor, timezone, 'yyyy-MM-dd');
+-
+-        if (sessionCompanyDateStr >= currentCompanyDateStr) {
+-          // It's from today (or the future), check policy auto-stop
+-          const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr);
++        // One session that fails to close must not stop the others being closed.
++        try {
++          // Never auto-close a workday while its owner is in a running meeting,
++          // even past midnight. The normal rules apply again once it ends. A
++          // meeting open longer than ABANDONED_MEETING_HOURS is not running.
++          if (session.breakLogs.some((b: any) => !b.endAt && b.breakType === 'MEETING' && b.startAt.getTime() > abandonedBefore)) continue;
++          const sessionAnchor = session.loginAt || session.createdAt;
++          const sessionCompanyDateStr = formatInTimeZone(sessionAnchor, timezone, 'yyyy-MM-dd');
++
++          if (sessionCompanyDateStr >= currentCompanyDateStr) {
++            // It's from today (or the future), check policy auto-stop
++            const { shouldStop, cutoffUtc } = shouldPolicyAutoStop(session, session.user, policy, nowGlobal, currentCompanyDateStr, sessionCompanyDateStr);
+           
+-          if (shouldStop && cutoffUtc) {
+-            // Session close, break closure, timer pause and LOGGED_OUT commit
+-            // together (Phase 2D2); the notification follows only a real close.
+-            const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
+-              effectiveEndAt: cutoffUtc,
+-              terminalStatus: 'AUTO_CLOSED',
+-              closureReason: 'POLICY_AUTO_STOP',
+-              autoClosedAt: nowGlobal,
+-              eventSource: 'system',
+-              attendanceEventType: 'POLICY_AUTO_STOP',
+-              ticketPauseReason: 'POLICY_AUTO_STOP',
+-            }, 'LOGGED_OUT');
+-
+-            if (closed.didClose) {
+-              try {
+-                await this.notificationEventService.sendNotification(session.userId, 'system', {
+-                  title: 'Workday auto-stopped',
+-                  message: 'Your workday was automatically stopped based on the company workday policy.',
+-                  type: NotificationType.WARNING,
+-                  link: '/dashboard',
+-                  entityType: 'WORKDAY',
+-                  entityId: session.id,
+-                });
+-              } catch (_e) {}
++            if (shouldStop && cutoffUtc) {
++              // Session close, break closure, timer pause and LOGGED_OUT commit
++              // together (Phase 2D2); the notification follows only a real close.
++              const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
++                effectiveEndAt: cutoffUtc,
++                terminalStatus: 'AUTO_CLOSED',
++                closureReason: 'POLICY_AUTO_STOP',
++                autoClosedAt: nowGlobal,
++                eventSource: 'system',
++                attendanceEventType: 'POLICY_AUTO_STOP',
++                ticketPauseReason: 'POLICY_AUTO_STOP',
++              }, 'LOGGED_OUT');
++
++              if (closed.didClose) {
++                try {
++                  await this.notificationEventService.sendNotification(session.userId, 'system', {
++                    title: 'Workday auto-stopped',
++                    message: 'Your workday was automatically stopped based on the company workday policy.',
++                    type: NotificationType.WARNING,
++                    link: '/dashboard',
++                    entityType: 'WORKDAY',
++                    entityId: session.id,
++                  });
++                } catch (_e) {}
++              }
++
++              policyStopCount++;
+             }
+-
+-            policyStopCount++;
++            continue; // Skip midnight stale-close for current/future day
+           }
+-          continue; // Skip midnight stale-close for current/future day
+-        }
+ 
+-        // The session belongs to `sessionCompanyDateStr`. We want the configured
+-        // autoCloseTime on THAT same day — the intended retrospective cutoff,
+-        // i.e. the time the session logically ended, not the current instant.
+-        const cutoffIso = `${sessionCompanyDateStr}T${autoCloseTimeConfig}:00.000`;
+-        const offsetString = formatInTimeZone(sessionAnchor, timezone, 'xxx');
+-        const retrospectiveCutoff = new Date(`${cutoffIso}${offsetString}`);
+-
+-        // Session close, break closure, timer pause and LOGGED_OUT commit
+-        // together (Phase 2D2); the notification follows only a real close.
+-        const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
+-          effectiveEndAt: retrospectiveCutoff,
+-          terminalStatus: 'AUTO_CLOSED',
+-          closureReason: 'AUTO_CLOSE',
+-          autoClosedAt: nowGlobal,
+-          eventSource: 'system',
+-          attendanceEventType: 'AUTO_CLOSE',
+-          ticketPauseReason: 'SYSTEM',
+-        }, 'LOGGED_OUT');
+-
+-        // Notify user about auto-close
+-        if (closed.didClose) {
+-          try {
+-            await this.notificationEventService.sendNotification(session.userId, 'system', {
+-              title: 'Workday auto-closed',
+-              message: 'Your workday was automatically closed at the company day boundary.',
+-              type: NotificationType.WARNING,
+-              link: '/dashboard',
+-              entityType: 'WORKDAY',
+-              entityId: session.id,
+-            });
+-          } catch (_e) {}
+-        }
++          // The session belongs to `sessionCompanyDateStr`. We want the configured
++          // autoCloseTime on THAT same day — the intended retrospective cutoff,
++          // i.e. the time the session logically ended, not the current instant.
++          const cutoffIso = `${sessionCompanyDateStr}T${autoCloseTimeConfig}:00.000`;
++          const offsetString = formatInTimeZone(sessionAnchor, timezone, 'xxx');
++          const retrospectiveCutoff = new Date(`${cutoffIso}${offsetString}`);
++
++          // Session close, break closure, timer pause and LOGGED_OUT commit
++          // together (Phase 2D2); the notification follows only a real close.
++          const closed = await this.workdayService.finalizeWorkSessionWithPresence(session.id, {
++            effectiveEndAt: retrospectiveCutoff,
++            terminalStatus: 'AUTO_CLOSED',
++            closureReason: 'AUTO_CLOSE',
++            autoClosedAt: nowGlobal,
++            eventSource: 'system',
++            attendanceEventType: 'AUTO_CLOSE',
++            ticketPauseReason: 'SYSTEM',
++          }, 'LOGGED_OUT');
++
++          // Notify user about auto-close
++          if (closed.didClose) {
++            try {
++              await this.notificationEventService.sendNotification(session.userId, 'system', {
++                title: 'Workday auto-closed',
++                message: 'Your workday was automatically closed at the company day boundary.',
++                type: NotificationType.WARNING,
++                link: '/dashboard',
++                entityType: 'WORKDAY',
++                entityId: session.id,
++              });
++            } catch (_e) {}
++          }
+         
+-        closedCount++;
++          closedCount++;
++        } catch (err) {
++          failedCount++;
++          this.logger.error(`[scheduler] Auto-close failed for session ${session.id}: ${err}`);
++        }
+       }
+-      if (closedCount > 0 || policyStopCount > 0) {
+-        this.logger.log(`[scheduler] Auto-closed ${closedCount} stale sessions and ${policyStopCount} policy-stopped sessions.`);
++      if (closedCount > 0 || policyStopCount > 0 || failedCount > 0) {
++        this.logger.log(`[scheduler] Auto-closed ${closedCount} stale sessions and ${policyStopCount} policy-stopped sessions; ${failedCount} failed.`);
+       }
+     } catch (err) {
+       this.logger.error(`[scheduler] Auto-close stale sessions error: ${err}`);
+diff --git a/backend/test/integration-pg/p3-workflows.int-spec.ts b/backend/test/integration-pg/p3-workflows.int-spec.ts
+index a2011e697157a930f5a6c4917cc895b2b5beda96..5fe669681060ca8aebb489d67995d3880d7740fc 100644
+--- a/backend/test/integration-pg/p3-workflows.int-spec.ts
++++ b/backend/test/integration-pg/p3-workflows.int-spec.ts
+@@ -54,7 +54,7 @@ describe('Phase 3 workflows (PostgreSQL)', () => {
+     const timeline = new EmployeeTimelineService(h.prisma, tva);
+     const calendar = new BusinessCalendarService(h.prisma, tva);
+     const workingDays = new LeaveWorkingDayService(tva, timeline, calendar);
+-    lwp = new UnreportedAbsenceService(h.prisma, tva, access, events, h.evaluator, workingDays);
++    lwp = new UnreportedAbsenceService(h.prisma, tva, access, events, h.evaluator, workingDays, { mode: async () => ({ mode: 'OFFICIAL' }) } as any);
+   });
+   afterAll(async () => {
+     await h?.close();
+diff --git a/backend/test/unit/attendance-finalize-catch-up.spec.ts b/backend/test/unit/attendance-finalize-catch-up.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9b8cc8841b5afb626bfbb156c677b376711b3d1
+--- /dev/null
++++ b/backend/test/unit/attendance-finalize-catch-up.spec.ts
+@@ -0,0 +1,128 @@
++import 'reflect-metadata';
++import { ConfigService } from '@nestjs/config';
++import {
++  AttendanceProcessingService,
++  FINALIZE_CATCH_UP_DAYS,
++} from '../../src/modules/platform/attendance/processing/attendance-processing.service';
++import { AttendanceSchedulerService } from '../../src/modules/platform/attendance/processing/attendance-scheduler.service';
++import { TVAService } from '../../src/common/services/tva.service';
++
++// P0-3. The nightly finalize used to cover only yesterday, so a missed night
++// left its days CALCULATED for ever. It now also finalizes days inside a short
++// window, through the same finalizeEligible / finalize() rules.
++
++type Row = { userId: string; date: string; evaluationState: string; locked: boolean };
++const dayOf = (d: Date) => d.toISOString().slice(0, 10);
++
++function rig(rows: Row[], flags = { automatic: true, shadow: false, official: true }) {
++  const tva = new TVAService({ get: () => undefined } as unknown as ConfigService);
++  const prisma: any = {
++    dailyAttendance: {
++      // A small in-memory stand-in honouring the filters the service sends.
++      findMany: jest.fn(async ({ where }: any) => {
++        const match = rows.filter((r) => {
++          const d = new Date(`${r.date}T00:00:00.000Z`);
++          if (where.date instanceof Date && dayOf(where.date) !== r.date) return false;
++          if (where.date?.gte && d < where.date.gte) return false;
++          if (where.date?.lt && d >= where.date.lt) return false;
++          return r.evaluationState === where.evaluationState && r.locked === where.locked;
++        });
++        return match.map((r) => ({ userId: r.userId, date: new Date(`${r.date}T00:00:00.000Z`) }));
++      }),
++    },
++  };
++  const evaluator: any = {
++    finalize: jest.fn(async (userId: string, businessDate: string) => {
++      const row = rows.find((r) => r.userId === userId && r.date === businessDate)!;
++      if (row.evaluationState === 'NEEDS_REVIEW') return { finalized: false, reason: 'NEEDS_REVIEW' };
++      row.evaluationState = 'FINALIZED';
++      row.locked = true;
++      return { finalized: true, reason: 'FINALIZED' };
++    }),
++  };
++  const settings: any = {
++    get: jest.fn().mockResolvedValue({
++      automaticEvaluationEnabled: flags.automatic,
++      shadowEnabled: flags.shadow,
++      officialWriteEnabled: flags.official,
++    }),
++  };
++  const audit: any[] = [];
++  const processing = new AttendanceProcessingService(
++    prisma, tva, settings, { log: jest.fn(async (e: any) => { audit.push(e); }) } as any, evaluator,
++  );
++  const scheduler = new AttendanceSchedulerService(processing, tva, { remindForDate: jest.fn() } as any);
++  return { processing, scheduler, evaluator, audit, rows };
++}
++
++describe('nightly finalize catch-up', () => {
++  const YESTERDAY = '2026-11-03';
++
++  it('finalizes a CALCULATED day missed 5 days ago, plus yesterday', async () => {
++    const { processing, rows } = rig([
++      { userId: 'e1', date: '2026-10-29', evaluationState: 'CALCULATED', locked: false },
++      { userId: 'e1', date: YESTERDAY, evaluationState: 'CALCULATED', locked: false },
++    ]);
++    const out = await processing.finalizeWithCatchUp(YESTERDAY);
++    expect(out.map((o) => [o.businessDate, o.finalized])).toEqual([['2026-10-29', 1], [YESTERDAY, 1]]);
++    expect(rows.every((r) => r.evaluationState === 'FINALIZED' && r.locked)).toBe(true);
++  });
++
++  it(`leaves days older than the ${FINALIZE_CATCH_UP_DAYS}-day window for HR`, async () => {
++    const { processing, evaluator } = rig([
++      { userId: 'e1', date: '2026-10-27', evaluationState: 'CALCULATED', locked: false }, // 8th day back
++      { userId: 'e1', date: '2026-10-28', evaluationState: 'CALCULATED', locked: false }, // 7th day back
++    ]);
++    const out = await processing.finalizeWithCatchUp(YESTERDAY);
++    expect(out.map((o) => o.businessDate)).toEqual(['2026-10-28', YESTERDAY]);
++    expect(evaluator.finalize).not.toHaveBeenCalledWith('e1', '2026-10-27');
++  });
++
++  it('never finalizes a NEEDS_REVIEW or locked day', async () => {
++    const { processing, evaluator, rows } = rig([
++      { userId: 'e1', date: '2026-10-30', evaluationState: 'NEEDS_REVIEW', locked: false },
++      { userId: 'e2', date: '2026-10-30', evaluationState: 'CALCULATED', locked: true },
++    ]);
++    await processing.finalizeWithCatchUp(YESTERDAY);
++    expect(evaluator.finalize).not.toHaveBeenCalled();
++    expect(rows.map((r) => r.evaluationState)).toEqual(['NEEDS_REVIEW', 'CALCULATED']);
++  });
++
++  it('still runs yesterday every night, so each night leaves its audit row', async () => {
++    const { processing, audit } = rig([]);
++    const out = await processing.finalizeWithCatchUp(YESTERDAY);
++    expect(out).toEqual([{ businessDate: YESTERDAY, finalized: 0, skipped: 0, failed: 0 }]);
++    expect(audit.map((e) => e.entityId)).toEqual([`finalize:${YESTERDAY}`]);
++  });
++
++  it('a second run finds nothing left to finalize', async () => {
++    const { processing, evaluator } = rig([
++      { userId: 'e1', date: '2026-10-31', evaluationState: 'CALCULATED', locked: false },
++    ]);
++    await processing.finalizeWithCatchUp(YESTERDAY);
++    evaluator.finalize.mockClear();
++    await processing.finalizeWithCatchUp(YESTERDAY);
++    expect(evaluator.finalize).not.toHaveBeenCalled();
++  });
++
++  it.each([
++    ['DISABLED', { automatic: false, shadow: false, official: true }],
++    ['SHADOW', { automatic: true, shadow: true, official: false }],
++    ['CONFIGURATION_ERROR', { automatic: true, shadow: true, official: true }],
++  ])('the 02:00 cron finalizes nothing in %s mode', async (_mode, flags) => {
++    const { scheduler, evaluator } = rig(
++      [{ userId: 'e1', date: '2026-10-30', evaluationState: 'CALCULATED', locked: false }],
++      flags,
++    );
++    await scheduler.finalizePreviousDay();
++    expect(evaluator.finalize).not.toHaveBeenCalled();
++  });
++
++  it('the 02:00 cron uses the catch-up in OFFICIAL mode', async () => {
++    const { scheduler, processing } = rig([]);
++    const spy = jest.spyOn(processing, 'finalizeWithCatchUp');
++    await scheduler.finalizePreviousDay();
++    expect(spy).toHaveBeenCalledTimes(1);
++    expect(spy.mock.calls[0][0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
++  });
++});
+diff --git a/backend/test/unit/attendance-settlement.spec.ts b/backend/test/unit/attendance-settlement.spec.ts
+index 1c02de4f19966a128b26ab400f8b5d4cddf56429..9d5df7f7ffc8611d7c69553bcc014ad448c56ced 100644
+--- a/backend/test/unit/attendance-settlement.spec.ts
++++ b/backend/test/unit/attendance-settlement.spec.ts
+@@ -70,9 +70,9 @@ describe('what settles an attendance day', () => {
+   });
+ 
+   it('9. REVIEWING is not settled — correcting a month under review is the point of reviewing it', () => {
+-    // preview() moves a month OPEN -> REVIEWING simply by someone looking at
+-    // it. Treating that as settled would block corrections at exactly the
+-    // moment HR is trying to make them.
++    // HR's startReview() moves a month OPEN -> REVIEWING when the close begins.
++    // Treating that as settled would block corrections at exactly the moment
++    // HR is trying to make them.
+     expect(describeSettlement(facts({ monthClose: { status: 'REVIEWING' } }))).toEqual([]);
+   });
+ 
+diff --git a/backend/test/unit/data-health.service.spec.ts b/backend/test/unit/data-health.service.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78b9687312eab10a81b763253b8adea96d775670
+--- /dev/null
++++ b/backend/test/unit/data-health.service.spec.ts
+@@ -0,0 +1,140 @@
++import 'reflect-metadata';
++import { ForbiddenException } from '@nestjs/common';
++import { DataHealthService } from '../../src/modules/platform/analytics/data-health.service';
++
++// P0-6. Counts only, HR/Admin only. The fake applies the same filter shapes the
++// service sends, so bucket edges and exclusions are tested, not just wiring.
++
++const NOW = new Date('2026-11-04T06:00:00.000Z'); // 11:30 IST, business date 2026-11-04
++const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
++const daysBefore = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000);
++
++function matches(row: any, where: any): boolean {
++  return Object.entries(where ?? {}).every(([key, cond]: [string, any]) => {
++    const v = row[key];
++    if (cond === null) return v === null || v === undefined;
++    if (cond instanceof Date) return v instanceof Date && v.getTime() === cond.getTime();
++    if (typeof cond === 'object') {
++      if ('not' in cond) return cond.not === null ? v !== null && v !== undefined : v !== cond.not;
++      if ('in' in cond) return cond.in.includes(v);
++      if (v === null || v === undefined) return false;
++      if ('gte' in cond && !(v >= cond.gte)) return false;
++      if ('lt' in cond && !(v < cond.lt)) return false;
++      return true;
++    }
++    return v === cond;
++  });
++}
++const table = (rows: any[]) => ({
++  count: jest.fn(async ({ where }: any) => rows.filter((r) => matches(r, where)).length),
++  findMany: jest.fn(async ({ where }: any) => rows.filter((r) => matches(r, where))),
++});
++
++function build(actor: any, data: { days?: any[]; users?: any[]; sessions?: any[]; tickets?: any[] } = {}) {
++  const prisma: any = {
++    dailyAttendance: table(data.days ?? []),
++    user: table(data.users ?? []),
++    workSession: table(data.sessions ?? []),
++    ticket: table(data.tickets ?? []),
++  };
++  const tva: any = {
++    now: () => NOW,
++    companyToday: () => '2026-11-04',
++    companyDateOnly: (x: Date) => x,
++  };
++  const access: any = {
++    hydrateUser: jest.fn(async () => actor),
++    isHrOrAdmin: (u: any) => Boolean(u?.isHR) || ['ADMIN', 'SUPER_ADMIN'].includes(u?.role?.name),
++  };
++  return { service: new DataHealthService(prisma, tva, access), prisma, access };
++}
++
++const HR = { id: 'hr', isHR: true, role: { name: 'EMPLOYEE' } };
++const ADMIN = { id: 'ad', isHR: false, role: { name: 'ADMIN' } };
++
++describe('DataHealthService', () => {
++  it.each([
++    ['employee', { id: 'e', isHR: false, role: { name: 'EMPLOYEE' } }],
++    ['manager', { id: 'm', isHR: false, role: { name: 'MANAGER' } }],
++    ['team lead', { id: 't', isHR: false, role: { name: 'TEAM_LEAD' } }],
++  ])('refuses a %s', async (_l, actor) => {
++    await expect(build(actor).service.summary(actor)).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('decides access from the stored account, not the token (HR flag missing from an old token)', async () => {
++    const { service, access } = build(HR);
++    await expect(service.summary({ id: 'hr', role: { name: 'EMPLOYEE' } })).resolves.toBeDefined();
++    expect(access.hydrateUser).toHaveBeenCalled();
++  });
++
++  it('buckets review days by age on the business date, with exact edges', async () => {
++    const nr = (date: string) => ({ date: d(date), evaluationState: 'NEEDS_REVIEW', locked: false });
++    const { service } = build(ADMIN, {
++      days: [
++        nr('2026-11-04'),                     // today
++        nr('2026-11-03'), nr('2026-10-28'),   // 1 and 7 days old
++        nr('2026-10-27'), nr('2026-10-05'),   // 8 and 30 days old
++        nr('2026-10-04'),                     // 31 days old
++        { date: d('2026-11-01'), evaluationState: 'CALCULATED', locked: false },
++      ],
++    });
++    const out = await service.summary(ADMIN);
++    expect(out.attendance.needsReview).toEqual({ today: 1, days1to7: 2, days8to30: 2, olderThan30: 1, total: 6 });
++  });
++
++  it('counts unfinalized days before yesterday only (not yesterday, not locked or final)', async () => {
++    const { service } = build(ADMIN, {
++      days: [
++        { date: d('2026-11-03'), evaluationState: 'CALCULATED', locked: false }, // yesterday: tonight's job
++        { date: d('2026-11-02'), evaluationState: 'CALCULATED', locked: false },
++        { date: d('2026-10-01'), evaluationState: 'CALCULATED', locked: false },
++        { date: d('2026-10-01'), evaluationState: 'CALCULATED', locked: true },
++        { date: d('2026-10-01'), evaluationState: 'FINALIZED', locked: true },
++      ],
++    });
++    expect((await service.summary(HR)).attendance.unfinalizedBeforeYesterday).toBe(2);
++  });
++
++  it('counts staff-record gaps among active, non-system people', async () => {
++    const { service } = build(ADMIN, {
++      users: [
++        { isActive: true, isSystemAccount: false, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++        { isActive: true, isSystemAccount: false, joiningDate: d('2026-01-01'), employeeId: 'TE-1', teamLeadName: 'TE-9', reportingManager: null }, // TE-9 unknown
++        { isActive: true, isSystemAccount: false, joiningDate: d('2026-01-01'), employeeId: 'TE-2', teamLeadName: 'TE-1', reportingManager: 'TE-1' },
++        { isActive: false, isSystemAccount: false, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++        { isActive: true, isSystemAccount: true, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++      ],
++    });
++    expect((await service.summary(ADMIN)).people).toEqual({
++      active: 3, missingJoiningDate: 1, missingEmployeeId: 1, noSupervisorLink: 1, unresolvedSupervisorLink: 1,
++    });
++  });
++
++  it('counts stale and mislabelled sessions, and waiting reviews by age', async () => {
++    const { service } = build(ADMIN, {
++      sessions: [
++        { date: d('2026-11-01'), logoutAt: null, status: 'WORKING' },            // open from an earlier day
++        { date: d('2026-11-04'), logoutAt: null, status: 'WORKING' },            // today: fine
++        { date: d('2026-10-20'), logoutAt: d('2026-10-20'), status: 'WORKING' }, // closed but labelled open
++        { date: d('2026-10-20'), logoutAt: d('2026-10-20'), status: 'LOGGED_OUT' },
++      ],
++      tickets: [
++        { status: 'REVIEW', submittedAt: daysBefore(1) },
++        { status: 'REVIEW', submittedAt: daysBefore(10) },
++        { status: 'REVIEW', submittedAt: daysBefore(40) },
++        { status: 'DONE', submittedAt: daysBefore(40) },
++      ],
++    });
++    const out = await service.summary(ADMIN);
++    expect(out.sessions).toEqual({ openFromEarlierDays: 1, loggedOutButLabelledOpen: 1 });
++    expect(out.reviews).toEqual({ waiting: 3, waitingOver7Days: 2, waitingOver30Days: 1 });
++  });
++
++  it('returns counts only: no field carries a name, id or row', async () => {
++    const { service } = build(ADMIN, {
++      users: [{ isActive: true, isSystemAccount: false, joiningDate: null, employeeId: 'TE-1', teamLeadName: null, reportingManager: null, name: 'Secret Person' }],
++    });
++    const json = JSON.stringify(await service.summary(ADMIN));
++    expect(json).not.toMatch(/Secret Person|TE-1/);
++  });
++});
+diff --git a/backend/test/unit/leave-attendance-reevaluation.spec.ts b/backend/test/unit/leave-attendance-reevaluation.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..adf68ff33a0df8080a8ab602e1184a17ed188ebf
+--- /dev/null
++++ b/backend/test/unit/leave-attendance-reevaluation.spec.ts
+@@ -0,0 +1,152 @@
++import { LeaveAttendanceReevaluationListener } from '../../src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener';
++import { LeaveSettlementService, LEAVE_ATTENDANCE_AFFECTED } from '../../src/modules/operations/leave/leave-settlement.service';
++
++const TODAY = '2026-11-03';
++const tva = {
++  companyToday: () => TODAY,
++  companyBusinessDate: (d: Date) => d.toISOString().slice(0, 10),
++  now: () => new Date(`${TODAY}T06:00:00.000Z`),
++} as any;
++const event = (from: string, to: string) => ({
++  leaveId: 'leave1', userId: 'u1', startDate: new Date(`${from}T00:00:00.000Z`), endDate: new Date(`${to}T00:00:00.000Z`),
++});
++
++describe('LeaveAttendanceReevaluationListener', () => {
++  const build = (opts: { mode?: string; days?: Record<string, any>; months?: Record<string, string>; leaves?: any[] } = {}) => {
++    const prisma = {
++      leaveRequest: { findMany: jest.fn(async () => opts.leaves ?? []) },
++      dailyAttendance: { findUnique: jest.fn(async ({ where }: any) => opts.days?.[where.userId_date.date.toISOString().slice(0, 10)] ?? null) },
++      attendanceMonthClose: { findUnique: jest.fn(async ({ where }: any) => (opts.months?.[where.month] ? { status: opts.months[where.month] } : null)) },
++    };
++    const evaluator = { evaluateAndPersist: jest.fn(async () => ({ persisted: true, reason: 'WRITTEN' })) };
++    const processing = { mode: jest.fn(async () => ({ mode: opts.mode ?? 'OFFICIAL' })) };
++    const eventLogger = { log: jest.fn().mockResolvedValue(undefined) };
++    const listener = new LeaveAttendanceReevaluationListener(prisma as any, tva, eventLogger as any, evaluator as any, processing as any);
++    return { listener, evaluator, eventLogger };
++  };
++
++  it.each(['DISABLED', 'SHADOW', 'CONFIGURATION_ERROR'])('writes nothing in %s mode', async (mode) => {
++    const { listener, evaluator } = build({ mode });
++    await expect(listener.reevaluate(event('2026-10-27', '2026-10-28'))).resolves.toBeNull();
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++  });
++
++  it('re-evaluates every past day of the leave and records it', async () => {
++    const { listener, evaluator, eventLogger } = build();
++    const out = await listener.reevaluate(event('2026-10-27', '2026-10-29'));
++    expect(out!.written).toEqual(['2026-10-27', '2026-10-28', '2026-10-29']);
++    expect(evaluator.evaluateAndPersist).toHaveBeenCalledWith('u1', '2026-10-28');
++    expect(eventLogger.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'ATTENDANCE_LEAVE_REEVALUATED', entityId: 'leave1' }));
++  });
++
++  it('stops at today and ignores a leave that is entirely in the future', async () => {
++    const { listener, evaluator } = build();
++    const out = await listener.reevaluate(event('2026-11-02', '2026-11-10'));
++    expect(out!.written).toEqual(['2026-11-02', TODAY]);
++    evaluator.evaluateAndPersist.mockClear();
++    await listener.reevaluate(event('2026-11-05', '2026-11-06'));
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++  });
++
++  it('never touches finalized, locked, corrected or payroll-closed days (TP11)', async () => {
++    const { listener, evaluator } = build({
++      days: {
++        '2026-09-29': { evaluationState: 'FINALIZED', locked: false, revision: 0 },
++        '2026-09-30': { evaluationState: 'CALCULATED', locked: false, revision: 1 },
++      },
++      months: { '2026-10': 'FINALIZED' },
++    });
++    const out = await listener.reevaluate(event('2026-09-29', '2026-10-01'));
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++    expect(out!.settled).toEqual([
++      { businessDate: '2026-09-29', reasons: ['FINALIZED_DAY'] },
++      { businessDate: '2026-09-30', reasons: ['CORRECTED_DAY'] },
++      { businessDate: '2026-10-01', reasons: ['FINALIZED_MONTH'] },
++    ]);
++  });
++
++  it('records an evaluator LOCKED refusal as settled and keeps going after a failing day', async () => {
++    const { listener, evaluator } = build();
++    evaluator.evaluateAndPersist
++      .mockResolvedValueOnce({ persisted: false, reason: 'LOCKED' } as any)
++      .mockRejectedValueOnce(new Error('boom'))
++      .mockResolvedValueOnce({ persisted: false, reason: 'UNCHANGED' } as any);
++    const out = await listener.reevaluate(event('2026-10-20', '2026-10-22'));
++    expect(out).toEqual({
++      written: [], unchanged: ['2026-10-22'], failed: ['2026-10-21'],
++      settled: [{ businessDate: '2026-10-20', reasons: ['LOCKED_DAY'] }],
++    });
++  });
++
++  it('a repeated event writes nothing new and the sweep logs nothing when nothing changed', async () => {
++    const { listener, evaluator, eventLogger } = build();
++    await listener.reevaluate(event('2026-10-27', '2026-10-28'));
++    evaluator.evaluateAndPersist.mockResolvedValue({ persisted: false, reason: 'UNCHANGED' } as any);
++    eventLogger.log.mockClear();
++    const again = await listener.reevaluate(event('2026-10-27', '2026-10-28'));
++    expect(again!.written).toEqual([]);
++    expect(again!.unchanged).toEqual(['2026-10-27', '2026-10-28']);
++    expect(eventLogger.log).not.toHaveBeenCalled();
++  });
++
++  it('the sweep reports settled days only on the event run, not every night', async () => {
++    const { listener, eventLogger } = build({ days: { '2026-10-27': { evaluationState: 'FINALIZED', locked: true, revision: 0 } } });
++    await listener.reevaluate(event('2026-10-27', '2026-10-27'), 'sweep');
++    expect(eventLogger.log).not.toHaveBeenCalled();
++    await listener.reevaluate(event('2026-10-27', '2026-10-27'), 'event');
++    expect(eventLogger.log).toHaveBeenCalledTimes(1);
++  });
++
++  describe('daily sweep for lost events', () => {
++    const leaves = [
++      { id: 'l1', userId: 'u1', startDate: new Date('2026-10-27T00:00:00.000Z'), endDate: new Date('2026-10-27T00:00:00.000Z') },
++      { id: 'l2', userId: 'u2', startDate: new Date('2026-10-28T00:00:00.000Z'), endDate: new Date('2026-10-29T00:00:00.000Z') },
++    ];
++
++    it('does nothing outside OFFICIAL mode', async () => {
++      const { listener, evaluator } = build({ mode: 'SHADOW', leaves });
++      await expect(listener.sweepRecentApprovals()).resolves.toEqual({ leaves: 0, written: 0 });
++      expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++    });
++
++    it('re-runs final-approved leave updated in the last 7 days, isolating failures', async () => {
++      const { listener, evaluator } = build({ leaves });
++      const prismaFind = (listener as any).prisma.leaveRequest.findMany;
++      const spy = jest.spyOn(listener, 'reevaluate');
++      spy.mockRejectedValueOnce(new Error('boom'));
++      const out = await listener.sweepRecentApprovals();
++      const where = prismaFind.mock.calls[0][0].where;
++      expect(where).toMatchObject({ status: 'APPROVED', approvalStage: 'COMPLETE' });
++      expect(where.updatedAt.gte.toISOString()).toBe('2026-10-27T06:00:00.000Z');
++      expect(spy).toHaveBeenCalledTimes(2);
++      expect(out).toEqual({ leaves: 2, written: 2 });
++      expect(evaluator.evaluateAndPersist).toHaveBeenCalledTimes(2);
++    });
++  });
++
++  it('a listener error never escapes to the leave approval', async () => {
++    const { listener } = build();
++    jest.spyOn(listener, 'reevaluate').mockRejectedValue(new Error('db down'));
++    await expect(listener.onLeaveAffected(event('2026-10-20', '2026-10-20'))).resolves.toBeUndefined();
++  });
++});
++
++describe('LeaveSettlementService announces final approval only after commit', () => {
++  const leave = { id: 'leave1', userId: 'u1', startDate: new Date('2026-10-27T00:00:00.000Z'), endDate: new Date('2026-10-28T00:00:00.000Z') };
++
++  it('emits once the approval transaction has committed', async () => {
++    const events = { emit: jest.fn() };
++    const prisma = { $transaction: jest.fn(async () => ({ leave, settlement: null })) };
++    const service = new LeaveSettlementService(prisma as any, tva, {} as any, undefined, events as any);
++    await service.settleAndApprove({ leaveId: 'leave1', approverId: 'mgr1', routed: true });
++    expect(events.emit).toHaveBeenCalledWith(LEAVE_ATTENDANCE_AFFECTED, { leaveId: 'leave1', userId: 'u1', startDate: leave.startDate, endDate: leave.endDate });
++  });
++
++  it('emits nothing when the approval fails', async () => {
++    const events = { emit: jest.fn() };
++    const prisma = { $transaction: jest.fn(async () => { throw new Error('Only pending leave requests can be approved'); }) };
++    const service = new LeaveSettlementService(prisma as any, tva, {} as any, undefined, events as any);
++    await expect(service.settleAndApprove({ leaveId: 'leave1', approverId: 'mgr1', routed: true })).rejects.toThrow();
++    expect(events.emit).not.toHaveBeenCalled();
++  });
++});
+diff --git a/backend/test/unit/payroll-month-close.spec.ts b/backend/test/unit/payroll-month-close.spec.ts
+index e401aa420dc0a781b6868666ff0088cd3d2bd4e9..8bbbeea7743fe18d52f2cd63f80891d68c46db26 100644
+--- a/backend/test/unit/payroll-month-close.spec.ts
++++ b/backend/test/unit/payroll-month-close.spec.ts
+@@ -131,6 +131,7 @@ describe('only HR may touch payroll attendance', () => {
+     ['finalize', (s: any) => s.finalize(EMPLOYEE, '2026-08')],
+     ['send', (s: any) => s.send(EMPLOYEE, '2026-08')],
+     ['status', (s: any) => s.status(EMPLOYEE, '2026-08')],
++    ['startReview', (s: any) => s.startReview(EMPLOYEE, '2026-08')],
+   ])('refuses an employee calling %s', async (_label, call) => {
+     const { service } = build();
+ 
+@@ -147,11 +148,48 @@ describe('only HR may touch payroll attendance', () => {
+ });
+ 
+ describe('the lifecycle never skips a step', () => {
+-  it('moves an untouched month to REVIEWING when previewed', async () => {
+-    const { service, closes } = build();
++  // P0-5: a preview is a read. Only an explicit startReview() leaves OPEN.
++  it('leaves an untouched month OPEN when previewed, and reports it as OPEN', async () => {
++    const { service, closes, prisma } = build();
++    const out = await service.preview(HR, '2026-08');
++
++    expect(out.status).toBe('OPEN');
++    expect(closes.has('2026-08')).toBe(false);
++    expect(prisma.attendanceMonthClose.upsert).not.toHaveBeenCalled();
++    expect(prisma.attendanceMonthClose.update).not.toHaveBeenCalled();
++  });
++
++  it('leaves an OPEN month OPEN when previewed repeatedly', async () => {
++    const { service, closes } = build({ close: { month: '2026-08', status: 'OPEN' } });
++    await service.preview(HR, '2026-08');
+     await service.preview(HR, '2026-08');
+ 
+-    expect(closes.get('2026-08').status).toBe('REVIEWING');
++    expect(closes.get('2026-08').status).toBe('OPEN');
++  });
++
++  it('startReview moves an untouched or OPEN month to REVIEWING and records it', async () => {
++    const untouched = build();
++    expect((await untouched.service.startReview(HR, '2026-08')).status).toBe('REVIEWING');
++    expect(untouched.closes.get('2026-08').status).toBe('REVIEWING');
++    expect(untouched.audit).toContainEqual(expect.objectContaining({ action: 'PAYROLL_REVIEW_STARTED', entityId: '2026-08' }));
++
++    const open = build({ close: { month: '2026-08', status: 'OPEN' } });
++    await open.service.startReview(HR, '2026-08');
++    expect(open.closes.get('2026-08').status).toBe('REVIEWING');
++  });
++
++  it.each(['REVIEWING', 'FINALIZED', 'SENT'])('startReview never moves a %s month', async (status) => {
++    const { service, closes, prisma, audit } = build({ close: { month: '2026-08', status } });
++    await service.startReview(HR, '2026-08');
++
++    expect(closes.get('2026-08').status).toBe(status);
++    expect(prisma.attendanceMonthClose.upsert).not.toHaveBeenCalled();
++    expect(audit.some((e) => e.action === 'PAYROLL_REVIEW_STARTED')).toBe(false);
++  });
++
++  it('startReview refuses a malformed month', async () => {
++    const { service } = build();
++    await expect(service.startReview(HR, '2026-8')).rejects.toBeInstanceOf(BadRequestException);
+   });
+ 
+   it('refuses to send a month that was never finalized', async () => {
+@@ -659,6 +697,17 @@ describe('the close path holds the month it is closing', () => {
+     expect(lockOrder).toBeLessThan(readOrder);
+   });
+ 
++  it('startReview takes the same month lock before it reads', async () => {
++    const { service, prisma, advisoryLocks } = build();
++
++    await service.startReview(HR, '2026-08');
++
++    expect(lockKeysFrom(advisoryLocks)[0]).toEqual([MONTH_LOCK_NAMESPACE_FOR_TEST, 202608]);
++    const lockOrder = prisma.$executeRaw.mock.invocationCallOrder[0];
++    const readOrder = prisma.attendanceMonthClose.findUnique.mock.invocationCallOrder[0];
++    expect(lockOrder).toBeLessThan(readOrder);
++  });
++
+   it('send takes the same month lock', async () => {
+     const { service, advisoryLocks } = build({
+       close: { month: '2026-08', status: 'FINALIZED', reportSha256: null },
+diff --git a/backend/test/unit/scheduler.service.spec.ts b/backend/test/unit/scheduler.service.spec.ts
+index b3588dc2cecb8b6a2e3ae2652108ef23ea30a68d..59fe9855e729a04a529332cb490e33c4a0266f04 100644
+--- a/backend/test/unit/scheduler.service.spec.ts
++++ b/backend/test/unit/scheduler.service.spec.ts
+@@ -1,6 +1,6 @@
+ import { TVAService } from '../../src/common/services/tva.service';
+ import { Test, TestingModule } from '@nestjs/testing';
+-import { SchedulerService } from '../../src/modules/platform/scheduler/scheduler.service';
++import { SchedulerService, ABANDONED_MEETING_HOURS } from '../../src/modules/platform/scheduler/scheduler.service';
+ import { PrismaService } from '../../src/prisma/prisma.service';
+ import { EventsGateway } from '../../src/modules/platform/gateway/events.gateway';
+ import { TicketLedgerService } from '../../src/modules/operations/tickets/ticket-ledger.service';
+@@ -210,6 +210,49 @@ describe('SchedulerService - FP-19A Workday Auto-Close', () => {
+     await service.autoCloseMidnightSessions();
+     expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalled();
+   });
++
++  // P0-4: reliability of the sweep.
++  const staleSession = (id: string, breakLogs: any[] = []) => {
++    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
++    return { id, userId: `user-${id}`, loginAt: twoDaysAgo, createdAt: twoDaysAgo, breakLogs, user: { role: { name: 'EMPLOYEE' } } };
++  };
++
++  it('13. one session that fails to close does not stop the rest of the sweep', async () => {
++    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
++    prisma.workSession.findMany.mockResolvedValue([staleSession('a'), staleSession('b'), staleSession('c')]);
++    workdayServiceMock.finalizeWorkSessionWithPresence
++      .mockResolvedValueOnce({ didClose: true })
++      .mockRejectedValueOnce(new Error('row lock timeout'))
++      .mockResolvedValueOnce({ didClose: true });
++
++    await service.autoCloseMidnightSessions();
++
++    expect(workdayServiceMock.finalizeWorkSessionWithPresence.mock.calls.map((c: any[]) => c[0])).toEqual(['a', 'b', 'c']);
++  });
++
++  it('14. a meeting that is genuinely running still holds the workday open', async () => {
++    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
++    const startedRecently = new Date(Date.now() - 2 * 60 * 60 * 1000);
++    prisma.workSession.findMany.mockResolvedValue([
++      staleSession('m', [{ breakType: 'MEETING', startAt: startedRecently, endAt: null }]),
++    ]);
++
++    await service.autoCloseMidnightSessions();
++
++    expect(workdayServiceMock.finalizeWorkSessionWithPresence).not.toHaveBeenCalled();
++  });
++
++  it(`15. a meeting left open longer than ${ABANDONED_MEETING_HOURS}h no longer blocks the close`, async () => {
++    settingsService.getWorkdayPolicy.mockResolvedValue({ autoClose: true, autoCloseTime: '23:59' });
++    const abandoned = new Date(Date.now() - (ABANDONED_MEETING_HOURS + 1) * 60 * 60 * 1000);
++    prisma.workSession.findMany.mockResolvedValue([
++      staleSession('m', [{ breakType: 'MEETING', startAt: abandoned, endAt: null }]),
++    ]);
++
++    await service.autoCloseMidnightSessions();
++
++    expect(workdayServiceMock.finalizeWorkSessionWithPresence).toHaveBeenCalledWith('m', expect.objectContaining({ closureReason: 'AUTO_CLOSE' }), 'LOGGED_OUT');
++  });
+ });
+ 
+ // autoLogoutInactive (path D) had zero existing coverage — it previously set
+diff --git a/backend/test/unit/unreported-absence-processing-mode.spec.ts b/backend/test/unit/unreported-absence-processing-mode.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..83247dfebdeabb5db69457687b492d49433d93a5
+--- /dev/null
++++ b/backend/test/unit/unreported-absence-processing-mode.spec.ts
+@@ -0,0 +1,28 @@
++import { UnreportedAbsenceService } from '../../src/modules/platform/attendance/absence/unreported-absence.service';
++
++// The daily three-day LWP run writes official attendance, so it must follow the
++// same processing-mode gate as the 02:00 finalize: OFFICIAL only.
++describe('UnreportedAbsenceService.runDaily processing-mode gate', () => {
++  const build = (mode: string) => {
++    const prisma = { user: { findMany: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]) } };
++    const processing = { mode: jest.fn().mockResolvedValue({ mode }) };
++    const service = new UnreportedAbsenceService(prisma as any, {} as any, {} as any, {} as any, {} as any, {} as any, processing as any);
++    const apply = jest.spyOn(service, 'applyForUser').mockResolvedValue({
++      userId: 'x', applied: ['2026-10-01'], skippedSettled: [], alreadyDecided: 0, calendarUnresolved: false,
++    });
++    return { service, prisma, apply };
++  };
++
++  it.each(['DISABLED', 'SHADOW', 'CONFIGURATION_ERROR'])('writes nothing in %s mode', async (mode) => {
++    const { service, prisma, apply } = build(mode);
++    await expect(service.runDaily()).resolves.toEqual({ users: 0, applied: 0, skipped: mode });
++    expect(prisma.user.findMany).not.toHaveBeenCalled();
++    expect(apply).not.toHaveBeenCalled();
++  });
++
++  it('decides every active employee in OFFICIAL mode', async () => {
++    const { service, apply } = build('OFFICIAL');
++    await expect(service.runDaily()).resolves.toEqual({ users: 2, applied: 2 });
++    expect(apply).toHaveBeenCalledTimes(2);
++  });
++});
+diff --git a/frontend/app/(workspaces)/hrms/page.tsx b/frontend/app/(workspaces)/hrms/page.tsx
+index a0d64b015813fc59983430d418ad03594625e12a..a83c4fb691eb3bb20aefbe32cdfb892d4bd807cb 100644
+--- a/frontend/app/(workspaces)/hrms/page.tsx
++++ b/frontend/app/(workspaces)/hrms/page.tsx
+@@ -9,6 +9,7 @@ import { changeRequestsApi } from '@apex/core-users-change-requests/api';
+ import { leaveApi } from '@apex/workforce-leave/api';
+ import { usersApi } from '@apex/core-users/api';
+ import { transitionsApi } from '@/components/transitions/transitions-api';
++import { getDataHealth } from '@/components/data-health/data-health-api';
+ 
+ import { cn, formatRelativeTime } from '@apex/shared-utilities';
+ import { motion } from 'motion/react';
+@@ -16,7 +17,7 @@ import {
+   type LucideIcon,
+   LayoutGrid, Users, Clock, CalendarOff, FileText, ClipboardCheck,
+   UserPlus, UserMinus, Target, BarChart3, ShieldAlert, ArrowRight, ArrowLeft,
+-  Loader2, ExternalLink, Inbox,
++  Loader2, ExternalLink, Inbox, Activity,
+ } from 'lucide-react';
+ 
+ // Standalone HRMS workspace — deliberately NOT under (dashboard), so it does not
+@@ -33,7 +34,8 @@ import {
+ 
+ type SectionKey =
+   | 'overview' | 'employees' | 'leave-management' | 'attendance-management'
+-  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports';
++  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports'
++  | 'data-health';
+ 
+ interface PanelItem {
+   key: SectionKey;
+@@ -52,6 +54,7 @@ const PANEL_ITEMS: PanelItem[] = [
+   { key: 'offboarding',           label: 'Offboarding',          icon: UserMinus },
+   { key: 'performance',           label: 'Performance',          icon: Target },
+   { key: 'reports',               label: 'HR Reports',           icon: BarChart3 },
++  { key: 'data-health',           label: 'Data Health',          icon: Activity },
+ ];
+ 
+ interface OverviewCard {
+@@ -82,6 +85,11 @@ interface OverviewCard {
+ //     through the employee-transition APIs. HRMS surfaces the open queue.
+ //   • Documents/Performance/HR Reports — no complete backend exists. Planned.
+ const OVERVIEW_CARDS: OverviewCard[] = [
++  {
++    title: 'Data Health', icon: Activity, badge: 'Live', sectionKey: 'data-health',
++    desc: 'Counts of attendance, staff-record, session and review gaps to work through.',
++    note: 'Live — counts only, from GET /analytics/data-health.',
++  },
+   {
+     title: 'Employees', icon: Users, badge: 'Live', sectionKey: 'employees',
+     desc: 'Company-wide employee directory for HR review.',
+@@ -282,6 +290,7 @@ function HRMSPageInner() {
+             {section === 'overview' && <OverviewSection onOpen={(key) => router.push(`/hrms?section=${key}`)} />}
+             {section === 'employees' && <EmployeesPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
+             {section === 'leave-management' && <LeaveManagementPanel onBack={() => router.push('/hrms')} />}
++            {section === 'data-health' && <DataHealthPanel onBack={() => router.push('/hrms')} />}
+             {section === 'hr-approvals' && <HRApprovalsPanel onBack={() => router.push('/hrms')} />}
+             {section === 'attendance-management' && (
+               <PlannedPanel
+@@ -702,6 +711,93 @@ function OffboardingPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () =>
+   );
+ }
+ 
++// ── Data Health (Live) ──────────────────────────────────────────────────────────
++
++function DataHealthPanel({ onBack }: { onBack: () => void }) {
++  const { data, isLoading, isError } = useQuery({ queryKey: ['hrms-data-health'], queryFn: getDataHealth });
++
++  const groups = data
++    ? [
++        {
++          title: 'Attendance needing review',
++          hint: 'A day leaves review only through an approved correction.',
++          stats: [
++            { label: 'Today', value: data.attendance.needsReview.today },
++            { label: '1–7 days old', value: data.attendance.needsReview.days1to7 },
++            { label: '8–30 days old', value: data.attendance.needsReview.days8to30 },
++            { label: 'Older than 30 days', value: data.attendance.needsReview.olderThan30 },
++          ],
++        },
++        {
++          title: 'Attendance not finalized',
++          hint: 'Calculated days before yesterday that the nightly finalize did not lock.',
++          stats: [{ label: 'Days', value: data.attendance.unfinalizedBeforeYesterday }],
++        },
++        {
++          title: 'Staff records',
++          hint: `Of ${data.people.active} active staff. These drive attendance eligibility and approval routing.`,
++          stats: [
++            { label: 'No joining date', value: data.people.missingJoiningDate },
++            { label: 'No employee ID', value: data.people.missingEmployeeId },
++            { label: 'No TL / manager set', value: data.people.noSupervisorLink },
++            { label: 'TL / manager code unmatched', value: data.people.unresolvedSupervisorLink },
++          ],
++        },
++        {
++          title: 'Work sessions',
++          hint: 'Open sessions keep their day in review.',
++          stats: [
++            { label: 'Open from earlier days', value: data.sessions.openFromEarlierDays },
++            { label: 'Closed but labelled open', value: data.sessions.loggedOutButLabelledOpen },
++          ],
++        },
++        {
++          title: 'Ticket reviews waiting',
++          hint: 'Tickets submitted for review and not yet decided.',
++          stats: [
++            { label: 'Waiting', value: data.reviews.waiting },
++            { label: 'Over 7 days', value: data.reviews.waitingOver7Days },
++            { label: 'Over 30 days', value: data.reviews.waitingOver30Days },
++          ],
++        },
++      ]
++    : [];
++
++  return (
++    <PanelShell
++      title="Data Health" icon={Activity} badge="Live"
++      desc="Gaps in the data that analytics and payroll depend on. Counts only — open the relevant Apex OS page to fix each one."
++      onBack={onBack}
++    >
++      {isLoading ? (
++        <LoadingRow />
++      ) : isError || !data ? (
++        <EmptyRow label="Data health could not be loaded." />
++      ) : (
++        <div className="space-y-5">
++          {groups.map((group) => (
++            <section key={group.title}>
++              <h3 className="text-sm font-semibold" style={{ color: '#e2e8f0' }}>{group.title}</h3>
++              <p className="text-xs mb-2" style={{ color: '#64748b' }}>{group.hint}</p>
++              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
++                {group.stats.map((stat) => (
++                  <div key={stat.label} className="rounded-xl p-3 text-center" style={{ backgroundColor: 'rgba(148,163,184,0.06)', border: '1px solid #1E293B' }}>
++                    <p className="text-lg font-bold font-mono" style={{ color: stat.value > 0 ? '#fbbf24' : '#e2e8f0' }}>{stat.value}</p>
++                    <p className="text-[10px] uppercase tracking-wide" style={{ color: '#64748b' }}>{stat.label}</p>
++                  </div>
++                ))}
++              </div>
++            </section>
++          ))}
++          <p className="text-[10px] font-mono" style={{ color: '#475569' }}>
++            Business date {data.businessDate} · generated {new Date(data.generatedAt).toLocaleString()}
++          </p>
++        </div>
++      )}
++    </PanelShell>
++  );
++}
++
+ // ── Leave Management (Live) ─────────────────────────────────────────────────────
+ 
+ function LeaveManagementPanel({ onBack }: { onBack: () => void }) {
+diff --git a/frontend/components/attendance/PayrollMonthClose.tsx b/frontend/components/attendance/PayrollMonthClose.tsx
+index ed0b2037cebb05f5e28bc340b6e2041067d9b260..d2af7856c9e09ebd87f22f7589315f3ff131aecd 100644
+--- a/frontend/components/attendance/PayrollMonthClose.tsx
++++ b/frontend/components/attendance/PayrollMonthClose.tsx
+@@ -13,6 +13,7 @@ import {
+   previousMonth,
+   sendToFinance,
+   setFinanceRecipients,
++  startMonthReview,
+   type UnresolvedSetup,
+ } from './payroll-api';
+ 
+@@ -72,6 +73,16 @@ export function PayrollMonthClose() {
+     },
+   });
+ 
++  // Viewing the preview no longer starts the close; HR does it here.
++  const startReview = useMutation({
++    mutationFn: () => startMonthReview(month),
++    onSuccess: () => {
++      setError(null);
++      refresh();
++    },
++    onError: (err: any) => setError(err?.response?.data?.message ?? 'The review could not be started.'),
++  });
++
+   const saveRecipient = useMutation({
+     mutationFn: () =>
+       setFinanceRecipients({
+@@ -178,6 +189,16 @@ export function PayrollMonthClose() {
+             <Download size={14} /> Download XLSX
+           </button>
+ 
++          {status === 'OPEN' && (
++            <button
++              onClick={() => startReview.mutate()}
++              disabled={startReview.isPending}
++              className="apex-text rounded-lg border border-[var(--border-secondary)] px-3 py-1.5 text-sm disabled:opacity-50"
++            >
++              {startReview.isPending ? 'Starting…' : 'Start review'}
++            </button>
++          )}
++
+           {!finalized && (
+             <button
+               onClick={() => setConfirming('finalize')}
+diff --git a/frontend/components/attendance/payroll-api.ts b/frontend/components/attendance/payroll-api.ts
+index ed6566917ecdc8a6d936f3f2f84f850f24863333..3b239c77680ede2703a1f76e3ca08f3114e55ed2 100644
+--- a/frontend/components/attendance/payroll-api.ts
++++ b/frontend/components/attendance/payroll-api.ts
+@@ -103,6 +103,11 @@ export async function getMonthClose(month: string): Promise<MonthClose | null> {
+   return r(api.get(`/attendance/payroll/status/${month}`));
+ }
+ 
++/** OPEN -> REVIEWING. Opening the preview no longer does this on its own. */
++export async function startMonthReview(month: string): Promise<MonthClose> {
++  return r(api.post('/attendance/payroll/start-review', { month }));
++}
++
+ export async function finalizeMonth(month: string, acknowledgeUnresolvedFingerprint?: string): Promise<MonthClose> {
+   return r(
+     api.post('/attendance/payroll/finalize', {
+diff --git a/frontend/components/data-health/data-health-api.ts b/frontend/components/data-health/data-health-api.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee963b33ad42f2793e5fe22b6e0dfdb684fd7ab2
+--- /dev/null
++++ b/frontend/components/data-health/data-health-api.ts
+@@ -0,0 +1,24 @@
++import { api, unwrap as r } from '@apex/shared-auth';
++
++/** Counts only. Mirrors DataHealth in backend analytics/data-health.service.ts. */
++export interface DataHealth {
++  businessDate: string;
++  generatedAt: string;
++  attendance: {
++    needsReview: { today: number; days1to7: number; days8to30: number; olderThan30: number; total: number };
++    unfinalizedBeforeYesterday: number;
++  };
++  people: {
++    active: number;
++    missingJoiningDate: number;
++    missingEmployeeId: number;
++    noSupervisorLink: number;
++    unresolvedSupervisorLink: number;
++  };
++  sessions: { openFromEarlierDays: number; loggedOutButLabelledOpen: number };
++  reviews: { waiting: number; waitingOver7Days: number; waitingOver30Days: number };
++}
++
++export async function getDataHealth(): Promise<DataHealth> {
++  return r(api.get('/analytics/data-health'));
++}

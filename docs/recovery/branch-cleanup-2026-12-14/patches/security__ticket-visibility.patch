@@ -1,0 +1,296 @@
+diff --git a/backend/src/modules/operations/projects/projects.service.ts b/backend/src/modules/operations/projects/projects.service.ts
+index eb54cbd3b497b09a5a4276602230b0a5615e4a50..f6e2b25019ef29e559ad866a2010a03191ce7467 100644
+--- a/backend/src/modules/operations/projects/projects.service.ts
++++ b/backend/src/modules/operations/projects/projects.service.ts
+@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ForbiddenException,
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { ProjectStatus, Priority } from '@prisma/client';
+ import { AccessPolicyService } from '../../../common/services/access-policy.service';
++import { TicketAccessService } from '../../../common/services/ticket-access.service';
+ import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
+ import { ROLES } from '../../../shared/constants/roles';
+ import { NotificationEventService } from '../notifications/notification-event.service';
+@@ -19,6 +20,7 @@ export class ProjectsService {
+     private prisma: PrismaService,
+     private accessPolicy: AccessPolicyService,
+     private eventLogger: EventLoggerService,
++    private ticketAccess: TicketAccessService,
+     @Optional() private notificationEventService?: NotificationEventService,
+   ) {}
+ 
+@@ -80,6 +82,9 @@ export class ProjectsService {
+     });
+     if (!existing) throw new NotFoundException('Project not found');
+     const scope = user ? await this.buildProjectScope(user) : {};
++    // Project membership does not widen ticket visibility: list only the
++    // tickets GET /tickets/:id would also return to this caller.
++    const ticketScope = await this.ticketAccess.buildTicketWhereForUser({}, user);
+     const project = await this.prisma.project.findFirst({
+       where: this.andWhere({ id: existing.id }, scope),
+       include: {
+@@ -87,6 +92,7 @@ export class ProjectsService {
+         teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
+         members: { include: { user: { select: { id: true, name: true, email: true, avatar: true, role: true } } } },
+         tickets: {
++          where: ticketScope,
+           include: { assignedTo: { select: { id: true, name: true, avatar: true } }, createdBy: { select: { id: true, name: true } } },
+           orderBy: { createdAt: 'desc' },
+         },
+@@ -95,10 +101,12 @@ export class ProjectsService {
+     if (!project) throw new ForbiddenException('You do not have permission to view this project');
+ 
+     // Compute progress: percentage of linked tickets in terminal state (DONE or CLOSED).
+-    // Returned as an integer 0–100 for direct use in progress bars.
+-    const tickets = project.tickets ?? [];
+-    const total = tickets.length;
+-    const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
++    // Returned as an integer 0–100 for direct use in progress bars. Counted over
++    // ALL project tickets (counts reveal no ticket content), not the scoped list.
++    const [total, done] = await Promise.all([
++      this.prisma.ticket.count({ where: { projectId: project.id } }),
++      this.prisma.ticket.count({ where: { projectId: project.id, status: { in: ['DONE', 'CLOSED'] } } }),
++    ]);
+     const progress = total > 0 ? Math.round((done / total) * 100) : 0;
+ 
+     return { ...project, progress, ticketStats: { total, done, open: total - done } };
+@@ -615,12 +623,8 @@ export class ProjectsService {
+     const project = await this.findOne(projectId, user);
+     const safeLimit = Math.min(Math.max(1, limit || 50), 100);
+ 
+-    // Get IDs of tickets linked to this project for event correlation
+-    const linkedTickets = await this.prisma.ticket.findMany({
+-      where: { projectId: project.id },
+-      select: { id: true },
+-    });
+-    const ticketIds = linkedTickets.map((t) => t.id);
++    // Ticket events only for the tickets this caller may see (findOne's scoped list).
++    const ticketIds = (project.tickets ?? []).map((t) => t.id);
+ 
+     return this.prisma.operationalEvent.findMany({
+       where: {
+diff --git a/backend/src/modules/platform/gateway/events.gateway.ts b/backend/src/modules/platform/gateway/events.gateway.ts
+index 81f358df675216e60290ea84f66528daa3702ad2..0b6e5f0662e0126ce488652f6ef77a2c664d8b66 100644
+--- a/backend/src/modules/platform/gateway/events.gateway.ts
++++ b/backend/src/modules/platform/gateway/events.gateway.ts
+@@ -96,9 +96,12 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+     this.logger.log(`Disconnected: ${client.id}`);
+   }
+ 
+-  /** Broadcast to every connected client */
+-  emitTicketCreated(ticket: any) {
+-    this.server?.emit('ticket:created', { ticket });
++  /**
++   * Broadcast to every connected client. Only the id goes out: sockets are not
++   * ticket-scoped, so clients refetch through the scoped tickets API.
++   */
++  emitTicketCreated(ticket: { id: string }) {
++    this.server?.emit('ticket:created', { ticket: { id: ticket.id } });
+   }
+ 
+   /** Broadcast status change to everyone (kanban/list pages update live) */
+diff --git a/backend/test/integration-pg/t20-project-scope.int-spec.ts b/backend/test/integration-pg/t20-project-scope.int-spec.ts
+index d84f3ca14f0f91d6cccf6a2b6c414febd7ee1a4b..dc84f38845325ff72ed9f6bdf9eadba88f59acb9 100644
+--- a/backend/test/integration-pg/t20-project-scope.int-spec.ts
++++ b/backend/test/integration-pg/t20-project-scope.int-spec.ts
+@@ -14,6 +14,8 @@
+  */
+ import { PrismaService } from '../../src/prisma/prisma.service';
+ import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { TicketAccessService } from '../../src/common/services/ticket-access.service';
++import { HierarchyApprovalService } from '../../src/common/services/hierarchy-approval.service';
+ import { EventLoggerService } from '../../src/common/services/event-logger.service';
+ import { ProjectsService } from '../../src/modules/operations/projects/projects.service';
+ import { ProjectsController } from '../../src/modules/operations/projects/projects.controller';
+@@ -53,7 +55,8 @@ describe('T20 projects: scope, search and safe edits (PostgreSQL)', () => {
+     prisma = new PrismaService();
+     await prisma.$connect();
+     await assertServerIdentity(prisma as any);
+-    projects = new ProjectsService(prisma, new AccessPolicyService(prisma), new EventLoggerService(prisma));
++    const access = new AccessPolicyService(prisma);
++    projects = new ProjectsService(prisma, access, new EventLoggerService(prisma), new TicketAccessService(prisma, access, new HierarchyApprovalService(prisma)));
+ 
+     await prisma.$executeRawUnsafe(`TRUNCATE TABLE projects, users, roles, departments RESTART IDENTITY CASCADE`);
+     await prisma.department.createMany({ data: [{ id: D1, name: 'T20 Ops' }, { id: D2, name: 'T20 Other' }, { id: D3, name: 'T20 Managed' }] as any });
+diff --git a/backend/test/unit/fp14b.project-stages.spec.ts b/backend/test/unit/fp14b.project-stages.spec.ts
+index 73dd27372fbee54ed1db2d3573006c3f5f6bbc7b..eeae3e8ccb9a0b333b2f9a0ae1feaa5fd5b32d47 100644
+--- a/backend/test/unit/fp14b.project-stages.spec.ts
++++ b/backend/test/unit/fp14b.project-stages.spec.ts
+@@ -8,6 +8,7 @@
+ import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+ import { ProjectsService } from '../../src/modules/operations/projects/projects.service';
+ import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { TicketAccessService } from '../../src/common/services/ticket-access.service';
+ 
+ // ── Mocks ──────────────────────────────────────────────────────────────────
+ 
+@@ -59,7 +60,8 @@ describe('FP-14B — ProjectsService', () => {
+     prisma.operationalEvent.findMany.mockResolvedValue([]);
+     prisma.user.findUnique.mockResolvedValue(null);
+     prisma.managerDeptAccess.findMany.mockResolvedValue([]);
+-    service = new ProjectsService(prisma, new AccessPolicyService(prisma), mockEventLogger);
++    const access = new AccessPolicyService(prisma);
++    service = new ProjectsService(prisma, access, mockEventLogger, new TicketAccessService(prisma, access, {} as any));
+   });
+ 
+   // ── Stage list ────────────────────────────────────────────────────────────
+@@ -165,8 +167,8 @@ describe('FP-14B — ProjectsService', () => {
+   // ── Activity ──────────────────────────────────────────────────────────────
+ 
+   it('activity endpoint returns project events and linked ticket events', async () => {
+-    setupFindOne(mockProject);
+-    prisma.ticket.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
++    // Linked ticket ids come from findOne's caller-scoped ticket list.
++    setupFindOne({ ...mockProject, tickets: [{ id: 't1' }, { id: 't2' }] } as any);
+     prisma.operationalEvent.findMany.mockResolvedValue([
+       { id: 'e1', entityType: 'Project', entityId: 'p1', action: 'PROJECT_CREATED' },
+       { id: 'e2', entityType: 'Ticket',  entityId: 't1', action: 'TICKET_CREATED'  },
+diff --git a/backend/test/unit/p0.project-access.spec.ts b/backend/test/unit/p0.project-access.spec.ts
+index 32266e8e8f309fff4e6e87b1d5628d03cd262103..696a8553cbfe0488b0f4874ffa7a9f087f83a6ad 100644
+--- a/backend/test/unit/p0.project-access.spec.ts
++++ b/backend/test/unit/p0.project-access.spec.ts
+@@ -1,6 +1,7 @@
+ import { ForbiddenException } from '@nestjs/common';
+ import { ProjectsService } from '../../src/modules/operations/projects/projects.service';
+ import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { TicketAccessService } from '../../src/common/services/ticket-access.service';
+ 
+ const prisma: any = {
+   project: {
+@@ -14,6 +15,8 @@ const prisma: any = {
+     delete: jest.fn(),
+   },
+   user: { findUnique: jest.fn() },
++  ticket: { count: jest.fn().mockResolvedValue(0) },
++  operationalEvent: { findMany: jest.fn().mockResolvedValue([]) },
+   managerDeptAccess: { findMany: jest.fn().mockResolvedValue([]) },
+ };
+ 
+@@ -23,7 +26,8 @@ describe('P0 project edit access', () => {
+   beforeEach(() => {
+     jest.clearAllMocks();
+     const mockEventLogger: any = { log: jest.fn().mockResolvedValue(undefined) };
+-    service = new ProjectsService(prisma, new AccessPolicyService(prisma), mockEventLogger);
++    const access = new AccessPolicyService(prisma);
++    service = new ProjectsService(prisma, access, mockEventLogger, new TicketAccessService(prisma, access, {} as any));
+   });
+ 
+   it('blocks a manager from editing a project outside scoped departments/membership', async () => {
+@@ -92,4 +96,59 @@ describe('P0 project edit access', () => {
+       expect(result.id).toBe('weird-string-format_123');
+     });
+   });
++
++  describe('Project detail ticket scope (P0)', () => {
++    const employee = { id: 'emp1', role: { name: 'EMPLOYEE' }, departmentId: 'd1' };
++    const employeeTicketScope = {
++      OR: [
++        { assignedToId: 'emp1' },
++        { createdById: 'emp1' },
++        { assignees: { some: { userId: 'emp1' } } },
++        { assignedToId: null, departmentId: 'd1' },
++      ],
++    };
++
++    function mockMemberProject() {
++      prisma.project.findFirst
++        .mockResolvedValueOnce({ id: 'p1' })
++        // Prisma applies the nested tickets.where; only the employee's own ticket comes back.
++        .mockResolvedValueOnce({ id: 'p1', members: [{ userId: 'emp1' }], tickets: [{ id: 't-mine', status: 'IN_PROGRESS' }] });
++      prisma.ticket.count.mockResolvedValueOnce(5).mockResolvedValueOnce(2);
++    }
++
++    it('lists only tickets in the EMPLOYEE ticket scope, while ticketStats/progress count all project tickets', async () => {
++      mockMemberProject();
++
++      const result: any = await service.findOne('p1', employee);
++
++      const include = prisma.project.findFirst.mock.calls[1][0].include;
++      expect(include.tickets.where).toEqual(employeeTicketScope);
++      expect(result.tickets.map((t: any) => t.id)).toEqual(['t-mine']);
++      expect(prisma.ticket.count).toHaveBeenCalledWith({ where: { projectId: 'p1' } });
++      expect(prisma.ticket.count).toHaveBeenCalledWith({ where: { projectId: 'p1', status: { in: ['DONE', 'CLOSED'] } } });
++      expect(result.ticketStats).toEqual({ total: 5, done: 2, open: 3 });
++      expect(result.progress).toBe(40);
++    });
++
++    it('admin ticket list is unscoped', async () => {
++      prisma.project.findFirst
++        .mockResolvedValueOnce({ id: 'p1' })
++        .mockResolvedValueOnce({ id: 'p1', tickets: [] });
++
++      await service.findOne('p1', { id: 'admin1', role: { name: 'ADMIN' } });
++      expect(prisma.project.findFirst.mock.calls[1][0].include.tickets.where).toEqual({});
++    });
++
++    it('activity feed carries events only for tickets the EMPLOYEE may see', async () => {
++      mockMemberProject();
++
++      await service.getActivity('p1', 50, employee);
++
++      const where = prisma.operationalEvent.findMany.mock.calls[0][0].where;
++      expect(where.OR).toEqual([
++        { entityType: 'Project', entityId: 'p1' },
++        { entityType: 'Ticket', entityId: { in: ['t-mine'] } },
++      ]);
++    });
++  });
+ });
+diff --git a/backend/test/unit/p0.ticket-created-broadcast.spec.ts b/backend/test/unit/p0.ticket-created-broadcast.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..43934f8ab36ec3e8888b5f46f7ef3cbc2788bb91
+--- /dev/null
++++ b/backend/test/unit/p0.ticket-created-broadcast.spec.ts
+@@ -0,0 +1,26 @@
++import { EventsGateway } from '../../src/modules/platform/gateway/events.gateway';
++
++describe('EventsGateway.emitTicketCreated broadcast payload (P0)', () => {
++  it('broadcasts only the ticket id, never title/description/department/user data', () => {
++    const gateway = new EventsGateway({} as any, {} as any);
++    const emit = jest.fn();
++    gateway.server = { emit } as any;
++
++    gateway.emitTicketCreated({
++      id: 't-1',
++      title: 'Secret title',
++      description: 'Secret description',
++      departmentId: 'd-1',
++      department: { id: 'd-1', name: 'Finance' },
++      createdBy: { id: 'u-1', firstName: 'Ann', lastName: 'Lee', email: 'ann@example.com' },
++      assignedTo: { id: 'u-2', firstName: 'Bob', lastName: 'Ray', email: 'bob@example.com' },
++    } as any);
++
++    expect(emit).toHaveBeenCalledTimes(1);
++    expect(emit).toHaveBeenCalledWith('ticket:created', { ticket: { id: 't-1' } });
++    const serialized = JSON.stringify(emit.mock.calls[0][1]);
++    for (const leak of ['Secret', 'Finance', 'example.com', 'Ann', 'Bob', 'd-1', 'u-1', 'u-2']) {
++      expect(serialized).not.toContain(leak);
++    }
++  });
++});
+diff --git a/backend/test/unit/phase7-project-benchmarks.spec.ts b/backend/test/unit/phase7-project-benchmarks.spec.ts
+index 34a6b13ee557e3b1b7405abd289e63fd85d4137a..6787d44c58856f30eb8b99367504b95ffbb0d8a1 100644
+--- a/backend/test/unit/phase7-project-benchmarks.spec.ts
++++ b/backend/test/unit/phase7-project-benchmarks.spec.ts
+@@ -6,7 +6,7 @@ describe('Phase 7 project productivity benchmarks', () => {
+     department: { findUnique: jest.fn() },
+     team: { count: jest.fn() },
+   };
+-  const service = new ProjectsService(prisma, {} as any, {} as any) as any;
++  const service = new ProjectsService(prisma, {} as any, {} as any, {} as any) as any;
+ 
+   beforeEach(() => jest.clearAllMocks());
+ 
+diff --git a/frontend/hooks/useSocket.ts b/frontend/hooks/useSocket.ts
+index 7d7c6454c402f7f47c088def756db30d6acf9371..b269bc312c8fde911191921fdf3594e361a6b942 100644
+--- a/frontend/hooks/useSocket.ts
++++ b/frontend/hooks/useSocket.ts
+@@ -7,7 +7,8 @@ const SOCKET_URL =
+   (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/api\/?$/, '');
+ 
+ export interface SocketEvents {
+-  onTicketCreated?: (data: { ticket: any }) => void;
++  // Id only: the server never broadcasts ticket content; refetch via the scoped API.
++  onTicketCreated?: (data: { ticket: { id: string } }) => void;
+   onTicketStatusChanged?: (data: { ticketId: string; newStatus: string; updatedBy: string }) => void;
+   onNotificationNew?: (data: { notification: any }) => void;
+   onLeaveStatusChanged?: (data: { leaveId: string; status: string }) => void;

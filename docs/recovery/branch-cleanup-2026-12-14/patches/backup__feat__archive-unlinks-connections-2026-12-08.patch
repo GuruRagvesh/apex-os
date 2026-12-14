@@ -1,0 +1,151 @@
+diff --git a/.claude/launch.json b/.claude/launch.json
+index 5ac2b397fd8f9d1e26f5cbb45ef5aa32975f994c..bc0eab1d8b9ff79d44c202e66e361d647917a588 100644
+--- a/.claude/launch.json
++++ b/.claude/launch.json
+@@ -1,12 +1,31 @@
+ {
+   "version": "0.0.1",
+   "configurations": [
++    {
++      "name": "backend",
++      "runtimeExecutable": "npm",
++      "runtimeArgs": ["run", "start:dev"],
++      "cwd": "backend",
++      "port": 3001
++    },
+     {
+       "name": "frontend",
+       "runtimeExecutable": "npm",
+       "runtimeArgs": ["run", "dev"],
+       "cwd": "frontend",
+       "port": 3000
++    },
++    {
++      "name": "dashboards-backend",
++      "runtimeExecutable": "C:\\Program Files\\Git\\bin\\bash.exe",
++      "runtimeArgs": ["C:/src/_local/run-backend.sh"],
++      "port": 3011
++    },
++    {
++      "name": "dashboards-frontend",
++      "runtimeExecutable": "C:\\Program Files\\Git\\bin\\bash.exe",
++      "runtimeArgs": ["C:/src/_local/run-frontend.sh"],
++      "port": 3117
+     }
+   ]
+ }
+diff --git a/.github/copilot-instructions.md b/.github/copilot-instructions.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..66d02575e8ddc8a64f89572dfe0587304b0dbd1c
+--- /dev/null
++++ b/.github/copilot-instructions.md
+@@ -0,0 +1,7 @@
++<claude-mem-context>
++# claude-mem: Cross-Session Memory
++
++*No context yet. Complete your first session and context will appear here.*
++
++Use claude-mem's MCP search tools for manual memory queries.
++</claude-mem-context>
+diff --git a/backend/scripts/local/create-dev-admin.ts b/backend/scripts/local/create-dev-admin.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..774c0ff1f56e4f6f7aeb250ad9d8351fcf7eba16
+--- /dev/null
++++ b/backend/scripts/local/create-dev-admin.ts
+@@ -0,0 +1,81 @@
++/**
++ * Local-only: create ONE isolated development administrator.
++ *
++ * - Refuses NODE_ENV/APP_ENV=production and any DATABASE_URL whose host is not
++ *   127.0.0.1 / localhost / ::1.
++ * - Password comes from DEV_ADMIN_PASSWORD (never hardcoded, never logged).
++ * - Upserts the six RBAC roles (same names/levels as prisma/seed-test-users.ts)
++ *   and creates or updates a single user. Touches no other table.
++ *
++ * Usage (PowerShell):
++ *   $env:DEV_ADMIN_EMAIL="you@apex.local"; $env:DEV_ADMIN_PASSWORD="<16+ chars>"
++ *   npx ts-node --transpile-only scripts/local/create-dev-admin.ts
++ */
++import 'dotenv/config';
++import { PrismaClient } from '@prisma/client';
++import * as bcrypt from 'bcryptjs';
++
++function fail(msg: string): never {
++  console.error(`BLOCKED: ${msg}`);
++  process.exit(1);
++}
++
++const env = (process.env.NODE_ENV || '').toLowerCase();
++const appEnv = (process.env.APP_ENV || '').toLowerCase();
++if (env === 'production' || appEnv === 'production' || appEnv === 'staging') {
++  fail(`NODE_ENV=${env || '-'} APP_ENV=${appEnv || '-'}; this script is local-development only.`);
++}
++
++const url = process.env.DATABASE_URL || fail('DATABASE_URL is not set.');
++let host: string;
++let dbName: string;
++try {
++  const u = new URL(url);
++  host = u.hostname.replace(/^\[|\]$/g, '');
++  dbName = u.pathname.replace(/^\//, '');
++} catch {
++  fail('DATABASE_URL is not a valid URL.');
++}
++if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
++  fail(`database host "${host}" is not loopback.`);
++}
++
++const email = (process.env.DEV_ADMIN_EMAIL || '').trim().toLowerCase();
++const name = process.env.DEV_ADMIN_NAME || 'Local Dev Admin';
++const password = process.env.DEV_ADMIN_PASSWORD || '';
++if (!/^[^@\s]+@apex\.local$/.test(email)) fail('DEV_ADMIN_EMAIL must be an @apex.local address.');
++if (password.length < 16 || password.length > 128) fail('DEV_ADMIN_PASSWORD must be 16-128 characters.');
++
++const ROLES = [
++  { name: 'SUPER_ADMIN', level: 0, description: 'Super administrator' },
++  { name: 'ADMIN', level: 1, description: 'Administrator' },
++  { name: 'MANAGER', level: 2, description: 'Manager' },
++  { name: 'TEAM_LEAD', level: 3, description: 'Team Lead' },
++  { name: 'EMPLOYEE', level: 4, description: 'Employee' },
++  { name: 'INTERN', level: 5, description: 'Intern' },
++];
++
++async function main() {
++  const prisma = new PrismaClient();
++  try {
++    console.log(`Target: ${host} / ${dbName}`);
++    for (const r of ROLES) {
++      await prisma.role.upsert({ where: { name: r.name }, update: {}, create: r });
++    }
++    const role = await prisma.role.findUniqueOrThrow({ where: { name: 'SUPER_ADMIN' } });
++    const hashed = await bcrypt.hash(password, 12);
++    const user = await prisma.user.upsert({
++      where: { email },
++      update: { password: hashed, isActive: true, roleId: role.id, mustChangePassword: false, sessionsRevokedAt: new Date() },
++      create: { email, name, password: hashed, roleId: role.id, isActive: true, mustChangePassword: false, organizationParticipation: 'ACCESS_ONLY' },
++    });
++    console.log(`OK: roles ensured (${ROLES.length}); admin ${user.email} ready (role SUPER_ADMIN).`);
++  } finally {
++    await prisma.$disconnect();
++  }
++}
++
++main().catch((e) => {
++  console.error(e instanceof Error ? e.message : e);
++  process.exit(1);
++});
+diff --git a/frontend/AGENTS.md b/frontend/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..af3b7c84114bafeee578bf1adff2ef74af2cc6a2
+--- /dev/null
++++ b/frontend/AGENTS.md
+@@ -0,0 +1,9 @@
++<!-- BEGIN:nextjs-agent-rules -->
++
++## This is NOT the Next.js you know
++
++This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
++
++This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
++
++<!-- END:nextjs-agent-rules -->

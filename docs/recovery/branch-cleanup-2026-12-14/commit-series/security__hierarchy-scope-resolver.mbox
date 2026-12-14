@@ -1,0 +1,440 @@
+From b9da471e18aac208126d56c16de3d4e1116dc5b5 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Mon, 2 Nov 2026 13:22:35 +0530
+Subject: [PATCH] security(scope): HierarchyAssignment resolver for Manager/TL
+ scope (H1)
+
+Adds HierarchyScopeService: the people an actor supervises on a date,
+from primary HierarchyAssignment rows in force (EMPLOYEE subjects,
+DEPARTMENT members, COMPANY = everyone). The attendance console, Team
+Insights and ticket analytics use it when attendance_v2.hierarchyScopeEnabled
+is true; while off (the default) every caller keeps its legacy rule.
+
+Turn on only after every active employee has a current TL/Manager
+assignment. Each screen keeps its own role gate and HR/Admin rules.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/src/common/common.module.ts b/backend/src/common/common.module.ts
+index ec031893eb8aa5139b719c88e8615c82157c7697..03d495a63f731b7c168c43ab37bb05dfc1ab3ee2 100644
+--- a/backend/src/common/common.module.ts
++++ b/backend/src/common/common.module.ts
+@@ -10,6 +10,7 @@ import { CompanyDateService } from './services/company-date.service';
+ import { AttendanceAuthorityService } from './services/attendance-authority.service';
+ import { TVAService } from './services/tva.service';
+ import { ActiveWorkdayPolicyService } from './services/active-workday-policy.service';
++import { HierarchyScopeService } from './services/hierarchy-scope.service';
+ import { TvaController } from './controllers/tva.controller';
+ import { PrismaModule } from '../prisma/prisma.module';
+ 
+@@ -29,6 +30,7 @@ import { PrismaModule } from '../prisma/prisma.module';
+     AttendanceAuthorityService,
+     TVAService,
+     ActiveWorkdayPolicyService,
++    HierarchyScopeService,
+   ],
+   exports: [
+     EventLoggerService,
+@@ -42,6 +44,7 @@ import { PrismaModule } from '../prisma/prisma.module';
+     AttendanceAuthorityService,
+     TVAService,
+     ActiveWorkdayPolicyService,
++    HierarchyScopeService,
+   ],
+ })
+ export class CommonModule {}
+diff --git a/backend/src/common/services/hierarchy-scope.service.ts b/backend/src/common/services/hierarchy-scope.service.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dcc23726be5b2b5d959189ccb1b8fd4fe8b4bc3e
+--- /dev/null
++++ b/backend/src/common/services/hierarchy-scope.service.ts
+@@ -0,0 +1,68 @@
++import { Injectable } from '@nestjs/common';
++import { PrismaService } from '../../prisma/prisma.service';
++import { TVAService } from './tva.service';
++
++/**
++ * Decision H1 (2026-10-31): HierarchyAssignment is the single authority for
++ * which employees a Manager or Team Lead may see in attendance, analytics and
++ * exports.
++ *
++ * Off by default (`attendance_v2.hierarchyScopeEnabled`), like every other
++ * rollout switch: it must not be turned on until every active employee has a
++ * current TL/Manager assignment, or scoped screens would come up empty. While
++ * off, callers keep their existing rules.
++ *
++ * Only the population is answered here. Who is company-wide (HR, Admin) and
++ * which roles may open a screen at all stay with each caller.
++ */
++export const HIERARCHY_SCOPE_SETTING = { key: 'attendance_v2', flag: 'hierarchyScopeEnabled' } as const;
++
++/** `company: true` means everyone; `userIds` is then empty and must be ignored. */
++export type SupervisedScope = { company: boolean; userIds: string[] };
++
++@Injectable()
++export class HierarchyScopeService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly tva: TVAService,
++  ) {}
++
++  async enabled(): Promise<boolean> {
++    const row = await this.prisma.appSetting.findUnique({ where: { key: HIERARCHY_SCOPE_SETTING.key } });
++    return (row?.value as any)?.[HIERARCHY_SCOPE_SETTING.flag] === true;
++  }
++
++  /**
++   * The people `actorId` supervises on `at`: subjects of their EMPLOYEE
++   * assignments, active members of departments they hold a DEPARTMENT
++   * assignment for, or everyone with a COMPANY assignment. Direct links only,
++   * primary rows only -- the same reading leave routing and correction
++   * authority use. The actor is never in their own population.
++   */
++  async supervised(actorId: string, at: Date = this.tva.now()): Promise<SupervisedScope> {
++    const rows = await this.prisma.hierarchyAssignment.findMany({
++      where: {
++        assigneeUserId: actorId,
++        role: { in: ['TEAM_LEAD', 'MANAGER'] },
++        isPrimary: true,
++        effectiveFrom: { lte: at },
++        OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }],
++      },
++      select: { scope: true, subjectUserId: true, departmentId: true },
++    });
++    if (rows.some((r) => r.scope === 'COMPANY')) return { company: true, userIds: [] };
++
++    const subjectIds = rows.filter((r) => r.scope === 'EMPLOYEE' && r.subjectUserId).map((r) => r.subjectUserId as string);
++    const departmentIds = rows.filter((r) => r.scope === 'DEPARTMENT' && r.departmentId).map((r) => r.departmentId as string);
++    if (!subjectIds.length && !departmentIds.length) return { company: false, userIds: [] };
++
++    const or: any[] = [];
++    if (subjectIds.length) or.push({ id: { in: subjectIds } });
++    if (departmentIds.length) or.push({ departmentId: { in: departmentIds } });
++    const users = await this.prisma.user.findMany({
++      where: { isActive: true, isSystemAccount: false, id: { not: actorId }, OR: or },
++      select: { id: true },
++    });
++    return { company: false, userIds: users.map((u) => u.id) };
++  }
++}
+diff --git a/backend/src/modules/platform/analytics/analytics.service.ts b/backend/src/modules/platform/analytics/analytics.service.ts
+index 2d553df084721ee378c0c3a0d175e1c235a70927..dde54ece39f2d7906da7cbb4c4b74a1753cf623a 100644
+--- a/backend/src/modules/platform/analytics/analytics.service.ts
++++ b/backend/src/modules/platform/analytics/analytics.service.ts
+@@ -1,9 +1,10 @@
+-import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
++import { Injectable, ForbiddenException, NotFoundException, Optional } from '@nestjs/common';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { TicketAccessService } from '../../../common/services/ticket-access.service';
+ import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+ import { AccessPolicyService } from '../../../common/services/access-policy.service';
+ import { LeaveAccessService } from '../../../common/services/leave-access.service';
++import { HierarchyScopeService } from '../../../common/services/hierarchy-scope.service';
+ import { TVAService } from '../../../common/services/tva.service';
+ import { LEDGER_OWNER_TYPES, LEDGER_STAGES } from '../../operations/tickets/ticket-ledger.service';
+ import { computeReviewerMetrics, REVIEW_METRICS_CYCLE_SELECT, toMetricsCycle } from '../../../common/services/review-metrics';
+@@ -54,6 +55,7 @@ export class AnalyticsService {
+     private accessPolicy: AccessPolicyService,
+     private tva: TVAService,
+     private leaveAccess: LeaveAccessService,
++    @Optional() private hierarchyScope?: HierarchyScopeService,
+   ) {}
+ 
+   private andWhere(...clauses: any[]): any {
+@@ -68,7 +70,10 @@ export class AnalyticsService {
+     const roleName = this.accessPolicy.roleName(currentUser);
+     if (['ADMIN', 'SUPER_ADMIN'].includes(roleName)) return;
+ 
+-    if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
++    if (['MANAGER', 'TEAM_LEAD'].includes(roleName) && await this.hierarchyScope?.enabled()) {
++      const supervised = await this.hierarchyScope!.supervised(currentUser.id);
++      if (supervised.company || supervised.userIds.includes(targetUserId)) return;
++    } else if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
+       const managedDepts = await this.accessPolicy.managedDepartmentIds(currentUser);
+       const targetUser = await this.prisma.user.findUnique({ where: { id: targetUserId }, select: { departmentId: true } });
+       if (targetUser?.departmentId && managedDepts.includes(targetUser.departmentId)) {
+@@ -82,7 +87,13 @@ export class AnalyticsService {
+   private async peopleWhere(currentUser: any): Promise<{ where: any; scope: 'self' | 'team' | 'company' }> {
+     const roleName = this.accessPolicy.roleName(currentUser);
+     if (this.accessPolicy.isAdmin(currentUser)) return { where: {}, scope: 'company' };
+-    if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
++    if (['MANAGER', 'TEAM_LEAD'].includes(roleName) && await this.hierarchyScope?.enabled()) {
++      const supervised = await this.hierarchyScope!.supervised(currentUser.id);
++      if (supervised.company) return { where: {}, scope: 'company' };
++      if (supervised.userIds.length > 0) {
++        return { where: { OR: [{ id: currentUser.id }, { id: { in: supervised.userIds } }] }, scope: 'team' };
++      }
++    } else if (['MANAGER', 'TEAM_LEAD'].includes(roleName)) {
+       const deptIds = await this.accessPolicy.managedDepartmentIds(currentUser);
+       if (deptIds.length > 0) {
+         return { where: { OR: [{ id: currentUser.id }, { departmentId: { in: deptIds } }] }, scope: 'team' };
+diff --git a/backend/src/modules/platform/attendance/console/attendance-console.service.ts b/backend/src/modules/platform/attendance/console/attendance-console.service.ts
+index 90f5ebe2aa7598fa227c3f60f4949260c0c1ba79..e5db802c92ca909dee393cd5ef7469b04b29a5c2 100644
+--- a/backend/src/modules/platform/attendance/console/attendance-console.service.ts
++++ b/backend/src/modules/platform/attendance/console/attendance-console.service.ts
+@@ -1,8 +1,9 @@
+-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
++import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
+ import { PrismaService } from '../../../../prisma/prisma.service';
+ import { TVAService } from '../../../../common/services/tva.service';
+ import { AccessPolicyService } from '../../../../common/services/access-policy.service';
+ import { HierarchyApprovalService } from '../../../../common/services/hierarchy-approval.service';
++import { HierarchyScopeService } from '../../../../common/services/hierarchy-scope.service';
+ import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
+ import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-evaluator.service';
+ import { AttendanceProcessingService } from '../processing/attendance-processing.service';
+@@ -83,6 +84,7 @@ export class AttendanceConsoleService {
+     private readonly processing: AttendanceProcessingService,
+     private readonly businessCalendar: BusinessCalendarService,
+     private readonly leaveBalance: LeaveBalanceService,
++    @Optional() private readonly hierarchyScope?: HierarchyScopeService,
+   ) {}
+ 
+   // ───────────────────────────────────────────────────────────────────────
+@@ -137,6 +139,12 @@ export class AttendanceConsoleService {
+       return { userIds: [], isHr: false, eligible: false };
+     }
+ 
++    // H1: once switched on, HierarchyAssignment alone decides the population.
++    if (await this.hierarchyScope?.enabled()) {
++      const supervised = await this.hierarchyScope!.supervised(me.id);
++      return { userIds: supervised.company ? null : supervised.userIds, isHr: false, eligible: true };
++    }
++
+     const departmentIds = await this.accessPolicy.managedDepartmentIds({
+       id: me.id,
+       departmentId: me.departmentId,
+diff --git a/backend/src/modules/platform/dashboard/team-insights.service.ts b/backend/src/modules/platform/dashboard/team-insights.service.ts
+index 75e16d06feca11f63fd79751e183bf44c1d6b126..f9a503f87d14beadabfa2edc6acba2229887f32c 100644
+--- a/backend/src/modules/platform/dashboard/team-insights.service.ts
++++ b/backend/src/modules/platform/dashboard/team-insights.service.ts
+@@ -4,6 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { AccessPolicyService } from '../../../common/services/access-policy.service';
+ import { TicketTimingService } from '../../../common/services/ticket-timing.service';
++import { HierarchyScopeService } from '../../../common/services/hierarchy-scope.service';
+ import { TVAService } from '../../../common/services/tva.service';
+ import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
+ import { BusinessCalendarService } from '../attendance/calendar/business-calendar.service';
+@@ -195,6 +196,7 @@ export class TeamInsightsService {
+     @Optional() private readonly businessCalendar?: BusinessCalendarService,
+     @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
+     @Optional() private readonly myAttendance?: MyAttendanceV2Service,
++    @Optional() private readonly hierarchyScope?: HierarchyScopeService,
+   ) {}
+ 
+   private async scheduledDates(range: Range) {
+@@ -307,6 +309,23 @@ export class TeamInsightsService {
+     const role = this.access.roleName(viewer);
+     if (!LEADER_ROLES.includes(role)) throw new ForbiddenException('Team insights are available to authorized leaders only.');
+ 
++    // H1: once switched on, HierarchyAssignment decides who a TL or Manager sees;
++    // the role filters below still apply, and a department only narrows.
++    if ((role === 'TEAM_LEAD' || role === 'MANAGER') && await this.hierarchyScope?.enabled()) {
++      const supervised = await this.hierarchyScope!.supervised(viewer.id);
++      const users = await this.prisma.user.findMany({
++        where: {
++          isActive: true,
++          isSystemAccount: false,
++          id: supervised.company ? { not: viewer.id } : { in: supervised.userIds, not: viewer.id },
++          role: { name: { in: role === 'TEAM_LEAD' ? ['EMPLOYEE', 'INTERN'] : ['TEAM_LEAD', 'EMPLOYEE', 'INTERN'] } },
++          ...(departmentId ? { departmentId } : {}),
++        },
++        select: { id: true },
++      });
++      return { role, departmentId: departmentId || null, userIds: users.map((user) => user.id) };
++    }
++
+     if (role === 'TEAM_LEAD') {
+       const teams = await this.prisma.team.findMany({
+         where: { teamLeadId: viewer.id, isActive: true },
+diff --git a/backend/src/modules/platform/settings/settings.service.ts b/backend/src/modules/platform/settings/settings.service.ts
+index 1f94feb55a56175493b93177739d8ff52377816d..23fa69ca8504b582efc8b0738634aa149b7a5565 100644
+--- a/backend/src/modules/platform/settings/settings.service.ts
++++ b/backend/src/modules/platform/settings/settings.service.ts
+@@ -43,6 +43,9 @@ const DEFAULTS: Record<string, any> = {
+     shadowEnabled: false,
+     automaticEvaluationEnabled: false,
+     officialWriteEnabled: false,
++    // H1. HierarchyAssignment decides Manager/Team Lead scope in attendance
++    // and analytics. Off until every active employee has a current assignment.
++    hierarchyScopeEnabled: false,
+   },
+   sla: { URGENT: 4, HIGH: 8, MEDIUM: 24, LOW: 72 },
+   review_sla: { URGENT: 2, HIGH: 4, MEDIUM: 24, LOW: 48 },
+diff --git a/backend/test/unit/hierarchy-scope.spec.ts b/backend/test/unit/hierarchy-scope.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..97b12ae16b1e84ce82733aca79a4ad03e42e3a58
+--- /dev/null
++++ b/backend/test/unit/hierarchy-scope.spec.ts
+@@ -0,0 +1,170 @@
++import { ForbiddenException } from '@nestjs/common';
++import { HierarchyScopeService } from '../../src/common/services/hierarchy-scope.service';
++import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { AnalyticsService } from '../../src/modules/platform/analytics/analytics.service';
++import { AttendanceConsoleService } from '../../src/modules/platform/attendance/console/attendance-console.service';
++import { TeamInsightsService } from '../../src/modules/platform/dashboard/team-insights.service';
++
++// H1: HierarchyAssignment is the single authority for Manager/Team Lead scope.
++// The resolver answers "who does this person supervise"; the switch keeps every
++// caller on its legacy rule until it is turned on.
++
++const AT = new Date('2026-11-02T06:00:00.000Z');
++const tva = { now: () => AT } as any;
++
++function resolver(assignments: any[], users: Array<{ id: string }> = [], flag?: boolean) {
++  const prisma: any = {
++    appSetting: { findUnique: jest.fn().mockResolvedValue(flag === undefined ? null : { value: { hierarchyScopeEnabled: flag } }) },
++    hierarchyAssignment: { findMany: jest.fn().mockResolvedValue(assignments) },
++    user: { findMany: jest.fn().mockResolvedValue(users) },
++  };
++  return { service: new HierarchyScopeService(prisma, tva), prisma };
++}
++
++/** A resolver double: switched on, supervising exactly `ids` (or the company). */
++const scopeOn = (ids: string[], company = false) => ({
++  enabled: jest.fn().mockResolvedValue(true),
++  supervised: jest.fn().mockResolvedValue({ company, userIds: company ? [] : ids }),
++}) as any;
++const scopeOff = () => ({ enabled: jest.fn().mockResolvedValue(false), supervised: jest.fn() }) as any;
++
++describe('HierarchyScopeService', () => {
++  it('is off unless attendance_v2.hierarchyScopeEnabled is exactly true', async () => {
++    expect(await resolver([]).service.enabled()).toBe(false);
++    expect(await resolver([], [], false).service.enabled()).toBe(false);
++    expect(await resolver([], [], true).service.enabled()).toBe(true);
++  });
++
++  it('reads only primary TL/Manager rows in force on the date', async () => {
++    const { service, prisma } = resolver([]);
++    await service.supervised('tl-1');
++    expect(prisma.hierarchyAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
++      where: {
++        assigneeUserId: 'tl-1',
++        role: { in: ['TEAM_LEAD', 'MANAGER'] },
++        isPrimary: true,
++        effectiveFrom: { lte: AT },
++        OR: [{ effectiveTo: null }, { effectiveTo: { gt: AT } }],
++      },
++    }));
++  });
++
++  it('a COMPANY assignment means everyone', async () => {
++    const { service, prisma } = resolver([{ scope: 'COMPANY', subjectUserId: null, departmentId: null }]);
++    expect(await service.supervised('m-1')).toEqual({ company: true, userIds: [] });
++    expect(prisma.user.findMany).not.toHaveBeenCalled();
++  });
++
++  it('EMPLOYEE subjects plus active members of DEPARTMENT assignments, never the actor', async () => {
++    const { service, prisma } = resolver(
++      [
++        { scope: 'EMPLOYEE', subjectUserId: 'e1', departmentId: null },
++        { scope: 'DEPARTMENT', subjectUserId: null, departmentId: 'd1' },
++      ],
++      [{ id: 'e1' }, { id: 'e2' }],
++    );
++    expect(await service.supervised('m-1')).toEqual({ company: false, userIds: ['e1', 'e2'] });
++    expect(prisma.user.findMany).toHaveBeenCalledWith({
++      where: { isActive: true, isSystemAccount: false, id: { not: 'm-1' }, OR: [{ id: { in: ['e1'] } }, { departmentId: { in: ['d1'] } }] },
++      select: { id: true },
++    });
++  });
++
++  it('no assignment means nobody, without querying users', async () => {
++    const { service, prisma } = resolver([]);
++    expect(await service.supervised('tl-1')).toEqual({ company: false, userIds: [] });
++    expect(prisma.user.findMany).not.toHaveBeenCalled();
++  });
++});
++
++describe('ticket analytics scope under H1', () => {
++  const TL = { id: 'tl-1', role: { name: 'TEAM_LEAD' }, departmentId: 'd1' };
++
++  function analytics(hierarchyScope: any) {
++    const prisma: any = {
++      managerDeptAccess: { findMany: jest.fn().mockResolvedValue([]) },
++      user: { findUnique: jest.fn().mockResolvedValue({ departmentId: 'd1' }) },
++    };
++    const access = new AccessPolicyService(prisma);
++    const service = new AnalyticsService(prisma, {} as any, {} as any, access, tva, {} as any, hierarchyScope);
++    return service as any;
++  }
++
++  it('switched on, a Team Lead sees only assigned reports, not the whole department', async () => {
++    const service = analytics(scopeOn(['e1']));
++    expect(await service.peopleWhere(TL)).toEqual({ where: { OR: [{ id: 'tl-1' }, { id: { in: ['e1'] } }] }, scope: 'team' });
++    await expect(service.assertCanViewUser('e1', TL)).resolves.toBeUndefined();
++    // Same department, not assigned: refused.
++    await expect(service.assertCanViewUser('colleague', TL)).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('switched on with no assignments, a Team Lead sees only themselves', async () => {
++    const service = analytics(scopeOn([]));
++    expect(await service.peopleWhere(TL)).toEqual({ where: { id: 'tl-1' }, scope: 'self' });
++  });
++
++  it('switched off, the legacy department rule still applies', async () => {
++    const off = scopeOff();
++    const service = analytics(off);
++    expect(await service.peopleWhere(TL)).toEqual({ where: { OR: [{ id: 'tl-1' }, { departmentId: { in: ['d1'] } }] }, scope: 'team' });
++    await expect(service.assertCanViewUser('colleague', TL)).resolves.toBeUndefined();
++    expect(off.supervised).not.toHaveBeenCalled();
++  });
++});
++
++describe('attendance console scope under H1', () => {
++  function consoleWith(role: string, hierarchyScope: any) {
++    const prisma: any = {
++      user: {
++        findUnique: jest.fn().mockResolvedValue({ id: 'me', employeeId: 'AP-1', departmentId: 'd1', role: { name: role } }),
++        findMany: jest.fn().mockResolvedValue([{ id: 'legacy' }]),
++      },
++    };
++    const access: any = { isHrOrAdmin: () => false, managedDepartmentIds: jest.fn().mockResolvedValue(['d1']) };
++    const none = {} as any;
++    return new AttendanceConsoleService(prisma, tva, access, none, none, none, none, none, none, hierarchyScope);
++  }
++
++  it('switched on, a Team Lead gets exactly their assigned reports', async () => {
++    expect(await consoleWith('TEAM_LEAD', scopeOn(['e1', 'e2'])).resolveScope({ id: 'me' }))
++      .toEqual({ userIds: ['e1', 'e2'], isHr: false, eligible: true });
++  });
++
++  it('switched on, a COMPANY-scope Manager sees everyone but is not treated as HR', async () => {
++    expect(await consoleWith('MANAGER', scopeOn([], true)).resolveScope({ id: 'me' }))
++      .toEqual({ userIds: null, isHr: false, eligible: true });
++  });
++
++  it('an EMPLOYEE is still refused, whatever the assignments', async () => {
++    const scope = scopeOn(['e1']);
++    expect(await consoleWith('EMPLOYEE', scope).resolveScope({ id: 'me' }))
++      .toEqual({ userIds: [], isHr: false, eligible: false });
++    expect(scope.supervised).not.toHaveBeenCalled();
++  });
++
++  it('switched off, the legacy free-text and department rule still applies', async () => {
++    expect(await consoleWith('TEAM_LEAD', scopeOff()).resolveScope({ id: 'me' }))
++      .toEqual({ userIds: ['legacy'], isHr: false, eligible: true });
++  });
++});
++
++describe('team insights scope under H1', () => {
++  it('switched on, a Team Lead population is their assigned EMPLOYEE/INTERN reports', async () => {
++    const prisma: any = { user: { findMany: jest.fn().mockResolvedValue([{ id: 'e1' }]) }, team: { findMany: jest.fn() } };
++    const access = new AccessPolicyService(prisma);
++    const service: any = new TeamInsightsService(prisma, access, {} as any, tva, undefined, undefined, undefined, scopeOn(['e1', 'tl-2']));
++
++    expect(await service.allowedScope({ id: 'tl-1', role: { name: 'TEAM_LEAD' } })).toEqual({ role: 'TEAM_LEAD', departmentId: null, userIds: ['e1'] });
++    expect(prisma.user.findMany).toHaveBeenCalledWith({
++      where: {
++        isActive: true,
++        isSystemAccount: false,
++        id: { in: ['e1', 'tl-2'], not: 'tl-1' },
++        role: { name: { in: ['EMPLOYEE', 'INTERN'] } },
++      },
++      select: { id: true },
++    });
++    // The legacy Team/TeamMember source is no longer consulted.
++    expect(prisma.team.findMany).not.toHaveBeenCalled();
++  });
++});

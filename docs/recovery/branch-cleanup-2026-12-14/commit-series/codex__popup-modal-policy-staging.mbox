@@ -1,0 +1,805 @@
+From 54cd68d43d1d5cde37c2bb8294f3a37b1ddf1858 Mon Sep 17 00:00:00 2001
+From: Shama <kadamshama31@gmail.com>
+Date: Fri, 27 Nov 2026 18:18:23 +0530
+Subject: [PATCH 1/2] fix(ui): standardize popup dismissal and full-screen blur
+
+
+diff --git a/frontend/app/(dashboard)/(operations)/asset-forms/[id]/page.tsx b/frontend/app/(dashboard)/(operations)/asset-forms/[id]/page.tsx
+index ee09500a722979b5bd4b830059b674e17ac969c5..f1819fe882dbe9a88faadf4e750ed2e0e52a1763 100644
+--- a/frontend/app/(dashboard)/(operations)/asset-forms/[id]/page.tsx
++++ b/frontend/app/(dashboard)/(operations)/asset-forms/[id]/page.tsx
+@@ -613,7 +613,7 @@ export default function AssetFormPage() {
+       {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
+ 
+       {confirmCancel && (
+-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmCancel(false); }}>
++        <div data-apex-modal-backdrop="true" data-dismiss-policy="confirmation" className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.4)] p-4">
+           <div role="alertdialog" aria-modal="true" aria-labelledby="cancel-form-title" className="apex-modal w-full max-w-[400px] rounded-panel p-6">
+             <h2 id="cancel-form-title" className="text-base font-semibold text-[var(--text-primary)]">Cancel form {form.formCode}?</h2>
+             <p className="mt-2 text-sm text-[var(--text-secondary)]">{form.recipientName} won&apos;t be able to fill it in. You can send a new form later.</p>
+@@ -683,8 +683,7 @@ function AskMoreDialog({ formId, types, onClose }: { formId: string; types: stri
+     ask.mutate();
+   };
+   return (
+-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+-      onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
++    <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
+       <div role="dialog" aria-modal="true" aria-labelledby="ask-more-title" className="apex-modal w-full max-w-[440px] rounded-panel">
+         <div className="border-b border-[var(--border-subtle)] px-6 py-4">
+           <h2 id="ask-more-title" className="text-base font-semibold text-[var(--text-primary)]">Ask for one more asset</h2>
+diff --git a/frontend/app/(dashboard)/(operations)/assets/issuers-dialog.tsx b/frontend/app/(dashboard)/(operations)/assets/issuers-dialog.tsx
+index c79506743bc7c95091037dbba40cf251fda6bccf..6036e4cf3658f0c815657630fdbe47aeb2a18398 100644
+--- a/frontend/app/(dashboard)/(operations)/assets/issuers-dialog.tsx
++++ b/frontend/app/(dashboard)/(operations)/assets/issuers-dialog.tsx
+@@ -26,7 +26,7 @@ export function IssuersDialog({ onClose }: { onClose: () => void }) {
+   });
+   const submit = (e: FormEvent) => { e.preventDefault(); if (!chosen.size) return setError('Choose at least one person.'); setError(''); save.mutate(); };
+ 
+-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
++  return <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
+     <div role="dialog" aria-modal="true" aria-labelledby="issuers-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
+       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
+diff --git a/frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx b/frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx
+index 26a0b5cbc7791761732376a1bb5bd3a63b24a95e..18cb6abf6078512c93e6ce20375d3b99dd4a9f4c 100644
+--- a/frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx
++++ b/frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx
+@@ -28,7 +28,7 @@ const problem = (remarks?: string | null) => (remarks ?? '').replace(/^Unclear r
+ const errorText = (e: any) => e?.response?.data?.message ?? e?.message ?? 'Could not save. Try again.';
+ 
+ export function Shell({ title, subtitle, onClose, onSubmit, busy, submitLabel, children }: { title: string; subtitle: ReactNode; onClose: () => void; onSubmit: (e: FormEvent) => void; busy: boolean; submitLabel: string; children: ReactNode }) {
+-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
++  return <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
+     <div role="dialog" aria-modal="true" aria-labelledby="record-dialog-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
+       <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
+diff --git a/frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx b/frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx
+index 5709f53eac1fb1d391734eba8f4d0589c069eb20..abda93087eb7c678605353ba05493947312add94 100644
+--- a/frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx
++++ b/frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx
+@@ -62,7 +62,7 @@ export function SendAssetFormDialog({ onClose, onSent, preset }: { onClose: () =
+   };
+ 
+   return (
+-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
++    <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6">
+       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="send-asset-form-title" className="apex-modal flex max-h-[100dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-panel sm:max-h-[calc(100dvh-3rem)]">
+         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+           <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
+diff --git a/frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx b/frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx
+index d10c0668107ca0c001a607c514bf995db1396b4b..32fbffb3ca29c60fe38a6f0432e4fc1c91ad7e97 100644
+--- a/frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx
++++ b/frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx
+@@ -52,7 +52,7 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
+     : 'None yet. The first goes out the next weekday at 10:00, then every 2 days (3 at most).';
+ 
+   return (
+-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
++    <div data-apex-modal-backdrop="true" data-dismiss-policy="informational" className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.4)] sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+       <div role="dialog" aria-modal="true" aria-labelledby="waiting-form-title" className="apex-modal flex w-full max-w-[520px] flex-col overflow-hidden rounded-panel">
+         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
+           <div className="min-w-0">
+diff --git a/frontend/app/globals.css b/frontend/app/globals.css
+index 4f77f127fa092c37074bf3245f0be3dd250f6b23..f274494f1156658564f1b3ab1ac4e00f6559ab8d 100644
+--- a/frontend/app/globals.css
++++ b/frontend/app/globals.css
+@@ -1363,12 +1363,26 @@ html[data-theme="john-wick-dark"] {
+  * Attribute selectors also cover CSS-module overlays across the CRM and
+  * attendance workspaces without coupling this rule to generated class names.
+  */
++/* Full-screen modal layers never inherit spacing from a page `space-y-*` stack. */
+ :where(
++  [data-apex-modal-backdrop="true"],
++  .fixed.inset-0,
++  [class*="ui-modal-overlay"],
++  [class*="modal-overlay"],
++  [class*="modalOverlay"],
++  [class*="ModalBackdrop"],
++  [class*="modalBackdrop"]
++) {
++  margin: 0 !important;
++}
++
++:where(
++  [data-apex-modal-backdrop="true"],
+   div.fixed.inset-0:has(> [role="dialog"]),
++  div.fixed.inset-0:has(> [role="alertdialog"]),
++  div.fixed.inset-0:has(> div > [role="dialog"]),
+   section.fixed.inset-0[role="dialog"],
+   div.fixed.inset-0[role="dialog"],
+-  body > div.fixed.inset-0,
+-  body > section.fixed.inset-0,
+   [class*="ui-modal-overlay"],
+   [class*="modal-overlay"],
+   [class*="modalOverlay"],
+@@ -1383,9 +1397,8 @@ html[data-theme="john-wick-dark"] {
+ }
+ :where(
+   .apex-backdrop,
++  [data-apex-modal-backdrop="true"],
+   div.fixed.inset-0:has(> [role="dialog"]),
+-  body > div.fixed.inset-0,
+-  body > section.fixed.inset-0,
+   [class*="ui-modal-overlay"],
+   [class*="modal-overlay"],
+   [class*="modalOverlay"],
+diff --git a/frontend/components/attendance-v2/AttendanceDialog.tsx b/frontend/components/attendance-v2/AttendanceDialog.tsx
+index 2a0daeecab66ce2c379ba4b23d32e75991f66746..8366890e92aeee440d08388642ea0a890eb467e3 100644
+--- a/frontend/components/attendance-v2/AttendanceDialog.tsx
++++ b/frontend/components/attendance-v2/AttendanceDialog.tsx
+@@ -1,28 +1,36 @@
+ 'use client';
+ import { useEffect, useId, useRef } from 'react';
+ import { X } from 'lucide-react';
++import { canDismissModal, type ModalDismissPolicy } from '@apex/shared-ui';
+ import { ModalPortal } from '../ui/ModalPortal';
+ import s from './qc.module.css';
+-export function AttendanceDialog(props: { title: string; onClose: () => void; children: React.ReactNode }) {
++export function AttendanceDialog(props: { title: string; onClose: () => void; children: React.ReactNode; dismissPolicy?: ModalDismissPolicy }) {
+   return <ModalPortal><DialogContent {...props} /></ModalPortal>;
+ }
+-function DialogContent({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
++function DialogContent({ title, onClose, children, dismissPolicy = 'data-entry' }: { title: string; onClose: () => void; children: React.ReactNode; dismissPolicy?: ModalDismissPolicy }) {
+   const ref = useRef<HTMLDialogElement>(null);
+   const titleId = useId();
++  const requestDismiss = (source: 'backdrop' | 'escape' | 'close-button') => {
++    if (canDismissModal(dismissPolicy, source)) onClose();
++  };
+   useEffect(() => {
+     const dialog = ref.current;
+     const previous = document.activeElement as HTMLElement | null;
+     dialog?.showModal();
+     return () => { dialog?.close(); if (previous?.isConnected) previous.focus(); };
+   }, []);
+-  return <dialog ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={s.dialog} onKeyDown={event => {
++  return <dialog ref={ref} data-dismiss-policy={dismissPolicy} role="dialog" aria-modal="true" aria-labelledby={titleId} className={s.dialog} onMouseDown={event => {
++      if (event.target !== event.currentTarget) return;
++      const box = event.currentTarget.getBoundingClientRect();
++      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) requestDismiss('backdrop');
++    }} onKeyDown={event => {
+       if (event.key !== 'Tab') return;
+       const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]')).filter(element => element.getClientRects().length > 0);
+       const first = controls[0]; const last = controls.at(-1);
+       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+-    }} onCancel={event => { event.preventDefault(); onClose(); }}>
+-    <header><h2 id={titleId}>{title}</h2><button onClick={onClose} aria-label="Close dialog"><X /></button></header>
++    }} onCancel={event => { event.preventDefault(); requestDismiss('escape'); }}>
++    <header><h2 id={titleId}>{title}</h2><button onClick={() => requestDismiss('close-button')} aria-label="Close dialog"><X /></button></header>
+     <div className={s.dialogContent}>{children}</div>
+   </dialog>;
+ }
+diff --git a/frontend/components/attendance-v2/MyAttendanceInsights.tsx b/frontend/components/attendance-v2/MyAttendanceInsights.tsx
+index 3246fdd77f1e2fe3e4ab97454c28511661521549..66bece415e6499adced0a8b4a186e2fce7b2b2e6 100644
+--- a/frontend/components/attendance-v2/MyAttendanceInsights.tsx
++++ b/frontend/components/attendance-v2/MyAttendanceInsights.tsx
+@@ -134,7 +134,7 @@ export function MyAttendanceInsights({ month, overview, onMonthChange, onSelect,
+       <div className={s.bottomRow}>
+         <button className={s.actionButton} onClick={() => setCorrectionPickerOpen(true)}><FilePenLine size={20} />Request Correction</button>
+         <button className={s.actionButton} onClick={() => setCorrectionsOpen(true)}><FileLabel />My Corrections</button>
+-        {correctionPickerOpen && <AttendanceDialog title="Request a Correction" onClose={() => setCorrectionPickerOpen(false)}>
++        {correctionPickerOpen && <AttendanceDialog title="Request a Correction" onClose={() => setCorrectionPickerOpen(false)} dismissPolicy="informational">
+           <div className={s.correctionBody}>
+             <p>Select the attendance day you want reviewed.</p>
+             {correctionDays.length ? correctionDays.map(day => <button key={day.date} className={s.correctionRow} onClick={() => { setCorrectionPickerOpen(false); requestAnimationFrame(() => onRequestCorrection(day.date)); }}>
+@@ -143,7 +143,7 @@ export function MyAttendanceInsights({ month, overview, onMonthChange, onSelect,
+             </button>) : <p>No attendance days in this period are currently eligible for correction.</p>}
+           </div>
+         </AttendanceDialog>}
+-        {correctionsOpen && <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
++        {correctionsOpen && <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)} dismissPolicy="informational">
+           <CorrectionList rows={requestRows} failed={corrections.isError} loading={corrections.isPending} onSelect={date => { setCorrectionsOpen(false); requestAnimationFrame(() => onSelect(date)); }} retry={() => corrections.refetch()} />
+         </AttendanceDialog>}
+         <details className={s.explanation}><summary><Info size={16} />About these numbers</summary><p>Counts, attendance percentage and the April-to-March financial-year range come from the attendance API. Late flags may overlap Present. No shift target, streak or payroll eligibility is calculated here. Punch-in times use your browser timezone; worked time is the separately recorded effective-work value. Missing values remain unavailable.</p></details>
+@@ -163,7 +163,7 @@ function Attention({ days, incomplete, onSelect }: { days: MyAttendanceDayV2[];
+   return <aside className={s.attention}>
+     <div><h3><CircleAlert size={19} />Needs a second look</h3><p>{incomplete ? 'Review coverage is incomplete. Retry the missing months.' : ordered.length ? ordered.length + ' days have review flags.' : 'No closed-day review flags returned.'}</p><p>Check the record before requesting a change. A review flag is not an absence verdict.</p></div>
+     {ordered.length > 0 && <button className={s.actionButton} onClick={() => setOpen(true)}>View all {ordered.length} flagged days <ChevronRight size={17} /></button>}
+-    {open && <AttendanceDialog title="Flagged days" onClose={() => setOpen(false)}><div className={s.flaggedList}>
++    {open && <AttendanceDialog title="Flagged days" onClose={() => setOpen(false)} dismissPolicy="informational"><div className={s.flaggedList}>
+       {ordered.map(day => <button key={day.date} onClick={() => { setOpen(false); requestAnimationFrame(() => onSelect(day.date)); }}><span className={s.attentionDate}>{new Date(day.date + 'T12:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })}</span><span><strong>{day.exceptions.length ? exceptionCopy(day.exceptions[0]).title : 'Attendance needs review'}</strong><small>Review day details</small></span><ChevronRight size={17} /></button>)}
+     </div></AttendanceDialog>}
+   </aside>;
+diff --git a/frontend/components/attendance-v2/MyAttendanceV2.tsx b/frontend/components/attendance-v2/MyAttendanceV2.tsx
+index be790ca242ce44b0db80712fabeca573b1be29db..d5f6fd5aea0f12fd18619fa67c1503252dbcf7d7 100644
+--- a/frontend/components/attendance-v2/MyAttendanceV2.tsx
++++ b/frontend/components/attendance-v2/MyAttendanceV2.tsx
+@@ -131,7 +131,7 @@ export function MyAttendanceV2() {
+       </main>
+ 
+       {correctionsOpen && (
+-        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)}>
++        <AttendanceDialog title="My Corrections" onClose={() => setCorrectionsOpen(false)} dismissPolicy="informational">
+           <div className={s.correctionList}>
+             {corrections.isError ? (
+               <p role="alert">Correction requests could not be loaded. <button onClick={() => corrections.refetch()}>Try again</button></p>
+diff --git a/frontend/components/attendance/AttendanceImportLauncher.tsx b/frontend/components/attendance/AttendanceImportLauncher.tsx
+index 5ca5ce1198b37b51f795dffd2151e4fde746f4c2..1c896153b680a19869d3a1114f45626f5494f28b 100644
+--- a/frontend/components/attendance/AttendanceImportLauncher.tsx
++++ b/frontend/components/attendance/AttendanceImportLauncher.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
+ import { createPortal } from 'react-dom';
+ import { useAuthStore } from '@apex/core-identity';
+ import { canApprove, canPrepare } from './import-presentation';
+@@ -136,42 +136,20 @@ export function AttendanceImportModal({
+   option: AttendanceImportOption;
+   onClose: () => void;
+ }) {
+-  const [consoleLeft, setConsoleLeft] = useState(0);
+-
+-  useLayoutEffect(() => {
+-    const main = document.getElementById('apex-main-content');
+-    const measure = () => setConsoleLeft(main?.getBoundingClientRect().left ?? 0);
+-    measure();
+-    const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
+-    observer?.observe(main);
+-    window.addEventListener('resize', measure);
+-    return () => {
+-      observer?.disconnect();
+-      window.removeEventListener('resize', measure);
+-    };
+-  }, []);
+-
+   useEffect(() => {
+     const main = document.getElementById('apex-main-content');
+     const previousOverflow = main?.style.overflow ?? '';
+     if (main) main.style.overflow = 'hidden';
+-    const close = (event: KeyboardEvent) => {
+-      if (event.key === 'Escape') onClose();
+-    };
+-    window.addEventListener('keydown', close);
+     return () => {
+-      window.removeEventListener('keydown', close);
+       if (main) main.style.overflow = previousOverflow;
+     };
+-  }, [onClose]);
++  }, []);
+ 
+   return createPortal(
+     <div
+-      className="fixed bottom-0 right-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+-      style={{ left: consoleLeft, top: 0 }}
+-      onMouseDown={(event) => {
+-        if (event.target === event.currentTarget) onClose();
+-      }}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy="data-entry"
++      className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+     >
+       <div
+         role="dialog"
+diff --git a/frontend/components/attendance/UnifiedReviewQueue.tsx b/frontend/components/attendance/UnifiedReviewQueue.tsx
+index 59c1ec65a007bc21457ec106c826914ddf580e48..fd19476985209a9f13ef35c0cbf7ddc70b37ca39 100644
+--- a/frontend/components/attendance/UnifiedReviewQueue.tsx
++++ b/frontend/components/attendance/UnifiedReviewQueue.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
++import { useEffect, useMemo, useState } from 'react';
+ import { createPortal } from 'react-dom';
+ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
+@@ -263,23 +263,6 @@ function RequestDetails({ item, compact = false }: { item: UnifiedReviewItem; co
+   );
+ }
+ 
+-function useConsoleLeft() {
+-  const [consoleLeft, setConsoleLeft] = useState(0);
+-  useLayoutEffect(() => {
+-    const main = document.getElementById('apex-main-content');
+-    const measure = () => setConsoleLeft(main?.getBoundingClientRect().left ?? 0);
+-    measure();
+-    const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
+-    observer?.observe(main);
+-    window.addEventListener('resize', measure);
+-    return () => {
+-      observer?.disconnect();
+-      window.removeEventListener('resize', measure);
+-    };
+-  }, []);
+-  return consoleLeft;
+-}
+-
+ /**
+  * A system alert: generated by the attendance validation engine, about an
+  * employee who did not raise it. It is marked reviewed or dismissed with a
+@@ -287,16 +270,10 @@ function useConsoleLeft() {
+  */
+ function SystemAlertModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () => void }) {
+   const queryClient = useQueryClient();
+-  const consoleLeft = useConsoleLeft();
+   const [reason, setReason] = useState('');
+   const isPending = item.status === 'PENDING';
+   const labels = actionLabels(item);
+   const count = Number(item.details.evidenceCount ?? 1);
+-  useEffect(() => {
+-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+-    window.addEventListener('keydown', close);
+-    return () => window.removeEventListener('keydown', close);
+-  }, [onClose]);
+   const review = useMutation({
+     mutationFn: (action: 'MARK_REVIEWED' | 'DISMISS') => reviewSystemAlert(item, action, reason),
+     onSuccess: async (_data, action) => {
+@@ -318,9 +295,9 @@ function SystemAlertModal({ item, onClose }: { item: UnifiedReviewItem; onClose:
+   );
+   return createPortal(
+     <div
+-      className="fixed bottom-0 right-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+-      style={{ left: consoleLeft, top: 0 }}
+-      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy="data-entry"
++      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+     >
+       <div role="dialog" aria-modal="true" aria-label={`${item.requestTypeLabel} ${item.applicationId}`} className="flex max-h-[92vh] w-full max-w-[652px] flex-col overflow-y-auto rounded-2xl border border-violet-700 bg-white shadow-2xl dark:bg-slate-900">
+         <div className="bg-violet-800 px-5 py-5 text-white">
+@@ -443,32 +420,11 @@ function TransferPicker({ item, onDone, onCancel }: { item: UnifiedReviewItem; o
+ }
+ 
+ function TransferModal({ item, onDone, onCancel }: { item: UnifiedReviewItem; onDone: () => void; onCancel: () => void }) {
+-  const [consoleLeft, setConsoleLeft] = useState(0);
+-  useLayoutEffect(() => {
+-    const main = document.getElementById('apex-main-content');
+-    const measure = () => {
+-      const bounds = main?.getBoundingClientRect();
+-      setConsoleLeft(bounds?.left ?? 0);
+-    };
+-    measure();
+-    const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
+-    observer?.observe(main);
+-    window.addEventListener('resize', measure);
+-    return () => {
+-      observer?.disconnect();
+-      window.removeEventListener('resize', measure);
+-    };
+-  }, []);
+-  useEffect(() => {
+-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onCancel(); };
+-    window.addEventListener('keydown', close);
+-    return () => window.removeEventListener('keydown', close);
+-  }, [onCancel]);
+   return createPortal(
+     <div
+-      className="fixed bottom-0 right-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+-      style={{ left: consoleLeft, top: 0 }}
+-      onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy="data-entry"
++      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+     >
+       <div role="dialog" aria-modal="true" aria-label={`Transfer ${item.requestTypeLabel}`} className="w-full max-w-lg shadow-2xl">
+         <TransferPicker item={item} onCancel={onCancel} onDone={onDone} />
+@@ -486,31 +442,6 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
+   const isPending = item.status === 'PENDING';
+   const statusCorrection = needsGrantedStatus(item);
+   const crmRequest = item.requestType === 'SALES_CRM_ACCESS_REQUEST';
+-  const [consoleLeft, setConsoleLeft] = useState(0);
+-  useLayoutEffect(() => {
+-    const main = document.getElementById('apex-main-content');
+-    const measure = () => {
+-      const bounds = main?.getBoundingClientRect();
+-      setConsoleLeft(bounds?.left ?? 0);
+-    };
+-    measure();
+-    const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
+-    observer?.observe(main);
+-    window.addEventListener('resize', measure);
+-    return () => {
+-      observer?.disconnect();
+-      window.removeEventListener('resize', measure);
+-    };
+-  }, []);
+-  useEffect(() => {
+-    const close = (event: KeyboardEvent) => {
+-      if (event.key !== 'Escape') return;
+-      if (showTransfer) setShowTransfer(false);
+-      else onClose();
+-    };
+-    window.addEventListener('keydown', close);
+-    return () => window.removeEventListener('keydown', close);
+-  }, [onClose, showTransfer]);
+   const decision = useMutation({
+     mutationFn: (action: 'APPROVE' | 'REJECT') => decideUnifiedRequest(item, action, note, action === 'APPROVE' && grantedStatus ? grantedStatus : undefined),
+     onSuccess: async (_data, action) => {
+@@ -527,9 +458,9 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
+   });
+   return createPortal(
+     <div
+-      className="fixed bottom-0 right-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+-      style={{ left: consoleLeft, top: 0 }}
+-      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy="data-entry"
++      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+     >
+       <div role="dialog" aria-modal="true" aria-hidden={showTransfer || undefined} aria-label={`${item.requestTypeLabel} ${item.applicationId}`} className="flex min-h-[620px] max-h-[92vh] w-full max-w-[652px] flex-col overflow-y-auto rounded-2xl border border-blue-700 bg-white shadow-2xl dark:bg-slate-900">
+         <div className="min-h-20 bg-[#1D4ED9] px-5 py-5 text-white">
+@@ -578,8 +509,8 @@ function RejectDialog({ item, pending, onCancel, onConfirm }: { item: UnifiedRev
+   const [reason, setReason] = useState('');
+   const ready = reason.trim().length >= 5;
+   return createPortal(
+-    <div className="fixed inset-0 z-[10000] flex items-end justify-center bg-black/40 p-3 sm:items-center" role="presentation" onClick={onCancel}>
+-      <div role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Escape') onCancel(); }}>
++    <div data-apex-modal-backdrop="true" data-dismiss-policy="data-entry" className="fixed inset-0 z-[10000] flex items-end justify-center bg-black/40 p-3 sm:items-center" role="presentation">
++      <div role="dialog" aria-modal="true" aria-labelledby="reject-title" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+         <h2 id="reject-title" className="text-base font-bold text-slate-950 dark:text-white">Reject this request?</h2>
+         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.employee?.name ?? 'Request'} · {item.requestTypeLabel}{requestForDate(item) ? ` · ${formatDate(`${requestForDate(item)}T12:00:00`)}` : ''}</p>
+         <label htmlFor="reject-reason" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">Reason{item.requestType === 'ATTENDANCE_CORRECTION' ? ' (shown to the employee)' : ''}</label>
+diff --git a/frontend/components/ui/ModalPortal.tsx b/frontend/components/ui/ModalPortal.tsx
+index 4fa216d59af7b8be1bb0f5e4e9e08741d2e4992d..a69ea3cf3b83a3a17c8e109ecae961aa053ec062 100644
+--- a/frontend/components/ui/ModalPortal.tsx
++++ b/frontend/components/ui/ModalPortal.tsx
+@@ -1,7 +1,6 @@
+ 'use client';
+ 
+-import { useEffect, useState } from 'react';
+-import { createPortal } from 'react-dom';
++import { ModalPortal as SharedModalPortal } from '@apex/shared-ui';
+ 
+ /**
+  * Renders a modal into document.body instead of where it is written.
+@@ -26,21 +25,5 @@ import { createPortal } from 'react-dom';
+  * cannot drift under the dialog.
+  */
+ export function ModalPortal({ children }: { children: React.ReactNode }) {
+-  // document does not exist during the server render, so the portal can only
+-  // be created after mount.
+-  const [mounted, setMounted] = useState(false);
+-  useEffect(() => setMounted(true), []);
+-
+-  useEffect(() => {
+-    const previous = document.body.style.overflow;
+-    document.body.style.overflow = 'hidden';
+-    return () => {
+-      // Restore whatever was there before rather than assuming '', so nesting
+-      // or a page that sets its own overflow is not clobbered.
+-      document.body.style.overflow = previous;
+-    };
+-  }, []);
+-
+-  if (!mounted) return null;
+-  return createPortal(children, document.body);
++  return <SharedModalPortal>{children}</SharedModalPortal>;
+ }
+diff --git a/frontend/components/workday/BreakModal.tsx b/frontend/components/workday/BreakModal.tsx
+index 6f5b868d5b1994f7ee35e244d3ea74fa5c074403..f8fd75c7175a660e17db7e3ec1065d775ca69fcd 100644
+--- a/frontend/components/workday/BreakModal.tsx
++++ b/frontend/components/workday/BreakModal.tsx
+@@ -75,7 +75,8 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
+     <div
+       className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+       style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
+-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy="data-entry"
+     >
+       <div
+         className="apex-scale-in w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden"
+diff --git a/frontend/components/workday/MeetingStartModal.tsx b/frontend/components/workday/MeetingStartModal.tsx
+index f1560d2be6ad76fd2845d3d9bfde4dfbedea31ac..f88fe09cd8c77c11aa33ebbd3dea390be4d68943 100644
+--- a/frontend/components/workday/MeetingStartModal.tsx
++++ b/frontend/components/workday/MeetingStartModal.tsx
+@@ -236,7 +236,8 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
+       <div
+         className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+         style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
+-        onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
++        data-apex-modal-backdrop="true"
++        data-dismiss-policy="data-entry"
+       >
+         <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
+           <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">
+diff --git a/platforms/business/sales-crm/analytics/frontend/components/DashboardGrid.tsx b/platforms/business/sales-crm/analytics/frontend/components/DashboardGrid.tsx
+index c537393efd27cc59139c01eec3b110bc305ea3bd..e0ee8a6b79c8cf8e17825f203af0a1eaa92b7046 100644
+--- a/platforms/business/sales-crm/analytics/frontend/components/DashboardGrid.tsx
++++ b/platforms/business/sales-crm/analytics/frontend/components/DashboardGrid.tsx
+@@ -632,7 +632,7 @@ export default function DashboardGrid({ dashboardMode }: { dashboardMode: Dashbo
+       </section>
+ 
+       {expandedChart && (
+-        <div className={ui["ui-modal-overlay"]}>
++        <div className={ui["ui-modal-overlay"]} data-apex-modal-backdrop="true" data-dismiss-policy="informational" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpandedChart(null); }}>
+           <div className={`${ui["ui-modal"]} ${styles["analytics-chart-modal"]}`}>
+             <div className={ui["ui-modal-header"]}>
+               <div>
+diff --git a/platforms/business/sales-crm/database/frontend/components/DuplicateModal.tsx b/platforms/business/sales-crm/database/frontend/components/DuplicateModal.tsx
+index 1d9286e3ec82bf03ef74d2c9575565d8fa6c8fa5..cc943941dab3ec508ed1a0425605a5c7e99c288e 100644
+--- a/platforms/business/sales-crm/database/frontend/components/DuplicateModal.tsx
++++ b/platforms/business/sales-crm/database/frontend/components/DuplicateModal.tsx
+@@ -12,7 +12,7 @@ interface DuplicateModalProps {
+ 
+ export default function DuplicateModal({ collection, duplicates, onClose }: DuplicateModalProps) {
+   return (
+-    <div className={ui["ui-modal-overlay"]}>
++    <div className={ui["ui-modal-overlay"]} data-apex-modal-backdrop="true" data-dismiss-policy="informational" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+       <div className={`${ui["ui-modal"]} ${styles["db-modal-md"]}`}>
+         <div className={ui["ui-modal-header"]}>
+           <h3 className={styles["db-danger-text"]}>Possible Duplicates Found</h3>
+diff --git a/platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx b/platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx
+index 4c2c57d1120b07ad1f170090787da61e591bccf0..e32f10b4317cfeacdfdfe4d9e1a2726ee265d36a 100644
+--- a/platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx
++++ b/platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx
+@@ -169,7 +169,7 @@ function DatabasePageContent() {
+       ) : <DatabaseSection title={selectedDataset} records={selectedRecords} linked={linked[selectedDataset]} canAdd={canManage && !mutationBusy} canEditRecord={() => canManage && !mutationBusy} canArchive={canArchive && !mutationBusy} onAdd={handleAdd} onUpdate={handleUpdate} onArchive={(collection, id, archived) => void handleArchive(collection, id, archived)} />}
+       {modalCollection && <DatabaseModal collection={modalCollection} record={modalRecord} onClose={() => { if (!mutationBusy) { setModalCollection(null); setModalRecord(null); } }} onSave={(record) => void handleSave(record)} />}
+       {importOpen && <ImportDataModal initialCollection={selectedDataset} onClose={() => setImportOpen(false)} onApplied={(collection) => void refreshCollection(collection)} />}
+-      {notice && <div className={ui["ui-modal-overlay"]}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}
++      {notice && <div className={ui["ui-modal-overlay"]} data-apex-modal-backdrop="true" data-dismiss-policy="informational" onMouseDown={(event) => { if (event.target === event.currentTarget) setNotice(null); }}><div className={`${ui["ui-modal"]} ${styles["db-modal-sm"]} ${styles["db-modal-center"]}`}><h3 className={ui["ui-modal-header"]}>Notice</h3><div className={ui["ui-modal-body"]}><p>{notice}</p></div><div className={ui["ui-modal-footer"]}><button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setNotice(null)}>Close</button></div></div></div>}
+     </div>
+   );
+ }
+diff --git a/platforms/core/users/administration/frontend/screens/UserLifecycleModals.tsx b/platforms/core/users/administration/frontend/screens/UserLifecycleModals.tsx
+index 781eb9ecc6822e16f325988f49d5ffe65061c3cf..6bb033cfb46d8a4d19bc792525b36922350fbd59 100644
+--- a/platforms/core/users/administration/frontend/screens/UserLifecycleModals.tsx
++++ b/platforms/core/users/administration/frontend/screens/UserLifecycleModals.tsx
+@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
+ import { usersApi } from '@apex/core-users/api';
+ import { RemediationDialog, useRemediation, withFormFixes } from '@apex/shared-remediation';
+ import { createRemediationActionRunner } from '@apex/shared-remediation/api';
++import { useModalDismissPolicy, useModalFocusTrap, type ModalDismissPolicy } from '@apex/shared-ui';
+ 
+ /** A random UUID v4 for idempotency; never derived from the person. */
+ export function newIdempotencyKey(): string {
+@@ -76,14 +77,21 @@ const RETENTION_LABELS: Record<string, string> = {
+   PAYROLL: 'Closed payroll months',
+ };
+ 
+-function ModalShell({ title, children, onClose, labelledBy }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string }) {
++function ModalShell({ title, children, onClose, labelledBy, dismissPolicy = 'data-entry' }: { title: string; children: React.ReactNode; onClose: () => void; labelledBy: string; dismissPolicy?: ModalDismissPolicy }) {
++  const { onBackdropMouseDown } = useModalDismissPolicy({ policy: dismissPolicy, onClose });
++  const { dialogRef, onDialogKeyDown } = useModalFocusTrap<HTMLDivElement>();
+   return (
+     <div
++      ref={dialogRef}
++      tabIndex={-1}
++      data-apex-modal-backdrop="true"
++      data-dismiss-policy={dismissPolicy}
+       className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby={labelledBy}
+-      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}
++      onMouseDown={onBackdropMouseDown}
++      onKeyDown={onDialogKeyDown}
+     >
+       <div className="apex-modal w-full max-w-lg p-6 modal-enter max-h-[calc(100vh-2rem)] overflow-y-auto">
+         <h3 id={labelledBy} className="font-bold text-lg mb-3" style={{ color: 'var(--text-primary)' }}>{title}</h3>
+@@ -136,7 +144,7 @@ export function ArchiveUserModal({ user, onClose, onArchived }: { user: any; onC
+   const hasWork = work.length > 0;
+ 
+   return (
+-    <ModalShell title="Archive user?" onClose={onClose} labelledBy="archive-user-title">
++    <ModalShell title="Archive user?" onClose={onClose} labelledBy="archive-user-title" dismissPolicy="confirmation">
+       {preflight.isLoading && (
+         <p className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
+           <Loader2 size={16} className="animate-spin" /> Checking active work and history…
+@@ -417,7 +425,7 @@ export function VerifiedArchiveModal({ user, onClose, onPrepared }: { user: any;
+   const action = p?.action === 'REBUILD' ? 'Rebuild Verified Archive' : p?.action === 'REUSE' ? 'Verify Existing Archive' : 'Prepare Verified Archive';
+ 
+   return (
+-    <ModalShell title={action} onClose={onClose} labelledBy="verified-archive-title">
++    <ModalShell title={action} onClose={onClose} labelledBy="verified-archive-title" dismissPolicy="confirmation">
+       <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+         Apex OS will scan this archived user&apos;s current records and files. A replacement is stored only after the complete archive is uploaded, downloaded and verified. The user stays archived and no work is reopened.
+       </p>
+diff --git a/shared/ui/frontend/components/modal-policy.ts b/shared/ui/frontend/components/modal-policy.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..415a2472afcc4b56a68450698b87ea550c5929c8
+--- /dev/null
++++ b/shared/ui/frontend/components/modal-policy.ts
+@@ -0,0 +1,122 @@
++'use client';
++
++import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
++import { createPortal } from 'react-dom';
++
++const subscribeToBrowser = () => () => undefined;
++const getBrowserSnapshot = () => true;
++const getServerSnapshot = () => false;
++let bodyScrollLocks = 0;
++let bodyOverflowBeforeModal = '';
++const modalDismissStack: symbol[] = [];
++
++/** A hydration-safe body portal with nest-safe background scroll locking. */
++export function ModalPortal({ children }: { children: ReactNode }) {
++  const mounted = useSyncExternalStore(subscribeToBrowser, getBrowserSnapshot, getServerSnapshot);
++  useEffect(() => {
++    if (!mounted) return;
++    if (bodyScrollLocks === 0) bodyOverflowBeforeModal = document.body.style.overflow;
++    bodyScrollLocks += 1;
++    document.body.style.overflow = 'hidden';
++    return () => {
++      bodyScrollLocks = Math.max(0, bodyScrollLocks - 1);
++      if (bodyScrollLocks === 0) document.body.style.overflow = bodyOverflowBeforeModal;
++    };
++  }, [mounted]);
++  return mounted ? createPortal(children, document.body) : null;
++}
++
++export type ModalDismissPolicy = 'informational' | 'data-entry' | 'confirmation' | 'blocking';
++export type ModalDismissSource = 'backdrop' | 'escape' | 'close-button' | 'cancel';
++
++export function canDismissModal(policy: ModalDismissPolicy, source: ModalDismissSource, busy = false): boolean {
++  if (busy || policy === 'blocking') return false;
++  if (source === 'close-button' || source === 'cancel') return true;
++  if (policy === 'informational') return true;
++  return policy === 'confirmation' && source === 'escape';
++}
++
++export function useModalDismissPolicy({ policy, onClose, busy = false }: {
++  policy: ModalDismissPolicy;
++  onClose: () => void;
++  busy?: boolean;
++}) {
++  const requestDismiss = useCallback((source: ModalDismissSource) => {
++    if (!canDismissModal(policy, source, busy)) return false;
++    onClose();
++    return true;
++  }, [busy, onClose, policy]);
++  const modalId = useRef(Symbol('apex-modal'));
++  const requestDismissRef = useRef(requestDismiss);
++  useEffect(() => { requestDismissRef.current = requestDismiss; }, [requestDismiss]);
++
++  useEffect(() => {
++    const id = modalId.current;
++    modalDismissStack.push(id);
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.key !== 'Escape' || modalDismissStack.at(-1) !== id) return;
++      if (document.querySelector('[role="alertdialog"]')) return;
++      if (requestDismissRef.current('escape')) event.preventDefault();
++    };
++    window.addEventListener('keydown', onKeyDown);
++    return () => {
++      window.removeEventListener('keydown', onKeyDown);
++      const index = modalDismissStack.lastIndexOf(id);
++      if (index >= 0) modalDismissStack.splice(index, 1);
++    };
++  }, []);
++
++  const onBackdropMouseDown = useCallback((event: ReactMouseEvent<HTMLElement>) => {
++    if (event.target === event.currentTarget) requestDismiss('backdrop');
++  }, [requestDismiss]);
++
++  return { requestDismiss, onBackdropMouseDown };
++}
++
++const FOCUSABLE = [
++  'button:not([disabled])', 'a[href]', 'input:not([disabled])',
++  'select:not([disabled])', 'textarea:not([disabled])',
++  '[tabindex]:not([tabindex="-1"])',
++].join(',');
++
++/** Shared focus containment and restoration for non-native dialog shells. */
++export function useModalFocusTrap<T extends HTMLElement>() {
++  const dialogRef = useRef<T>(null);
++  useEffect(() => {
++    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
++    let frame = 0;
++    let attempts = 0;
++    const focusDialog = () => {
++      const dialog = dialogRef.current;
++      if (!dialog) {
++        if (attempts++ < 2) frame = window.requestAnimationFrame(focusDialog);
++        return;
++      }
++      if (dialog.contains(document.activeElement)) return;
++      const first = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).find(element => element.getClientRects().length > 0);
++      (first ?? dialog).focus();
++    };
++    frame = window.requestAnimationFrame(focusDialog);
++    return () => {
++      window.cancelAnimationFrame(frame);
++      if (previous?.isConnected) previous.focus();
++    };
++  }, []);
++
++  const onDialogKeyDown = useCallback((event: ReactKeyboardEvent<T>) => {
++    if (event.key !== 'Tab') return;
++    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(element => element.getClientRects().length > 0);
++    const first = controls[0];
++    const last = controls.at(-1);
++    if (!first || !last) {
++      event.preventDefault();
++      event.currentTarget.focus();
++    } else if (event.shiftKey && document.activeElement === first) {
++      event.preventDefault(); last.focus();
++    } else if (!event.shiftKey && document.activeElement === last) {
++      event.preventDefault(); first.focus();
++    }
++  }, []);
++
++  return { dialogRef, onDialogKeyDown };
++}
+diff --git a/shared/ui/frontend/index.ts b/shared/ui/frontend/index.ts
+index 443ed40fec3431e8db7eb04474b96093fd1ce9d8..f701592d7d38783ab56e15e9e6f5dc9959b7ec6f 100644
+--- a/shared/ui/frontend/index.ts
++++ b/shared/ui/frontend/index.ts
+@@ -30,3 +30,7 @@ export {
+ } from './components/skeleton';
+ export { MultiSelect } from './components/multi-select';
+ export { StatusBadge, PriorityBadge } from './components/status-badge';
++export {
++  ModalPortal, canDismissModal, useModalDismissPolicy, useModalFocusTrap,
++  type ModalDismissPolicy, type ModalDismissSource,
++} from './components/modal-policy';
+
+From 417d6e83c4e6d214d323aa6685f9d04da7ed9991 Mon Sep 17 00:00:00 2001
+From: Shama <kadamshama31@gmail.com>
+Date: Fri, 27 Nov 2026 18:51:56 +0530
+Subject: [PATCH 2/2] fix(ui): dismiss workday popover outside
+
+
+diff --git a/frontend/components/layout/topbar.tsx b/frontend/components/layout/topbar.tsx
+index d8f56faaa95173a4f1fc65759217ca9122178b41..40d5d8e47f3ad2e322f1946750675024efd19fe4 100644
+--- a/frontend/components/layout/topbar.tsx
++++ b/frontend/components/layout/topbar.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { useState, useEffect } from 'react';
++import { useState, useEffect, useRef } from 'react';
+ import Image from 'next/image';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+@@ -25,6 +25,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
+   const qc = useQueryClient();
+   const [paletteOpen,     setPaletteOpen]     = useState(false);
+   const [showWorkdayMenu, setShowWorkdayMenu] = useState(false);
++  const workdayMenuRef = useRef<HTMLDivElement>(null);
+   // Global keyboard shortcut: Ctrl+K / Cmd+K
+   useEffect(() => {
+     const handler = (e: KeyboardEvent) => {
+@@ -37,6 +38,27 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
+     return () => window.removeEventListener('keydown', handler);
+   }, []);
+ 
++  // This is an informational popover, so it should dismiss as soon as the
++  // person clicks elsewhere or presses Escape. Form dialogs use the stricter
++  // modal policy instead because an accidental dismissal could lose input.
++  useEffect(() => {
++    if (!showWorkdayMenu) return;
++    const closeOutside = (event: PointerEvent) => {
++      if (event.target instanceof Node && !workdayMenuRef.current?.contains(event.target)) {
++        setShowWorkdayMenu(false);
++      }
++    };
++    const closeOnEscape = (event: KeyboardEvent) => {
++      if (event.key === 'Escape') setShowWorkdayMenu(false);
++    };
++    document.addEventListener('pointerdown', closeOutside);
++    document.addEventListener('keydown', closeOnEscape);
++    return () => {
++      document.removeEventListener('pointerdown', closeOutside);
++      document.removeEventListener('keydown', closeOnEscape);
++    };
++  }, [showWorkdayMenu]);
++
+   const { data: workdayData } = useQuery({
+     queryKey: ['workday-today'],
+     queryFn: () => workdayApi.getToday() as Promise<any>,
+@@ -158,9 +180,11 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
+         <DepartmentFilter />
+         {user && <PersonalHighlightsTopbar role={typeof user.role === 'string' ? user.role : (user.role as any)?.name ?? ''} />}
+         {/* Keep the compact workday state in the header; detailed attendance remains on Home. */}
+-        <div className="relative">
++        <div ref={workdayMenuRef} className="relative">
+           <button
+             onClick={() => setShowWorkdayMenu((value) => !value)}
++            aria-expanded={showWorkdayMenu}
++            aria-controls="topbar-workday-menu"
+             className="flex items-center gap-1.5 rounded-xl px-2 py-2 transition-colors"
+             style={{ color: 'var(--text-secondary)' }}
+             onMouseEnter={(event) => (event.currentTarget.style.backgroundColor = 'var(--bg-tertiary)')}
+@@ -173,6 +197,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
+ 
+           {showWorkdayMenu && (
+             <div
++              id="topbar-workday-menu"
+               className="absolute right-0 top-10 z-50 w-52 rounded-xl p-3"
+               style={{ backgroundColor: 'var(--surface-elevated)', border: '1px solid var(--border-primary)', boxShadow: 'var(--shadow-lg)' }}
+             >

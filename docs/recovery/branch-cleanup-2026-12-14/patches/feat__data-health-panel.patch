@@ -1,0 +1,504 @@
+diff --git a/backend/src/modules/platform/analytics/analytics.controller.ts b/backend/src/modules/platform/analytics/analytics.controller.ts
+index 58a6ab1758324f04d213cc546a0b59edb768aae2..dfff19fd2a4f0aed59cc97b939c52bbbee3525e4 100644
+--- a/backend/src/modules/platform/analytics/analytics.controller.ts
++++ b/backend/src/modules/platform/analytics/analytics.controller.ts
+@@ -3,13 +3,23 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
+ import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
+ import { AnalyticsService } from './analytics.service';
++import { DataHealthService } from './data-health.service';
+ 
+ @ApiTags('Analytics')
+ @ApiBearerAuth()
+ @UseGuards(JwtAuthGuard)
+ @Controller('analytics')
+ export class AnalyticsController {
+-  constructor(private readonly analyticsService: AnalyticsService) {}
++  constructor(
++    private readonly analyticsService: AnalyticsService,
++    private readonly dataHealth: DataHealthService,
++  ) {}
++
++  /** Counts of data problems that make analytics untrustworthy. HR and Admin only. */
++  @Get('data-health')
++  async getDataHealth(@CurrentUser() user: any) {
++    return this.dataHealth.summary(user);
++  }
+ 
+   @Get('employee{/:id}')
+   async getEmployeeMetrics(@CurrentUser() user: any, @Param('id') id?: string) {
+diff --git a/backend/src/modules/platform/analytics/analytics.module.ts b/backend/src/modules/platform/analytics/analytics.module.ts
+index 332419163d141487d9a0d5cc74111fcd58a5e40a..491c211ead7cf614a68802c00c2f2f59fce99289 100644
+--- a/backend/src/modules/platform/analytics/analytics.module.ts
++++ b/backend/src/modules/platform/analytics/analytics.module.ts
+@@ -1,12 +1,13 @@
+ import { Module } from '@nestjs/common';
+ import { AnalyticsController } from './analytics.controller';
+ import { AnalyticsService } from './analytics.service';
++import { DataHealthService } from './data-health.service';
+ import { TicketsModule } from '../../operations/tickets/tickets.module';
+ 
+ @Module({
+   imports: [TicketsModule],
+   controllers: [AnalyticsController],
+-  providers: [AnalyticsService],
++  providers: [AnalyticsService, DataHealthService],
+   exports: [AnalyticsService],
+ })
+ export class AnalyticsModule {}
+diff --git a/backend/src/modules/platform/analytics/data-health.service.ts b/backend/src/modules/platform/analytics/data-health.service.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdfad8a9e137a3d8c5e8b95409c414e419b9f1a9
+--- /dev/null
++++ b/backend/src/modules/platform/analytics/data-health.service.ts
+@@ -0,0 +1,121 @@
++import { ForbiddenException, Injectable } from '@nestjs/common';
++import { PrismaService } from '../../../prisma/prisma.service';
++import { TVAService } from '../../../common/services/tva.service';
++import { AccessPolicyService } from '../../../common/services/access-policy.service';
++
++const OPEN_SESSION_STATUSES = ['WORKING', 'LOGGED_IN', 'ON_BREAK', 'IDLE'];
++
++export interface DataHealth {
++  businessDate: string;
++  generatedAt: string;
++  attendance: {
++    /** NEEDS_REVIEW days by age. A day only leaves review through a correction. */
++    needsReview: { today: number; days1to7: number; days8to30: number; olderThan30: number; total: number };
++    /** CALCULATED, unlocked days before yesterday: missed by the nightly finalize. */
++    unfinalizedBeforeYesterday: number;
++  };
++  people: {
++    active: number;
++    missingJoiningDate: number;
++    missingEmployeeId: number;
++    /** Neither a team lead nor a reporting manager code is set. */
++    noSupervisorLink: number;
++    /** A code is set but matches no user's employee ID, so routing cannot use it. */
++    unresolvedSupervisorLink: number;
++  };
++  sessions: {
++    /** Still open (no logout) from an earlier business day. */
++    openFromEarlierDays: number;
++    /** Logged out but still labelled as open. */
++    loggedOutButLabelledOpen: number;
++  };
++  reviews: { waiting: number; waitingOver7Days: number; waitingOver30Days: number };
++}
++
++/**
++ * Data-health counts for HR and Admin (P0-6).
++ *
++ * Counts only: no names, ids or rows leave this service. Each number is a
++ * work queue for somebody, and an analytics figure built over the same data
++ * is not trustworthy while it is large.
++ */
++@Injectable()
++export class DataHealthService {
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly tva: TVAService,
++    private readonly accessPolicy: AccessPolicyService,
++  ) {}
++
++  async summary(actor: any): Promise<DataHealth> {
++    // Older tokens may not carry isHR, so the stored account decides.
++    const hydrated = await this.accessPolicy.hydrateUser(actor);
++    if (!this.accessPolicy.isHrOrAdmin(hydrated)) {
++      throw new ForbiddenException('Data health is available to HR and administrators');
++    }
++
++    const today = this.tva.companyToday();
++    const day = (offset: number) => this.dateOnly(this.shift(today, offset));
++    const now = this.tva.now();
++    const daysAgo = (n: number) => new Date(now.getTime() - n * 24 * 60 * 60 * 1000);
++    const review = { evaluationState: 'NEEDS_REVIEW' as const };
++
++    const [nrToday, nr1to7, nr8to30, nrOlder, unfinalized] = await Promise.all([
++      this.prisma.dailyAttendance.count({ where: { ...review, date: day(0) } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { gte: day(-7), lt: day(0) } } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { gte: day(-30), lt: day(-7) } } }),
++      this.prisma.dailyAttendance.count({ where: { ...review, date: { lt: day(-30) } } }),
++      this.prisma.dailyAttendance.count({ where: { evaluationState: 'CALCULATED', locked: false, date: { lt: day(-1) } } }),
++    ]);
++
++    const people = await this.prisma.user.findMany({
++      where: { isActive: true, isSystemAccount: false },
++      select: { joiningDate: true, employeeId: true, teamLeadName: true, reportingManager: true },
++    });
++    const codes = [...new Set(people.flatMap((p) => [p.teamLeadName, p.reportingManager]).filter((c): c is string => !!c))];
++    const known = new Set(
++      codes.length
++        ? (await this.prisma.user.findMany({ where: { employeeId: { in: codes } }, select: { employeeId: true } }))
++            .map((u) => u.employeeId)
++        : [],
++    );
++
++    const [openEarlier, mislabelled, waiting, waiting7, waiting30] = await Promise.all([
++      this.prisma.workSession.count({ where: { logoutAt: null, date: { lt: day(0) } } }),
++      this.prisma.workSession.count({ where: { logoutAt: { not: null }, status: { in: OPEN_SESSION_STATUSES } } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW' } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW', submittedAt: { lt: daysAgo(7) } } }),
++      this.prisma.ticket.count({ where: { status: 'REVIEW', submittedAt: { lt: daysAgo(30) } } }),
++    ]);
++
++    return {
++      businessDate: today,
++      generatedAt: now.toISOString(),
++      attendance: {
++        needsReview: { today: nrToday, days1to7: nr1to7, days8to30: nr8to30, olderThan30: nrOlder, total: nrToday + nr1to7 + nr8to30 + nrOlder },
++        unfinalizedBeforeYesterday: unfinalized,
++      },
++      people: {
++        active: people.length,
++        missingJoiningDate: people.filter((p) => !p.joiningDate).length,
++        missingEmployeeId: people.filter((p) => !p.employeeId).length,
++        noSupervisorLink: people.filter((p) => !p.teamLeadName && !p.reportingManager).length,
++        unresolvedSupervisorLink: people.filter((p) =>
++          [p.teamLeadName, p.reportingManager].some((c) => !!c && !known.has(c)),
++        ).length,
++      },
++      sessions: { openFromEarlierDays: openEarlier, loggedOutButLabelledOpen: mislabelled },
++      reviews: { waiting, waitingOver7Days: waiting7, waitingOver30Days: waiting30 },
++    };
++  }
++
++  private dateOnly(businessDate: string) {
++    return this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
++  }
++
++  private shift(date: string, days: number) {
++    const d = new Date(`${date}T12:00:00.000Z`);
++    d.setUTCDate(d.getUTCDate() + days);
++    return d.toISOString().slice(0, 10);
++  }
++}
+diff --git a/backend/test/unit/data-health.service.spec.ts b/backend/test/unit/data-health.service.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78b9687312eab10a81b763253b8adea96d775670
+--- /dev/null
++++ b/backend/test/unit/data-health.service.spec.ts
+@@ -0,0 +1,140 @@
++import 'reflect-metadata';
++import { ForbiddenException } from '@nestjs/common';
++import { DataHealthService } from '../../src/modules/platform/analytics/data-health.service';
++
++// P0-6. Counts only, HR/Admin only. The fake applies the same filter shapes the
++// service sends, so bucket edges and exclusions are tested, not just wiring.
++
++const NOW = new Date('2026-11-04T06:00:00.000Z'); // 11:30 IST, business date 2026-11-04
++const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
++const daysBefore = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000);
++
++function matches(row: any, where: any): boolean {
++  return Object.entries(where ?? {}).every(([key, cond]: [string, any]) => {
++    const v = row[key];
++    if (cond === null) return v === null || v === undefined;
++    if (cond instanceof Date) return v instanceof Date && v.getTime() === cond.getTime();
++    if (typeof cond === 'object') {
++      if ('not' in cond) return cond.not === null ? v !== null && v !== undefined : v !== cond.not;
++      if ('in' in cond) return cond.in.includes(v);
++      if (v === null || v === undefined) return false;
++      if ('gte' in cond && !(v >= cond.gte)) return false;
++      if ('lt' in cond && !(v < cond.lt)) return false;
++      return true;
++    }
++    return v === cond;
++  });
++}
++const table = (rows: any[]) => ({
++  count: jest.fn(async ({ where }: any) => rows.filter((r) => matches(r, where)).length),
++  findMany: jest.fn(async ({ where }: any) => rows.filter((r) => matches(r, where))),
++});
++
++function build(actor: any, data: { days?: any[]; users?: any[]; sessions?: any[]; tickets?: any[] } = {}) {
++  const prisma: any = {
++    dailyAttendance: table(data.days ?? []),
++    user: table(data.users ?? []),
++    workSession: table(data.sessions ?? []),
++    ticket: table(data.tickets ?? []),
++  };
++  const tva: any = {
++    now: () => NOW,
++    companyToday: () => '2026-11-04',
++    companyDateOnly: (x: Date) => x,
++  };
++  const access: any = {
++    hydrateUser: jest.fn(async () => actor),
++    isHrOrAdmin: (u: any) => Boolean(u?.isHR) || ['ADMIN', 'SUPER_ADMIN'].includes(u?.role?.name),
++  };
++  return { service: new DataHealthService(prisma, tva, access), prisma, access };
++}
++
++const HR = { id: 'hr', isHR: true, role: { name: 'EMPLOYEE' } };
++const ADMIN = { id: 'ad', isHR: false, role: { name: 'ADMIN' } };
++
++describe('DataHealthService', () => {
++  it.each([
++    ['employee', { id: 'e', isHR: false, role: { name: 'EMPLOYEE' } }],
++    ['manager', { id: 'm', isHR: false, role: { name: 'MANAGER' } }],
++    ['team lead', { id: 't', isHR: false, role: { name: 'TEAM_LEAD' } }],
++  ])('refuses a %s', async (_l, actor) => {
++    await expect(build(actor).service.summary(actor)).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('decides access from the stored account, not the token (HR flag missing from an old token)', async () => {
++    const { service, access } = build(HR);
++    await expect(service.summary({ id: 'hr', role: { name: 'EMPLOYEE' } })).resolves.toBeDefined();
++    expect(access.hydrateUser).toHaveBeenCalled();
++  });
++
++  it('buckets review days by age on the business date, with exact edges', async () => {
++    const nr = (date: string) => ({ date: d(date), evaluationState: 'NEEDS_REVIEW', locked: false });
++    const { service } = build(ADMIN, {
++      days: [
++        nr('2026-11-04'),                     // today
++        nr('2026-11-03'), nr('2026-10-28'),   // 1 and 7 days old
++        nr('2026-10-27'), nr('2026-10-05'),   // 8 and 30 days old
++        nr('2026-10-04'),                     // 31 days old
++        { date: d('2026-11-01'), evaluationState: 'CALCULATED', locked: false },
++      ],
++    });
++    const out = await service.summary(ADMIN);
++    expect(out.attendance.needsReview).toEqual({ today: 1, days1to7: 2, days8to30: 2, olderThan30: 1, total: 6 });
++  });
++
++  it('counts unfinalized days before yesterday only (not yesterday, not locked or final)', async () => {
++    const { service } = build(ADMIN, {
++      days: [
++        { date: d('2026-11-03'), evaluationState: 'CALCULATED', locked: false }, // yesterday: tonight's job
++        { date: d('2026-11-02'), evaluationState: 'CALCULATED', locked: false },
++        { date: d('2026-10-01'), evaluationState: 'CALCULATED', locked: false },
++        { date: d('2026-10-01'), evaluationState: 'CALCULATED', locked: true },
++        { date: d('2026-10-01'), evaluationState: 'FINALIZED', locked: true },
++      ],
++    });
++    expect((await service.summary(HR)).attendance.unfinalizedBeforeYesterday).toBe(2);
++  });
++
++  it('counts staff-record gaps among active, non-system people', async () => {
++    const { service } = build(ADMIN, {
++      users: [
++        { isActive: true, isSystemAccount: false, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++        { isActive: true, isSystemAccount: false, joiningDate: d('2026-01-01'), employeeId: 'TE-1', teamLeadName: 'TE-9', reportingManager: null }, // TE-9 unknown
++        { isActive: true, isSystemAccount: false, joiningDate: d('2026-01-01'), employeeId: 'TE-2', teamLeadName: 'TE-1', reportingManager: 'TE-1' },
++        { isActive: false, isSystemAccount: false, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++        { isActive: true, isSystemAccount: true, joiningDate: null, employeeId: null, teamLeadName: null, reportingManager: null },
++      ],
++    });
++    expect((await service.summary(ADMIN)).people).toEqual({
++      active: 3, missingJoiningDate: 1, missingEmployeeId: 1, noSupervisorLink: 1, unresolvedSupervisorLink: 1,
++    });
++  });
++
++  it('counts stale and mislabelled sessions, and waiting reviews by age', async () => {
++    const { service } = build(ADMIN, {
++      sessions: [
++        { date: d('2026-11-01'), logoutAt: null, status: 'WORKING' },            // open from an earlier day
++        { date: d('2026-11-04'), logoutAt: null, status: 'WORKING' },            // today: fine
++        { date: d('2026-10-20'), logoutAt: d('2026-10-20'), status: 'WORKING' }, // closed but labelled open
++        { date: d('2026-10-20'), logoutAt: d('2026-10-20'), status: 'LOGGED_OUT' },
++      ],
++      tickets: [
++        { status: 'REVIEW', submittedAt: daysBefore(1) },
++        { status: 'REVIEW', submittedAt: daysBefore(10) },
++        { status: 'REVIEW', submittedAt: daysBefore(40) },
++        { status: 'DONE', submittedAt: daysBefore(40) },
++      ],
++    });
++    const out = await service.summary(ADMIN);
++    expect(out.sessions).toEqual({ openFromEarlierDays: 1, loggedOutButLabelledOpen: 1 });
++    expect(out.reviews).toEqual({ waiting: 3, waitingOver7Days: 2, waitingOver30Days: 1 });
++  });
++
++  it('returns counts only: no field carries a name, id or row', async () => {
++    const { service } = build(ADMIN, {
++      users: [{ isActive: true, isSystemAccount: false, joiningDate: null, employeeId: 'TE-1', teamLeadName: null, reportingManager: null, name: 'Secret Person' }],
++    });
++    const json = JSON.stringify(await service.summary(ADMIN));
++    expect(json).not.toMatch(/Secret Person|TE-1/);
++  });
++});
+diff --git a/frontend/app/(workspaces)/hrms/page.tsx b/frontend/app/(workspaces)/hrms/page.tsx
+index a0d64b015813fc59983430d418ad03594625e12a..a83c4fb691eb3bb20aefbe32cdfb892d4bd807cb 100644
+--- a/frontend/app/(workspaces)/hrms/page.tsx
++++ b/frontend/app/(workspaces)/hrms/page.tsx
+@@ -9,6 +9,7 @@ import { changeRequestsApi } from '@apex/core-users-change-requests/api';
+ import { leaveApi } from '@apex/workforce-leave/api';
+ import { usersApi } from '@apex/core-users/api';
+ import { transitionsApi } from '@/components/transitions/transitions-api';
++import { getDataHealth } from '@/components/data-health/data-health-api';
+ 
+ import { cn, formatRelativeTime } from '@apex/shared-utilities';
+ import { motion } from 'motion/react';
+@@ -16,7 +17,7 @@ import {
+   type LucideIcon,
+   LayoutGrid, Users, Clock, CalendarOff, FileText, ClipboardCheck,
+   UserPlus, UserMinus, Target, BarChart3, ShieldAlert, ArrowRight, ArrowLeft,
+-  Loader2, ExternalLink, Inbox,
++  Loader2, ExternalLink, Inbox, Activity,
+ } from 'lucide-react';
+ 
+ // Standalone HRMS workspace — deliberately NOT under (dashboard), so it does not
+@@ -33,7 +34,8 @@ import {
+ 
+ type SectionKey =
+   | 'overview' | 'employees' | 'leave-management' | 'attendance-management'
+-  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports';
++  | 'hr-approvals' | 'documents' | 'onboarding' | 'offboarding' | 'performance' | 'reports'
++  | 'data-health';
+ 
+ interface PanelItem {
+   key: SectionKey;
+@@ -52,6 +54,7 @@ const PANEL_ITEMS: PanelItem[] = [
+   { key: 'offboarding',           label: 'Offboarding',          icon: UserMinus },
+   { key: 'performance',           label: 'Performance',          icon: Target },
+   { key: 'reports',               label: 'HR Reports',           icon: BarChart3 },
++  { key: 'data-health',           label: 'Data Health',          icon: Activity },
+ ];
+ 
+ interface OverviewCard {
+@@ -82,6 +85,11 @@ interface OverviewCard {
+ //     through the employee-transition APIs. HRMS surfaces the open queue.
+ //   • Documents/Performance/HR Reports — no complete backend exists. Planned.
+ const OVERVIEW_CARDS: OverviewCard[] = [
++  {
++    title: 'Data Health', icon: Activity, badge: 'Live', sectionKey: 'data-health',
++    desc: 'Counts of attendance, staff-record, session and review gaps to work through.',
++    note: 'Live — counts only, from GET /analytics/data-health.',
++  },
+   {
+     title: 'Employees', icon: Users, badge: 'Live', sectionKey: 'employees',
+     desc: 'Company-wide employee directory for HR review.',
+@@ -282,6 +290,7 @@ function HRMSPageInner() {
+             {section === 'overview' && <OverviewSection onOpen={(key) => router.push(`/hrms?section=${key}`)} />}
+             {section === 'employees' && <EmployeesPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
+             {section === 'leave-management' && <LeaveManagementPanel onBack={() => router.push('/hrms')} />}
++            {section === 'data-health' && <DataHealthPanel onBack={() => router.push('/hrms')} />}
+             {section === 'hr-approvals' && <HRApprovalsPanel onBack={() => router.push('/hrms')} />}
+             {section === 'attendance-management' && (
+               <PlannedPanel
+@@ -702,6 +711,93 @@ function OffboardingPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () =>
+   );
+ }
+ 
++// ── Data Health (Live) ──────────────────────────────────────────────────────────
++
++function DataHealthPanel({ onBack }: { onBack: () => void }) {
++  const { data, isLoading, isError } = useQuery({ queryKey: ['hrms-data-health'], queryFn: getDataHealth });
++
++  const groups = data
++    ? [
++        {
++          title: 'Attendance needing review',
++          hint: 'A day leaves review only through an approved correction.',
++          stats: [
++            { label: 'Today', value: data.attendance.needsReview.today },
++            { label: '1–7 days old', value: data.attendance.needsReview.days1to7 },
++            { label: '8–30 days old', value: data.attendance.needsReview.days8to30 },
++            { label: 'Older than 30 days', value: data.attendance.needsReview.olderThan30 },
++          ],
++        },
++        {
++          title: 'Attendance not finalized',
++          hint: 'Calculated days before yesterday that the nightly finalize did not lock.',
++          stats: [{ label: 'Days', value: data.attendance.unfinalizedBeforeYesterday }],
++        },
++        {
++          title: 'Staff records',
++          hint: `Of ${data.people.active} active staff. These drive attendance eligibility and approval routing.`,
++          stats: [
++            { label: 'No joining date', value: data.people.missingJoiningDate },
++            { label: 'No employee ID', value: data.people.missingEmployeeId },
++            { label: 'No TL / manager set', value: data.people.noSupervisorLink },
++            { label: 'TL / manager code unmatched', value: data.people.unresolvedSupervisorLink },
++          ],
++        },
++        {
++          title: 'Work sessions',
++          hint: 'Open sessions keep their day in review.',
++          stats: [
++            { label: 'Open from earlier days', value: data.sessions.openFromEarlierDays },
++            { label: 'Closed but labelled open', value: data.sessions.loggedOutButLabelledOpen },
++          ],
++        },
++        {
++          title: 'Ticket reviews waiting',
++          hint: 'Tickets submitted for review and not yet decided.',
++          stats: [
++            { label: 'Waiting', value: data.reviews.waiting },
++            { label: 'Over 7 days', value: data.reviews.waitingOver7Days },
++            { label: 'Over 30 days', value: data.reviews.waitingOver30Days },
++          ],
++        },
++      ]
++    : [];
++
++  return (
++    <PanelShell
++      title="Data Health" icon={Activity} badge="Live"
++      desc="Gaps in the data that analytics and payroll depend on. Counts only — open the relevant Apex OS page to fix each one."
++      onBack={onBack}
++    >
++      {isLoading ? (
++        <LoadingRow />
++      ) : isError || !data ? (
++        <EmptyRow label="Data health could not be loaded." />
++      ) : (
++        <div className="space-y-5">
++          {groups.map((group) => (
++            <section key={group.title}>
++              <h3 className="text-sm font-semibold" style={{ color: '#e2e8f0' }}>{group.title}</h3>
++              <p className="text-xs mb-2" style={{ color: '#64748b' }}>{group.hint}</p>
++              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
++                {group.stats.map((stat) => (
++                  <div key={stat.label} className="rounded-xl p-3 text-center" style={{ backgroundColor: 'rgba(148,163,184,0.06)', border: '1px solid #1E293B' }}>
++                    <p className="text-lg font-bold font-mono" style={{ color: stat.value > 0 ? '#fbbf24' : '#e2e8f0' }}>{stat.value}</p>
++                    <p className="text-[10px] uppercase tracking-wide" style={{ color: '#64748b' }}>{stat.label}</p>
++                  </div>
++                ))}
++              </div>
++            </section>
++          ))}
++          <p className="text-[10px] font-mono" style={{ color: '#475569' }}>
++            Business date {data.businessDate} · generated {new Date(data.generatedAt).toLocaleString()}
++          </p>
++        </div>
++      )}
++    </PanelShell>
++  );
++}
++
+ // ── Leave Management (Live) ─────────────────────────────────────────────────────
+ 
+ function LeaveManagementPanel({ onBack }: { onBack: () => void }) {
+diff --git a/frontend/components/data-health/data-health-api.ts b/frontend/components/data-health/data-health-api.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee963b33ad42f2793e5fe22b6e0dfdb684fd7ab2
+--- /dev/null
++++ b/frontend/components/data-health/data-health-api.ts
+@@ -0,0 +1,24 @@
++import { api, unwrap as r } from '@apex/shared-auth';
++
++/** Counts only. Mirrors DataHealth in backend analytics/data-health.service.ts. */
++export interface DataHealth {
++  businessDate: string;
++  generatedAt: string;
++  attendance: {
++    needsReview: { today: number; days1to7: number; days8to30: number; olderThan30: number; total: number };
++    unfinalizedBeforeYesterday: number;
++  };
++  people: {
++    active: number;
++    missingJoiningDate: number;
++    missingEmployeeId: number;
++    noSupervisorLink: number;
++    unresolvedSupervisorLink: number;
++  };
++  sessions: { openFromEarlierDays: number; loggedOutButLabelledOpen: number };
++  reviews: { waiting: number; waitingOver7Days: number; waitingOver30Days: number };
++}
++
++export async function getDataHealth(): Promise<DataHealth> {
++  return r(api.get('/analytics/data-health'));
++}

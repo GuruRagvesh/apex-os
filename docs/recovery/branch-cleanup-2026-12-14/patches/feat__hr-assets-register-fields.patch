@@ -1,0 +1,1016 @@
+diff --git a/backend/src/modules/operations/assets/asset-register-fields.spec.ts b/backend/src/modules/operations/assets/asset-register-fields.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa85d0661842bf91136bc97254d33b47bd2ee915
+--- /dev/null
++++ b/backend/src/modules/operations/assets/asset-register-fields.spec.ts
+@@ -0,0 +1,66 @@
++import { BadRequestException } from '@nestjs/common';
++import { entityOf, readRegisterFields, specsApply, specsText } from './asset-register-fields';
++
++describe('asset register fields (Block 7 item 1)', () => {
++  const read = (body: any, opts: Partial<Parameters<typeof readRegisterFields>[1]> = {}) => readRegisterFields(body, { specsApply: true, ...opts });
++
++  it('reads only the fields sent; empty text clears', () => {
++    expect(read({})).toEqual({});
++    expect(read({ brand: ' Lenovo ', serialNumber: 'PF-123', entityName: '' })).toEqual({ brand: 'Lenovo', serialNumber: 'PF-123', entityName: null, brandModel: 'Lenovo' });
++  });
++
++  it('keeps brandModel and modelNumber filled from brand and model, unless they are sent', () => {
++    expect(read({ brand: 'Dell', model: 'Latitude 5440' })).toMatchObject({ brandModel: 'Dell Latitude 5440', modelNumber: 'Latitude 5440' });
++    expect(read({ model: 'T14' }, { current: { brand: 'Lenovo', model: null } })).toMatchObject({ brandModel: 'Lenovo T14', modelNumber: 'T14' });
++    // Sent by the request itself: the service writes those as before, the helper leaves them alone.
++    const own = read({ brand: 'Dell', model: 'X', brandModel: 'Typed', modelNumber: 'M1' });
++    expect(own).not.toHaveProperty('brandModel');
++    expect(own).not.toHaveProperty('modelNumber');
++    // Clearing both brand and model never empties the required brandModel.
++    expect(read({ brand: '', model: '' })).not.toHaveProperty('brandModel');
++  });
++
++  it('condition is Working or Damaged; company is one of the entities', () => {
++    expect(read({ condition: 'damaged', entityName: 'VRN' })).toEqual({ condition: 'DAMAGED', entityName: 'VRN' });
++    expect(() => read({ condition: 'Broken' })).toThrow(BadRequestException);
++    expect(() => read({ entityName: 'Someone Else Ltd' })).toThrow(BadRequestException);
++  });
++
++  it('warranty end is a plain date', () => {
++    expect(read({ warrantyEndsOn: '2028-03-31' }).warrantyEndsOn).toEqual(new Date('2028-03-31T00:00:00.000Z'));
++    expect(read({ warrantyEndsOn: '' }).warrantyEndsOn).toBeNull();
++    expect(() => read({ warrantyEndsOn: '31/03/2028' })).toThrow(BadRequestException);
++  });
++
++  it('specs: CPU, RAM, storage, other; numbers checked; the text specification follows unless typed', () => {
++    const out = read({ specs: { cpu: 'i5-1335U', ramGb: '16', storageGb: 512, other: 'Win 11' } });
++    expect(out.specs).toEqual({ cpu: 'i5-1335U', ramGb: 16, storageGb: 512, other: 'Win 11' });
++    expect(out.specification).toBe('i5-1335U · 16 GB RAM · 512 GB · Win 11');
++    expect(read({ specs: { ramGb: 8 }, specification: 'typed' })).not.toHaveProperty('specification');
++    expect(read({ specs: { cpu: '', ramGb: '' } })).toEqual({ specs: null });
++    expect(() => read({ specs: { ramGb: 'lots' } })).toThrow(BadRequestException);
++    expect(() => read({ specs: { ramGb: 0 } })).toThrow(BadRequestException);
++    expect(() => read({ specs: { cpu: 'i5' } }, { specsApply: false })).toThrow(/no specs/);
++    expect(read({ specs: null }, { specsApply: false })).toEqual({ specs: null });
++  });
++
++  it('specs apply to types marked hasSpecs, and to computers until types are marked', () => {
++    expect(specsApply({ name: 'LAPTOP', hasSpecs: false })).toBe(true);
++    expect(specsApply({ name: 'Desktop', hasSpecs: false })).toBe(true);
++    expect(specsApply({ name: 'MONITOR', hasSpecs: false })).toBe(false);
++    expect(specsApply({ name: 'MONITOR', hasSpecs: true })).toBe(true);
++    expect(specsApply(null)).toBe(false);
++  });
++
++  it('specsText', () => {
++    expect(specsText(null)).toBeNull();
++    expect(specsText({ cpu: null, ramGb: null, storageGb: 256, other: null })).toBe('256 GB');
++  });
++
++  it('entityOf: as saved, else Company for owned and the vendor entity for rented', () => {
++    expect(entityOf({ entityName: 'VRN', ownership: 'OWNED', vendorName: null })).toBe('VRN');
++    expect(entityOf({ entityName: null, ownership: 'OWNED', vendorName: null })).toBe('Company');
++    expect(entityOf({ entityName: null, ownership: 'RENTED', vendorName: 'DAD' })).toBe('Dot & Dash');
++    expect(entityOf({ entityName: null, ownership: 'RENTED', vendorName: 'Someone' })).toBeNull();
++  });
++});
+diff --git a/backend/src/modules/operations/assets/asset-register-fields.ts b/backend/src/modules/operations/assets/asset-register-fields.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..59923df8373fbcd5f04e87eff65f789f1422247b
+--- /dev/null
++++ b/backend/src/modules/operations/assets/asset-register-fields.ts
+@@ -0,0 +1,128 @@
++import { BadRequestException } from '@nestjs/common';
++
++/**
++ * The register fields added by migration 20261205133846_hr_assets_additive (Block 7
++ * item 1): brand, model, serial, specs, warranty end, condition, company.
++ *
++ * The older text fields stay in use (Inventory, asset forms, exports read them), so
++ * they keep being filled: brandModel from brand + model, modelNumber from model,
++ * specification from specs. A request that sends one of them itself wins.
++ *
++ * Only fields the request sends are returned; empty text clears a field.
++ */
++export const ASSET_CONDITIONS = ['WORKING', 'DAMAGED'] as const;
++/** The same list asset forms accept (asset-forms.service ENTITIES). */
++export const ASSET_ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
++
++export interface AssetSpecs {
++  cpu: string | null;
++  ramGb: number | null;
++  storageGb: number | null;
++  other: string | null;
++}
++
++export interface RegisterFields {
++  brand?: string | null;
++  model?: string | null;
++  serialNumber?: string | null;
++  specs?: AssetSpecs | null;
++  warrantyEndsOn?: Date | null;
++  condition?: string | null;
++  entityName?: string | null;
++  brandModel?: string;
++  modelNumber?: string | null;
++  specification?: string | null;
++}
++
++/**
++ * The Add form asks CPU / RAM / storage for types marked hasSpecs. No type is marked
++ * yet (marking them is a data change for the owner), so computers count meanwhile.
++ */
++const COMPUTER_TYPE = /LAPTOP|DESKTOP|^CPU$|COMPUTER|WORKSTATION/i;
++export function specsApply(type: { name: string; hasSpecs: boolean } | null | undefined): boolean {
++  return !!type && (type.hasSpecs || COMPUTER_TYPE.test(type.name));
++}
++
++const text = (value: unknown, max: number): string | null => {
++  const v = typeof value === 'string' || typeof value === 'number' ? String(value).trim().replace(/\s+/g, ' ') : '';
++  return v ? v.slice(0, max) : null;
++};
++const dateOnly = (value: unknown, label: string): Date | null => {
++  if (value === null || value === undefined || value === '') return null;
++  const s = String(value).slice(0, 10);
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(`${s}T00:00:00.000Z`))) throw new BadRequestException(`${label}: use a date like 2028-03-31.`);
++  return new Date(`${s}T00:00:00.000Z`);
++};
++const whole = (value: unknown, label: string, max: number): number | null => {
++  if (value === null || value === undefined || value === '') return null;
++  const n = Number(value);
++  if (!Number.isInteger(n) || n < 1 || n > max) throw new BadRequestException(`${label} is a whole number from 1 to ${max}.`);
++  return n;
++};
++
++function readSpecs(value: unknown): AssetSpecs | null {
++  if (value === null || value === undefined || value === '') return null;
++  if (typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Specs are CPU, RAM, storage and other.');
++  const v = value as Record<string, unknown>;
++  const specs: AssetSpecs = {
++    cpu: text(v.cpu, 60),
++    ramGb: whole(v.ramGb, 'RAM (GB)', 1024),
++    storageGb: whole(v.storageGb, 'Storage (GB)', 100000),
++    other: text(v.other, 200),
++  };
++  return Object.values(specs).some((x) => x !== null) ? specs : null;
++}
++
++/** "i5 · 16 GB RAM · 512 GB · Win 11", for the text specification and the item story. */
++export function specsText(specs: AssetSpecs | null | undefined): string | null {
++  if (!specs) return null;
++  const parts = [specs.cpu, specs.ramGb ? `${specs.ramGb} GB RAM` : null, specs.storageGb ? `${specs.storageGb} GB` : null, specs.other].filter(Boolean);
++  return parts.length ? parts.join(' · ') : null;
++}
++
++export function readRegisterFields(
++  body: any,
++  opts: { specsApply: boolean; current?: { brand: string | null; model: string | null } },
++): RegisterFields {
++  const b = body ?? {};
++  const sent = (k: string) => b[k] !== undefined;
++  const out: RegisterFields = {};
++  if (sent('brand')) out.brand = text(b.brand, 60);
++  if (sent('model')) out.model = text(b.model, 120);
++  if (sent('serialNumber')) out.serialNumber = text(b.serialNumber, 120);
++  if (sent('warrantyEndsOn')) out.warrantyEndsOn = dateOnly(b.warrantyEndsOn, 'Warranty ends');
++  if (sent('condition')) {
++    const c = text(b.condition, 20)?.toUpperCase() ?? null;
++    if (c !== null && !(ASSET_CONDITIONS as readonly string[]).includes(c)) throw new BadRequestException('Condition is Working or Damaged.');
++    out.condition = c;
++  }
++  if (sent('entityName')) {
++    const e = text(b.entityName, 60);
++    if (e !== null && !(ASSET_ENTITIES as readonly string[]).includes(e)) throw new BadRequestException(`Company is one of: ${ASSET_ENTITIES.join(', ')}.`);
++    out.entityName = e;
++  }
++  if (sent('specs')) {
++    const specs = readSpecs(b.specs);
++    if (specs && !opts.specsApply) throw new BadRequestException('This type has no specs. Use Specification instead.');
++    out.specs = specs;
++    if (specs && !sent('specification')) out.specification = specsText(specs);
++  }
++  // The older text fields keep being filled.
++  if ((sent('brand') || sent('model')) && !sent('brandModel')) {
++    const brand = sent('brand') ? out.brand : opts.current?.brand ?? null;
++    const model = sent('model') ? out.model : opts.current?.model ?? null;
++    const joined = [brand, model].filter(Boolean).join(' ');
++    if (joined) out.brandModel = joined.slice(0, 120);
++  }
++  if (sent('model') && !sent('modelNumber') && out.model) out.modelNumber = out.model;
++  return out;
++}
++
++/** The company an item belongs to: as saved, else as asset forms derive it (owned: Company; rented: the vendor's entity). */
++export function entityOf(asset: { entityName?: string | null; ownership: string; vendorName: string | null }): string | null {
++  if (asset.entityName) return asset.entityName;
++  if (String(asset.ownership).toUpperCase() !== 'RENTED') return 'Company';
++  if (asset.vendorName === 'DAD') return 'Dot & Dash';
++  if (asset.vendorName === 'VRN') return 'VRN';
++  return null;
++}
+diff --git a/backend/src/modules/operations/assets/assets.service.spec.ts b/backend/src/modules/operations/assets/assets.service.spec.ts
+index f66b5de1ee1ce27852c0c6866b2035a100222099..d25258c0b8734b0b95677aa43adfa30776344bdf 100644
+--- a/backend/src/modules/operations/assets/assets.service.spec.ts
++++ b/backend/src/modules/operations/assets/assets.service.spec.ts
+@@ -229,6 +229,33 @@ describe('AssetsService registering new stock', () => {
+     expect(row.assetCode).toBe('L-58');
+     expect(prisma.companyAsset.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ assetCode: 'L-58', status: 'AVAILABLE' }) }));
+   });
++
++  it('registers brand, model, serial, specs, warranty, condition and company, and keeps the old text fields filled', async () => {
++    const { prisma, service } = setup(null);
++    prisma.assetType.findUnique.mockResolvedValue({ codePrefix: 'L', name: 'LAPTOP', hasSpecs: false });
++    await service.createAsset({ id: 'hr-1', name: 'HR' }, {
++      assetTypeId: 'type-laptop', ownership: 'OWNED', brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-0001',
++      specs: { cpu: 'i5', ramGb: 16, storageGb: 512 }, warrantyEndsOn: '2028-03-31', condition: 'working', entityName: 'Company',
++    });
++    const data = prisma.companyAsset.create.mock.calls[0][0].data;
++    expect(data).toMatchObject({
++      brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-0001', condition: 'WORKING', entityName: 'Company',
++      brandModel: 'Lenovo ThinkPad E14', modelNumber: 'ThinkPad E14', specification: 'i5 · 16 GB RAM · 512 GB',
++      specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null }, warrantyEndsOn: new Date('2028-03-31T00:00:00.000Z'),
++    });
++  });
++
++  it('still needs a brand or a brand / model', async () => {
++    const { service } = setup(null);
++    await expect(service.createAsset({ id: 'hr-1', name: 'HR' }, { assetTypeId: 'type-laptop', ownership: 'OWNED', serialNumber: 'X' })).rejects.toThrow('Brand');
++  });
++
++  it('refuses specs on a type without them', async () => {
++    const { prisma, service } = setup(null);
++    prisma.assetType.findUnique.mockResolvedValue({ codePrefix: 'M', name: 'MOUSE', hasSpecs: false });
++    await expect(service.createAsset({ id: 'hr-1', name: 'HR' }, { assetTypeId: 't', brand: 'Logi', ownership: 'OWNED', specs: { ramGb: 8 } })).rejects.toThrow('no specs');
++    expect(prisma.companyAsset.create).not.toHaveBeenCalled();
++  });
+ });
+ 
+ describe('AssetsService editing a record from its row', () => {
+@@ -254,6 +281,21 @@ describe('AssetsService editing a record from its row', () => {
+     expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ assetCode: 'L-58', vendorName: null, purchaseCost: 1200 });
+   });
+ 
++  it('edits the register fields; a new model updates brand / model from the saved brand', async () => {
++    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE', brand: 'Dell', model: 'Old', assetTypeId: null });
++    await service.updateAsset(admin, 'a1', { model: 'Latitude 5440', condition: 'DAMAGED', warrantyEndsOn: '' });
++    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({
++      model: 'Latitude 5440', modelNumber: 'Latitude 5440', brandModel: 'Dell Latitude 5440', condition: 'DAMAGED', warrantyEndsOn: null,
++    });
++  });
++
++  it('refuses an unknown condition or company', async () => {
++    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE', assetTypeId: null });
++    await expect(service.updateAsset(admin, 'a1', { condition: 'Broken' })).rejects.toThrow('Working or Damaged');
++    await expect(service.updateAsset(admin, 'a1', { entityName: 'Elsewhere' })).rejects.toThrow('Company is one of');
++    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
++  });
++
+   it('refuses a typed status on an asset somebody holds', async () => {
+     prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'ALLOCATED' });
+     await expect(service.updateAsset(admin, 'a1', { status: 'AVAILABLE' })).rejects.toThrow('follows the asset’s assignment');
+diff --git a/backend/src/modules/operations/assets/assets.service.ts b/backend/src/modules/operations/assets/assets.service.ts
+index 5b3b20effd04b489fa971a32079cf4048b3252a2..e5593b5fc1fac4cf541ff8c9d19aa3c364f26e9f 100644
+--- a/backend/src/modules/operations/assets/assets.service.ts
++++ b/backend/src/modules/operations/assets/assets.service.ts
+@@ -8,6 +8,7 @@ import { assetIssuers, saveAssetIssuers } from './asset-issuers';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { matchAllocationUser } from './asset-allocation-user-match';
+ import { loadStock } from './asset-stock';
++import { readRegisterFields, specsApply, type RegisterFields } from './asset-register-fields';
+ import { viewDepartmentOf } from '../../../common/services/view-scope';
+ 
+ /** Off: Inventory shows the whole company whatever top-bar department is chosen (as on staging). */
+@@ -255,9 +256,7 @@ export class AssetsService {
+    */
+   async createAsset(user: any, body: any) {
+     const typedCode = String(body.assetCode ?? '').trim().toUpperCase();
+-    const brandModel = String(body.brandModel ?? '').trim();
+     const ownership = String(body.ownership ?? '').toUpperCase();
+-    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand/model and owned/rented are required.');
+     let assetTypeId = clean(body.assetTypeId) as string | null;
+     const customTypeName = String(body.assetTypeName ?? '').trim().toUpperCase();
+     if (customTypeName) {
+@@ -271,6 +270,10 @@ export class AssetsService {
+       assetTypeId = assetType.id;
+       if (!existingType) await this.audit(user, 'ASSET_TYPE', assetType.id, 'CREATED', undefined, assetType);
+     }
++    const type = assetTypeId ? await this.prisma.assetType.findUnique({ where: { id: assetTypeId }, select: { name: true, hasSpecs: true } }) : null;
++    const fields = readRegisterFields(body, { specsApply: specsApply(type) });
++    const brandModel = String(body.brandModel ?? '').trim() || fields.brandModel || '';
++    if (!brandModel || !['OWNED', 'RENTED'].includes(ownership)) throw new BadRequestException('Brand (or brand / model) and owned/rented are required.');
+     const prefix = assetTypeId ? await typePrefix(this.prisma, { id: assetTypeId }) : null;
+     if (!typedCode && !prefix) throw new BadRequestException('This asset type has no Asset ID prefix yet. Type the Asset ID, like L-58; Apex will use its letters for the next ones.');
+     if (typedCode && !prefix && assetTypeId) {
+@@ -281,7 +284,7 @@ export class AssetsService {
+     for (let attempt = 0; ; attempt += 1) {
+       const assetCode = typedCode || await nextAssetCode(this.prisma, prefix as string);
+       try {
+-        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId });
++        return await this.registerAsset(user, body, { assetCode, brandModel, ownership, assetTypeId, fields });
+       } catch (error) {
+         const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+         if (taken && typedCode) throw new ConflictException(`${typedCode} is already in Apex. Leave the Asset ID empty to get the next free one.`);
+@@ -290,10 +293,16 @@ export class AssetsService {
+     }
+   }
+ 
+-  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null }) {
++  private async registerAsset(user: any, body: any, { assetCode, brandModel, ownership, assetTypeId, fields }: { assetCode: string; brandModel: string; ownership: string; assetTypeId: string | null; fields: RegisterFields }) {
++    // brandModel is already settled by createAsset (typed, else brand + model).
++    const { specs, ...extra } = fields;
++    delete extra.brandModel;
+     const row = await this.prisma.companyAsset.create({ data: {
++      ...extra,
++      ...(specs !== undefined && { specs: specs ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull }),
+       assetCode, brandModel, ownership, assetTypeId,
+-      specification: clean(body.specification) as string | null, modelNumber: clean(body.modelNumber) as string | null,
++      specification: (body.specification !== undefined ? clean(body.specification) : extra.specification ?? null) as string | null,
++      modelNumber: (body.modelNumber !== undefined ? clean(body.modelNumber) : extra.modelNumber ?? null) as string | null,
+       vendorName: clean(body.vendorName) as string | null, acquisitionDate: date(body.acquisitionDate),
+       vendorReturnDate: date(body.vendorReturnDate), purchaseCost: clean(body.purchaseCost) as any,
+       monthlyRent: clean(body.monthlyRent) as any, status: String(body.status ?? 'AVAILABLE').toUpperCase(),
+@@ -315,7 +324,12 @@ export class AssetsService {
+       if (HELD_STATUSES.includes(before.status) || HELD_STATUSES.includes(next)) throw new BadRequestException('This status follows the asset’s assignment. Use Assign, Return or an asset form to change it.');
+       if (!MANUAL_ASSET_STATUSES.includes(next)) throw new BadRequestException('Choose a valid status.');
+     }
++    const typeId = body.assetTypeId !== undefined ? (clean(body.assetTypeId) as string | null) : before.assetTypeId;
++    const type = typeId ? await this.prisma.assetType.findUnique({ where: { id: typeId }, select: { name: true, hasSpecs: true } }) : null;
++    const { specs, ...fields } = readRegisterFields(body, { specsApply: specsApply(type), current: { brand: before.brand, model: before.model } });
+     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
++      ...fields,
++      ...(specs !== undefined && { specs: specs ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull }),
+       ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
+       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
+       ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
+diff --git a/backend/src/modules/platform/hr-analytics/assets/hr-assets.compute.ts b/backend/src/modules/platform/hr-analytics/assets/hr-assets.compute.ts
+index 027e756666c7ba9e793b70546172fdb9b336532c..f1255b78b6e14e21c4f55414e221d7a85b0ae8b0 100644
+--- a/backend/src/modules/platform/hr-analytics/assets/hr-assets.compute.ts
++++ b/backend/src/modules/platform/hr-analytics/assets/hr-assets.compute.ts
+@@ -11,6 +11,7 @@
+  *   RESERVED    status RESERVED (on an open asset form)
+  *   SPARE       anything else (AVAILABLE, nobody holds it)
+  */
++import { specsApply } from '../../../operations/assets/asset-register-fields';
+ import type {
+   AssetRequestRow,
+   AssetsCan,
+@@ -49,7 +50,13 @@ export interface AssetIn {
+   typeName: string | null;
+   brandModel: string;
+   specification: string | null;
++  brand: string | null;
++  model: string | null;
+   serial: string | null;
++  specs: RegisterAssetRow['specs'];
++  warrantyEndsOn: string | null;
++  condition: string | null;
++  entity: string | null;
+   ownership: string;
+   vendor: string | null;
+   acquiredOn: string | null;
+@@ -125,7 +132,7 @@ export interface AssetWorld {
+   assets: AssetIn[];
+   allocations: AllocIn[];
+   people: PersonIn[];
+-  types: Array<{ id: string; name: string; codePrefix: string | null }>;
++  types: Array<{ id: string; name: string; codePrefix: string | null; hasSpecs?: boolean }>;
+   departments: Array<{ id: string; name: string }>;
+   /** Asset id -> its open repair id (for Back from repair). */
+   openRepairs?: Map<string, string>;
+@@ -209,7 +216,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft =
+       const dep = holderPerson ? holderPerson.departmentId ?? 'none' : null;
+       if (dep !== filters.departmentId) continue;
+     }
+-    if (q && ![a.code, a.brandModel, a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
++    if (q && ![a.code, a.brandModel, a.model ?? '', a.serial ?? '', holder?.name ?? '', typeLabel(a)].some((s) => s.toLowerCase().includes(q))) continue;
+     const unclear = o?.workflowStatus === CHECK_WITH_HR;
+     rows.push({
+       id: a.id,
+@@ -218,7 +225,13 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft =
+       type: typeLabel(a),
+       brandModel: a.brandModel,
+       specification: a.specification,
++      brand: a.brand,
++      model: a.model,
+       serial: a.serial,
++      specs: a.specs,
++      warrantyEndsOn: a.warrantyEndsOn,
++      condition: a.condition,
++      entity: a.entity,
+       ownership: a.ownership,
+       vendor: a.vendor,
+       acquiredOn: a.acquiredOn,
+@@ -601,7 +614,7 @@ export function computeRegister(world: AssetWorld, filters: Filters, view: 'asse
+     attentionCount,
+     total: all.length,
+     can,
+-    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix })).sort((a, b) => a.label.localeCompare(b.label)),
++    types: world.types.map((t) => ({ id: t.id, label: t.name, codePrefix: t.codePrefix, specs: specsApply({ name: t.name, hasSpecs: !!t.hasSpecs }) })).sort((a, b) => a.label.localeCompare(b.label)),
+   };
+ }
+ 
+diff --git a/backend/src/modules/platform/hr-analytics/assets/hr-assets.service.ts b/backend/src/modules/platform/hr-analytics/assets/hr-assets.service.ts
+index e122c7a7f4ca71d53aaf235d9fa285ad4ccf1cc7..7a47f8b6cd74b4456f26482931f387b82f441cae 100644
+--- a/backend/src/modules/platform/hr-analytics/assets/hr-assets.service.ts
++++ b/backend/src/modules/platform/hr-analytics/assets/hr-assets.service.ts
+@@ -3,6 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz';
+ import { PrismaService } from '../../../../prisma/prisma.service';
+ import { TVAService } from '../../../../common/services/tva.service';
+ import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
++import { entityOf } from '../../../operations/assets/asset-register-fields';
+ import { HrAccessService } from '../hr-access.service';
+ import { HrScopeService, type HrScope } from '../hr-scope.service';
+ import { addMonths } from '../people/hr-people.compute';
+@@ -163,6 +164,7 @@ export class HrAssetsService {
+       this.prisma.companyAsset.findMany({
+         select: {
+           id: true, assetCode: true, assetTypeId: true, brandModel: true, specification: true, modelNumber: true, ownership: true, vendorName: true,
++          brand: true, model: true, serialNumber: true, specs: true, warrantyEndsOn: true, condition: true, entityName: true,
+           acquisitionDate: true, vendorReturnDate: true, purchaseCost: true, monthlyRent: true, status: true, chargerIncluded: true, notes: true, createdAt: true, updatedAt: true,
+           assetType: { select: { name: true } },
+         },
+@@ -174,7 +176,7 @@ export class HrAssetsService {
+         where: this.scopes.userWhere(scope),
+         select: { id: true, name: true, employeeId: true, isActive: true, joiningDate: true, lastWorkingDate: true, department: { select: { id: true, name: true } } },
+       }),
+-      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true } }),
++      this.prisma.assetType.findMany({ select: { id: true, name: true, codePrefix: true, hasSpecs: true } }),
+       this.prisma.department.findMany({ select: { id: true, name: true } }),
+       this.prisma.assetRepair.findMany({ where: { completedDate: null, status: { notIn: ['COMPLETED', 'CANCELLED'] }, assetId: { not: null } }, select: { id: true, assetId: true }, orderBy: { reportedDate: 'desc' } }),
+     ]);
+@@ -213,7 +215,13 @@ export class HrAssetsService {
+       typeName: a.assetType?.name ?? null,
+       brandModel: a.brandModel,
+       specification: a.specification,
+-      serial: a.modelNumber,
++      brand: a.brand ?? null,
++      model: a.model ?? a.modelNumber ?? null,
++      serial: a.serialNumber ?? null,
++      specs: (a.specs as AssetIn['specs']) ?? null,
++      warrantyEndsOn: day(a.warrantyEndsOn),
++      condition: a.condition ?? null,
++      entity: entityOf(a),
+       ownership: a.ownership,
+       vendor: a.vendorName,
+       acquiredOn: day(a.acquisitionDate),
+diff --git a/backend/src/modules/platform/hr-analytics/assets/hr-assets.types.ts b/backend/src/modules/platform/hr-analytics/assets/hr-assets.types.ts
+index e330e3689cbcff47e9f9e0026c59582397be039b..f6af6c1806dc45b36cddaceabf71009423fb13f7 100644
+--- a/backend/src/modules/platform/hr-analytics/assets/hr-assets.types.ts
++++ b/backend/src/modules/platform/hr-analytics/assets/hr-assets.types.ts
+@@ -150,7 +150,17 @@ export interface RegisterAssetRow {
+   type: string;
+   brandModel: string;
+   specification: string | null;
++  /** Register fields (Block 7 item 1). Empty on items registered before them. */
++  brand: string | null;
++  /** model, else the older Model No. */
++  model: string | null;
+   serial: string | null;
++  specs: { cpu: string | null; ramGb: number | null; storageGb: number | null; other: string | null } | null;
++  warrantyEndsOn: string | null;
++  /** WORKING | DAMAGED, or null when never recorded. */
++  condition: string | null;
++  /** Company / entity: as saved, else Company for owned items and the vendor's entity for rented ones. */
++  entity: string | null;
+   ownership: string;
+   vendor: string | null;
+   acquiredOn: string | null;
+@@ -183,7 +193,8 @@ export interface AssetsRegisterData {
+   attentionCount: number;
+   total: number;
+   can: AssetsCan;
+-  types: Array<{ id: string; label: string; codePrefix: string | null }>;
++  /** specs: the Add form asks CPU / RAM / storage for this type. */
++  types: Array<{ id: string; label: string; codePrefix: string | null; specs: boolean }>;
+ }
+ 
+ export interface AssetRequestRow {
+diff --git a/backend/test/integration-pg/hr4-hr-assets-tab.int-spec.ts b/backend/test/integration-pg/hr4-hr-assets-tab.int-spec.ts
+index 042f5fc5e5eb634d77e261e062fd297aaf4051b0..cac986da86daef025e2d15dac18aefa22e25d57b 100644
+--- a/backend/test/integration-pg/hr4-hr-assets-tab.int-spec.ts
++++ b/backend/test/integration-pg/hr4-hr-assets-tab.int-spec.ts
+@@ -7,6 +7,8 @@
+  * HR flag, MGR manager, E1 employee, E2 employee who left on 2026-11-30.
+  * Items: L-1 held by E1, L-2 still held by E2 (a leaver), L-3 in repair,
+  * M-1 spare (returned by E1 in August), M-2 scrapped. One open asset ticket.
++ * The last test registers and edits one item (Block 7 item 1 register fields); it
++ * runs after every read-only test.
+  */
+ import { ForbiddenException, NotFoundException } from '@nestjs/common';
+ import { formatInTimeZone } from 'date-fns-tz';
+@@ -16,6 +18,7 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
+ import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
+ import { HrAssetsService } from '../../src/modules/platform/hr-analytics/assets/hr-assets.service';
+ import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
++import { AssetsService } from '../../src/modules/operations/assets/assets.service';
+ import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+ 
+ const TODAY = '2026-12-05';
+@@ -162,4 +165,32 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
+     expect(s.events.map((e) => e.kind)).toEqual(['REGISTERED', 'GIVEN', 'RETURNED']);
+     await expect(svc.story(viewer(P('adm')), 'missing-id')).rejects.toBeInstanceOf(NotFoundException);
+   });
++
++  it('register fields: Add and Edit store them in PostgreSQL, and the register and story show them (writes; last)', async () => {
++    const inventory = new AssetsService(prisma);
++    const hr = { id: P('hr'), name: 'Person Hr' };
++    const made: any = await inventory.createAsset(hr, {
++      assetTypeId: 't-hr4-l', ownership: 'OWNED', brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-HR4-1',
++      specs: { cpu: 'i5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2028-03-31', condition: 'WORKING', entityName: 'VRN',
++    });
++    expect(made.assetCode).toBe('L-04');
++    await inventory.updateAsset(hr, made.id, { condition: 'DAMAGED', specs: null, model: 'ThinkPad E16' });
++
++    const stored = await prisma.companyAsset.findUniqueOrThrow({ where: { id: made.id } });
++    expect(stored).toMatchObject({
++      brand: 'Lenovo', model: 'ThinkPad E16', serialNumber: 'PF-HR4-1', condition: 'DAMAGED', entityName: 'VRN',
++      brandModel: 'Lenovo ThinkPad E16', modelNumber: 'ThinkPad E16', specification: 'i5 · 16 GB RAM · 512 GB', specs: null,
++    });
++    expect(stored.warrantyEndsOn?.toISOString().slice(0, 10)).toBe('2028-03-31');
++
++    const reg = await svc.register(viewer(P('hr')), { search: 'PF-HR4-1' });
++    expect(reg.assets.map((r) => [r.code, r.brand, r.model, r.serial, r.condition, r.warrantyEndsOn, r.entity])).toEqual([
++      ['L-04', 'Lenovo', 'ThinkPad E16', 'PF-HR4-1', 'DAMAGED', '2028-03-31', 'VRN'],
++    ]);
++    expect(reg.types.find((t) => t.id === 't-hr4-l')?.specs).toBe(true);
++    expect((await svc.story(viewer(P('adm')), made.id)).asset.serial).toBe('PF-HR4-1');
++    // Items registered before these fields: company derived, model from the old Model No.
++    const old = (await svc.register(viewer(P('hr')), { search: 'L-3' })).assets[0];
++    expect([old.brand, old.entity]).toEqual([null, null]);
++  });
+ });
+diff --git a/backend/test/unit/hr-assets-compute.spec.ts b/backend/test/unit/hr-assets-compute.spec.ts
+index 120d1c093e1a59bd31346324f847f02d2348cacc..4882e7d3f6c55f38dac9c2b68d7238a3f5e40f0c 100644
+--- a/backend/test/unit/hr-assets-compute.spec.ts
++++ b/backend/test/unit/hr-assets-compute.spec.ts
+@@ -38,7 +38,7 @@ const PEOPLE: PersonIn[] = [
+   person('p5', 'Ela', D1, { leavesOn: '2026-12-15' }),
+ ];
+ const asset = (id: string, code: string, typeId: string, over: Partial<AssetIn> = {}): AssetIn => ({
+-  id, code, typeId, typeName: typeId === 'tl' ? 'Laptop' : 'Monitor', brandModel: typeId === 'tl' ? 'Dell Latitude' : 'LG 24', specification: null, serial: null,
++  id, code, typeId, typeName: typeId === 'tl' ? 'Laptop' : 'Monitor', brandModel: typeId === 'tl' ? 'Dell Latitude' : 'LG 24', specification: null, brand: null, model: null, serial: null, specs: null, warrantyEndsOn: null, condition: null, entity: 'Company',
+   ownership: 'OWNED', vendor: null, acquiredOn: null, vendorReturnOn: null, cost: null, rent: null, status: 'AVAILABLE', chargerIncluded: false, notes: null,
+   createdOn: '2026-01-01', updatedOn: '2026-01-01', ...over,
+ });
+@@ -256,3 +256,28 @@ describe('one item\'s story', () => {
+     expect(computeStory(WORLD, 'nope', [], [])).toBeNull();
+   });
+ });
++
++describe('Assets register fields (Block 7 item 1)', () => {
++  const item = asset('n', 'L-9', 'tl', {
++    brand: 'Lenovo', model: 'ThinkPad E14', serial: 'PF-0001', condition: 'DAMAGED', warrantyEndsOn: '2028-03-31', entity: 'VRN',
++    specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null },
++  });
++  const world = { ...WORLD, assets: [item], allocations: [] };
++
++  it('the register row carries brand, model, serial, specs, warranty, condition and company', () => {
++    expect(registerRows(world, {})[0]).toMatchObject({
++      brand: 'Lenovo', model: 'ThinkPad E14', serial: 'PF-0001', condition: 'DAMAGED', warrantyEndsOn: '2028-03-31', entity: 'VRN',
++      specs: { cpu: 'i5', ramGb: 16, storageGb: 512, other: null },
++    });
++  });
++
++  it('search finds an item by model and by serial', () => {
++    expect(registerRows(world, { search: 'e14' }).map((r) => r.code)).toEqual(['L-9']);
++    expect(registerRows(world, { search: 'pf-0001' }).map((r) => r.code)).toEqual(['L-9']);
++  });
++
++  it('each type says whether the Add form asks for specs', () => {
++    const types = computeRegister({ ...world, types: [...WORLD.types, { id: 'tp', name: 'Projector', codePrefix: 'P', hasSpecs: true }] }, {}, 'asset', false, CAN).types;
++    expect(Object.fromEntries(types.map((t) => [t.label, t.specs]))).toEqual({ Laptop: true, Monitor: false, Projector: true });
++  });
++});
+diff --git a/frontend/components/hr-management/__tests__/assets-form.test.tsx b/frontend/components/hr-management/__tests__/assets-form.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..74531c31b885b12b62eaae9900ed32fbe1ae3207
+--- /dev/null
++++ b/frontend/components/hr-management/__tests__/assets-form.test.tsx
+@@ -0,0 +1,92 @@
++// Two React copies in the repo: point the code under test at the root one (same as assets-views.test.tsx). Test-only.
++jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
++jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
++jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
++jest.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: undefined, isLoading: false, isError: false }) }));
++jest.mock('../assets/assets-api', () => ({
++  assetsKeys: { story: (id: string) => ['story', id] },
++  assetsApi: { addAsset: jest.fn().mockResolvedValue({ assetCode: 'L-9' }), editAsset: jest.fn().mockResolvedValue({}), nextCode: jest.fn() },
++}));
++import { fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { AssetFormDialog } from '../assets/assets-dialogs';
++import { assetsApi } from '../assets/assets-api';
++import type { AssetsRegisterData, RegisterAssetRow } from '../assets/assets-types';
++
++// Block 7 item 1: brand, model, serial, specs, warranty, condition and company on Add and Edit.
++const TYPES: AssetsRegisterData['types'] = [
++  { id: 't-l', label: 'LAPTOP', codePrefix: 'L', specs: true },
++  { id: 't-m', label: 'MOUSE', codePrefix: 'M', specs: false },
++];
++const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
++  id: 'a-1', code: 'L-1', typeId: 't-l', type: 'LAPTOP', brandModel: 'Dell 5420', specification: null, brand: 'Dell', model: '5420', serial: 'SN-1',
++  specs: { cpu: 'i5', ramGb: 8, storageGb: 256, other: null }, warrantyEndsOn: null, condition: 'WORKING', entity: 'Company', ownership: 'OWNED', vendor: null,
++  acquiredOn: null, cost: null, rent: null, status: 'AVAILABLE', state: 'SPARE', holder: null, since: null, allocationId: null, openRepairId: null,
++  unclear: false, attention: false, chargerIncluded: false, notes: null, ...over,
++});
++const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: false }), { target: { value } });
++const pick = (label: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name: new RegExp(label) }), { target: { value } });
++
++describe('Asset Add / Edit form', () => {
++  beforeEach(() => jest.clearAllMocks());
++
++  it('asks for specs only on a type that has them', () => {
++    render(<AssetFormDialog types={TYPES} onClose={jest.fn()} onDone={jest.fn()} />);
++    pick('Type', 't-m');
++    expect(screen.queryByText('Processor')).not.toBeInTheDocument();
++    expect(screen.getByText('Specification')).toBeInTheDocument();
++    pick('Type', 't-l');
++    expect(screen.getByText('Processor')).toBeInTheDocument();
++    expect(screen.queryByText('Specification')).not.toBeInTheDocument();
++  });
++
++  it('Add sends brand, model, serial, specs, warranty, condition and company', async () => {
++    const done = jest.fn();
++    render(<AssetFormDialog types={TYPES} onClose={jest.fn()} onDone={done} />);
++    pick('Type', 't-l');
++    type('Brand', 'Lenovo');
++    type('Model', 'ThinkPad E14');
++    type('Serial no.', 'PF-0001');
++    type('Processor', 'i5');
++    type('RAM (GB)', '16');
++    type('Warranty ends', '2028-03-31');
++    pick('Condition', 'WORKING');
++    pick('Company', 'VRN');
++    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
++    await waitFor(() => expect(done).toHaveBeenCalled());
++    expect((assetsApi.addAsset as jest.Mock).mock.calls[0][0]).toMatchObject({
++      assetTypeId: 't-l', brand: 'Lenovo', model: 'ThinkPad E14', serialNumber: 'PF-0001', warrantyEndsOn: '2028-03-31', condition: 'WORKING', entityName: 'VRN',
++      specs: { cpu: 'i5', ramGb: '16', storageGb: '', other: '' },
++    });
++    expect((assetsApi.addAsset as jest.Mock).mock.calls[0][0]).not.toHaveProperty('specification');
++  });
++
++  it('refuses a RAM that is not a whole number', async () => {
++    render(<AssetFormDialog types={TYPES} onClose={jest.fn()} onDone={jest.fn()} />);
++    pick('Type', 't-l');
++    type('Brand', 'Lenovo');
++    type('RAM (GB)', 'lots');
++    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
++    expect(await screen.findByText(/RAM is a whole number/)).toBeInTheDocument();
++    expect(assetsApi.addAsset).not.toHaveBeenCalled();
++  });
++
++  it('Edit sends only what changed', async () => {
++    const done = jest.fn();
++    render(<AssetFormDialog row={row()} types={TYPES} onClose={jest.fn()} onDone={done} />);
++    pick('Condition', 'DAMAGED');
++    type('RAM (GB)', '16');
++    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
++    await waitFor(() => expect(done).toHaveBeenCalledWith('L-1 saved.'));
++    expect((assetsApi.editAsset as jest.Mock).mock.calls[0]).toEqual(['a-1', { condition: 'DAMAGED', specs: { cpu: 'i5', ramGb: '16', storageGb: '256', other: '' } }]);
++  });
++
++  it('an item saved before brand existed can be edited without a brand, and says what it was saved as', async () => {
++    const done = jest.fn();
++    render(<AssetFormDialog row={row({ brand: null, model: null, brandModel: 'HP old text' })} types={TYPES} onClose={jest.fn()} onDone={done} />);
++    expect(screen.getByText(/Saved as “HP old text”/)).toBeInTheDocument();
++    type('Serial no.', 'SN-2');
++    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
++    await waitFor(() => expect(done).toHaveBeenCalled());
++    expect((assetsApi.editAsset as jest.Mock).mock.calls[0][1]).toEqual({ serialNumber: 'SN-2' });
++  });
++});
+diff --git a/frontend/components/hr-management/__tests__/assets-views.test.tsx b/frontend/components/hr-management/__tests__/assets-views.test.tsx
+index a0b376cc828fc848f4587343fd5ba20c91ac5fdd..9f2a7f1f1bc7260094383bc20f6378d921306c9e 100644
+--- a/frontend/components/hr-management/__tests__/assets-views.test.tsx
++++ b/frontend/components/hr-management/__tests__/assets-views.test.tsx
+@@ -13,7 +13,7 @@ const HR: AssetsCan = { register: true, stockActions: true, adminActions: false
+ const LOCKED: AssetsCan = { register: true, stockActions: false, adminActions: false };
+ 
+ const row = (over: Partial<RegisterAssetRow> = {}): RegisterAssetRow => ({
+-  id: 'a-1', code: 'L001', typeId: 't-1', type: 'LAPTOP', brandModel: 'Dell 5420', specification: null, serial: null, ownership: 'OWNED', vendor: null,
++  id: 'a-1', code: 'L001', typeId: 't-1', type: 'LAPTOP', brandModel: 'Dell 5420', specification: null, brand: null, model: null, serial: null, specs: null, warrantyEndsOn: null, condition: null, entity: 'Company', ownership: 'OWNED', vendor: null,
+   acquiredOn: null, cost: null, rent: null, status: 'AVAILABLE', state: 'SPARE', holder: null, since: null, allocationId: null, openRepairId: null,
+   unclear: false, attention: false, chargerIncluded: false, notes: null, ...over,
+ });
+@@ -40,7 +40,7 @@ describe('register row actions', () => {
+ 
+ const REG: AssetsRegisterData = {
+   view: 'asset', assets: [row(), row({ id: 'a-2', code: 'L002', state: 'IN_USE', allocationId: 'al-2', holder: { id: 'u-2', name: 'Ravi Test', department: 'Ops' }, since: '2026-11-02' })],
+-  people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L' }],
++  people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L', specs: true }],
+ };
+ const noop = () => undefined;
+ 
+diff --git a/frontend/components/hr-management/assets/assets-api.ts b/frontend/components/hr-management/assets/assets-api.ts
+index 880ba935bd85ac14caf33f9ec44e4c2d554d115b..4c8404c067f8266d36edb24e109c6db98a2cd99f 100644
+--- a/frontend/components/hr-management/assets/assets-api.ts
++++ b/frontend/components/hr-management/assets/assets-api.ts
+@@ -43,10 +43,18 @@ export interface AssetFields {
+   assetTypeId?: string;
+   assetTypeName?: string;
+   codePrefix?: string;
+-  brandModel: string;
++  /** Sent only for old items with no brand yet; otherwise the server makes it from brand + model. */
++  brandModel?: string;
++  brand?: string;
++  model?: string;
++  serialNumber?: string;
++  /** Only for types that have specs. Numbers are sent as typed; the server checks them. */
++  specs?: { cpu?: string; ramGb?: string; storageGb?: string; other?: string } | null;
++  warrantyEndsOn?: string;
++  condition?: '' | 'WORKING' | 'DAMAGED';
++  entityName?: string;
+   ownership: 'OWNED' | 'RENTED';
+   specification?: string;
+-  modelNumber?: string;
+   vendorName?: string;
+   acquisitionDate?: string;
+   purchaseCost?: string;
+diff --git a/frontend/components/hr-management/assets/assets-dialogs.tsx b/frontend/components/hr-management/assets/assets-dialogs.tsx
+index 45fb87891db0f869c54eedd9cf274d1fd658821d..d3bc63701cb54f77e186fb0919a61fa56f5cfcb3 100644
+--- a/frontend/components/hr-management/assets/assets-dialogs.tsx
++++ b/frontend/components/hr-management/assets/assets-dialogs.tsx
+@@ -9,56 +9,86 @@ import { useQuery } from '@tanstack/react-query';
+ import { httpMessage } from '../http-error';
+ import { assetsApi, assetsKeys, type AssetFields } from './assets-api';
+ import type { AssetRequestRow, AssetsRegisterData, RegisterAssetRow } from './assets-types';
+-import { DASH, Dialog, Field, Foot, StatePill, cx, day, inr, todayIso } from './assets-ui';
++import { CONDITION_LABEL, DASH, Dialog, ENTITIES, Field, Foot, StatePill, cx, day, inr, specsLine, todayIso } from './assets-ui';
+ 
+ const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
+ const NEW_TYPE = '__new__';
+ 
+ /** Add asset (empty) or Edit (pre-filled from a register row). New type: name and ID prefix, as Inventory. */
++type Specs = { cpu: string; ramGb: string; storageGb: string; other: string };
++const NO_SPECS: Specs = { cpu: '', ramGb: '', storageGb: '', other: '' };
++const specsOf = (row?: RegisterAssetRow): Specs => ({
++  cpu: row?.specs?.cpu ?? '',
++  ramGb: row?.specs?.ramGb != null ? String(row.specs.ramGb) : '',
++  storageGb: row?.specs?.storageGb != null ? String(row.specs.storageGb) : '',
++  other: row?.specs?.other ?? '',
++});
++const specsBody = (x: Specs) => (Object.values(x).some((v) => v.trim()) ? x : null);
++
+ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void }) {
+   const edit = !!row;
+-  const [f, setF] = useState<AssetFields>({
+-    assetCode: '',
++  // Items registered before brand and model existed keep their Brand / model text until a brand is filled.
++  const legacy = edit && !row!.brand;
++  const start = {
+     assetTypeId: row?.typeId ?? '',
+-    brandModel: row?.brandModel ?? '',
+-    ownership: (row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED'),
++    brand: row?.brand ?? '',
++    model: row?.model ?? '',
++    serialNumber: row?.serial ?? '',
++    ownership: (row?.ownership?.toUpperCase() === 'RENTED' ? 'RENTED' : 'OWNED') as AssetFields['ownership'],
++    entityName: row?.entity ?? (edit ? '' : 'Company'),
+     specification: row?.specification ?? '',
+-    modelNumber: row?.serial ?? '',
+     vendorName: row?.vendor ?? '',
+     acquisitionDate: row?.acquiredOn ?? '',
+     purchaseCost: row?.cost != null ? String(row.cost) : '',
+     monthlyRent: row?.rent != null ? String(row.rent) : '',
+-    chargerIncluded: row?.chargerIncluded ? 'true' : 'false',
++    warrantyEndsOn: row?.warrantyEndsOn ?? '',
++    condition: (row?.condition ?? '') as NonNullable<AssetFields['condition']>,
++    chargerIncluded: (row?.chargerIncluded ? 'true' : 'false') as 'true' | 'false',
+     notes: row?.notes ?? '',
+-  });
++  };
++  const [f, setF] = useState({ ...start, assetCode: '' });
++  const [specs, setSpecs] = useState<Specs>(edit ? specsOf(row) : NO_SPECS);
+   const [typeName, setTypeName] = useState('');
+   const [prefix, setPrefix] = useState('');
+   const [busy, setBusy] = useState(false);
+   const [e, setE] = useState('');
+   const isNew = f.assetTypeId === NEW_TYPE;
++  const hasSpecs = !isNew && !!types.find((t) => t.id === f.assetTypeId)?.specs;
+   const next = useQuery({ queryKey: ['asset-next-code', f.assetTypeId], queryFn: () => assetsApi.nextCode(f.assetTypeId!), enabled: !edit && !!f.assetTypeId && !isNew, retry: false, meta: { persist: false } });
+-  const set = (k: keyof AssetFields) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
++  const set = (k: keyof typeof f) => (ev: { target: { value: string } }) => setF({ ...f, [k]: ev.target.value });
++  const setSpec = (k: keyof Specs) => (ev: { target: { value: string } }) => setSpecs({ ...specs, [k]: ev.target.value });
+ 
+   const go = async () => {
+-    if (!f.brandModel.trim()) return setE('Add the brand / model.');
++    if (!legacy && !f.brand.trim()) return setE('Add the brand.');
+     if (!edit && !f.assetTypeId) return setE('Choose the type.');
+     if (isNew && !typeName.trim()) return setE('Name the new type.');
+     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
++    for (const [k, label, max] of [['ramGb', 'RAM', 1024], ['storageGb', 'Storage', 100000]] as const) {
++      const v = specs[k].trim();
++      if (hasSpecs && v && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= max)) return setE(`${label} is a whole number of GB, 1 to ${max}.`);
++    }
++    if (f.warrantyEndsOn && f.acquisitionDate && f.warrantyEndsOn < f.acquisitionDate) return setE('The warranty can’t end before the item was bought.');
+     setBusy(true);
+     setE('');
+     try {
+       if (edit) {
+-        const before: Record<string, string> = {
+-          brandModel: row!.brandModel, ownership: row!.ownership.toUpperCase(), specification: row!.specification ?? '', modelNumber: row!.serial ?? '', vendorName: row!.vendor ?? '',
+-          acquisitionDate: row!.acquiredOn ?? '', purchaseCost: row!.cost != null ? String(row!.cost) : '', monthlyRent: row!.rent != null ? String(row!.rent) : '',
+-          chargerIncluded: row!.chargerIncluded ? 'true' : 'false', notes: row!.notes ?? '', assetTypeId: row!.typeId ?? '',
+-        };
+-        const changed = Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== 'assetCode' && k in before && String(v ?? '') !== before[k]).map(([k, v]) => [k, v === '' ? null : v]));
++        const changed: Record<string, unknown> = Object.fromEntries(
++          (Object.keys(start) as Array<keyof typeof start>)
++            .filter((k) => k !== 'specification' || !hasSpecs)
++            .filter((k) => String(f[k] ?? '') !== String(start[k] ?? ''))
++            .map((k) => [k, f[k] === '' ? null : f[k]]),
++        );
++        if (hasSpecs && JSON.stringify(specsBody(specs)) !== JSON.stringify(specsBody(specsOf(row)))) changed.specs = specsBody(specs);
+         if (!Object.keys(changed).length) return onClose();
+         await assetsApi.editAsset(row!.id, changed);
+         onDone(`${row!.code} saved.`);
+       } else {
+-        const body: AssetFields = { ...f, ...(isNew ? { assetTypeId: undefined, assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : {}) };
++        const { specification, ...rest } = f;
++        const body: AssetFields = {
++          ...rest,
++          ...(hasSpecs ? { specs: specsBody(specs) } : { specification }),
++          ...(isNew ? { assetTypeId: undefined, assetTypeName: typeName.trim(), codePrefix: prefix.trim() || undefined } : {}),
++        };
+         const out = await assetsApi.addAsset(body);
+         onDone(out?.assetCode ? `Registered ${out.assetCode}. Write it on the sticker.` : 'Registered.');
+       }
+@@ -90,14 +120,35 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
+               <input value={f.assetCode} maxLength={40} onChange={set('assetCode')} placeholder={next.data?.assetCode ?? 'Given automatically'} />
+             </Field>
+           )}
+-          <Field label="Brand / model" required><input value={f.brandModel} maxLength={120} onChange={set('brandModel')} /></Field>
+-          <Field label="Specification" hint="Processor, RAM, storage, OS. Structured specs come with the schema change."><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
+-          <Field label="Serial no."><input value={f.modelNumber} maxLength={120} onChange={set('modelNumber')} /></Field>
++          <Field label="Brand" required={!legacy} hint={legacy ? `Saved as “${row!.brandModel}”. Fill Brand and Model to replace it.` : undefined}>
++            <input value={f.brand} maxLength={60} onChange={set('brand')} placeholder="e.g. Lenovo" />
++          </Field>
++          <Field label="Model"><input value={f.model} maxLength={120} onChange={set('model')} placeholder="e.g. ThinkPad E14" /></Field>
++          <Field label="Serial no."><input value={f.serialNumber} maxLength={120} onChange={set('serialNumber')} /></Field>
++          {hasSpecs ? (
++            <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
++              <legend style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Specs</legend>
++              <div className={cx('g2')} style={{ gap: 8 }}>
++                <Field label="Processor"><input value={specs.cpu} maxLength={60} onChange={setSpec('cpu')} placeholder="e.g. i5-1335U" /></Field>
++                <Field label="RAM (GB)"><input inputMode="numeric" value={specs.ramGb} maxLength={4} onChange={setSpec('ramGb')} /></Field>
++                <Field label="Storage (GB)"><input inputMode="numeric" value={specs.storageGb} maxLength={6} onChange={setSpec('storageGb')} /></Field>
++                <Field label="Other"><input value={specs.other} maxLength={200} onChange={setSpec('other')} placeholder="OS, screen" /></Field>
++              </div>
++            </fieldset>
++          ) : (
++            <Field label="Specification"><input value={f.specification} maxLength={300} onChange={set('specification')} /></Field>
++          )}
+         </div>
+         <div>
+           <Field label="Owned or rented" required>
+             <select value={f.ownership} onChange={set('ownership')}><option value="OWNED">Owned</option><option value="RENTED">Rented</option></select>
+           </Field>
++          <Field label="Company">
++            <select value={f.entityName} onChange={set('entityName')}>
++              {!f.entityName && <option value="">Not recorded</option>}
++              {ENTITIES.map((x) => <option key={x} value={x}>{x}</option>)}
++            </select>
++          </Field>
+           <Field label="Vendor"><input value={f.vendorName} maxLength={120} onChange={set('vendorName')} /></Field>
+           <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
+           {rented ? (
+@@ -105,13 +156,19 @@ export function AssetFormDialog({ row, types, onClose, onDone }: { row?: Registe
+           ) : (
+             <Field label="Price (₹)"><input type="number" min={0} step="0.01" value={f.purchaseCost} onChange={set('purchaseCost')} /></Field>
+           )}
++          <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
++          <Field label="Condition">
++            <select value={f.condition} onChange={set('condition')}>
++              <option value="">Not recorded</option><option value="WORKING">Working</option><option value="DAMAGED">Damaged</option>
++            </select>
++          </Field>
+           <Field label="Charger included">
+             <select value={f.chargerIncluded} onChange={set('chargerIncluded')}><option value="false">No</option><option value="true">Yes</option></select>
+           </Field>
+           <Field label="Notes"><textarea rows={2} maxLength={500} value={f.notes} onChange={set('notes')} /></Field>
+         </div>
+       </div>
+-      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once, structured specs and “Give to” come with the next approvals.</p>}
++      {!edit && <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Many at once and “Give to” come with the next steps.</p>}
+     </Dialog>
+   );
+ }
+@@ -283,15 +340,21 @@ export function DecideDialog({ row, action, onClose, onDone }: { row: AssetReque
+ export function StoryPanel({ id, onClose }: { id: string; onClose: () => void }) {
+   const q = useQuery({ queryKey: assetsKeys.story(id), queryFn: () => assetsApi.story(id), retry: false, meta: { persist: false } });
+   const s = q.data;
++  const spec = s ? specsLine(s.asset.specs) ?? s.asset.specification : null;
+   return (
+     <Dialog title={s ? `${s.asset.code} · ${s.asset.type}` : "One item's story"} id="as-story-title" onClose={onClose} wide foot={<span style={{ marginLeft: 'auto' }}><button type="button" className={cx('btn')} onClick={onClose}>Close</button></span>}>
+       {q.isLoading && <p>Loading…</p>}
+       {q.isError && <p role="alert">{err(q.error, 'Could not load this item.')}</p>}
+       {s && (
+         <>
+-          <p style={{ margin: '0 0 6px' }}>{s.asset.brandModel}{s.asset.specification ? ` · ${s.asset.specification}` : ''} · <StatePill state={s.asset.state} unclear={s.asset.unclear} /></p>
++          <p style={{ margin: '0 0 6px' }}>
++            {s.asset.brandModel}{spec ? ` · ${spec}` : ''} · <StatePill state={s.asset.state} unclear={s.asset.unclear} />
++            {s.asset.condition === 'DAMAGED' && <> <span className={cx('why', 'r')}>Damaged</span></>}
++          </p>
+           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
+             Serial {s.asset.serial ?? DASH} · {s.asset.ownership.toUpperCase() === 'RENTED' ? `Rented, ${inr(s.asset.rent)} a month` : `Owned, ${inr(s.asset.cost)}`} · {s.asset.vendor ?? 'No vendor'}
++            {' · '}{s.asset.entity ?? 'Company not recorded'} · Warranty {s.asset.warrantyEndsOn ? `to ${day(s.asset.warrantyEndsOn)}` : DASH}
++            {' · '}Condition {s.asset.condition ? CONDITION_LABEL[s.asset.condition] ?? s.asset.condition : DASH}
+           </p>
+           <ol style={{ listStyle: 'none', margin: 0, padding: 0, borderLeft: '2px solid var(--line)' }}>
+             {s.events.map((ev, i) => (
+diff --git a/frontend/components/hr-management/assets/assets-register.tsx b/frontend/components/hr-management/assets/assets-register.tsx
+index 8673956b08a0101e313462b6b0d248eb1a2a6116..439d7e0266b271cd192ddf3afa641dd4fa829b06 100644
+--- a/frontend/components/hr-management/assets/assets-register.tsx
++++ b/frontend/components/hr-management/assets/assets-register.tsx
+@@ -9,7 +9,7 @@ import { useState } from 'react';
+ import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
+ import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
+ import { AssetFormDialog, BackFromRepairDialog, IssueDialog, RepairDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
+-import { DASH, Locked, StatePill, cx, day, inr, todayIso } from './assets-ui';
++import { DASH, Locked, StatePill, cx, day, inr, specsLine, todayIso } from './assets-ui';
+ 
+ export const ADMIN_ONLY = 'Admins only';
+ const REGISTER_ONLY = 'HR or admins only';
+@@ -157,16 +157,16 @@ export function AssetsRegister({
+                     <tr key={r.id}>
+                       <td><b>{r.code}</b></td>
+                       <td>{r.type}</td>
+-                      <td>{r.brandModel}</td>
+-                      <td>{r.specification ?? DASH}</td>
++                      <td>{r.brandModel}{r.serial ? sub(`S/N ${r.serial}`) : null}</td>
++                      <td>{specsLine(r.specs) ?? r.specification ?? DASH}</td>
+                       <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}</> : DASH}</td>
+                       <td>{r.holder?.department ?? DASH}</td>
+                       <td className={cx('num')}>{day(r.since)}</td>
+-                      <td><StatePill state={r.state} /></td>
++                      <td><StatePill state={r.state} />{r.condition === 'DAMAGED' && <> <span className={cx('why', 'r')}>Damaged</span></>}</td>
+                       <td>{rented ? 'Rented' : 'Owned'}{rented ? (r.rent ? sub(`${inr(r.rent)} a month`) : null) : (r.cost ? sub(inr(r.cost)) : null)}</td>
+                       <td>{r.vendor ?? DASH}</td>
+                       <td className={cx('n')}>{ageOf(r.acquiredOn, today)}</td>
+-                      <td className={cx('num')}>{DASH}</td>
++                      <td className={cx('num')}>{day(r.warrantyEndsOn)}{r.warrantyEndsOn && r.warrantyEndsOn < today ? sub('ended') : null}</td>
+                       {attention && <td style={{ whiteSpace: 'normal' }}>{whyTags(r).map(([t, red], k) => <span key={t}>{k > 0 && ' '}<span className={cx('why', red && 'r')}>{t}</span></span>)}</td>}
+                       <td style={{ whiteSpace: 'nowrap' }}>
+                         {rowActions(r, data.can).map((a, k) => (
+diff --git a/frontend/components/hr-management/assets/assets-types.ts b/frontend/components/hr-management/assets/assets-types.ts
+index dd4a2df7cde99fbfb404b1b6ea828ad360f43114..7ba4c07dced88464ff68df96cbc39287dc7da047 100644
+--- a/frontend/components/hr-management/assets/assets-types.ts
++++ b/frontend/components/hr-management/assets/assets-types.ts
+@@ -144,6 +144,13 @@ export interface AssetsTabData {
+   assumptions: { waitingAlertDays: number; unassignedDays: number; longRepairDays: number };
+ }
+ 
++export interface AssetSpecs {
++  cpu: string | null;
++  ramGb: number | null;
++  storageGb: number | null;
++  other: string | null;
++}
++
+ export interface RegisterAssetRow {
+   id: string;
+   code: string;
+@@ -151,7 +158,16 @@ export interface RegisterAssetRow {
+   type: string;
+   brandModel: string;
+   specification: string | null;
++  /** Register fields (Block 7 item 1). Empty on items registered before them. */
++  brand: string | null;
++  model: string | null;
+   serial: string | null;
++  specs: AssetSpecs | null;
++  warrantyEndsOn: string | null;
++  /** WORKING | DAMAGED, or null when never recorded. */
++  condition: string | null;
++  /** Company / entity, as saved or derived from ownership and vendor. */
++  entity: string | null;
+   ownership: string;
+   vendor: string | null;
+   acquiredOn: string | null;
+@@ -184,7 +200,8 @@ export interface AssetsRegisterData {
+   attentionCount: number;
+   total: number;
+   can: AssetsCan;
+-  types: Array<{ id: string; label: string; codePrefix: string | null }>;
++  /** specs: the Add form asks CPU / RAM / storage for this type. */
++  types: Array<{ id: string; label: string; codePrefix: string | null; specs: boolean }>;
+ }
+ 
+ export interface AssetRequestRow {
+diff --git a/frontend/components/hr-management/assets/assets-ui.tsx b/frontend/components/hr-management/assets/assets-ui.tsx
+index ae4d305c7dfbe6e9c6eebf54f91f7fb9b6f791d8..a1be16d418442c5d5b1638584ebb4fe53eb3c567 100644
+--- a/frontend/components/hr-management/assets/assets-ui.tsx
++++ b/frontend/components/hr-management/assets/assets-ui.tsx
+@@ -40,6 +40,17 @@ export const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)} ${M
+ export const monthOf = (d: string | null | undefined) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : DASH);
+ export const todayIso = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+ 
++/** "i5 · 16 GB RAM · 512 GB · Win 11"; null when nothing is recorded. */
++export function specsLine(specs: { cpu: string | null; ramGb: number | null; storageGb: number | null; other: string | null } | null | undefined): string | null {
++  if (!specs) return null;
++  const parts = [specs.cpu, specs.ramGb ? `${specs.ramGb} GB RAM` : null, specs.storageGb ? `${specs.storageGb} GB` : null, specs.other].filter(Boolean);
++  return parts.length ? parts.join(' · ') : null;
++}
++
++/** Company / entity names asset forms accept (server: ASSET_ENTITIES). */
++export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
++export const CONDITION_LABEL: Record<string, string> = { WORKING: 'Working', DAMAGED: 'Damaged' };
++
+ /** Item states with the design's names and colours (With people, Spare, In repair, With leavers). */
+ export const STATE: Record<AssetState, [string, string]> = {
+   IN_USE: ['With people', 'var(--s2)'],

@@ -1,0 +1,1420 @@
+diff --git a/backend/src/modules/platform/insights/attendance/attendance-dashboard.ts b/backend/src/modules/platform/insights/attendance/attendance-dashboard.ts
+index 7fecc094d846f7d60f2c18e2bf4e2a6d3958e03a..fcdb7b38189f98b5f6750d89fe94eb9c6fba4b69 100644
+--- a/backend/src/modules/platform/insights/attendance/attendance-dashboard.ts
++++ b/backend/src/modules/platform/insights/attendance/attendance-dashboard.ts
+@@ -51,6 +51,14 @@ export interface DashboardInput {
+    * calendar could not be read: then only stored days are counted.
+    */
+   noResultDays: Array<{ userId: string; businessDate: string }> | null;
++  /**
++   * Days off worked in the KPI span: a holiday or weekly off on which the
++   * person punched in or started work. The monthly report counts them in
++   * Present Days ("holiday worked"); they are never expected days, so they add
++   * to Present's value but not to its "of" or percentage. Null when the
++   * company calendar could not be read.
++   */
++  workedOffDays: Array<{ userId: string; businessDate: string }> | null;
+   /** 'HH:mm' in company time. */
+   clock: (at: Date) => string;
+ }
+@@ -87,7 +95,9 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
+   const noResult = input.noResultDays ?? [];
+   const noResultOnUntil = noResult.filter((d) => d.businessDate === input.until);
+   const kpiNoResult = isToday ? noResultOnUntil : noResult.filter((d) => d.businessDate >= input.from && d.businessDate <= input.until);
+-  const hasRows = kpiRows.length + kpiNoResult.length > 0;
++  const inKpiSpan = (d: { businessDate: string }) => (isToday ? d.businessDate === input.until : d.businessDate >= input.from && d.businessDate <= input.until);
++  const workedOff = (input.workedOffDays ?? []).filter(inKpiSpan).length;
++  const hasRows = kpiRows.length + kpiNoResult.length + workedOff > 0;
+   // Coverage: of the expected person-days in a span, how many have a stored
+   // record (the rest are "not evaluated", as on the attendance console).
+   // Null when the company calendar could not be read (expected days unknown).
+@@ -100,15 +110,21 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
+   const seriesFrom = input.series.bucket === 'day' ? input.series.keys[0] : `${input.series.keys[0]}-01`;
+ 
+   // ── KPIs ──────────────────────────────────────────────────────────────
++  // Present Days as in the monthly report: present working days plus days off
++  // worked. The percentage stays on working days (the report's attendance %).
+   const presentValue = count(kpiRows, (d) => d.facts.in);
+   const presentOf = kpiRows.length + kpiNoResult.length;
+   const present = {
+-    value: hasRows ? presentValue : null,
++    value: hasRows ? presentValue + workedOff : null,
+     of: hasRows ? presentOf : null,
+     percent: hasRows ? percentOf(presentValue, presentOf) : null,
+     noResultDays: input.noResultDays == null ? null : kpiNoResult.length,
++    workedOff: input.workedOffDays == null ? null : workedOff,
+   };
+   const late = hasRows ? count(kpiRows, (d) => d.facts.late) : null;
++  // The report's Half Days, and its Unresolved Days less the days with no record (those are noResultDays).
++  const halfDays = hasRows ? count(kpiRows, (d) => d.facts.halfDay) : null;
++  const toReview = hasRows ? count(kpiRows, (d) => d.facts.toCheck) : null;
+   const onLeave = hasRows ? sum(kpiRows.map((d) => d.facts.leaveDays)) : null;
+   // Today: nobody has heard from them. Longer periods: settled past days only.
+   const absent = hasRows ? count(kpiRows, (d) => (isToday ? d.facts.noWord : d.facts.missed)) : null;
+@@ -128,8 +144,9 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
+       notEvaluated: missing,
+       present: count(rows, (d) => d.facts.in),
+       leave: sum(rows.map((d) => d.facts.leaveDays)),
+-      // Same as the older pages: a day counts "no word", a month counts settled missed days.
+-      absent: count(rows, (d) => (input.series.bucket === 'day' ? d.facts.noWord : d.facts.missed)),
++      // Settled absences, as the report counts them; a day still under review is never absent.
++      // Only the Today period's own day shows "no word" (nobody has heard from them yet).
++      absent: count(rows, (d) => (isToday && key === input.until ? d.facts.noWord : d.facts.missed)),
+     };
+   });
+   const lateTrendRows = input.series.keys.map((key) => {
+@@ -199,6 +216,8 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
+       latePercent: late == null ? null : percentOf(late, presentValue),
+       onLeave,
+       absent,
++      halfDays,
++      toReview,
+       pendingApprovals: { value: pendingTotal, fixRequests: input.fixRequests.length, forgotPunchOut: input.forgotPunchOut.length },
+       avgHours: { minutes: average(hoursDays.map((d) => d.facts.workedMinutes as number)), days: hoursDays.length, span: input.hoursSpan },
+     },
+@@ -211,7 +230,8 @@ export function buildAttendanceDashboard(input: DashboardInput): Omit<Attendance
+       pendingByDepartment,
+     },
+     flags: attendanceFlags({
+-      present,
++      // Flags compare working days with working days: days off worked left out.
++      present: { value: hasRows ? presentValue : null, of: present.of },
+       late,
+       absent,
+       pendingApprovals: pendingTotal,
+diff --git a/backend/src/modules/platform/insights/attendance/attendance-day.ts b/backend/src/modules/platform/insights/attendance/attendance-day.ts
+index 9a1cf7052ac7aacac12a751d64d40efc353566f7..02ab8a008e6672513e3b44514af448b51cb59db6 100644
+--- a/backend/src/modules/platform/insights/attendance/attendance-day.ts
++++ b/backend/src/modules/platform/insights/attendance/attendance-day.ts
+@@ -64,12 +64,17 @@ const has = (list: readonly string[], value: string | null | undefined) => value
+  *    (an exempted late arrival still arrived late);
+  *  - half day: counted on its own; half a leave day when it is half-day leave;
+  *  - leave: status LEAVE, or LWP granted as approved unpaid leave;
+- *  - absent: status ABSENT, or LWP that is not approved leave.
++ *  - absent: status ABSENT, or LWP that is not approved leave;
++ *  - an absence stored on a day the company calendar does not schedule is
++ *    "to review", never absent (`calendarDayOff`; the report holds it for review).
+  * Never evaluates anything: the stored status, state and minutes are the facts.
+  */
+-export function classifyDay(row: StoredDay): DayFacts {
++export function classifyDay(row: StoredDay, context: { calendarDayOff?: boolean } = {}): DayFacts {
+   const off = has(OFF_STATUSES, row.status);
+-  const toCheck = !off && (row.evaluationState === NEEDS_REVIEW_STATE || has(UNDECIDED_STATUSES, row.status));
++  const absenceOutcome = row.status === 'ABSENT' || (row.status === 'LWP' && row.calculationReason !== 'APPROVED_UNPAID_LEAVE');
++  const toCheck =
++    !off &&
++    (row.evaluationState === NEEDS_REVIEW_STATE || has(UNDECIDED_STATUSES, row.status) || (absenceOutcome && context.calendarDayOff === true));
+   const settled = !off && !toCheck;
+   const halfDay = settled && row.status === 'HALF_DAY';
+   const halfDayLeave = halfDay && row.calculationReason === 'APPROVED_HALF_DAY_LEAVE';
+diff --git a/backend/src/modules/platform/insights/attendance/attendance-insights.service.ts b/backend/src/modules/platform/insights/attendance/attendance-insights.service.ts
+index d69527cc6d57fe6c2a54dc29c42819ecf9ea0b4c..0da74e4a22d8003b90b6b7ef235e756d5074c429 100644
+--- a/backend/src/modules/platform/insights/attendance/attendance-insights.service.ts
++++ b/backend/src/modules/platform/insights/attendance/attendance-insights.service.ts
+@@ -103,6 +103,65 @@ interface Person {
+   department: DepartmentRef;
+ }
+ 
++/** What the monthly report knows about a person (monthly-attendance-report.service.ts, report-assembler.ts). */
++interface PersonFacts {
++  id: string;
++  isActive: boolean;
++  /** Business dates; null when not on record. */
++  joining: string | null;
++  lastWorking: string | null;
++  /** Business-dated, both ends inclusive, as the report reads them. */
++  profiles: Array<{ from: string; to: string | null; attendanceRequired: boolean; category: string }>;
++  periods: Array<{ from: string; to: string | null }>;
++  /** 'yyyy-MM' months holding any stored day record. */
++  recordMonths: Set<string>;
++}
++
++/** Read once per request; everything needed to count days the report's way. */
++interface CountingContext {
++  today: string;
++  /** Company working days of the months read; null when any month's calendar cannot be read. */
++  working: Set<string> | null;
++  months: Set<string>;
++  /** The people the report lists in any month of the span (listedIn decides per month). */
++  people: Map<string, PersonFacts>;
++}
++
++/** Listed by the report in that month: active and employed in it, or a record in it, or an employment period overlapping it. */
++function listedIn(person: PersonFacts, month: string): boolean {
++  const first = `${month}-01`;
++  const last = `${month}-31`;
++  return (
++    (person.isActive && (person.joining == null || person.joining <= last) && (person.lastWorking == null || person.lastWorking >= first)) ||
++    person.recordMonths.has(month) ||
++    person.periods.some((p) => p.from <= last && (p.to == null || p.to >= first))
++  );
++}
++
++/** Inside employment: the report counts nothing before joining or after the last working day. */
++function employedOn(person: PersonFacts, date: string): boolean {
++  return (person.joining == null || person.joining <= date) && (person.lastWorking == null || person.lastWorking >= date);
++}
++
++/**
++ * A working day with no record is expected unless the profile in force says
++ * attendance is not required or the person is management exempt. No profile at
++ * all still counts (the report shows the day as unresolved).
++ */
++function expectedWithoutRecord(person: PersonFacts, date: string): boolean {
++  let best: PersonFacts['profiles'][number] | null = null;
++  for (const p of person.profiles) {
++    if (p.from > date || (p.to != null && p.to < date)) continue;
++    if (!best || p.from > best.from) best = p;
++  }
++  return !best || (best.attendanceRequired && best.category !== 'MANAGEMENT_EXEMPT');
++}
++
++/** A date the company calendar does not schedule (only when that month's calendar was read). */
++function calendarDayOff(context: CountingContext, date: string): boolean {
++  return context.working != null && context.months.has(date.slice(0, 7)) && !context.working.has(date);
++}
++
+ const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+ const byDepartmentName = (a: DepartmentRef, b: DepartmentRef) =>
+   (a.name ?? '￿').localeCompare(b.name ?? '￿', 'en', { sensitivity: 'base' });
+@@ -239,8 +298,9 @@ export class AttendanceInsightsService {
+   ): Promise<AttendanceDashboardData> {
+     const where = dashboardWhere(this.scopes, scope, noDepartment);
+     const monthStart = `${period.until.slice(0, 7)}-01`;
++    const context = await this.countingContext(where, period.load.from, period.until);
+     const [days, fixRequests, forgotPunchOut, options] = await Promise.all([
+-      this.loadDays(where, period.load.from, period.load.to),
++      this.loadDays(where, period.load.from, period.load.to, context),
+       this.prisma.attendanceRegularization.findMany({
+         where: { ...where.rows, ...this.notViewer(scope), status: { in: [...OPEN_FIX_REQUEST_STATUSES] as any } },
+         select: { userId: true },
+@@ -258,7 +318,10 @@ export class AttendanceInsightsService {
+       this.filterOptions(base),
+     ]);
+     // Over everything loaded (the Today period's week and day before too), so every part's coverage is exact.
+-    const noResultDays = await this.noResultDays(where, period.load.from, period.until, days);
++    const [noResultDays, workedOffDays] = await Promise.all([
++      this.noResultDays(where, period.load.from, period.until, days, context),
++      this.workedOffDays(where, period.kind === 'today' ? period.until : period.from, period.until, context),
++    ]);
+     const people = await this.people([
+       ...new Set([...days, ...fixRequests, ...forgotPunchOut, ...(noResultDays ?? [])].map((row) => row.userId)),
+     ]);
+@@ -269,6 +332,7 @@ export class AttendanceInsightsService {
+       fixRequests,
+       forgotPunchOut,
+       noResultDays,
++      workedOffDays,
+       clock: (at) => this.clock(at),
+     });
+     return {
+@@ -302,11 +366,6 @@ export class AttendanceInsightsService {
+ 
+   // ── Reads ───────────────────────────────────────────────────────────────
+ 
+-  /**
+-   * Stored expected days only. Holiday and weekly-off rows are never "expected"
+-   * and nothing on the dashboard counts them, so they are not read (a year of
+-   * them would otherwise be loaded for nothing).
+-   */
+   /**
+    * Coverage of stored day records for a scope and span: expected person-days,
+    * and how many have a record (the rest are "not evaluated", as on the
+@@ -316,14 +375,120 @@ export class AttendanceInsightsService {
+   async coverage(scope: InsightsScope, noDepartment: boolean, from: string, to: string): Promise<Coverage | null> {
+     if (to < from) return { recorded: 0, expected: 0 };
+     const where = dashboardWhere(this.scopes, scope, noDepartment);
+-    const days = await this.loadDays(where, from, to);
+-    const missing = await this.noResultDays(where, from, to, days);
++    const context = await this.countingContext(where, from, to);
++    const days = await this.loadDays(where, from, to, context);
++    const missing = await this.noResultDays(where, from, to, days, context);
+     if (missing == null) return null;
+     const recorded = days.filter((d) => d.facts.expected).length;
+     return { recorded, expected: recorded + missing.length };
+   }
+ 
+-  private async loadDays(where: DashboardWhere, from: string, to: string): Promise<Day[]> {
++  /**
++   * Everything needed to count days the monthly report's way, read once per
++   * request: the company calendar, and the people the report would list with
++   * their employment dates, attendance profiles and employment periods.
++   */
++  private async countingContext(where: DashboardWhere, from: string, to: string): Promise<CountingContext> {
++    const months = [...new Set(daysBetween(from, to).map((d) => d.slice(0, 7)))];
++    const [calendars, people] = await Promise.all([Promise.all(months.map((m) => this.workingDays(m))), this.listedPeople(where, from, to)]);
++    return {
++      today: this.tva.companyToday(),
++      working: calendars.some((c) => c == null) ? null : new Set((calendars as string[][]).flat()),
++      months: new Set(months),
++      people,
++    };
++  }
++
++  /**
++   * The people the monthly report lists for any month of [from, to]
++   * (monthly-attendance-report.service.ts): not a system account, inside the
++   * reader's scope, and either active and employed in the month, or holding a
++   * stored day record in it, or an employment period overlapping it. Whether
++   * they are listed in a given month is decided per month (listedIn).
++   */
++  private async listedPeople(where: DashboardWhere, from: string, to: string): Promise<Map<string, PersonFacts>> {
++    const start = dateOnly(from);
++    const end = dateOnly(to);
++    const startInstant = this.tva.companyInstantAt(from, '00:00') as Date;
++    const endInstant = this.tva.companyInstantAt(addDays(to, 1), '00:00') as Date;
++    const periodOverlaps = { startDate: { lte: end }, OR: [{ endDate: null }, { endDate: { gte: start } }] };
++    const users = (await this.prisma.user.findMany({
++      where: {
++        AND: [
++          where.users,
++          {
++            OR: [
++              {
++                isActive: true,
++                AND: [
++                  { OR: [{ joiningDate: null }, { joiningDate: { lt: endInstant } }] },
++                  { OR: [{ lastWorkingDate: null }, { lastWorkingDate: { gte: startInstant } }] },
++                ],
++              },
++              { dailyAttendanceRecords: { some: { date: { gte: start, lte: end } } } },
++              { employmentPeriods: { some: periodOverlaps } },
++            ],
++          },
++        ],
++      },
++      select: {
++        id: true,
++        isActive: true,
++        joiningDate: true,
++        lastWorkingDate: true,
++        attendanceProfiles: {
++          where: { effectiveFrom: { lt: endInstant }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: startInstant } }] },
++          select: { effectiveFrom: true, effectiveTo: true, attendanceRequired: true, category: true },
++        },
++        employmentPeriods: { where: periodOverlaps, select: { startDate: true, endDate: true } },
++      },
++    })) as Array<{
++      id: string;
++      isActive: boolean;
++      joiningDate: Date | null;
++      lastWorkingDate: Date | null;
++      attendanceProfiles: Array<{ effectiveFrom: Date; effectiveTo: Date | null; attendanceRequired: boolean; category: string }>;
++      employmentPeriods: Array<{ startDate: Date; endDate: Date | null }>;
++    }>;
++    if (!users.length) return new Map();
++    const records = (await this.prisma.dailyAttendance.findMany({
++      where: { userId: { in: users.map((u) => u.id) }, date: { gte: start, lte: end } },
++      select: { userId: true, date: true },
++    })) as Array<{ userId: string; date: Date }>;
++    const recordMonths = new Map<string, Set<string>>();
++    for (const r of records) {
++      const set = recordMonths.get(r.userId) ?? new Set<string>();
++      set.add(businessDateOf(r.date).slice(0, 7));
++      recordMonths.set(r.userId, set);
++    }
++    const day = (d: Date | null) => (d ? this.tva.companyBusinessDate(d) : null);
++    return new Map(
++      users.map((u) => [
++        u.id,
++        {
++          id: u.id,
++          isActive: u.isActive,
++          joining: day(u.joiningDate),
++          lastWorking: day(u.lastWorkingDate),
++          profiles: u.attendanceProfiles.map((p) => ({
++            from: day(p.effectiveFrom) as string,
++            to: day(p.effectiveTo),
++            attendanceRequired: p.attendanceRequired,
++            category: p.category,
++          })),
++          periods: u.employmentPeriods.map((p) => ({ from: businessDateOf(p.startDate), to: p.endDate ? businessDateOf(p.endDate) : null })),
++          recordMonths: recordMonths.get(u.id) ?? new Set<string>(),
++        },
++      ]),
++    );
++  }
++
++  /**
++   * Stored days of people the report lists, inside their employment (the
++   * report drops a record before joining or after the last working day).
++   * Holiday and weekly-off rows are never "expected" and are not read here.
++   */
++  private async loadDays(where: DashboardWhere, from: string, to: string, context: CountingContext): Promise<Day[]> {
+     const rows = (await this.prisma.dailyAttendance.findMany({
+       where: {
+         ...where.rows,
+@@ -335,7 +500,12 @@ export class AttendanceInsightsService {
+     // A settled absence counts on the day it is stored, today included, as in
+     // the console's monthly view and the monthly report (owner decision,
+     // 24 Nov 2026). The Today period still shows "Not in, no word" (noWord).
+-    return rows.map((row) => ({ ...row, businessDate: businessDateOf(row.date), facts: classifyDay(row) }));
++    return rows.flatMap((row) => {
++      const businessDate = businessDateOf(row.date);
++      const person = context.people.get(row.userId);
++      if (!person || !employedOn(person, businessDate)) return [];
++      return [{ ...row, businessDate, facts: classifyDay(row, { calendarDayOff: calendarDayOff(context, businessDate) }) }];
++    });
+   }
+ 
+   private async people(ids: string[]): Promise<Map<string, Person>> {
+@@ -375,33 +545,31 @@ export class AttendanceInsightsService {
+   }
+ 
+   /**
+-   * "Days with no result": company working days in [from, until], today included, on
+-   * which a person in scope was employed and their attendance profile
+-   * required attendance, yet no day record is stored. Today is included (an
+-   * expected person with no record yet is "not evaluated", as on the console).
+-   * Null when any month's company calendar cannot be read.
++   * "Days with no result": company working days in [from, until], today
++   * included, with no stored record of any kind, for a person the report lists
++   * that month, inside their employment, whose attendance profile does not say
++   * attendance is not required (no profile at all still counts, as in the
++   * report: those days are "unresolved" there). Today is included (an expected
++   * person with no record yet is "not evaluated", as on the console; owner
++   * decision, 24 Nov 2026). Null when any month's company calendar cannot be read.
+    *
+-   * `days` holds the stored expected days already read; a stored holiday or
+-   * weekly-off row on a company working day is looked up here, for the people
+-   * concerned only, so that it is not mistaken for a missing record.
++   * `days` holds the stored expected days already read; stored holiday and
++   * weekly-off rows are looked up here so they are not mistaken for missing records.
+    */
+   private async noResultDays(
+     where: DashboardWhere,
+     from: string,
+     until: string,
+     days: Day[],
++    context: CountingContext,
+   ): Promise<Array<{ userId: string; businessDate: string }> | null> {
+-    // Today is included: an expected person with no record yet is "not evaluated"
+-    // today, as on the attendance console (owner decision, 24 Nov 2026).
+-    const today = this.tva.companyToday();
+-    const last = until < today ? until : today;
++    const last = until < context.today ? until : context.today;
+     if (last < from) return [];
+-    const months = [...new Set(daysBetween(from, last).map((d) => d.slice(0, 7)))];
+-    const calendars = await Promise.all(months.map((m) => this.workingDays(m)));
+-    if (calendars.some((c) => c == null)) return null;
+-    const dates = (calendars as string[][]).flat().filter((d) => d >= from && d <= last).sort();
++    if (context.working == null) return null;
++    const working = context.working;
++    const dates = daysBetween(from, last).filter((d) => working.has(d));
+     if (!dates.length) return [];
+-    const people = await this.requiredPeople(where, dates[0], dates[dates.length - 1]);
++    const people = [...context.people.values()];
+     if (!people.length) return [];
+     const offRows = await this.prisma.dailyAttendance.findMany({
+       where: {
+@@ -417,45 +585,85 @@ export class AttendanceInsightsService {
+     ]);
+     return people.flatMap((person) =>
+       dates
+-        .filter((date) => this.applies(person, date) && !seen.has(`${person.id}|${date}`))
++        .filter(
++          (date) =>
++            listedIn(person, date.slice(0, 7)) && employedOn(person, date) && expectedWithoutRecord(person, date) && !seen.has(`${person.id}|${date}`),
++        )
+         .map((businessDate) => ({ userId: person.id, businessDate })),
+     );
+   }
+ 
+-  private async requiredPeople(where: DashboardWhere, from: string, to: string) {
+-    const start = this.tva.companyInstantAt(from, '00:00') as Date;
+-    const end = this.tva.companyInstantAt(addDays(to, 1), '00:00') as Date;
+-    const users = await this.prisma.user.findMany({
+-      where: {
+-        ...where.users,
+-        attendanceProfiles: { some: { attendanceRequired: true, effectiveFrom: { lt: end }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: start } }] } },
+-      },
+-      select: {
+-        id: true,
+-        joiningDate: true,
+-        lastWorkingDate: true,
+-        attendanceProfiles: {
+-          where: { effectiveFrom: { lt: end }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: start } }] },
+-          select: { attendanceRequired: true, effectiveFrom: true, effectiveTo: true },
+-        },
+-      },
+-    });
+-    return users as Array<{
+-      id: string;
+-      joiningDate: Date | null;
+-      lastWorkingDate: Date | null;
+-      attendanceProfiles: Array<{ attendanceRequired: boolean; effectiveFrom: Date; effectiveTo: Date | null }>;
+-    }>;
+-  }
+-
+-  private applies(person: Awaited<ReturnType<AttendanceInsightsService['requiredPeople']>>[number], date: string): boolean {
+-    if (person.joiningDate && this.tva.companyBusinessDate(person.joiningDate) > date) return false;
+-    if (person.lastWorkingDate && this.tva.companyBusinessDate(person.lastWorkingDate) < date) return false;
+-    const noon = this.tva.companyInstantAt(date, '12:00') as Date;
+-    const profile = person.attendanceProfiles
+-      .filter((p) => p.effectiveFrom <= noon && (p.effectiveTo == null || p.effectiveTo > noon))
+-      .sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0];
+-    return profile?.attendanceRequired === true;
++  /**
++   * Days off worked in [from, until]: the monthly report's "holiday worked"
++   * days, which it counts in Present Days (owner decision, 25 Nov 2026: the
++   * tab counts them too). Same rule as the report: the person punched in or
++   * started a work session, on a day stored as HOLIDAY or WEEKLY_OFF (reviewed
++   * or not), or with no record of any kind on a company non-working day;
++   * listed by the report that month and inside their employment; today only
++   * once its stored off record is settled. Null when any month's company
++   * calendar cannot be read. Reads only.
++   */
++  private async workedOffDays(
++    where: DashboardWhere,
++    from: string,
++    until: string,
++    context: CountingContext,
++  ): Promise<Array<{ userId: string; businessDate: string }> | null> {
++    const today = context.today;
++    const last = until < today ? until : today;
++    if (last < from) return [];
++    if (context.working == null) return null;
++    const working = context.working;
++    const span = daysBetween(from, last);
++    // A day off with no record counts only before today (today with no record is not settled).
++    const calendarOff = new Set(span.filter((d) => !working.has(d) && d < today));
++    const storedOff = (await this.prisma.dailyAttendance.findMany({
++      where: { ...where.rows, date: { gte: dateOnly(from), lte: dateOnly(last) }, status: { in: [...OFF_STATUSES] as any } },
++      select: { userId: true, date: true, evaluationState: true, calculationReason: true },
++    })) as Array<{ userId: string; date: Date; evaluationState: string | null; calculationReason: string | null }>;
++    // Stored day off -> whether it counts: always before today; today only once settled.
++    const offRecord = new Map<string, boolean>();
++    for (const r of storedOff) {
++      const date = businessDateOf(r.date);
++      const settled = date < today || (r.evaluationState !== NEEDS_REVIEW_STATE && r.calculationReason !== 'WORKDAY_IN_PROGRESS');
++      offRecord.set(`${r.userId}|${date}`, settled);
++    }
++    const dates = [...new Set([...calendarOff, ...storedOff.map((r) => businessDateOf(r.date))])].sort();
++    if (!dates.length) return [];
++    const onDates = dates.map(dateOnly);
++    const [punches, sessions] = await Promise.all([
++      this.prisma.attendancePunchEvidence.findMany({
++        where: { ...where.rows, businessDate: { in: onDates }, type: 'PUNCH_IN' as any },
++        select: { userId: true, businessDate: true },
++      }),
++      this.prisma.workSession.findMany({
++        where: { ...where.rows, date: { in: onDates }, startWorkAt: { not: null } },
++        select: { userId: true, date: true },
++      }),
++    ]);
++    const worked = new Map<string, { userId: string; businessDate: string }>();
++    for (const p of punches) worked.set(`${p.userId}|${businessDateOf(p.businessDate)}`, { userId: p.userId, businessDate: businessDateOf(p.businessDate) });
++    for (const s of sessions) worked.set(`${s.userId}|${businessDateOf(s.date)}`, { userId: s.userId, businessDate: businessDateOf(s.date) });
++    if (!worked.size) return [];
++    const userIds = [...new Set([...worked.values()].map((w) => w.userId))];
++    // A working-day record on a calendar day off makes it a working day (its stored record counts instead).
++    const anyRecord = calendarOff.size
++      ? await this.prisma.dailyAttendance.findMany({
++          where: { userId: { in: userIds }, date: { in: [...calendarOff].map(dateOnly) } },
++          select: { userId: true, date: true },
++        })
++      : [];
++    const recorded = new Set(anyRecord.map((r) => `${r.userId}|${businessDateOf(r.date)}`));
++    return [...worked.entries()]
++      .filter(([key, w]) => {
++        const stored = offRecord.get(key);
++        const isOff = stored != null ? stored : calendarOff.has(w.businessDate) && !recorded.has(key);
++        if (!isOff) return false;
++        const person = context.people.get(w.userId);
++        return !!person && listedIn(person, w.businessDate.slice(0, 7)) && employedOn(person, w.businessDate);
++      })
++      .map(([, w]) => w)
++      .sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a.userId.localeCompare(b.userId));
+   }
+ 
+   private weekDays(monday: string): string[] {
+diff --git a/backend/src/modules/platform/insights/attendance/attendance-insights.types.ts b/backend/src/modules/platform/insights/attendance/attendance-insights.types.ts
+index 5b5fb1401ee2a15a3c94a638f408c4b67b83325f..d8b0029f5a09fd6c197d42055b7e0295fb25d924 100644
+--- a/backend/src/modules/platform/insights/attendance/attendance-insights.types.ts
++++ b/backend/src/modules/platform/insights/attendance/attendance-insights.types.ts
+@@ -100,7 +100,16 @@ export interface AttendanceDashboardData {
+      * record, null when the company calendar could not be read). `percent`
+      * is percentOf(value, of).
+      */
+-    present: OfCount & { percent: number | null; noResultDays: number | null };
++    /**
++     * `value` includes `workedOff` (days off worked, counted as present by the
++     * monthly report); `of` and `percent` are working days only. `workedOff`
++     * is null when the company calendar could not be read.
++     */
++    present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
++    /** Settled half days (the report's Half Days). */
++    halfDays: number | null;
++    /** Stored days still under review; with `present.noResultDays` they make the report's Unresolved Days. */
++    toReview: number | null;
+     late: number | null;
+     /** percentOf(late, present.value): the share the Late flag rule uses. */
+     latePercent: number | null;
+diff --git a/backend/src/modules/platform/insights/attendance/attendance.definitions.ts b/backend/src/modules/platform/insights/attendance/attendance.definitions.ts
+index 0ab107c392b97c2a304f846de6c389b06d169ef7..604823abf9e3fa3d3f2feee75fa2faedc5b75730 100644
+--- a/backend/src/modules/platform/insights/attendance/attendance.definitions.ts
++++ b/backend/src/modules/platform/insights/attendance/attendance.definitions.ts
+@@ -101,7 +101,7 @@ export type AttendanceChartKey = (typeof ATTENDANCE_CHART_KEYS)[number];
+  * month and year pages.
+  */
+ export const DASHBOARD_NUMBERS: NumberDefinition[] = [
+-  { id: 'present', label: 'Present', info: 'Punched in, out of expected.', rule: 'Today: people with a punch-in out of people expected. Longer periods: days in out of expected days. Expected includes past working days with no stored record for someone attendance applied to (they are not counted as absent). The percentage is sent by the server.' },
++  { id: 'present', label: 'Present', info: 'Punched in, out of expected.', rule: 'Today: people with a punch-in out of people expected. Longer periods: days in out of expected days. Expected includes past working days with no stored record for someone attendance applied to (they are not counted as absent). Days off worked (a holiday or weekly off with a punch-in or started work) add to the count, as in the monthly report, but not to expected or the percentage. The percentage is sent by the server.' },
+   { id: 'late', label: 'Late', info: 'Punched in after start time plus grace.', rule: 'Days with a punch-in whose late minutes are above zero, excused or not. The share of present is sent by the server.' },
+   { id: 'onLeave', label: 'On Leave', info: 'Approved leave, paid or unpaid. A half day counts as half.', rule: 'Approved leave covering the day; a half-day leave counts as half. Leave waiting for approval is not counted.' },
+   { id: 'absent', label: 'Absent', info: 'Expected, no punch and no approved leave.', rule: 'Today: recorded with no punch and no leave. Longer periods: settled past working days recorded as absent or unreported-absence unpaid.' },
+diff --git a/backend/test/integration-pg/i1n-insights-attendance-dashboard.int-spec.ts b/backend/test/integration-pg/i1n-insights-attendance-dashboard.int-spec.ts
+index 5aeefe0ebd469d2f3ca0c36a33b3b3d34f654fc9..f7da4e67dbe4ad93b2442c2d92550160f4cf31fb 100644
+--- a/backend/test/integration-pg/i1n-insights-attendance-dashboard.int-spec.ts
++++ b/backend/test/integration-pg/i1n-insights-attendance-dashboard.int-spec.ts
+@@ -12,7 +12,12 @@
+  * The seed is the I1 seed (same synthetic people and rows, "now" Thursday
+  * 2026-11-19 11:30 IST), plus one reporting line: EB reports to MGR, and two
+  * people with no department on 20 Oct: ND_IN heads department B (so an admin
+- * whose top bar is on B sees them), ND_OUT does not.
++ * whose top bar is on B sees them), ND_OUT does not. Attendance profiles say
++ * who is expected on a working day with no record (the report's rule): E1 and
++ * MGR from 16 Nov; nobody else. Three people exist only in June 2026, for the
++ * year view: X_EX (management exempt), X_NP (no profile at all, an absence
++ * stored on a Saturday, a record before joining) and X_GONE (inactive, nothing
++ * recorded: the report does not list them).
+  * Names are invented; addresses use @integration.invalid.
+  */
+ import { PrismaService } from '../../src/prisma/prisma.service';
+@@ -38,6 +43,9 @@ const LEFT = 'u-i1-left';
+ const SYS = 'u-i1-sys';
+ const ND_IN = 'u-i1-nd-in';
+ const ND_OUT = 'u-i1-nd-out';
++const X_EX = 'u-i1-x-ex';
++const X_NP = 'u-i1-x-np';
++const X_GONE = 'u-i1-x-gone';
+ 
+ const ROLE_OF: Record<string, string> = {
+   [ADM]: 'ADMIN', [HR]: 'EMPLOYEE', [MGR]: 'MANAGER', [TL]: 'TEAM_LEAD',
+@@ -157,12 +165,33 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+       ] as any,
+     });
+     await prisma.managerDeptAccess.create({ data: { managerId: ND_IN, departmentId: DB } as any });
++    // Attendance applies to E1 and MGR from 16 Nov; before that, and for everyone else, a profile says it is not required.
++    const notRequired = (userId: string, effectiveTo: Date | null = null) => ({
++      userId, category: 'REGULAR_EMPLOYEE', attendanceRequired: false, effectiveFrom: ist('2025-04-01', '00:00'), effectiveTo,
++    });
+     await prisma.employeeAttendanceProfile.createMany({
+       data: [
++        notRequired(E1, ist('2026-11-15', '12:00')),
++        notRequired(MGR, ist('2026-11-15', '12:00')),
++        ...[ADM, HR, TL, E2, EB, LEFT, SYS, ND_IN, ND_OUT].map((id) => notRequired(id)),
+         { userId: E1, category: 'REGULAR_EMPLOYEE', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
+-        { userId: MGR, category: 'MANAGEMENT_EXEMPT', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
++        { userId: MGR, category: 'REGULAR_EMPLOYEE', attendanceRequired: true, effectiveFrom: ist('2026-11-16', '00:00') },
+       ] as any,
+     });
++    // June-only people (seen by the year view): employed 1-30 Jun 2026, inactive since.
++    for (const id of [X_EX, X_NP, X_GONE]) {
++      await prisma.user.create({
++        data: {
++          id, roleId: roleIds.EMPLOYEE, name: id.replace('u-i1-', 'Person '), departmentId: DA,
++          email: `${id}@integration.invalid`, password: 'x', isActive: false,
++          joiningDate: id === X_GONE ? ist('2025-04-01', '00:00') : ist('2026-06-01', '00:00'),
++          lastWorkingDate: id === X_GONE ? null : ist('2026-06-30', '00:00'),
++        } as any,
++      });
++    }
++    await prisma.employeeAttendanceProfile.create({
++      data: { userId: X_EX, category: 'MANAGEMENT_EXEMPT', attendanceRequired: true, effectiveFrom: ist('2026-06-01', '00:00') } as any,
++    });
+ 
+     await prisma.dailyAttendance.createMany({
+       data: [
+@@ -185,6 +214,9 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+         day(SYS, '2026-11-19', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }),
+         day(ND_IN, '2026-10-20', { punchInAt: ist('2026-10-20', '09:00'), punchOutAt: ist('2026-10-20', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }),
+         day(ND_OUT, '2026-10-20', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }),
++        day(X_EX, '2026-06-10', { punchInAt: ist('2026-06-10', '09:00'), punchOutAt: ist('2026-06-10', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }),
++        day(X_NP, '2026-06-13', { status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' }), // a Saturday: to review
++        day(X_NP, '2026-05-29', { punchInAt: ist('2026-05-29', '09:00'), punchOutAt: ist('2026-05-29', '18:00'), workedMinutes: 480, calculationReason: 'REFINED_FULL_DAY' }), // before joining
+         day(E1, '2025-11-10', { punchInAt: ist('2025-11-10', '09:10'), punchOutAt: ist('2025-11-10', '18:00'), workedMinutes: 470, lateMinutes: 10, calculationReason: 'REFINED_FULL_DAY' }),
+       ] as any,
+     });
+@@ -204,11 +236,31 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+     await prisma?.$disconnect();
+   });
+ 
++  it('the June-only people follow the report: exempt, no profile, a record before joining, not listed', async () => {
++    const month = async (personId: string, m = '2026-06') => (await insights.dashboard(viewer(ADM), { period: 'month', month: m, personId } as any)).data!.kpis;
++    // Management exempt: only the stored day is expected.
++    expect((await month(X_EX)).present).toMatchObject({ value: 1, of: 1, noResultDays: 0 });
++    // No profile: all 22 June weekdays with no record are expected (unresolved in the report), plus the
++    // Saturday absence, which is to review, never absent.
++    const np = await month(X_NP);
++    expect(np.present).toMatchObject({ value: 0, of: 23, noResultDays: 22 });
++    expect(np.toReview).toBe(1);
++    expect(np.absent).toBe(0);
++    // 29 May is before joining: May shows nothing for them.
++    expect((await month(X_NP, '2026-05')).present.of).toBeNull();
++    // Inactive with nothing recorded: the report does not list them.
++    expect((await month(X_GONE)).present.of).toBeNull();
++  });
++
+   // ── Count-only SQL, written from the console's rules (the monthly report's), not from the code ─
+ 
+   const PRESENT_STATUSES = `('PRESENT','LATE','LATE_EXEMPTED')`;
+-  /** A day under review: never present, late, absent or leave. */
+-  const REVIEW = `(da."evaluationState"::text = 'NEEDS_REVIEW' OR da.status::text IN ('MISSING_PUNCH','PENDING_REGULARIZATION','GEO_MISMATCH','FACE_MISSING'))`;
++  /**
++   * A day under review: never present, late, absent or leave. Includes an absence
++   * stored on a weekend (the test calendar's days off): the report holds it for review.
++   */
++  const REVIEW = `(da."evaluationState"::text = 'NEEDS_REVIEW' OR da.status::text IN ('MISSING_PUNCH','PENDING_REGULARIZATION','GEO_MISMATCH','FACE_MISSING')
++    OR ((da.status::text = 'ABSENT' OR (da.status::text = 'LWP' AND COALESCE(da."calculationReason", '') <> 'APPROVED_UNPAID_LEAVE')) AND extract(isodow FROM da.date) >= 6))`;
+   const OFF_STATUSES = `('HOLIDAY','WEEKLY_OFF')`;
+   const LEAVE_REASONS = `('APPROVED_PAID_LEAVE','APPROVED_UNPAID_LEAVE','APPROVED_HALF_DAY_LEAVE','APPROVED_PARTIALLY_FUNDED_LEAVE','APPROVED_LEAVE_SETTLEMENT_PENDING')`;
+   const OPEN_FIX = `('PENDING','STALE_REVIEW_REQUIRED','MANAGER_APPROVED')`;
+@@ -226,26 +278,57 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+     const [r] = await prisma.$queryRawUnsafe<Array<{ n: unknown }>>(sql);
+     return r.n == null ? 0 : Number(r.n);
+   }
++  const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
++  /** Inside employment on day D: the report counts nothing before joining or after the last working day. */
++  const employed = (D: string) => `(u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= ${D})
++        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= ${D})`;
++  /** Listed by the report in D's month: active and employed in it, or a record in it, or an employment period overlapping it. */
++  const listed = (D: string) => {
++    const first = `date_trunc('month', ${D})::date`;
++    const last = `(date_trunc('month', ${D}) + interval '1 month - 1 day')::date`;
++    return `((u."isActive" AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= ${last}) AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= ${first}))
++        OR EXISTS (SELECT 1 FROM daily_attendance y WHERE y."userId" = u.id AND y.date BETWEEN ${first} AND ${last})
++        OR EXISTS (SELECT 1 FROM employment_periods ep WHERE ep."userId" = u.id AND ep."startDate" <= ${last} AND (ep."endDate" IS NULL OR ep."endDate" >= ${first})))`;
++  };
++  /** The profile in force on D (latest start covering D, business dates, both ends inclusive) does not exempt the day; no profile counts. */
++  const expectedWithoutRecord = (D: string) => {
++    const covers = (t: string) => `${t}."userId" = u.id AND ${local(`${t}."effectiveFrom"`)} <= ${D} AND (${t}."effectiveTo" IS NULL OR ${local(`${t}."effectiveTo"`)} >= ${D})`;
++    return `NOT EXISTS (SELECT 1 FROM employee_attendance_profiles p WHERE ${covers('p')}
++          AND (NOT p."attendanceRequired" OR p.category::text = 'MANAGEMENT_EXEMPT')
++          AND NOT EXISTS (SELECT 1 FROM employee_attendance_profiles q WHERE ${covers('q')} AND q."effectiveFrom" > p."effectiveFrom"))`;
++  };
++  // Stored expected days: any non-off record inside employment.
+   const expectedDays = (scope: string, from: string, to: string) =>
+     `FROM daily_attendance da JOIN users u ON u.id = da."userId"
+-     WHERE ${scope} AND da.date BETWEEN '${from}' AND '${to}' AND da.status::text NOT IN ${OFF_STATUSES}`;
++     WHERE ${scope} AND da.date BETWEEN '${from}' AND '${to}' AND da.status::text NOT IN ${OFF_STATUSES} AND ${employed('da.date')}`;
+   // Present: a present status on a day not under review; no punch-in time needed.
+   const present = `AND da.status::text IN ${PRESENT_STATUSES} AND NOT ${REVIEW}`;
+   // Days with no result: weekdays (the test calendar's working days) up to and
+-  // including today, on which the person was employed, an attendance profile that
+-  // requires attendance covered noon IST, and no day record is stored.
++  // including today, for a person the report lists that month, inside their
++  // employment, whose profile in force does not exempt the day (no profile counts),
++  // with no day record of any kind.
+   const noResultDays = (scope: string, from: string, until: string) => {
+     const last = until < '2026-11-19' ? until : '2026-11-19';
+-    const local = (col: string) => `((${col}) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date`;
+-    const noon = `((g.day::date + time '12:00') AT TIME ZONE 'Asia/Kolkata' AT TIME ZONE 'UTC')`;
+     return `FROM users u CROSS JOIN generate_series('${from}'::date, '${last}'::date, interval '1 day') g(day)
+       WHERE ${scope} AND extract(isodow FROM g.day) < 6
+-        AND (u."joiningDate" IS NULL OR ${local('u."joiningDate"')} <= g.day::date)
+-        AND (u."lastWorkingDate" IS NULL OR ${local('u."lastWorkingDate"')} >= g.day::date)
+-        AND EXISTS (SELECT 1 FROM employee_attendance_profiles p WHERE p."userId" = u.id AND p."attendanceRequired"
+-                    AND p."effectiveFrom" <= ${noon} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${noon}))
++        AND ${employed('g.day::date')} AND ${listed('g.day::date')} AND ${expectedWithoutRecord('g.day::date')}
+         AND NOT EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date)`;
+   };
++  // Days off worked (the monthly report's "holiday worked", counted in its Present Days):
++  // a punch-in or a started work session, inside employment, on a day stored as
++  // HOLIDAY/WEEKLY_OFF (today only once settled), or on a weekend before today with
++  // no record of any kind.
++  const workedOffDays = (scope: string, from: string, until: string) => {
++    const last = until < '2026-11-19' ? until : '2026-11-19';
++    return `FROM users u CROSS JOIN generate_series('${from}'::date, '${last}'::date, interval '1 day') g(day)
++      WHERE ${scope} AND ${employed('g.day::date')} AND ${listed('g.day::date')}
++        AND (EXISTS (SELECT 1 FROM attendance_punch_evidence pe WHERE pe."userId" = u.id AND pe."businessDate" = g.day::date AND pe.type::text = 'PUNCH_IN')
++             OR EXISTS (SELECT 1 FROM work_sessions ws WHERE ws."userId" = u.id AND ws.date = g.day::date AND ws."startWorkAt" IS NOT NULL))
++        AND (EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date AND x.status::text IN ${OFF_STATUSES}
++                     AND (g.day::date < '2026-11-19' OR (x."evaluationState"::text <> 'NEEDS_REVIEW' AND COALESCE(x."calculationReason", '') <> 'WORKDAY_IN_PROGRESS')))
++             OR (extract(isodow FROM g.day) >= 6 AND g.day::date < '2026-11-19'
++                 AND NOT EXISTS (SELECT 1 FROM daily_attendance x WHERE x."userId" = u.id AND x.date = g.day::date)))`;
++  };
+   const noWord = `AND da.status::text IN ('ABSENT','LWP') AND COALESCE(da."calculationReason", '') NOT IN ${LEAVE_REASONS}`;
+ 
+   interface Case {
+@@ -280,18 +363,22 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+       const stored = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)}`);
+       const missing = await n(`SELECT count(*) n ${noResultDays(c.scope, c.from, c.until)}`);
+       const value = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} ${present}`);
++      const worked = await n(`SELECT count(*) n ${workedOffDays(c.scope, c.from, c.until)}`);
+       const of = stored + missing;
++      // Value adds days off worked (as the report's Present Days); expected and the percentage are working days only.
+       expect(kpis.present).toEqual(
+-        of
+-          ? { value, of, percent: Math.round((value * 1000) / of) / 10, noResultDays: missing }
+-          : { value: null, of: null, percent: null, noResultDays: 0 },
++        of || worked
++          ? { value: value + worked, of, percent: of ? Math.round((value * 1000) / of) / 10 : null, noResultDays: missing, workedOff: worked }
++          : { value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 },
+       );
+     });
+ 
+     it('Late', async () => {
+       const late = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} ${present} AND da."punchInAt" IS NOT NULL AND da."lateMinutes" > 0`);
+       expect(kpis.late).toBe(kpis.present.of == null ? null : late);
+-      expect(kpis.latePercent).toBe(kpis.present.value ? Math.round((late * 1000) / kpis.present.value) / 10 : null);
++      // Share of present working days (days off worked are not in it).
++      const presentWorking = kpis.present.value == null ? null : kpis.present.value - kpis.present.workedOff;
++      expect(kpis.latePercent).toBe(presentWorking ? Math.round((late * 1000) / presentWorking) / 10 : null);
+     });
+ 
+     it('On Leave (a half day counts as half)', async () => {
+@@ -309,6 +396,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+       expect(kpis.absent).toBe(kpis.present.of == null ? null : absent);
+     });
+ 
++    it('Half days and To review (the report\'s Half Days; its Unresolved Days less the days with no record)', async () => {
++      const half = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} AND da.status::text = 'HALF_DAY' AND NOT ${REVIEW}`);
++      const review = await n(`SELECT count(*) n ${expectedDays(c.scope, c.from, c.until)} AND ${REVIEW}`);
++      expect(kpis.halfDays).toBe(kpis.present.of == null ? null : half);
++      expect(kpis.toReview).toBe(kpis.present.of == null ? null : review);
++    });
++
+     it('Pending Approvals (open fix requests, not the company reader\'s own, plus missing punch-outs this month)', async () => {
+       const notOwn = c.scope === SCOPE.company ? `AND r."userId" <> '${c.viewer.id}'` : '';
+       const fix = await n(
+@@ -336,11 +430,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+     it('company Today, with the console rules (MGR has no record yet today: not evaluated)', async () => {
+       const { data } = await insights.dashboard(viewer(ADM), { period: 'today' });
+       expect(data!.kpis).toEqual({
+-        present: { value: 3, of: 6, percent: 50, noResultDays: 1 },
++        present: { value: 3, of: 6, percent: 50, noResultDays: 1, workedOff: 0 },
+         late: 1,
+         latePercent: 33.3,
+         onLeave: 1,
+         absent: 1,
++        halfDays: 0,
++        toReview: 0,
+         pendingApprovals: { value: 2, fixRequests: 1, forgotPunchOut: 1 },
+         // Console rule: EB's half day (18 Nov) is not a present day, so not a closed present day: (480 + 500) / 2.
+         avgHours: { minutes: 490, days: 2, span: { from: '2026-11-18', to: '2026-11-18' } },
+@@ -375,13 +471,13 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+     it('team lead This month: expected days per person equal the old month page (E1 4, E2 4)', async () => {
+       const { data } = await insights.dashboard(viewer(TL), { period: 'month' });
+       // E2 18 (missing punch, under review) is not present (console rule): 4 of 8.
+-      expect(data!.kpis.present).toEqual({ value: 4, of: 8, percent: 50, noResultDays: 1 });
++      expect(data!.kpis.present).toEqual({ value: 4, of: 8, percent: 50, noResultDays: 1, workedOff: 0 });
+     });
+ 
+     it('a past Today with missing records shows them as "not evaluated" in the donut of that day', async () => {
+       const { data } = await insights.dashboard(viewer(ADM), { period: 'today', date: '2026-11-16' });
+       // 16 Nov: E2 settled absent (stored); E1 and MGR have no record.
+-      expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 2 });
++      expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 2, workedOff: 0 });
+       expect(data!.charts.todayByStatus.status).toEqual({ in: 0, inLate: 0, leave: 0, halfDay: 0, notIn: 1, toCheck: 0, notEvaluated: 2, expected: 3 });
+       // Coverage next to every rate: 1 of the 3 expected people has a record that day.
+       expect(data!.coverage.kpis).toEqual({ recorded: 1, expected: 3 });
+@@ -447,9 +543,9 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+       expect(own.audience.kind).toBe('SELF');
+       expect(own.data!.filters.people.map((p) => p.id)).toEqual([E1]);
+       // Same as the old My attendance page: 3 days in of 4 (16 Nov has no record but attendance applied).
+-      expect(own.data!.kpis.present).toEqual({ value: 3, of: 4, percent: 75, noResultDays: 1 });
++      expect(own.data!.kpis.present).toEqual({ value: 3, of: 4, percent: 75, noResultDays: 1, workedOff: 0 });
+       const other = await insights.dashboard(viewer(E1), { period: 'month', personId: E2 });
+-      expect(other.data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
++      expect(other.data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
+       expect(other.data!.kpis.pendingApprovals.value).toBe(0);
+     });
+ 
+@@ -462,16 +558,16 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+ 
+     it('a team lead cannot reach a person outside their team through the Person filter', async () => {
+       const { data } = await insights.dashboard(viewer(TL), { period: 'month', personId: EB });
+-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
++      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
+       expect(data!.charts.presentVsExpected).toEqual([]);
+     });
+ 
+     it('the Department and Person filters narrow the company view', async () => {
+       const dept = await insights.dashboard(viewer(ADM), { period: 'today', departmentId: DB });
+-      expect(dept.data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 1 }); // EB on leave, MGR no record yet today
++      expect(dept.data!.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 1, workedOff: 0 }); // EB on leave, MGR no record yet today
+       expect(dept.data!.filters.departmentId).toBe(DB);
+       const person = await insights.dashboard(viewer(ADM), { period: 'today', personId: E2 });
+-      expect(person.data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 });
++      expect(person.data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 });
+       expect(person.data!.kpis.late).toBe(1);
+     });
+   });
+@@ -483,7 +579,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+       const { data, audience } = await insights.dashboard(topBarB(), { period: 'today' });
+       expect(audience.departmentId).toBe(DB);
+       // EB on leave, MGR no record yet today ("not evaluated", as on the console), ADM in.
+-      expect(data!.kpis.present).toEqual({ value: 1, of: 3, percent: 33.3, noResultDays: 1 });
++      expect(data!.kpis.present).toEqual({ value: 1, of: 3, percent: 33.3, noResultDays: 1, workedOff: 0 });
+       expect(data!.kpis.onLeave).toBe(1);
+       expect(data!.filters.people.map((p) => p.id).sort()).toEqual([ADM, EB, MGR, ND_IN].sort());
+       expect(data!.filters.noDepartment).toBe(true);
+@@ -491,14 +587,14 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+ 
+     it('(a) a Department outside the top bar (A) adds nobody from A: only the admin themself is left', async () => {
+       const { data } = await insights.dashboard(topBarB(), { period: 'today', departmentId: DA });
+-      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 }); // ADM only, not E1, E2, TL
++      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 }); // ADM only, not E1, E2, TL
+       expect(data!.kpis.pendingApprovals).toEqual({ value: 0, fixRequests: 0, forgotPunchOut: 0 }); // E1's request, E2's punch-out are in A
+       expect(data!.charts.presentVsExpected.map((g) => g.id)).toEqual([DA]);
+     });
+ 
+     it('(b) a Person outside the top bar (E1) matches nobody', async () => {
+       const { data } = await insights.dashboard(topBarB(), { period: 'month', personId: E1 });
+-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
++      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
+       expect(data!.kpis.pendingApprovals.value).toBe(0);
+       expect(data!.charts.presentVsExpected).toEqual([]);
+     });
+@@ -506,7 +602,7 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+     it('"No department" under the top bar: only people with no department who are inside the B view', async () => {
+       const { data } = await insights.dashboard(topBarB(), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
+       expect(data!.filters.departmentId).toBe(NO_DEPARTMENT_FILTER);
+-      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0 }); // ND_IN, never ND_OUT
++      expect(data!.kpis.present).toEqual({ value: 1, of: 1, percent: 100, noResultDays: 0, workedOff: 0 }); // ND_IN, never ND_OUT
+       expect(data!.kpis.absent).toBe(0);
+       expect(data!.charts.presentVsExpected).toEqual([{ id: null, name: null, present: 1, expected: 1 }]);
+     });
+@@ -515,20 +611,20 @@ describe('I1N insights attendance Night Blue dashboard (PostgreSQL)', () => {
+   describe('"No department" filter', () => {
+     it('the whole company: everyone in scope with no department, and only them', async () => {
+       const { data } = await insights.dashboard(viewer(ADM), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
+-      expect(data!.kpis.present).toEqual({ value: 1, of: 2, percent: 50, noResultDays: 0 }); // ND_IN in, ND_OUT absent
++      expect(data!.kpis.present).toEqual({ value: 1, of: 2, percent: 50, noResultDays: 0, workedOff: 0 }); // ND_IN in, ND_OUT absent
+       expect(data!.kpis.absent).toBe(1);
+       expect(data!.filters.noDepartment).toBe(true);
+     });
+ 
+     it('never widens: a team lead whose team all have a department gets nobody, and is not offered the choice', async () => {
+       const { data } = await insights.dashboard(viewer(TL), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
+-      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
++      expect(data!.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
+       expect(data!.filters.noDepartment).toBe(false);
+     });
+ 
+     it('an employee choosing it sees nobody else', async () => {
+       const { data } = await insights.dashboard(viewer(ND_OUT), { period: 'month', month: '2026-10', departmentId: NO_DEPARTMENT_FILTER });
+-      expect(data!.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 0 }); // themself only
++      expect(data!.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 0, workedOff: 0 }); // themself only
+     });
+   });
+ 
+diff --git a/backend/test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts b/backend/test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts
+index c918163c06671df9d5580298d4e562ca8da9f3a1..586d1726abc7da97d2ca78584d4ee8384941d131 100644
+--- a/backend/test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts
++++ b/backend/test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts
+@@ -3,11 +3,12 @@
+  * console and the monthly report do (owner decision, 24 Nov 2026: use the
+  * console's rules for present, late, absent and leave).
+  *
+- * One employee's month holds every kind of stored day where the two could
+- * disagree. For each person, the tab's month KPIs (Present, Late, Absent, On
+- * Leave) must equal the report's register row (Present Days, Late Punch-ins,
+- * Absent Days, Leave Days). Synthetic data only; nothing is evaluated; the
+- * attendance processing setting is not read or written.
++ * Each employee's month holds one kind of day where the two could disagree.
++ * For each person, the tab's month figures must equal the report's register
++ * row: Present (Present Days), Late (Late Punch-ins), Absent, On Leave, Half
++ * days, To review + Not evaluated (Unresolved Days) and expected days (Working
++ * Days). The same totals must hold for the whole company. Synthetic data only;
++ * nothing is evaluated; the attendance processing setting is not read or written.
+  */
+ import { buildHarness, Harness, seedCompany, Seed, givenAttendance, MONTH } from './harness';
+ import { TVAService } from '../../src/common/services/tva.service';
+@@ -68,34 +69,117 @@ describe('I1R insights Attendance tab = monthly report (PostgreSQL)', () => {
+     await givenAttendance(h.prisma, A, `${MONTH}-12`, { status: 'MISSING_PUNCH', punchOutAt: null });
+     await givenAttendance(h.prisma, A, `${MONTH}-13`, { status: 'LEAVE', calculationReason: 'APPROVED_PAID_LEAVE', leaveDeducted: 1, ...noPunch });
+     await givenAttendance(h.prisma, A, `${MONTH}-14`, { status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE', lwpDeducted: 1, ...noPunch }); // LWP that is an absence
++    // Employee A, days off worked (the report counts them in Present Days, "holiday worked"):
++    // Sunday 2 Aug with no stored record, only a work session that started; Sunday 9 Aug stored as WEEKLY_OFF with a punch-in.
++    await h.prisma.workSession.create({ data: { userId: A, date: new Date(`${MONTH}-02T00:00:00.000Z`), loginAt: T('02', '03:55'), startWorkAt: T('02', '04:00'), logoutAt: T('02', '08:00'), status: 'LOGGED_OUT', totalWorkMinutes: 240 } as any });
++    await givenAttendance(h.prisma, A, `${MONTH}-09`, { status: 'WEEKLY_OFF', calculationReason: 'WEEKLY_OFF' });
+     // Employee B: leave of every kind.
+     await givenAttendance(h.prisma, B, `${MONTH}-03`, { status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE', lwpDeducted: 1, ...noPunch });
+     await givenAttendance(h.prisma, B, `${MONTH}-04`, { status: 'HALF_DAY', calculationReason: 'APPROVED_HALF_DAY_LEAVE', leaveDeducted: 0.5 });
+     await givenAttendance(h.prisma, B, `${MONTH}-05`, { status: 'LEAVE', calculationReason: 'APPROVED_PAID_LEAVE', leaveDeducted: 1, evaluationState: 'NEEDS_REVIEW', ...noPunch }); // under review
+     await givenAttendance(h.prisma, B, `${MONTH}-06`, { status: 'PRESENT', lateMinutes: 5 });
++    // Employee B: a session on a day off (2nd Saturday, 8 Aug) that never started work: not a day worked.
++    await h.prisma.workSession.create({ data: { userId: B, date: new Date(`${MONTH}-08T00:00:00.000Z`), loginAt: T('08', '04:00'), status: 'LOGGED_OUT' } as any });
++
++    const C = seed.employees.C.id;
++    const D = seed.employees.D.id;
++    const E = seed.employees.E.id;
++    const F = seed.employees.F.id;
++    // Employee C: no attendance profile before 12 Aug. The report still expects those working days ("unresolved");
++    // only a profile that says attendance is not required (or management exempt) removes a day.
++    await h.prisma.employeeAttendanceProfile.updateMany({ where: { userId: C }, data: { effectiveFrom: new Date(`${MONTH}-12T00:00:00.000Z`) } });
++    await givenAttendance(h.prisma, C, `${MONTH}-12`, { status: 'PRESENT', lateMinutes: 0 });
++    // Employee D: management exempt. Days with no record are not expected; a stored day still counts.
++    await h.prisma.employeeAttendanceProfile.updateMany({ where: { userId: D }, data: { category: 'MANAGEMENT_EXEMPT' as any } });
++    await givenAttendance(h.prisma, D, `${MONTH}-03`, { status: 'PRESENT', lateMinutes: 0 });
++    // Employee E: inactive, no record and no employment period in August: the report does not list them at all.
++    await h.prisma.user.update({ where: { id: E }, data: { isActive: false } });
++    // Employee F: joined 5 Aug. A record before joining is not counted; an absence stored on a
++    // calendar day off (2nd Saturday, 8 Aug) is held for review, never charged.
++    await h.prisma.user.update({ where: { id: F }, data: { joiningDate: new Date(`${MONTH}-05T00:00:00.000Z`) } });
++    await givenAttendance(h.prisma, F, `${MONTH}-03`, { status: 'PRESENT', lateMinutes: 0 });
++    await givenAttendance(h.prisma, F, `${MONTH}-08`, { status: 'ABSENT', calculationReason: 'NO_ATTENDANCE', ...noPunch });
+   });
+ 
+   afterAll(async () => {
+     await h?.close();
+   });
+ 
+-  it.each(['A', 'B'])('employee %s: Present, Late, Absent and Leave equal the report', async (letter) => {
++  /** The tab's month figures in the register's terms. */
++  const tabFigures = (data: any) => ({
++    present: data.kpis.present.value,
++    late: data.kpis.late,
++    absent: data.kpis.absent,
++    leave: data.kpis.onLeave,
++    halfDays: data.kpis.halfDays,
++    unresolved: data.kpis.toReview + data.kpis.present.noResultDays,
++  });
++  const reportFigures = (row: any) => ({
++    present: row.daysPresent,
++    late: row.latePunchIns,
++    absent: row.daysAbsent,
++    leave: row.leaveDays,
++    halfDays: row.halfDays,
++    unresolved: row.unresolvedDays,
++  });
++
++  it.each(['A', 'B', 'C', 'D', 'F'])('employee %s: every month figure equals the report', async (letter) => {
+     const userId = seed.employees[letter].id;
+     const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
+     const row = register.employees.find((e: any) => e.userId === userId)!;
+     const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: userId } as any);
+-    expect({ present: data.kpis.present.value, late: data.kpis.late, absent: data.kpis.absent, leave: data.kpis.onLeave }).toEqual({
+-      present: row.daysPresent,
+-      late: row.latePunchIns,
+-      absent: row.daysAbsent,
+-      leave: row.leaveDays,
++    expect(tabFigures(data)).toEqual(reportFigures(row));
++    // Expected days are the report's working days, except: D's exempt days are working days the report does
++    // not expect; F's absence stored on a day off is unresolved in the report but not one of its working days,
++    // while the tab keeps every stored record it shows as "to review" among the expected days (documented).
++    if (letter !== 'D') expect(data.kpis.present.of).toBe(row.workingDays + (letter === 'F' ? 1 : 0));
++  });
++
++  it('employee E (inactive, nothing recorded in the month) is on neither', async () => {
++    const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
++    expect(register.employees.find((e: any) => e.userId === seed.employees.E.id)).toBeUndefined();
++    const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: seed.employees.E.id } as any);
++    expect(data.kpis.present.of).toBeNull();
++  });
++
++  it('the whole company: every month figure equals the register\'s totals', async () => {
++    const register = await reports.register(seed.actors.hr, { month: MONTH } as any);
++    const total = (key: string) => register.employees.reduce((n: number, e: any) => n + Number(e[key] ?? 0), 0);
++    const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH } as any);
++    expect(tabFigures(data)).toEqual({
++      present: total('daysPresent'),
++      late: total('latePunchIns'),
++      absent: total('daysAbsent'),
++      leave: total('leaveDays'),
++      halfDays: total('halfDays'),
++      unresolved: total('unresolvedDays'),
+     });
+   });
+ 
++  it('the hand-worked answers for C, D and F', async () => {
++    const month = (personId: string) => insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId } as any);
++    const c = (await month(seed.employees.C.id)).data;
++    // C: present on 12 Aug; every other working day is unresolved, those before the profile included.
++    expect(c.kpis.present.value).toBe(1);
++    expect(c.kpis.present.noResultDays).toBe(c.kpis.present.of! - 1);
++    const d = (await month(seed.employees.D.id)).data;
++    // D: exempt, so only the stored day is expected.
++    expect(d.kpis.present).toMatchObject({ value: 1, of: 1, noResultDays: 0 });
++    const f = (await month(seed.employees.F.id)).data;
++    // F: 3 Aug (before joining) is not counted; 8 Aug's stored absence on a day off is to review, not absent.
++    expect(f.kpis.present.value).toBe(0);
++    expect(f.kpis.absent).toBe(0);
++    expect(f.kpis.toReview).toBe(1);
++  });
++
+   it('the hand-worked answer for employee A (console rules)', async () => {
+     const { data } = await insights.dashboard(seed.actors.admin, { period: 'month', month: MONTH, personId: seed.employees.A.id } as any);
+-    // Present: 03, 04 (no punch-in needed), 05, 06. Not 07 (under review), not 10 (half day), not 12 (missing punch).
+-    expect(data.kpis.present.value).toBe(4);
++    // Present: 03, 04 (no punch-in needed), 05, 06, plus the days off worked on 02 and 09.
++    // Not 07 (under review), not 10 (half day), not 12 (missing punch).
++    expect(data.kpis.present.value).toBe(6);
++    expect(data.kpis.present.workedOff).toBe(2);
++    // The attendance percentage stays measured against working days only (as in the report): 4 of the expected days.
++    expect(data.kpis.present.percent).toBe(Math.round((4 * 1000) / data.kpis.present.of!) / 10);
+     // Late: 05 and 06 (exempted still arrived late). Not 07 (under review).
+     expect(data.kpis.late).toBe(2);
+     // Absent: 11, and 14 (LWP that is not approved leave).
+diff --git a/backend/test/unit/insights-attendance-dashboard.spec.ts b/backend/test/unit/insights-attendance-dashboard.spec.ts
+index 172f6743d3cfc17ef1da6dedf6d09d9eac8350b6..96110622e62efcda26b9809693732535cdb4aa85 100644
+--- a/backend/test/unit/insights-attendance-dashboard.spec.ts
++++ b/backend/test/unit/insights-attendance-dashboard.spec.ts
+@@ -75,6 +75,7 @@ function input(over: Partial<DashboardInput> = {}): DashboardInput {
+     fixRequests: [{ userId: 'a1' }],
+     forgotPunchOut: [{ userId: 'b1' }, { userId: 'b1' }],
+     noResultDays: [],
++    workedOffDays: [],
+     clock: (d) => d.toISOString().slice(11, 16),
+     ...over,
+   };
+@@ -84,11 +85,13 @@ describe('attendance dashboard (Night Blue) payload', () => {
+   it('Today: the six KPIs count people on that day; avg hours is yesterday', () => {
+     const out = buildAttendanceDashboard(input());
+     expect(out.kpis).toEqual({
+-      present: { value: 2, of: 3, percent: 66.7, noResultDays: 0 },
++      present: { value: 2, of: 3, percent: 66.7, noResultDays: 0, workedOff: 0 },
+       late: 1,
+       latePercent: 50,
+       onLeave: 1,
+       absent: 0,
++      halfDays: 0,
++      toReview: 0,
+       pendingApprovals: { value: 3, fixRequests: 1, forgotPunchOut: 2 },
+       avgHours: { minutes: 450, days: 2, span: { from: '2026-11-18', to: '2026-11-18' } },
+     });
+@@ -141,7 +144,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
+     const out = buildAttendanceDashboard(
+       input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' } }),
+     );
+-    expect(out.kpis.present).toEqual({ value: 4, of: 6, percent: 66.7, noResultDays: 0 });
++    expect(out.kpis.present).toEqual({ value: 4, of: 6, percent: 66.7, noResultDays: 0, workedOff: 0 });
+     expect(out.kpis.late).toBe(2);
+     expect(out.kpis.onLeave).toBe(1);
+     expect(out.kpis.absent).toBe(1); // b1 on the 18th (settled ABSENT)
+@@ -161,7 +164,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
+ 
+   it('no rows: every number is null, nothing is flagged', () => {
+     const out = buildAttendanceDashboard(input({ days: [], fixRequests: [], forgotPunchOut: [] }));
+-    expect(out.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0 });
++    expect(out.kpis.present).toEqual({ value: null, of: null, percent: null, noResultDays: 0, workedOff: 0 });
+     expect(out.kpis.late).toBeNull();
+     expect(out.kpis.latePercent).toBeNull();
+     expect(out.kpis.absent).toBeNull();
+@@ -178,7 +181,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
+       { userId: 'a2', businessDate: '2026-11-17' },
+     ];
+     const today = buildAttendanceDashboard(input({ noResultDays }));
+-    expect(today.kpis.present).toEqual({ value: 2, of: 5, percent: 40, noResultDays: 2 });
++    expect(today.kpis.present).toEqual({ value: 2, of: 5, percent: 40, noResultDays: 2, workedOff: 0 });
+     expect(today.charts.presentVsExpected).toEqual([
+       { id: 'da', name: 'Alpha', present: 2, expected: 2 },
+       { id: 'db', name: 'Beta', present: 0, expected: 2 },
+@@ -197,7 +200,7 @@ describe('attendance dashboard (Night Blue) payload', () => {
+     const week = buildAttendanceDashboard(
+       input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' }, noResultDays }),
+     );
+-    expect(week.kpis.present).toEqual({ value: 4, of: 9, percent: 44.4, noResultDays: 3 });
++    expect(week.kpis.present).toEqual({ value: 4, of: 9, percent: 44.4, noResultDays: 3, workedOff: 0 });
+     const groups = week.charts.presentVsExpected;
+     expect(groups.reduce((n, g) => n + g.expected, 0)).toBe(9);
+     expect(groups.reduce((n, g) => n + g.present, 0)).toBe(4);
+@@ -205,13 +208,51 @@ describe('attendance dashboard (Night Blue) payload', () => {
+ 
+   it('days with no record alone still give a known Present of 0', () => {
+     const out = buildAttendanceDashboard(input({ days: [], noResultDays: [{ userId: 'a1', businessDate: '2026-11-19' }] }));
+-    expect(out.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 1 });
++    expect(out.kpis.present).toEqual({ value: 0, of: 1, percent: 0, noResultDays: 1, workedOff: 0 });
+     expect(out.flags.present).toBe(true);
+   });
+ 
+   it('when the company calendar cannot be read, Present counts stored days only and says the no-record count is unknown', () => {
+-    const out = buildAttendanceDashboard(input({ noResultDays: null }));
+-    expect(out.kpis.present).toEqual({ value: 2, of: 3, percent: 66.7, noResultDays: null });
++    const out = buildAttendanceDashboard(input({ noResultDays: null, workedOffDays: null }));
++    expect(out.kpis.present).toEqual({ value: 2, of: 3, percent: 66.7, noResultDays: null, workedOff: null });
++  });
++
++  it('days off worked add to Present (as the monthly report\'s Present Days) but not to expected, the percentage or the flags', () => {
++    const workedOffDays = [
++      { userId: 'a1', businessDate: '2026-11-15' }, // Sunday before the week: outside the span
++      { userId: 'a1', businessDate: '2026-11-21' },
++      { userId: 'b1', businessDate: '2026-11-22' },
++    ];
++    const week = buildAttendanceDashboard(
++      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', until: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-22' }, workedOffDays }),
++    );
++    const without = buildAttendanceDashboard(
++      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', until: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-22' } }),
++    );
++    expect(week.kpis.present).toEqual({ ...without.kpis.present, value: without.kpis.present.value! + 2, workedOff: 2 });
++    expect(week.kpis.latePercent).toBe(without.kpis.latePercent);
++    expect(week.flags).toEqual(without.flags);
++    expect(week.charts).toEqual(without.charts);
++  });
++
++  it('half days and days to review are counted on their own (the report\'s Half Days and Unresolved Days)', () => {
++    const days = [
++      row('a1', '2026-11-18', { status: 'HALF_DAY', calculationReason: 'REFINED_SHORT_DAY', ...inDay(240) }),
++      row('a2', '2026-11-18', { status: 'MISSING_PUNCH', evaluationState: 'NEEDS_REVIEW', ...inDay(null) }),
++      row('b1', '2026-11-18', { status: 'LWP', evaluationState: 'NEEDS_REVIEW', calculationReason: 'UNREPORTED_ABSENCE_LWP' }),
++    ];
++    const week = buildAttendanceDashboard(
++      input({ kind: 'week', key: '2026-11-16', from: '2026-11-16', to: '2026-11-22', hoursSpan: { from: '2026-11-16', to: '2026-11-19' }, days }),
++    );
++    expect(week.kpis).toMatchObject({ halfDays: 1, toReview: 2, absent: 0 });
++    // The day chart follows the report too: an unreported absence still under review is not an absence.
++    expect(week.charts.byDay.rows.find((r) => r.key === '2026-11-18')).toMatchObject({ present: 0, absent: 0 });
++  });
++
++  it('Today on a day off: someone who worked gives Present 1 of 0 expected, with no percentage', () => {
++    const out = buildAttendanceDashboard(input({ days: [], workedOffDays: [{ userId: 'a1', businessDate: '2026-11-19' }] }));
++    expect(out.kpis.present).toEqual({ value: 1, of: 0, percent: null, noResultDays: 0, workedOff: 1 });
++    expect(out.flags.present).toBe(false);
+   });
+ 
+   it('percentages come from the server with one decimal, matching the flag rule (201 of 2,000 late is 10.1%, flagged)', () => {
+@@ -349,10 +390,16 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', ()
+         }),
+       },
+       attendanceRegularization: { findMany: jest.fn(async () => []) },
++      attendancePunchEvidence: { findMany: jest.fn(async () => []) },
++      workSession: { findMany: jest.fn(async () => []) },
+       user: {
+         findMany: jest.fn(async ({ where }: any) => {
+-          if (where.attendanceProfiles) {
+-            return [{ id: 'u1', joiningDate: null, lastWorkingDate: null, attendanceProfiles: [{ attendanceRequired: true, effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }] }];
++          // The people the report lists (listedPeople).
++          if (where.AND) {
++            return [{
++              id: 'u1', isActive: true, joiningDate: null, lastWorkingDate: null, employmentPeriods: [],
++              attendanceProfiles: [{ attendanceRequired: true, category: 'REGULAR_EMPLOYEE', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }],
++            }];
+           }
+           if (where.isActive) return [];
+           return [{ id: 'u1', name: 'Person one', department: null }];
+@@ -377,12 +424,12 @@ describe('AttendanceInsightsService day reads (bounded, results unchanged)', ()
+     const dayLoad = dayReads.find((w) => w.status?.notIn);
+     expect(dayLoad.status).toEqual({ notIn: ['HOLIDAY', 'WEEKLY_OFF'] });
+     expect(dayLoad.date).toEqual({ gte: new Date('2026-11-16T00:00:00.000Z'), lte: new Date('2026-11-19T00:00:00.000Z') });
+-    // The only other day read for holidays and offs is the narrow one: the people with attendance, on working days.
+-    const offLookup = dayReads.find((w) => w.status?.in);
++    // The no-record lookup of holidays and offs is the narrow one: the people with attendance, on working days.
++    const offLookup = dayReads.find((w) => w.status?.in && w.userId);
+     expect(offLookup.userId).toEqual({ in: ['u1'] });
+     // Working days 16, 17, 18 and today (19); 17 is a stored weekly off: 3 days with no record.
+     // Today counts too: an expected person with no record yet is "not evaluated", as on the console.
+-    expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 3 });
++    expect(data!.kpis.present).toEqual({ value: 0, of: 3, percent: 0, noResultDays: 3, workedOff: 0 });
+   });
+ });
+ 
+@@ -408,7 +455,7 @@ describe('attendance dashboard: coverage (owner decision, 24 Nov 2026)', () => {
+     const empty = buildAttendanceDashboard(
+       input({ days: [], noResultDays: [{ userId: 'a1', businessDate: '2026-11-19' }, { userId: 'b1', businessDate: '2026-11-19' }] }),
+     );
+-    expect(empty.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2 });
++    expect(empty.kpis.present).toEqual({ value: 0, of: 2, percent: 0, noResultDays: 2, workedOff: 0 });
+     expect(empty.coverage.kpis).toEqual({ recorded: 0, expected: 2 });
+     expect(empty.charts.todayByStatus.status).toMatchObject({ notEvaluated: 2, expected: 2 });
+ 
+@@ -416,3 +463,93 @@ describe('attendance dashboard: coverage (owner decision, 24 Nov 2026)', () => {
+     expect(unknown.coverage).toEqual({ kpis: null, avgHours: null, series: null, scatter: null, lastDay: null });
+   });
+ });
++
++describe('attendance dashboard: days off worked (owner decision, 25 Nov 2026: count them as the monthly report does)', () => {
++  const d = (day: string) => new Date(`2026-11-${day}T00:00:00.000Z`);
++  /** Company calendar: Mon-Fri working, weekends off. Today is Thu 19 Nov. */
++  function build() {
++    const tva = new TVAService({ get: () => undefined } as any);
++    jest.spyOn(tva, 'now').mockImplementation(() => new Date('2026-11-19T06:00:00.000Z'));
++    const prisma = {
++      dailyAttendance: {
++        findMany: jest.fn(async ({ where }: any) => {
++          // Stored days off in scope: u1 Sun 8 (weekly off); u4 Wed 11 (holiday on a working day); u5 today, under review.
++          if (where.status?.in && !where.userId) {
++            return [
++              { userId: 'u1', date: d('08'), evaluationState: 'CALCULATED', calculationReason: 'WEEKLY_OFF' },
++              { userId: 'u4', date: d('11'), evaluationState: 'NEEDS_REVIEW', calculationReason: 'HOLIDAY' },
++              { userId: 'u5', date: d('19'), evaluationState: 'NEEDS_REVIEW', calculationReason: 'HOLIDAY' },
++            ];
++          }
++          // Any record on a calendar day off: u3 has a working-day record on Sat 14.
++          if (!where.status) return where.userId ? [{ userId: 'u3', date: d('14') }] : [];
++          return [];
++        }),
++      },
++      attendanceRegularization: { findMany: jest.fn(async () => []) },
++      attendancePunchEvidence: {
++        findMany: jest.fn(async () => [
++          { userId: 'u1', businessDate: d('08') },
++          { userId: 'u1', businessDate: d('08') }, // a second punch-in the same day counts once
++          { userId: 'u3', businessDate: d('14') },
++          { userId: 'u4', businessDate: d('11') },
++          { userId: 'u5', businessDate: d('19') },
++          { userId: 'u6', businessDate: d('01') }, // Sunday before joining
++        ]),
++      },
++      // u2 started work on Sat 7 with no record of any kind.
++      workSession: { findMany: jest.fn(async () => [{ userId: 'u2', date: d('07') }]) },
++      user: {
++        findMany: jest.fn(async ({ where }: any) => {
++          if (where.isActive) return [];
++          if (where.AND) {
++            return ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'].map((id) => ({
++              id, isActive: true, joiningDate: id === 'u6' ? d('02') : null, lastWorkingDate: null, employmentPeriods: [],
++              // Attendance not required: no working day without a record is expected, so only days off worked show.
++              attendanceProfiles: [{ attendanceRequired: false, category: 'REGULAR_EMPLOYEE', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), effectiveTo: null }],
++            }));
++          }
++          if (where.id?.in) return where.id.in.map((id: string) => ({ id, name: id, department: null }));
++          return [];
++        }),
++      },
++    };
++    const calendar = {
++      classifyMonth: async () => ({
++        sources: { holidayCalendar: 'COMPANY_DEFAULT', weeklyOffPolicy: 'COMPANY_DEFAULT' },
++        days: Array.from({ length: 30 }, (_, i) => {
++          const businessDate = `2026-11-${String(i + 1).padStart(2, '0')}`;
++          const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
++          return { businessDate, isWorkingDay: weekday !== 0 && weekday !== 6 };
++        }),
++      }),
++    };
++    const availability = { processing: async () => ({ mode: 'OFFICIAL', official: true }) };
++    const scopes = new InsightsScopeService(new OperationalHierarchyScopeService({} as any));
++    const service = new AttendanceInsightsService(prisma as any, tva, scopes, availability as any, calendar as any, {} as any, {} as any);
++    return { service, prisma };
++  }
++
++  it('counts a punch-in on a stored day off (reviewed or not) and a started session on a calendar day off with no record; nothing else', async () => {
++    const { service } = build();
++    const { data } = await service.dashboard({ id: 'adm', role: { name: 'ADMIN' } }, { period: 'month', month: '2026-11' });
++    // u1 Sun 8 (stored weekly off), u2 Sat 7 (no record, calendar off), u4 Wed 11 (stored holiday under review: the report counts it too).
++    // Not u3 (a working-day record on that day), not u5 (today, still under review), not u6 (before joining).
++    expect(data!.kpis.present.workedOff).toBe(3);
++    expect(data!.kpis.present.value).toBe(3);
++    expect(data!.kpis.present.percent).toBeNull();
++  });
++
++  it('reads punches and sessions only on days off, in scope', async () => {
++    const { service, prisma } = build();
++    await service.dashboard({ id: 'adm', role: { name: 'ADMIN' } }, { period: 'month', month: '2026-11' });
++    const punchWhere = (prisma.attendancePunchEvidence.findMany.mock.calls[0] as any)[0].where;
++    expect(punchWhere.type).toBe('PUNCH_IN');
++    const dates = punchWhere.businessDate.in.map((x: Date) => x.toISOString().slice(0, 10));
++    // Weekends before today plus the stored days off (11 and today 19).
++    expect(dates).toEqual(['2026-11-01', '2026-11-07', '2026-11-08', '2026-11-11', '2026-11-14', '2026-11-15', '2026-11-19']);
++    expect(punchWhere.AND).toBeDefined();
++    const sessionWhere = (prisma.workSession.findMany.mock.calls[0] as any)[0].where;
++    expect(sessionWhere.startWorkAt).toEqual({ not: null });
++  });
++});
+diff --git a/backend/test/unit/insights-attendance-day.spec.ts b/backend/test/unit/insights-attendance-day.spec.ts
+index 9e95eb2f10e6b18872f79ca93c51b5f992118610..05560b0751ffae6c95553fbd840783abdeb8d2ad 100644
+--- a/backend/test/unit/insights-attendance-day.spec.ts
++++ b/backend/test/unit/insights-attendance-day.spec.ts
+@@ -59,6 +59,16 @@ describe('classifyDay (words-and-rules table)', () => {
+     expect(day({ ...absent, evaluationState: 'NEEDS_REVIEW' })).toMatchObject({ missed: false, noWord: true, toCheck: true });
+   });
+ 
++  it('an absence stored on a day the calendar does not schedule is to review, never missed (the report holds it); leave is still leave', () => {
++    const onDayOff = (over: Partial<StoredDay>) => classifyDay({ ...base, punchInAt: null, punchOutAt: null, ...over }, { calendarDayOff: true });
++    expect(onDayOff({ status: 'ABSENT', calculationReason: 'NO_EVIDENCE_ON_WORKING_DAY' })).toMatchObject({ missed: false, toCheck: true, state: 'TO_CHECK' });
++    expect(onDayOff({ status: 'LWP', calculationReason: 'UNREPORTED_ABSENCE_LWP' })).toMatchObject({ missed: false, toCheck: true });
++    expect(onDayOff({ status: 'LWP', calculationReason: 'APPROVED_UNPAID_LEAVE' })).toMatchObject({ leaveDays: 1, toCheck: false, state: 'LEAVE' });
++    expect(onDayOff({ status: 'PRESENT', punchInAt: base.punchInAt })).toMatchObject({ in: true, toCheck: false });
++    // On a working day the same absence is missed.
++    expect(day({ status: 'ABSENT', punchInAt: null, punchOutAt: null })).toMatchObject({ missed: true, toCheck: false });
++  });
++
+   it('unpaid because of an unreported absence is a missed day, not leave', () => {
+     const d = day({ status: 'LWP', punchInAt: null, punchOutAt: null, calculationReason: 'UNREPORTED_ABSENCE_LWP', lwpDeducted: 1 });
+     expect(d).toMatchObject({ leaveDays: 0, missed: true, state: 'NOT_IN' });
+diff --git a/docs/insights/DECISIONS.md b/docs/insights/DECISIONS.md
+index 6455d1c11cbb12288c568d55b9ae819d828e0ee8..120c176f2f856e7a0951aa3243126122d85f8605 100644
+--- a/docs/insights/DECISIONS.md
++++ b/docs/insights/DECISIONS.md
+@@ -436,3 +436,50 @@ Design: `claude/night-blue/SWITCH_DESIGN.md`. The owner's choices below override
+ | OD-24-4 | **Always on, by role only.** The ten dashboards have no switches: the switches page, `/api/insights/switches`, `InsightsSwitchesModule`, the sidebar item, the availability check and the `insights` defaults in `settings.service.ts` were removed. `GET /api/insights/access` tells the page which tabs the role may open; every dashboard route answers 403 to the others. Access is unchanged (`insights-dashboards.ts`). The stored settings row and the audit entries stay. | `insights-access.service.ts`, `insights.controller.ts` |
+ | OD-24-5 | **Attendance data source.** Attendance, and Leave's day-record parts, read the stored `DailyAttendance` rows in every processing mode: the same rows the attendance console counts (`AttendanceConsoleService.todaySummary`), which also counts a missing row as "not evaluated", never absent. A day with no record shows as "Not evaluated"; every rate, percentage and day-record count shows "N of M days have a record" (per part of the page: KPIs, average hours, the day series, the scatter, the last day). The envelope's `processing` still says whether the records are official ("Stored records · not official" chip). No attendance-module change, no writes. | `attendance-dashboard.ts`, `attendance-insights.service.ts` `coverage()`, `leave-insights.service.ts` |
+ | OD-24-6 | **One Insights page.** One "Insights" item in the sidebar's Main section, for anyone who may open at least one tab (the existing "Analytics" page is a different page and is unchanged). The page has a Night Blue hero titled "Insights" with one tab per dashboard, 01 to 10, showing only the allowed tabs; it opens on the first allowed one. Each tab keeps its address (`/insights/attendance`, …); `/insights` and any old `/insights/...` address (e.g. `/insights/switches`) go to the first allowed tab. The tab row scrolls sideways on narrow screens. | `insights-shell.tsx`, `insights-nav.ts`, `sidebar.tsx` |
++
++## Attendance tab counting rules (owner decisions, 24 and 25 Nov 2026)
++
++The monthly report is the source of truth (payroll uses it). For a month, the Attendance tab must show the report's figures; `test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts` compares them person by person and for the whole company, and `i1n` counts each rule again in hand-written SQL. Where the console's Daily tab differs from the report, the tab follows the report (differences listed below).
++
++### Rules the tab follows
++
++| Id | Rule, in plain words | Where |
++|---|---|---|
++| AT-1 | **Who is counted.** The people the report lists for that month: not a system account, inside the reader's scope, and either active and employed during the month, or holding a stored day record in the month, or with an employment period overlapping it. An inactive person with nothing recorded in the month is not counted. | `attendance-insights.service.ts` `listedPeople`, `listedIn` |
++| AT-2 | **Inside employment only.** Nothing before the joining date or after the last working day counts, including a stored record on such a day. | `employedOn` |
++| AT-3 | **Expected days.** Every stored record that is not a holiday or weekly off, plus every company working day with no record of any kind for a counted person, unless the attendance profile in force that day says attendance is not required or the person is management exempt. **No profile at all still counts** (the report shows those days as unresolved). Profiles are read by business date, both ends inclusive; the latest start wins. | `noResultDays`, `expectedWithoutRecord` |
++| AT-4 | **To review.** A stored day whose evaluation state is NEEDS_REVIEW, or whose status is MISSING_PUNCH, PENDING_REGULARIZATION, GEO_MISMATCH or FACE_MISSING, or an absence stored on a day the company calendar does not schedule. Never present, late, absent or leave (`kpis.toReview`). | `attendance-day.ts` `classifyDay` |
++| AT-5 | **Not evaluated.** An expected working day with no record (AT-3), today included (24 Nov decision). Never absent. To review plus not evaluated equals the report's Unresolved Days. | `noResultDays` |
++| AT-6 | **Present.** A settled stored day with status PRESENT, LATE or LATE_EXEMPTED; no punch-in time needed. **Plus days off worked**: a punch-in, or a work session that started work, on a day stored as HOLIDAY or WEEKLY_OFF (reviewed or not), or on a company non-working day with no record of any kind; today only once its stored day-off record is settled. This equals the report's Present Days and can exceed expected days. The percentage, Late % and the flags use working days only (the report's attendance %). The card says "incl. N worked on a day off". | `classifyDay`, `workedOffDays`, `attendance-dashboard.ts` |
++| AT-7 | **Late.** A present working day with a punch-in time and late minutes above 0 (an exempted late arrival still arrived late). | `classifyDay` |
++| AT-8 | **Half days.** A settled HALF_DAY, counted on its own, never as present (`kpis.halfDays`). | `classifyDay`, `attendance-dashboard.ts` |
++| AT-9 | **Leave.** Settled LEAVE (1), LWP granted as approved unpaid leave (1), or a half day that is half-day leave (0.5). | `classifyDay` |
++| AT-10 | **Absent.** Settled ABSENT, or LWP that is not approved leave, on a scheduled day, today included. The day chart counts the same (a day still under review is never shown as absent); only the Today period's own day shows "Not in, no word". | `classifyDay`, `attendance-dashboard.ts` |
++| AT-11 | **The calendar** is the company calendar (`BusinessCalendarService.classifyMonth`), as in the report. When any month's calendar cannot be read, not-evaluated days and days off worked are unknown (null), never guessed. | `workingDays` |
++
++### Where the tab and the console's Daily tab show different numbers for the same day (approved)
++
++| What | Console Daily tab | Attendance tab | Why |
++|---|---|---|---|
++| Present | Status PRESENT only; LATE and LATE_EXEMPTED are the Late card | PRESENT, LATE and LATE_EXEMPTED together, not under review | The report's rule |
++| Late | Status LATE or LATE_EXEMPTED, with or without a punch-in, under review or not | A present day with a punch-in time and late minutes above 0, not under review | A PRESENT row with late minutes is late only on the tab; a LATE row with no punch-in or under review is late only on the Daily tab |
++| Days under review | Counted under their status and again in "Needs review" | Only in "To review" | The report's rule |
++| Absent | Status ABSENT only, under review or not; unpaid leave (LWP) is its own card | Settled ABSENT, or LWP that is not approved leave | An unreported-absence LWP is absent on the tab |
++| Leave | Status LEAVE, under review or not | Settled LEAVE, plus LWP granted as approved unpaid leave, plus half-day leave as 0.5 | The report's rule |
++| Expected / not evaluated | Every active, employed person in view, every day, holidays and weekends included, attendance profile ignored; "off" only when a HOLIDAY or WEEKLY_OFF record is stored | Company working days only; people the report lists (AT-1); a profile saying "not required" or management exempt removes the day (AT-3) | On a holiday with no stored record (e.g. 2 Oct 2026) the Daily tab shows everyone as "no record"; the tab expects nobody |
++| Day off worked | Not present (shown as no record or as the stored day off) | Present (AT-6) | The report counts it in Present Days |
++| An absence stored on a calendar day off | Absent | To review | The report holds it for review |
++| A record before joining or after the last working day | Counted | Not counted | The report counts nothing outside employment |
++| Blocked employees | A card, from the last processing run | Not shown | The tab reads stored records only |
++| Team views | The console's own scope | The insights scope (reporting lines) | A manager's or team lead's view may include different people |
++
++### Known differences from the report still open
++
++- **Approved full-day leave with no stored record yet:** the report counts it as leave; the tab shows the day as not evaluated. Not in October 2026's data.
++- **Today, in "This month", "This week" and "This year":** the report counts today only once its record is settled (not under review, not a workday in progress). The tab also counts today's in-progress present record as present, and today's missing records as not evaluated (24 Nov decision).
++- **Expected days vs the report's Working Days:** an absence stored on a calendar day off is unresolved in the report but not one of its Working Days; the tab keeps it among expected days (as "to review"). Unresolved Days match.
++- **Per-person weekly offs:** both use the company calendar, not each person's own weekly-off policy.
++
++### October 2026 on staging (read 25 Nov, read-only)
++
++Before this change the tab showed Present 1 against the report's 25. All 24 missing days are days off worked (AT-6). For two people every October day was read: the extra day is Fri 2 Oct (Gandhi Jayanti), punched in and out, no stored record. For the other 22, the report's own totals show the extra present day falls outside the 23 working days; their dates were not read one by one. No stored status is outside the tab's rules; no timezone shift; joining dates and scope removed no present day. Expected days were 851 on the tab against 847 in the report: AT-3 (one person's 8 days with no profile, counted by the report) and AT-1 (an inactive person with no department and nothing recorded, 12 days, not listed by the report).
+diff --git a/frontend/components/insights/attendance/attendance-dashboard-screen.tsx b/frontend/components/insights/attendance/attendance-dashboard-screen.tsx
+index d5f317e80a5cbdc9ce76b7d30637a067579dddd8..e860a0dfbfb04b6e02eb28660889531b5c88150c 100644
+--- a/frontend/components/insights/attendance/attendance-dashboard-screen.tsx
++++ b/frontend/components/insights/attendance/attendance-dashboard-screen.tsx
+@@ -99,7 +99,14 @@ function kpisOf(data: AttendanceDashboardData | undefined, loading: boolean): Si
+       icon: UserCheck,
+       label: 'Present',
+       value: k?.present.value == null ? null : formatNumber(k.present.value),
+-      subLabel: k?.present.of == null ? undefined : `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit} · ${covered}`,
++      subLabel:
++        k?.present.of == null
++          ? undefined
++          : [
++              `${k.present.percent ?? '—'}% of ${formatNumber(k.present.of)} expected ${unit}`,
++              k.present.workedOff ? `incl. ${formatNumber(k.present.workedOff)} worked on a day off` : null,
++              covered,
++            ].filter(Boolean).join(' · '),
+       info: 'Punched in, out of expected. Expected includes working days with no record (not evaluated, never absent).',
+       flagged: flags?.present,
+       loading,
+diff --git a/frontend/components/insights/insights-types.ts b/frontend/components/insights/insights-types.ts
+index 0f2eb46075da78f06e3c95974063a89e37cefab8..635e261646d46129a9d8f88c3e61fcc703a29843 100644
+--- a/frontend/components/insights/insights-types.ts
++++ b/frontend/components/insights/insights-types.ts
+@@ -68,7 +68,12 @@ export interface AttendanceDashboardData {
+   coverage: { kpis: Coverage | null; avgHours: Coverage | null; series: Coverage | null; scatter: Coverage | null; lastDay: Coverage | null };
+   kpis: {
+     /** `of` includes `noResultDays` (past working days with no record; null when the calendar could not be read). */
+-    present: OfCount & { percent: number | null; noResultDays: number | null };
++    /** `value` includes `workedOff` (days off worked, as in the monthly report); `percent` and `of` are working days only. */
++    present: OfCount & { percent: number | null; noResultDays: number | null; workedOff: number | null };
++    /** Settled half days (the monthly report's Half Days). */
++    halfDays: number | null;
++    /** Stored days still under review; with `present.noResultDays` they make the report's Unresolved Days. */
++    toReview: number | null;
+     late: number | null;
+     latePercent: number | null;
+     onLeave: number | null;

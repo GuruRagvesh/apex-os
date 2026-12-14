@@ -1,0 +1,532 @@
+diff --git a/backend/package.json b/backend/package.json
+index e4c86302356b47c9209008c2e99838e8c76a07c9..e7846aa136dc655b177c9840595a8435186a023a 100644
+--- a/backend/package.json
++++ b/backend/package.json
+@@ -23,7 +23,7 @@
+     "start": "node dist/main.js",
+     "start:dev": "nest start --watch",
+     "start:debug": "nest start --debug --watch",
+-    "start:prod": "node --max-old-space-size=256 --max-semi-space-size=8 dist/main.js",
++    "start:prod": "node --max-old-space-size=192 --max-semi-space-size=8 dist/main.js",
+     "db:migrate:status": "npx prisma migrate status",
+     "db:migrate:deploy": "npx prisma migrate deploy",
+     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
+diff --git a/backend/src/prisma/prisma.service.ts b/backend/src/prisma/prisma.service.ts
+index 9dca0d53f49f169b6737fa2464e860f040f74044..39219167a4141230c418eafdeaa836963d7f8cef 100644
+--- a/backend/src/prisma/prisma.service.ts
++++ b/backend/src/prisma/prisma.service.ts
+@@ -80,11 +80,15 @@ export const retryReadOnDroppedConnection: Prisma.Middleware = async (params, ne
+  * 35-60 MB lower at peak under the same load (docs/analytics-audit/07-memory.md).
+  * A value already present in DATABASE_URL always wins, so an operator can
+  * raise either one without a code change.
++ *
++ * Staging only (APP_ENV=staging): production has 2 GB and keeps Prisma's own
++ * defaults (pool of physical CPUs x 2 + 1, statement cache of 100 per
++ * connection), exactly as before. Every other environment is left unchanged too.
+  */
+ export const DATABASE_MEMORY_DEFAULTS = { connection_limit: '5', statement_cache_size: '0' } as const;
+ 
+-export function databaseUrlWithMemoryDefaults(raw: string | undefined): string | undefined {
+-  if (!raw) return raw;
++export function databaseUrlWithMemoryDefaults(raw: string | undefined, appEnv: string | undefined): string | undefined {
++  if (!raw || (appEnv ?? '').trim().toLowerCase() !== 'staging') return raw;
+   let url: URL;
+   try {
+     url = new URL(raw);
+@@ -101,8 +105,10 @@ export function databaseUrlWithMemoryDefaults(raw: string | undefined): string |
+ @Injectable()
+ export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+   constructor() {
+-    const url = databaseUrlWithMemoryDefaults(process.env.DATABASE_URL);
+-    super(url ? { datasources: { db: { url } } } : undefined);
++    const raw = process.env.DATABASE_URL;
++    const url = databaseUrlWithMemoryDefaults(raw, process.env.APP_ENV);
++    // Outside staging the client is created exactly as before: no options at all.
++    super(url && url !== raw ? { datasources: { db: { url } } } : undefined);
+     this.$use(retryReadOnDroppedConnection);
+     this.$use(excludeSystemAccounts);
+   }
+diff --git a/backend/test/unit/prisma-memory-defaults.spec.ts b/backend/test/unit/prisma-memory-defaults.spec.ts
+index e68b72760ceb0b208e78fa923a7f52b5eb7ee6d5..e4f7ec64744a72cc0e63d1d3b8c553da2b0be1d6 100644
+--- a/backend/test/unit/prisma-memory-defaults.spec.ts
++++ b/backend/test/unit/prisma-memory-defaults.spec.ts
+@@ -11,7 +11,7 @@ describe('database URL memory defaults', () => {
+   const base = 'postgresql://app@db.example.invalid:5432/apex?schema=public';
+ 
+   it('adds a 5-connection pool and turns the statement cache off when neither is set', () => {
+-    const url = new URL(databaseUrlWithMemoryDefaults(base)!);
++    const url = new URL(databaseUrlWithMemoryDefaults(base, 'staging')!);
+     expect(url.searchParams.get('connection_limit')).toBe('5');
+     expect(url.searchParams.get('statement_cache_size')).toBe('0');
+     expect(url.searchParams.get('schema')).toBe('public');
+@@ -19,25 +19,25 @@ describe('database URL memory defaults', () => {
+   });
+ 
+   it('keeps any value already in the URL, so an operator can override it without a code change', () => {
+-    const url = new URL(databaseUrlWithMemoryDefaults(`${base}&connection_limit=12&statement_cache_size=100`)!);
++    const url = new URL(databaseUrlWithMemoryDefaults(`${base}&connection_limit=12&statement_cache_size=100`, 'staging')!);
+     expect(url.searchParams.get('connection_limit')).toBe('12');
+     expect(url.searchParams.get('statement_cache_size')).toBe('100');
+   });
+ 
+   it('adds only the missing one', () => {
+-    const url = new URL(databaseUrlWithMemoryDefaults(`${base}&connection_limit=8`)!);
++    const url = new URL(databaseUrlWithMemoryDefaults(`${base}&connection_limit=8`, 'staging')!);
+     expect(url.searchParams.get('connection_limit')).toBe('8');
+     expect(url.searchParams.get('statement_cache_size')).toBe('0');
+   });
+ 
+   it('works with no query string and with the postgres:// scheme', () => {
+-    const a = new URL(databaseUrlWithMemoryDefaults('postgres://app@db.example.invalid/apex')!);
++    const a = new URL(databaseUrlWithMemoryDefaults('postgres://app@db.example.invalid/apex', 'staging')!);
+     expect(a.searchParams.get('connection_limit')).toBe('5');
+     expect(a.searchParams.get('statement_cache_size')).toBe('0');
+   });
+ 
+   it('keeps the credentials and host exactly as given', () => {
+-    const out = databaseUrlWithMemoryDefaults('postgresql://app:p%40ss%2Fword@db.example.invalid:6543/apex?sslmode=require')!;
++    const out = databaseUrlWithMemoryDefaults('postgresql://app:p%40ss%2Fword@db.example.invalid:6543/apex?sslmode=require', 'staging')!;
+     const url = new URL(out);
+     expect(url.username).toBe('app');
+     expect(url.password).toBe('p%40ss%2Fword');
+@@ -47,30 +47,51 @@ describe('database URL memory defaults', () => {
+   });
+ 
+   it('leaves a missing, empty, unparseable or non-Postgres URL untouched (Prisma reports it as before)', () => {
+-    expect(databaseUrlWithMemoryDefaults(undefined)).toBeUndefined();
+-    expect(databaseUrlWithMemoryDefaults('')).toBe('');
+-    expect(databaseUrlWithMemoryDefaults('not a url')).toBe('not a url');
+-    expect(databaseUrlWithMemoryDefaults('file:./dev.db')).toBe('file:./dev.db');
++    expect(databaseUrlWithMemoryDefaults(undefined, 'staging')).toBeUndefined();
++    expect(databaseUrlWithMemoryDefaults('', 'staging')).toBe('');
++    expect(databaseUrlWithMemoryDefaults('not a url', 'staging')).toBe('not a url');
++    expect(databaseUrlWithMemoryDefaults('file:./dev.db', 'staging')).toBe('file:./dev.db');
+   });
+ 
+-  it('PrismaService is created with the adjusted URL from DATABASE_URL', () => {
+-    const before = process.env.DATABASE_URL;
+-    process.env.DATABASE_URL = base;
+-    try {
+-      const service = new PrismaService() as any;
+-      const configured = service._engineConfig?.overrideDatasources?.db?.url;
++  it('applies only on staging: production, development, test and an unset APP_ENV get the URL unchanged', () => {
++    for (const env of ['production', 'PRODUCTION', 'development', 'test', 'local', '', undefined]) {
++      expect(databaseUrlWithMemoryDefaults(base, env)).toBe(base);
++    }
++    expect(databaseUrlWithMemoryDefaults(base, ' Staging ')).not.toBe(base); // trimmed, any case
++  });
++
++  const withEnv = (vars: Record<string, string | undefined>, fn: () => void) => {
++    const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
++    Object.assign(process.env, vars);
++    for (const [k, v] of Object.entries(vars)) if (v === undefined) delete process.env[k];
++    try { fn(); } finally {
++      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
++    }
++  };
++
++  it('PrismaService on staging is created with the adjusted URL', () => {
++    withEnv({ DATABASE_URL: base, APP_ENV: 'staging' }, () => {
++      const configured = (new PrismaService() as any)._engineConfig?.overrideDatasources?.db?.url;
+       expect(new URL(configured).searchParams.get('connection_limit')).toBe('5');
+       expect(new URL(configured).searchParams.get('statement_cache_size')).toBe('0');
+-    } finally {
+-      process.env.DATABASE_URL = before;
+-    }
++    });
++  });
++
++  it('PrismaService in production is created exactly as before: no datasource override at all', () => {
++    withEnv({ DATABASE_URL: base, APP_ENV: 'production' }, () => {
++      const service = new PrismaService() as any;
++      expect(service._engineConfig?.overrideDatasources).toEqual({});
++    });
++    withEnv({ DATABASE_URL: base, APP_ENV: undefined }, () => {
++      expect((new PrismaService() as any)._engineConfig?.overrideDatasources).toEqual({});
++    });
+   });
+ });
+ 
+-describe('Node heap limit for the production start script', () => {
++describe('Node heap limit in start:prod (run only by the staging service; production starts node dist/main.js)', () => {
+   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+ 
+-  it('start:prod (used by the staging service) gives Node a heap budget that fits a 512 MB server', () => {
+-    expect(pkg.scripts['start:prod']).toBe('node --max-old-space-size=256 --max-semi-space-size=8 dist/main.js');
++  it('gives Node a 192 MB heap budget: worst case ~466 MB (heap 192 + young 24 + non-heap ~200 + npm ~50) under 512 MB', () => {
++    expect(pkg.scripts['start:prod']).toBe('node --max-old-space-size=192 --max-semi-space-size=8 dist/main.js');
+   });
+ });
+diff --git a/docs/operations/BACKEND_REPOSITORY_ROOT_DEPLOYMENT.md b/docs/operations/BACKEND_REPOSITORY_ROOT_DEPLOYMENT.md
+index 63eafe37bf768d165c380f21af3fe5bf426216b2..a532b51aee841ab28e0cfa82b43960a5104492d7 100644
+--- a/docs/operations/BACKEND_REPOSITORY_ROOT_DEPLOYMENT.md
++++ b/docs/operations/BACKEND_REPOSITORY_ROOT_DEPLOYMENT.md
+@@ -142,6 +142,13 @@ changed, and these values are candidates, not verified configuration.
+ | Build Command | `npm --prefix backend run build` |
+ | Start Command | `npm --prefix backend run start:prod` |
+ 
++> **Memory budget (25 Nov 2026):** `start:prod` now runs
++> `node --max-old-space-size=192 --max-semi-space-size=8 dist/main.js`, a heap
++> budget sized for the **512 MB staging** service. Production (2 GB) starts
++> `node dist/main.js` directly and is unaffected. If production is ever moved to
++> `start:prod` (as in the candidate above), give it its own start command
++> without these flags, or raise them for 2 GB first.
++
+ `npm --prefix backend run <script>` sets the child process cwd to `backend/`,
+ which is what `prisma generate`, `prisma migrate deploy` and `node dist/main.js`
+ all depend on. This was verified (§7).
+diff --git a/frontend/__tests__/console-access-gate.test.tsx b/frontend/__tests__/console-access-gate.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e705c217d12055ab2b72fb50787ec33ac80cacb
+--- /dev/null
++++ b/frontend/__tests__/console-access-gate.test.tsx
+@@ -0,0 +1,87 @@
++/**
++ * The attendance console's access check. On staging (25 Nov 2026) every failed
++ * request (a 502 while the backend restarted) showed "No team to show" with no
++ * retry. A failed check must show an error with Retry; "No team to show" only
++ * when the server really answers that the reader has no team.
++ */
++// Two React copies in the repository: point the code under test at the root one (see notification-bell.test.tsx).
++jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', 'node_modules', 'react')));
++jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', 'node_modules', 'react', 'jsx-runtime')));
++jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
++import React from 'react';
++import { readFileSync } from 'fs';
++import { join } from 'path';
++import { fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++
++jest.mock('../components/attendance/console-api', () => ({ getConsoleAccess: jest.fn() }));
++
++import { ConsoleAccessGate, CONSOLE_ACCESS_RETRY } from '../components/attendance/ConsoleAccessGate';
++import { getConsoleAccess } from '../components/attendance/console-api';
++
++const access = getConsoleAccess as jest.Mock;
++
++function renderGate() {
++  const client = new QueryClient();
++  return render(
++    <QueryClientProvider client={client}>
++      <ConsoleAccessGate noTeam={<p>No team to show</p>}>{(a) => <p>Console for {a.isHr ? 'HR' : 'team'}</p>}</ConsoleAccessGate>
++    </QueryClientProvider>,
++  );
++}
++
++beforeEach(() => access.mockReset());
++
++describe('attendance console access gate', () => {
++  it('retries a failed check before giving up', () => {
++    expect(CONSOLE_ACCESS_RETRY.retry).toBe(2);
++  });
++
++  it('a failed check shows an error with Retry, never "No team to show"; Retry loads the console', async () => {
++    access.mockRejectedValue(Object.assign(new Error('Bad Gateway'), { status: 502 }));
++    renderGate();
++    await screen.findByText('Access could not be checked', undefined, { timeout: 15000 });
++    expect(screen.queryByText('No team to show')).toBeNull();
++    expect(access).toHaveBeenCalledTimes(1 + CONSOLE_ACCESS_RETRY.retry);
++
++    access.mockResolvedValue({ isHr: true, hasTeam: true });
++    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
++    await screen.findByText('Console for HR');
++    expect(screen.queryByText('Access could not be checked')).toBeNull();
++  }, 30000);
++
++  it('shows "No team to show" only when the server answers that there is no team', async () => {
++    access.mockResolvedValue({ isHr: false, hasTeam: false });
++    renderGate();
++    await screen.findByText('No team to show');
++    expect(screen.queryByText('Access could not be checked')).toBeNull();
++  });
++
++  it('shows the console when the reader has a team', async () => {
++    access.mockResolvedValue({ isHr: false, hasTeam: true });
++    renderGate();
++    await screen.findByText('Console for team');
++  });
++
++  it('Analytics and Team Attendance both use the gate (no retry:false access check left)', () => {
++    const root = join(__dirname, '..', 'components', 'attendance');
++    for (const file of ['analytics/AttendanceAnalytics.tsx', 'AttendanceConsole.tsx', 'ImportWorkspace.tsx']) {
++      const source = readFileSync(join(root, file), 'utf8');
++      expect(source).not.toMatch(/queryKey:\s*\['console-access'\][\s\S]{0,120}retry:\s*false/);
++    }
++    expect(readFileSync(join(root, 'analytics/AttendanceAnalytics.tsx'), 'utf8')).toContain('<ConsoleAccessGate');
++    expect(readFileSync(join(root, 'AttendanceConsole.tsx'), 'utf8')).toContain('<ConsoleAccessGate');
++  });
++});
++
++describe('Home', () => {
++  it('no longer fetches /home/summary, which it never showed, nor its error banner', () => {
++    const screenFile = readFileSync(
++      join(__dirname, '..', '..', 'platforms', 'intelligence', 'dashboard', 'overview', 'frontend', 'screens', 'DashboardScreen.tsx'),
++      'utf8',
++    );
++    expect(screenFile).not.toContain('getHomeSummary');
++    expect(screenFile).not.toContain("'home-summary'");
++    expect(screenFile).not.toContain('Dashboard data could not be loaded');
++  });
++});
+diff --git a/frontend/components/attendance/AttendanceConsole.tsx b/frontend/components/attendance/AttendanceConsole.tsx
+index 531165dc6c4a627d1688b2db64d38900a802ef6a..fb71d3eea6b9071d577d5626796a2ab4a5f1c3b2 100644
+--- a/frontend/components/attendance/AttendanceConsole.tsx
++++ b/frontend/components/attendance/AttendanceConsole.tsx
+@@ -9,7 +9,6 @@ import {
+ } from './AttendanceImportLauncher';
+ import {
+   downloadRegister,
+-  getConsoleAccess,
+   getRegister,
+   type RegisterEmployee,
+ } from './console-api';
+@@ -25,6 +24,7 @@ import {
+   shiftMonth,
+ } from './register-month';
+ import { RegisterEmployeeDaysDrawer } from './RegisterEmployeeDaysDrawer';
++import { ConsoleAccessGate, useConsoleAccess } from './ConsoleAccessGate';
+ 
+ /**
+  * HR / manager attendance console (HC-1).
+@@ -87,12 +87,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
+   const [error, setError] = useState<string | null>(null);
+   const [openEmployee, setOpenEmployee] = useState<{ userId: string; name: string } | null>(null);
+ 
+-  const { data: access, isLoading: accessLoading } = useQuery({
+-    queryKey: ['console-access'],
+-    queryFn: getConsoleAccess,
+-    staleTime: 5 * 60_000,
+-    retry: false,
+-  });
++  const { data: access } = useConsoleAccess();
+ 
+   // The register asks for the WHOLE month. The server clamps its calculations
+   // to elapsed working days, so requesting September on September 1st does not
+@@ -134,17 +129,22 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
+     }
+   };
+ 
+-  if (accessLoading) {
+-    return <p className="apex-text-muted py-8 text-center text-sm">Loading…</p>;
+-  }
++  // Loading, a failed check (error with Retry) and "no team" are all decided by the gate.
+   if (!access?.hasTeam) {
+     return (
+-      <div className="apex-card">
+-        <p className="apex-text text-sm font-semibold">Not available</p>
+-        <p className="apex-text-muted mt-1 text-sm">
+-          This console is for HR and for managers with reporting employees.
+-        </p>
+-      </div>
++      <ConsoleAccessGate
++        loading={<p className="apex-text-muted py-8 text-center text-sm">Loading…</p>}
++        noTeam={
++          <div className="apex-card">
++            <p className="apex-text text-sm font-semibold">Not available</p>
++            <p className="apex-text-muted mt-1 text-sm">
++              This console is for HR and for managers with reporting employees.
++            </p>
++          </div>
++        }
++      >
++        {() => null}
++      </ConsoleAccessGate>
+     );
+   }
+ 
+diff --git a/frontend/components/attendance/ConsoleAccessGate.tsx b/frontend/components/attendance/ConsoleAccessGate.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcf9ad9136fc402d46f0a548bf00cbd8573a2e23
+--- /dev/null
++++ b/frontend/components/attendance/ConsoleAccessGate.tsx
+@@ -0,0 +1,57 @@
++'use client';
++
++import type { ReactNode } from 'react';
++import { useQuery } from '@tanstack/react-query';
++import { getConsoleAccess, type ConsoleAccess } from './console-api';
++import s from './analytics/analytics.module.css';
++
++/**
++ * Temporary failures (a 502 while the backend restarts, a timeout) are retried
++ * twice before the reader sees an error. Shared by every use of the check.
++ */
++export const CONSOLE_ACCESS_RETRY = {
++  retry: 2,
++  retryDelay: (attempt: number) => Math.min(1000 * 2 ** attempt, 4000),
++} as const;
++
++/** The console access check, cached for five minutes, retried on temporary failure. */
++export function useConsoleAccess() {
++  return useQuery({
++    queryKey: ['console-access'],
++    queryFn: getConsoleAccess,
++    staleTime: 5 * 60_000,
++    ...CONSOLE_ACCESS_RETRY,
++  });
++}
++
++/**
++ * Shows the console only to a reader with a team. A failed check is an error
++ * with Retry, never "no team": that message appears only when the server
++ * answers that the reader has no team.
++ */
++export function ConsoleAccessGate({
++  noTeam,
++  loading = null,
++  children,
++}: {
++  noTeam: ReactNode;
++  loading?: ReactNode;
++  children: (access: ConsoleAccess) => ReactNode;
++}) {
++  const access = useConsoleAccess();
++  if (access.data) return <>{access.data.hasTeam ? children(access.data) : noTeam}</>;
++  if (access.isError) {
++    return (
++      <div className={s.error} role="alert">
++        <div>
++          <strong>Access could not be checked</strong>
++          The server did not answer. Nothing is wrong with your access.{' '}
++          <button type="button" className={s.linkButton} onClick={() => access.refetch()} disabled={access.isFetching}>
++            Retry
++          </button>
++        </div>
++      </div>
++    );
++  }
++  return <>{loading}</>;
++}
+diff --git a/frontend/components/attendance/ImportWorkspace.tsx b/frontend/components/attendance/ImportWorkspace.tsx
+index b4146e2a5bcf47ce7fbe1b539236d299880afb0c..315d886feb5cf923cbe573df6b9ca8246fd4b243 100644
+--- a/frontend/components/attendance/ImportWorkspace.tsx
++++ b/frontend/components/attendance/ImportWorkspace.tsx
+@@ -45,7 +45,8 @@ import {
+ } from './import-presentation';
+ import { pollWhileHealthy } from '@apex/shared-auth';
+ import { ManualRecoveryForm } from './ManualRecoveryForm';
+-import { getConsoleAccess, getRoster, type RosterRow } from './console-api';
++import { getRoster, type RosterRow } from './console-api';
++import { useConsoleAccess } from './ConsoleAccessGate';
+ import { formatTime, presentStatus } from './attendance-status';
+ 
+ /**
+@@ -557,12 +558,7 @@ function Recovery() {
+   const [search, setSearch] = useState('');
+   const [recovering, setRecovering] = useState<RosterRow | null>(null);
+ 
+-  const { data: access } = useQuery({
+-    queryKey: ['console-access'],
+-    queryFn: getConsoleAccess,
+-    staleTime: 5 * 60_000,
+-    retry: false,
+-  });
++  const { data: access } = useConsoleAccess();
+ 
+   const { data: roster, isLoading, isError } = useQuery({
+     queryKey: ['console-roster', date],
+diff --git a/frontend/components/attendance/analytics/AttendanceAnalytics.tsx b/frontend/components/attendance/analytics/AttendanceAnalytics.tsx
+index 99ed9c734edd11c02c3d00a76d441963dd6e38b9..4dc8cb865960bc18a6e6b9b9fc01340dd93e7532 100644
+--- a/frontend/components/attendance/analytics/AttendanceAnalytics.tsx
++++ b/frontend/components/attendance/analytics/AttendanceAnalytics.tsx
+@@ -1,8 +1,7 @@
+ 'use client';
+ 
+ import { useMemo, useState } from 'react';
+-import { useQuery } from '@tanstack/react-query';
+-import { getConsoleAccess } from '../console-api';
++import { ConsoleAccessGate } from '../ConsoleAccessGate';
+ import { currentMonth, monthLabel } from '../register-month';
+ import {
+   companyToday, currentFyStartYear, financialYearMonths, fyLabel, lastMonths,
+@@ -35,17 +34,16 @@ export function AttendanceAnalytics({ onOpenReviews }: { onOpenReviews: () => vo
+   const [month, setMonth] = useState(() => currentMonth());
+   const [fyStart, setFyStart] = useState(() => currentFyStartYear(today));
+ 
+-  const access = useQuery({ queryKey: ['console-access'], queryFn: getConsoleAccess, staleTime: 5 * 60_000, retry: false });
+   const fyOptions = useMemo(() => [0, 1, 2].map(i => currentFyStartYear(today) - i), [today]);
+   const monthOptions = useMemo(() => lastMonths(24, today).reverse(), [today]);
+ 
+-  if (access.isLoading) return <Skeleton height={320} />;
+-  if (!access.data?.hasTeam) {
+-    return <Empty title="No team to show" text="Attendance analytics is available to HR, Admins and people who manage a team." />;
+-  }
+-  const isHr = access.data.isHr;
+-
++  // A failed access check shows an error with Retry; "No team to show" only when the server says so.
+   return (
++    <ConsoleAccessGate
++      loading={<Skeleton height={320} />}
++      noTeam={<Empty title="No team to show" text="Attendance analytics is available to HR, Admins and people who manage a team." />}
++    >
++      {({ isHr }) => (
+     <div className={s.page}>
+       <div className={s.header}>
+         <div>
+@@ -95,5 +93,7 @@ export function AttendanceAnalytics({ onOpenReviews }: { onOpenReviews: () => vo
+       {period === 'yearly' && <YearlyAnalytics months={financialYearMonths(fyStart, today)} label={fyLabel(fyStart)} />}
+       {period === 'overall' && <OverallAnalytics months={lastMonths(12, today)} />}
+     </div>
++      )}
++    </ConsoleAccessGate>
+   );
+ }
+diff --git a/platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx b/platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx
+index c17f2776603455a03a2f7b3c7d222f53e61aafaa..73abcd5141525cdd96f5a4a9a5372049182d5e63 100644
+--- a/platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx
++++ b/platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx
+@@ -11,10 +11,8 @@ import { useQuery } from '@tanstack/react-query';
+ import { useAuthStore } from '@apex/core-identity';
+ import { dashboardApi } from '../api';
+ import { WorkdayBar } from '@/components/workday/WorkdayBar';
+-import { HomeSkeleton } from '../components/HomeSkeleton';
+ import { HeroKpis } from '../components/HeroKpis';
+ import { motion } from 'motion/react';
+-import { AlertTriangle } from 'lucide-react';
+ import { SmartAnnouncementsCarousel, type HomeCarouselData } from '../components/SmartAnnouncementsCarousel';
+ import { HeroQuickActions } from './HeroQuickActions';
+ import { PersonalHighlightsSection } from './PersonalHighlightsSection';
+@@ -111,16 +109,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode
+     if (heroRef.current) heroRef.current.dataset.pointerActive = 'false';
+   };
+ 
+-  const { data: summary, isLoading, isError: summaryError } = useQuery({
+-    queryKey: ['home-summary'],
+-    queryFn: async () => {
+-      return await dashboardApi.getHomeSummary();
+-    },
+-    staleTime: 0,
+-    refetchOnMount: 'always',
+-    refetchOnWindowFocus: false,
+-  });
+-
+   const { data: carousel, isPending: carouselLoading, isError: carouselError, refetch: retryCarousel } = useQuery({
+     queryKey: ['home-carousel', user?.id],
+     queryFn: () => dashboardApi.getHomeCarousel() as Promise<HomeCarouselData>,
+@@ -130,8 +118,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode
+     refetchOnWindowFocus: false,
+   });
+ 
+-  if (isLoading) return <HomeSkeleton />;
+-
+   const firstName = user?.name?.split(' ')[0] ?? 'there';
+   const heroScene = heroTimeOverride ?? sceneForHour(heroNow.getHours());
+   const timeOfDay = greetingForScene(heroScene);
+@@ -181,17 +167,6 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode
+         </div>
+       </motion.section>
+ 
+-      {/* ── ERROR BANNER (shown when dashboard data fails to load) ── */}
+-      {summaryError && (
+-        <div className="mb-4 px-4 py-3 rounded-xl text-sm flex items-center gap-3"
+-          style={{ backgroundColor: 'color-mix(in srgb, var(--color-warning) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--color-warning) 25%, transparent)' }}
+-        >
+-          <AlertTriangle size={15} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
+-          <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>Dashboard data could not be loaded.</span>
+-          <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>Refresh to retry.</span>
+-        </div>
+-      )}
+-
+       {/* Shared Home sections use the same role-scoped read model for all roles. */}
+       {(!isContributor || Boolean(carousel?.announcement) || Boolean(carousel?.criticalAnnouncements.length)) && <div className="mb-3">
+         <SmartAnnouncementsCarousel data={carousel} recognition={isContributor ? [] : carousel?.recognition}

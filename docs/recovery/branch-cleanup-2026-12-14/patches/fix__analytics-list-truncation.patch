@@ -1,0 +1,295 @@
+diff --git a/backend/src/modules/core/users/users.controller.ts b/backend/src/modules/core/users/users.controller.ts
+index 8e4fd9d5dde324fd97d0964ab8b127f305b52a04..19f584f97d3f4f0abd03798cc237cab2d310d5d9 100644
+--- a/backend/src/modules/core/users/users.controller.ts
++++ b/backend/src/modules/core/users/users.controller.ts
+@@ -95,7 +95,7 @@ export class UsersController {
+   }
+ 
+   @Get()
+-  findAll(@Query() query: { search?: string; departmentId?: string; roleId?: string }, @CurrentUser() user: any) {
++  findAll(@Query() query: { search?: string; departmentId?: string; roleId?: string; employmentState?: string }, @CurrentUser() user: any) {
+     return this.usersService.findAll(query, user);
+   }
+ 
+diff --git a/backend/src/modules/core/users/users.service.ts b/backend/src/modules/core/users/users.service.ts
+index 06f202e27496b3c4b837e53fb9697cd8c0a7696f..62fff878d5af16a0b6361ad777bd20686c5314c4 100644
+--- a/backend/src/modules/core/users/users.service.ts
++++ b/backend/src/modules/core/users/users.service.ts
+@@ -363,7 +363,7 @@ export class UsersService {
+     void actorId;
+   }
+ 
+-  async findAll(query: { search?: string; departmentId?: string; roleId?: string; page?: number; limit?: number }, requester?: any) {
++  async findAll(query: { search?: string; departmentId?: string; roleId?: string; employmentState?: string; page?: number; limit?: number }, requester?: any) {
+     const page = Math.max(1, Number(query.page) || 1);
+     const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
+     const skip = (page - 1) * limit;
+@@ -377,6 +377,12 @@ export class UsersService {
+     }
+     if (query.departmentId) where.departmentId = query.departmentId;
+     if (query.roleId) where.roleId = query.roleId;
++    // Only SCHEDULED_TO_JOIN is filterable: it is always stored, never derived. A null
++    // legacy row reads as ACTIVE or DEACTIVATED, so filtering those on the column would miss rows.
++    if (query.employmentState) {
++      if (query.employmentState !== 'SCHEDULED_TO_JOIN') throw new BadRequestException('employmentState filter supports SCHEDULED_TO_JOIN only');
++      where.employmentState = 'SCHEDULED_TO_JOIN';
++    }
+ 
+     if (requester && !this.accessPolicy.isHrOrAdmin(requester)) {
+       const roleName = this.accessPolicy.roleName(requester);
+diff --git a/backend/src/modules/operations/tickets/tickets.service.ts b/backend/src/modules/operations/tickets/tickets.service.ts
+index 7dfa41cf028fb446f301d39f9e8fc922dd81d50d..623bdb22f11d823e7bfc13d5d4207943a0c789a7 100644
+--- a/backend/src/modules/operations/tickets/tickets.service.ts
++++ b/backend/src/modules/operations/tickets/tickets.service.ts
+@@ -776,15 +776,20 @@ export class TicketsService {
+       };
+     }
+ 
++    // Analytics' "Open Tickets — Age": every unfinished ticket in scope, oldest first.
++    const openOldest = query.filter === 'open-oldest';
++    const listWhere = openOldest ? this.andWhere(where, { status: { notIn: [TicketStatus.DONE, TicketStatus.CLOSED] } }) : where;
++    const listOrder: Prisma.TicketOrderByWithRelationInput[] = openOldest ? [{ createdAt: 'asc' }, { id: 'asc' }] : orderBy;
++
+     const [tickets, total] = await Promise.all([
+       this.prisma.ticket.findMany({
+-        where,
++        where: listWhere,
+         include: this.includeOptions,
+-        orderBy,
++        orderBy: listOrder,
+         skip,
+         take: limit,
+       }),
+-      this.prisma.ticket.count({ where }),
++      this.prisma.ticket.count({ where: listWhere }),
+     ]);
+ 
+     return {
+diff --git a/backend/src/modules/platform/review-queue/review-queue.service.ts b/backend/src/modules/platform/review-queue/review-queue.service.ts
+index c3ee55ad594afe7b5b0b9aceb732cc11e5b9e6ea..5ee580bf77f6002e005c97c5e72e83b4f1e12dcc 100644
+--- a/backend/src/modules/platform/review-queue/review-queue.service.ts
++++ b/backend/src/modules/platform/review-queue/review-queue.service.ts
+@@ -34,6 +34,10 @@ const dateOnly = (value: Date | string | null | undefined) => value
+   ? (typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10))
+   : '';
+ 
++/** The queue is every pending row, never capped; decided rows are only history, so keep the newest 200. */
++const pendingThenRecent = async <T>(pending: string[], decided: string[], find: (status: any[], take?: number) => Promise<T[]>) =>
++  (await Promise.all([find(pending), find(decided, 200)])).flat();
++
+ @Injectable()
+ export class ReviewQueueService {
+   constructor(
+@@ -379,18 +383,18 @@ export class ReviewQueueService {
+ 
+   private async pendingItems(): Promise<ReviewQueueItem[]> {
+     const [corrections, leaves, transfers, punches, proposals, holds, fnf] = await Promise.all([
+-      this.prisma.attendanceRegularization.findMany({
+-        where: { status: { in: ['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED', 'HR_APPROVED', 'APPROVED', 'REJECTED'] } },
+-        include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 200,
+-      }),
+-      this.prisma.leaveRequest.findMany({
+-        where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 200,
+-      }),
+-      this.prisma.departmentTransfer.findMany({
+-        where: { status: { in: ['REVIEW_REQUIRED', 'COMPLETED', 'CANCELLED'] } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { updatedAt: 'desc' }, take: 200,
+-      }),
+-      this.prisma.punchEvidenceReview.findMany({
+-        where: { status: { in: ['PENDING', 'REVIEWED', 'DISMISSED'] } },
++      pendingThenRecent(['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED'], ['HR_APPROVED', 'APPROVED', 'REJECTED'], (status, take) => this.prisma.attendanceRegularization.findMany({
++        where: { status: { in: status } },
++        include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take,
++      })),
++      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.leaveRequest.findMany({
++        where: { status: { in: status } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { createdAt: 'desc' }, take,
++      })),
++      pendingThenRecent(['REVIEW_REQUIRED'], ['COMPLETED', 'CANCELLED'], (status, take) => this.prisma.departmentTransfer.findMany({
++        where: { status: { in: status } }, include: { user: { select: { id: true, employeeId: true, name: true, avatar: true, photoUrl: true, designation: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } } } }, orderBy: { updatedAt: 'desc' }, take,
++      })),
++      pendingThenRecent(['PENDING'], ['REVIEWED', 'DISMISSED'], (status, take) => this.prisma.punchEvidenceReview.findMany({
++        where: { status: { in: status } },
+         include: {
+           evidence: {
+             include: {
+@@ -404,11 +408,11 @@ export class ReviewQueueService {
+           },
+         },
+         orderBy: { createdAt: 'desc' },
+-        take: 200,
+-      }),
+-      this.prisma.retentionRuleProposal.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { proposedAt: 'desc' }, take: 200 }),
+-      this.prisma.userLegalHold.findMany({ where: { status: { in: ['REQUESTED', 'ACTIVE', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
+-      this.prisma.fnfAdjustmentRequest.findMany({ where: { status: { in: ['PENDING', 'APPROVED', 'REJECTED'] } }, orderBy: { requestedAt: 'desc' }, take: 200 }),
++        take,
++      })),
++      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.retentionRuleProposal.findMany({ where: { status: { in: status } }, orderBy: { proposedAt: 'desc' }, take })),
++      pendingThenRecent(['REQUESTED'], ['ACTIVE', 'REJECTED'], (status, take) => this.prisma.userLegalHold.findMany({ where: { status: { in: status } }, orderBy: { requestedAt: 'desc' }, take })),
++      pendingThenRecent(['PENDING'], ['APPROVED', 'REJECTED'], (status, take) => this.prisma.fnfAdjustmentRequest.findMany({ where: { status: { in: status } }, orderBy: { requestedAt: 'desc' }, take })),
+     ]);
+     const official = corrections.length ? await this.prisma.dailyAttendance.findMany({
+       where: { OR: corrections.map((row) => ({ userId: row.userId, date: row.date })) },
+diff --git a/backend/test/unit/review-queue.service.spec.ts b/backend/test/unit/review-queue.service.spec.ts
+index 72f91ee4fd41233aade40f696338c097846d9ef0..d4ff15f2125e06f7921168ccee745c057a04e23e 100644
+--- a/backend/test/unit/review-queue.service.spec.ts
++++ b/backend/test/unit/review-queue.service.spec.ts
+@@ -85,4 +85,32 @@ describe('ReviewQueueService', () => {
+       confirmCreatorDecision: false,
+     });
+   });
++
++  it('keeps an old pending leave in the queue when more than 200 newer decided rows exist', async () => {
++    const employee = { id: 'employee-1', employeeId: 'TE-1', name: 'Asha', avatar: null, photoUrl: null, designation: null, role: { name: 'EMPLOYEE' }, department: null };
++    const leave = (id: string, status: string, day: number) => ({
++      id, userId: employee.id, user: employee, reason: 'Leave', status, type: 'CASUAL', isHalfDay: false,
++      createdAt: new Date(Date.UTC(2026, 0, day)), startDate: new Date('2026-11-02'), endDate: new Date('2026-11-02'),
++    });
++    const leaves = [leave('old-pending', 'PENDING', 1), ...Array.from({ length: 250 }, (_, i) => leave(`decided-${i}`, 'APPROVED', 2 + i))];
++    // Mimics the database: filter by status, newest first, then apply take.
++    const leaveRequest = {
++      findMany: jest.fn(async ({ where, take }: any) => leaves
++        .filter((row) => where.status.in.includes(row.status))
++        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
++        .slice(0, take ?? Infinity)),
++    };
++    const none = { findMany: jest.fn().mockResolvedValue([]) };
++    const prisma = {
++      leaveRequest, attendanceRegularization: none, departmentTransfer: none, punchEvidenceReview: none,
++      retentionRuleProposal: none, userLegalHold: none, fnfAdjustmentRequest: none,
++    };
++    const { service } = makeService({ prisma });
++
++    const items = await (service as any).pendingItems();
++
++    expect(items.filter((item: any) => item.status === 'PENDING').map((item: any) => item.id)).toEqual(['old-pending']);
++    // Decided history stays bounded.
++    expect(items.filter((item: any) => item.status === 'APPROVED')).toHaveLength(200);
++  });
+ });
+diff --git a/backend/test/unit/review-queue.system-alerts.spec.ts b/backend/test/unit/review-queue.system-alerts.spec.ts
+index b24e5214f70ba250b1d90d2c7992b749135d30a5..cc4209dc8e3864b637cf55d0eb7a49edfbea0ee4 100644
+--- a/backend/test/unit/review-queue.system-alerts.spec.ts
++++ b/backend/test/unit/review-queue.system-alerts.spec.ts
+@@ -64,8 +64,8 @@ function rig(reviews: Review[], opts: { corrections?: any[]; leaves?: any[] } =
+     return true;
+   };
+   const prisma: any = {
+-    attendanceRegularization: { findMany: jest.fn().mockResolvedValue(corrections) },
+-    leaveRequest: { findMany: jest.fn().mockResolvedValue(leaves) },
++    attendanceRegularization: { findMany: jest.fn(async ({ where }: any) => corrections.filter((r) => where.status.in.includes(r.status))) },
++    leaveRequest: { findMany: jest.fn(async ({ where }: any) => leaves.filter((r) => where.status.in.includes(r.status))) },
+     departmentTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+     retentionRuleProposal: { findMany: jest.fn().mockResolvedValue([]) },
+     userLegalHold: { findMany: jest.fn().mockResolvedValue([]) },
+diff --git a/backend/test/unit/tickets-500-polling-repair.spec.ts b/backend/test/unit/tickets-500-polling-repair.spec.ts
+index f55f870aa27232936cdc801e45a6324ee99cbd3a..a2cadc6e9f00fec24c8920359e4dfa775e4c6cbf 100644
+--- a/backend/test/unit/tickets-500-polling-repair.spec.ts
++++ b/backend/test/unit/tickets-500-polling-repair.spec.ts
+@@ -377,6 +377,17 @@ describe('ticket list page size', () => {
+     expect(service.prisma.ticket.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 25 }));
+   });
+ 
++  it('filter=open-oldest asks for unfinished tickets in scope, oldest first', async () => {
++    const service = serviceOver(5);
++    service.ticketAccess.buildTicketWhereForUser.mockResolvedValue({ departmentId: 'd1' });
++    await service.findAll({ filter: 'open-oldest', limit: 20 }, { id: 'u' });
++    const scoped = { AND: [{ departmentId: 'd1' }, { status: { notIn: [TicketStatus.DONE, TicketStatus.CLOSED] } }] };
++    expect(service.prisma.ticket.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
++      where: scoped, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 20,
++    }));
++    expect(service.prisma.ticket.count).toHaveBeenLastCalledWith({ where: scoped });
++  });
++
+   it('the CSV export still includes every ticket past 200 (and past one 500 page)', async () => {
+     const service = serviceOver(522);
+     const csv: string = await service.exportCsv({}, { id: 'u' });
+diff --git a/backend/test/unit/users.attendance-onboarding.spec.ts b/backend/test/unit/users.attendance-onboarding.spec.ts
+index 9fd9b6df50dca14be3001b7db68604789b382c5d..818022a1f266a8eb7849121e6350e17f6fa8b44d 100644
+--- a/backend/test/unit/users.attendance-onboarding.spec.ts
++++ b/backend/test/unit/users.attendance-onboarding.spec.ts
+@@ -444,3 +444,34 @@ describe('UsersService attendance onboarding', () => {
+     expect(prisma.$transaction).not.toHaveBeenCalled();
+   });
+ });
++
++describe('users list employmentState filter (HRMS onboarding)', () => {
++  function service(requester: { hrOrAdmin: boolean; role?: string }) {
++    const svc = Object.create(UsersService.prototype) as any;
++    svc.prisma = {
++      user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
++      operationalEvent: { findMany: jest.fn().mockResolvedValue([]) },
++    };
++    svc.accessPolicy = {
++      isHrOrAdmin: () => requester.hrOrAdmin,
++      roleName: () => requester.role ?? 'EMPLOYEE',
++      managedDepartmentIds: async () => ['department-1'],
++      safeUser: (u: any) => u,
++    };
++    return svc;
++  }
++
++  it('filters scheduled joiners in the database, every row for HR and still department-scoped for a manager', async () => {
++    const hr = service({ hrOrAdmin: true });
++    await hr.findAll({ employmentState: 'SCHEDULED_TO_JOIN' }, { id: 'hr-1' });
++    expect(hr.prisma.user.findMany.mock.calls[0][0].where).toEqual({ employmentState: 'SCHEDULED_TO_JOIN' });
++
++    const manager = service({ hrOrAdmin: false, role: 'MANAGER' });
++    await manager.findAll({ employmentState: 'SCHEDULED_TO_JOIN' }, { id: 'manager-1' });
++    expect(manager.prisma.user.count.mock.calls[0][0].where).toEqual({ employmentState: 'SCHEDULED_TO_JOIN', departmentId: { in: ['department-1'] } });
++  });
++
++  it('rejects states that are derived for legacy null rows instead of filtering them wrongly', async () => {
++    await expect(service({ hrOrAdmin: true }).findAll({ employmentState: 'ACTIVE' }, { id: 'hr-1' })).rejects.toBeInstanceOf(BadRequestException);
++  });
++});
+diff --git a/frontend/app/(workspaces)/hrms/page.tsx b/frontend/app/(workspaces)/hrms/page.tsx
+index a0d64b015813fc59983430d418ad03594625e12a..d403b9a80a03dcd17583962597b59c6b183443fe 100644
+--- a/frontend/app/(workspaces)/hrms/page.tsx
++++ b/frontend/app/(workspaces)/hrms/page.tsx
+@@ -572,11 +572,10 @@ function EmployeesPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () => v
+ function OnboardingPanel({ isAdmin, onBack }: { isAdmin: boolean; onBack: () => void }) {
+   const { data, isLoading, isError } = useQuery({
+     queryKey: ['hrms-onboarding-users'],
+-    queryFn: () => usersApi.getAll({ limit: 100 }) as Promise<any>,
++    queryFn: () => usersApi.getAll({ employmentState: 'SCHEDULED_TO_JOIN', limit: 100 }) as Promise<any>,
+   });
+   const users: any[] = (data as any)?.users ?? [];
+-  const scheduled = users
+-    .filter((u: any) => u.employmentState === 'SCHEDULED_TO_JOIN')
++  const scheduled = [...users]
+     .sort((a: any, b: any) => String(a.scheduledActivationOn ?? a.joiningDate ?? '').localeCompare(String(b.scheduledActivationOn ?? b.joiningDate ?? '')));
+ 
+   return (
+diff --git a/platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx b/platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx
+index b47c294e45037330c2a6b181dc0e6113c5840674..bbe89c441a9d734c88d57ecc1480fe3d58a7f314 100644
+--- a/platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx
++++ b/platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx
+@@ -210,8 +210,9 @@ export default function AnalyticsScreen() {
+     enabled: canAccess && tab === 'overview',
+   });
+   const { data: allTickets } = useQuery({
+-    queryKey: ['all-tickets-analytics'],
+-    queryFn: () => ticketsApi.getAll({ limit: 200, page: 1 }) as Promise<any>,
++    queryKey: ['open-tickets-age'],
++    // The server filters to unfinished tickets and sorts oldest first, so the table is the 20 oldest in scope.
++    queryFn: () => ticketsApi.getAll({ filter: 'open-oldest', limit: 20, page: 1 }) as Promise<any>,
+     enabled: canAccess && tab === 'overview',
+   });
+ 
+@@ -458,7 +459,7 @@ export default function AnalyticsScreen() {
+                   <tr><th>Ticket</th><th>Title</th><th>Status</th><th>Priority</th><th>Assignee</th><th className="text-right">Age</th></tr>
+                 </thead>
+                 <tbody>
+-                  {tickets.filter((t) => !['DONE', 'CLOSED'].includes(t.status)).slice(0, 20).map((t) => {
++                  {tickets.map((t) => {
+                     const ageDays = Math.floor((Date.now() - new Date(t.createdAt).getTime()) / 86400000);
+                     return (
+                       <tr key={t.id}>
+@@ -471,7 +472,7 @@ export default function AnalyticsScreen() {
+                       </tr>
+                     );
+                   })}
+-                  {tickets.filter((t) => !['DONE', 'CLOSED'].includes(t.status)).length === 0 && (
++                  {allTickets && tickets.length === 0 && (
+                     <tr><td colSpan={6} className="text-center py-8" style={{ color: 'var(--text-tertiary)' }}>No open tickets</td></tr>
+                   )}
+                 </tbody>

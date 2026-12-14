@@ -1,0 +1,464 @@
+diff --git a/backend/src/common/services/super-admin-boundary.ts b/backend/src/common/services/super-admin-boundary.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a88fdd757d51a39b6cf2d120c9812fad455866ac
+--- /dev/null
++++ b/backend/src/common/services/super-admin-boundary.ts
+@@ -0,0 +1,45 @@
++import { ForbiddenException } from '@nestjs/common';
++
++// Only a Super Admin may grant the Super Admin role, or change the access of a
++// Super Admin account (role, active state, password, login email, archive,
++// delete). Without this an ADMIN could promote themselves, or reset the Super
++// Admin's password and sign in as them. The Transfer workflow has the same rule
++// (transfer.service.ts); this covers the direct user-management routes.
++
++// Prisma client or transaction; only role and user lookups are used.
++type Db = { role: { findUnique: (args: any) => Promise<any> }; user: { findUnique: (args: any) => Promise<any> } };
++
++export const SUPER_ADMIN_ONLY = 'SUPER_ADMIN_ONLY';
++
++async function roleNameOfActor(db: Db, actor: { id?: string; role?: any } | string | undefined | null): Promise<string> {
++  if (!actor) return '';
++  if (typeof actor !== 'string') {
++    const role = typeof actor.role === 'string' ? actor.role : actor.role?.name;
++    if (role) return role;
++    if (!actor.id) return '';
++    actor = actor.id;
++  }
++  const row = await db.user.findUnique({ where: { id: actor }, select: { role: { select: { name: true } } } });
++  return row?.role?.name ?? '';
++}
++
++export async function assertSuperAdminBoundary(
++  db: Db,
++  actor: { id?: string; role?: any } | string | undefined | null,
++  check: { grantRoleId?: unknown; targetUserId?: string },
++): Promise<void> {
++  const grantsSuperAdmin = typeof check.grantRoleId === 'string' && check.grantRoleId
++    ? (await db.role.findUnique({ where: { id: check.grantRoleId }, select: { name: true } }))?.name === 'SUPER_ADMIN'
++    : false;
++  const targetIsSuperAdmin = check.targetUserId
++    ? (await db.user.findUnique({ where: { id: check.targetUserId }, select: { role: { select: { name: true } } } }))?.role?.name === 'SUPER_ADMIN'
++    : false;
++  if (!grantsSuperAdmin && !targetIsSuperAdmin) return;
++  if ((await roleNameOfActor(db, actor)) === 'SUPER_ADMIN') return;
++  throw new ForbiddenException({
++    code: SUPER_ADMIN_ONLY,
++    message: grantsSuperAdmin
++      ? 'Only a Super Admin can grant the Super Admin role.'
++      : 'Only a Super Admin can change a Super Admin account.',
++  });
++}
+diff --git a/backend/src/modules/core/auth/auth.controller.ts b/backend/src/modules/core/auth/auth.controller.ts
+index 6c290bb4022ecaa9fad7538dc0705089879363f5..63d4ad81938f619e785417bbb28e82889a8be4e6 100644
+--- a/backend/src/modules/core/auth/auth.controller.ts
++++ b/backend/src/modules/core/auth/auth.controller.ts
+@@ -46,11 +46,14 @@ export class AuthController {
+     return this.authService.getProfile(user.id);
+   }
+ 
++  // Same limit as login, counted per email: codes are emailed and guessable.
++  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' ? 5 : 100, ttl: process.env.NODE_ENV === 'production' ? 900000 : 60000 } })
+   @Post('forgot-password')
+   async forgotPassword(@Body() body: { email: string }) {
+     return this.authService.sendOtp(body.email);
+   }
+ 
++  @Throttle({ default: { limit: process.env.NODE_ENV === 'production' ? 5 : 100, ttl: process.env.NODE_ENV === 'production' ? 900000 : 60000 } })
+   @Post('reset-password')
+   async resetPassword(@Body() body: { email: string; otp: string; newPassword: string }) {
+     return this.authService.resetPasswordWithOtp(body.email, body.otp, body.newPassword);
+diff --git a/backend/src/modules/core/auth/auth.service.ts b/backend/src/modules/core/auth/auth.service.ts
+index bbaebad6e25a367dae9fd0ee5e1691ac4ec19701..1f2adb2da9e127a9b7147a1e6711bc543a4cfe06 100644
+--- a/backend/src/modules/core/auth/auth.service.ts
++++ b/backend/src/modules/core/auth/auth.service.ts
+@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException, ConflictException, BadRequestExcepti
+ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
+ import { ConfigService } from '@nestjs/config';
+ import * as bcrypt from 'bcryptjs';
+-import { randomUUID } from 'crypto';
++import { randomInt, randomUUID } from 'crypto';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { LoginDto, RegisterDto } from './dto/login.dto';
+ import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
+@@ -14,11 +14,13 @@ const OTP_GENERIC_RESPONSE = { message: 'If an account exists for that email, a
+ 
+ /** Unified error for all reset-path failures — prevents enumeration at step 2. */
+ const RESET_ERROR = 'Invalid or expired code';
++// A code dies after this many wrong guesses, so it cannot be brute-forced.
++const MAX_OTP_ATTEMPTS = 5;
+ 
+ @Injectable()
+ export class AuthService {
+   /** In-memory OTP store: email → { otp, expires } */
+-  private otpStore = new Map<string, { otp: string; expires: number; userId: string; emailAtIssue: string; issuedAt: number; codeId: string }>();
++  private otpStore = new Map<string, { otp: string; expires: number; userId: string; emailAtIssue: string; issuedAt: number; codeId: string; failedAttempts: number }>();
+ 
+   constructor(
+     private prisma: PrismaService,
+@@ -170,7 +172,7 @@ export class AuthService {
+     // archived and system accounts are treated the same way.
+     if (!user || !user.isActive || (user as any).isSystemAccount) return OTP_GENERIC_RESPONSE;
+ 
+-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
++    const otp = randomInt(100000, 1000000).toString();
+ 
+     // Attempt email delivery BEFORE storing the OTP.
+     // If the provider is unconfigured or fails, the exception propagates to
+@@ -188,6 +190,7 @@ export class AuthService {
+       emailAtIssue: normalizedEmail,
+       issuedAt: Date.now(),
+       codeId: randomUUID(),
++      failedAttempts: 0,
+     });
+ 
+     return OTP_GENERIC_RESPONSE;
+@@ -208,7 +211,11 @@ export class AuthService {
+       this.otpStore.delete(normalizedEmail);
+       throw new BadRequestException(RESET_ERROR);
+     }
+-    if (entry.otp !== otp) throw new BadRequestException(RESET_ERROR);
++    if (entry.otp !== otp) {
++      entry.failedAttempts += 1;
++      if (entry.failedAttempts >= MAX_OTP_ATTEMPTS) this.otpStore.delete(normalizedEmail);
++      throw new BadRequestException(RESET_ERROR);
++    }
+ 
+     const user = await this.findUserByEmailCI(normalizedEmail);
+     const revokedAt = (user as any)?.sessionsRevokedAt as Date | null | undefined;
+diff --git a/backend/src/modules/core/users/lifecycle/user-lifecycle.service.ts b/backend/src/modules/core/users/lifecycle/user-lifecycle.service.ts
+index 2d14389efd02e3da03dd14727a94c8fcc44bd1ed..9d647aca5737b911aa8cd5e39cb263c57391b874 100644
+--- a/backend/src/modules/core/users/lifecycle/user-lifecycle.service.ts
++++ b/backend/src/modules/core/users/lifecycle/user-lifecycle.service.ts
+@@ -1,3 +1,4 @@
++import { assertSuperAdminBoundary } from '../../../../common/services/super-admin-boundary';
+ /**
+  * Archived-user lifecycle: Archive User, permanent deletion and their cleanup.
+  *
+@@ -195,10 +196,11 @@ export class UserLifecycleService {
+     });
+   }
+ 
+-  private assertTarget(user: any, actor: Actor) {
++  private async assertTarget(user: any, actor: Actor) {
+     if (!user) throw new NotFoundException('User not found');
+     if (user.isSystemAccount) throw new ForbiddenException({ code: REASON.SYSTEM_ACCOUNT, message: 'This is a system account and cannot be changed.' });
+     if (user.id === actor.id) throw new ForbiddenException({ code: REASON.SELF_TARGET, message: 'You cannot archive or delete your own account.' });
++    await assertSuperAdminBoundary(this.prisma, actor, { targetUserId: user.id });
+   }
+ 
+   /** Live responsibilities that block archival (never re-assigned automatically). */
+@@ -392,7 +394,7 @@ export class UserLifecycleService {
+    */
+   async archiveFolder(userId: string, actor: Actor): Promise<{ url: string }> {
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     const snapshot = await this.prisma.userArchiveSnapshot.findFirst({ where: { userId, folderId: { not: null } }, orderBy: { version: 'desc' }, select: { folderId: true } });
+     let folderId = snapshot?.folderId ?? null;
+     if (!folderId) {
+@@ -419,7 +421,7 @@ export class UserLifecycleService {
+   /** Read-only. Writes nothing, not even an event. */
+   async archivePreflight(userId: string, actor: Actor): Promise<ArchivePreflight> {
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     const archived = await this.archivedAt(this.prisma, userId);
+     const op = await this.inflight(this.prisma, userId);
+     const blockers = await this.responsibilityBlockers(this.prisma, userId, user!.employeeId ?? null, this.ports.now());
+@@ -453,7 +455,7 @@ export class UserLifecycleService {
+    */
+   async verifiedArchivePreflight(userId: string, actor: Actor): Promise<VerifiedArchivePreflight> {
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     const archived = await this.archivedAt(this.prisma, userId);
+     if (!archived || user!.isActive) {
+       throw new ConflictException({ code: REASON.NOT_ARCHIVED, message: 'Only an archived user can have a verified archive prepared.' });
+@@ -489,7 +491,7 @@ export class UserLifecycleService {
+   async prepareVerifiedArchive(userId: string, actor: Actor, input: { idempotencyKey?: string }) {
+     const idempotencyKey = this.validIdempotencyKey(input?.idempotencyKey);
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     if (!(await this.archivedAt(this.prisma, userId)) || user!.isActive) {
+       throw new ConflictException({ code: REASON.NOT_ARCHIVED, message: 'Only an archived user can have a verified archive prepared.' });
+     }
+@@ -717,7 +719,7 @@ export class UserLifecycleService {
+   async archive(userId: string, actor: Actor, input: { idempotencyKey?: string }) {
+     const idempotencyKey = this.validIdempotencyKey(input?.idempotencyKey);
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     if (await this.archivedAt(this.prisma, userId)) {
+       const replay = await this.prisma.userLifecycleOperation.findUnique({ where: { idempotencyKey } });
+       if (replay) return this.operationView(replay);
+@@ -966,7 +968,7 @@ export class UserLifecycleService {
+    */
+   async verifyArchiveStorage(userId: string, actor: Actor, input: { operationId?: string } = {}): Promise<{ ready: boolean; remediation: RemediationResult }> {
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     const op = typeof input?.operationId === 'string'
+       ? await this.prisma.userLifecycleOperation.findUnique({ where: { id: input.operationId } })
+       : null;
+@@ -1238,7 +1240,7 @@ export class UserLifecycleService {
+     const reasons: DeletePreflight['reasons'] = [];
+     const refuse = (code: ReasonCode, message: string) => reasons.push({ code, message });
+     const user = await this.prisma.user.findUnique({ where: { id: userId } });
+-    this.assertTarget(user, actor);
++    await this.assertTarget(user, actor);
+     const archived = await this.archivedAt(this.prisma, userId);
+     const snapshot = await this.prisma.userArchiveSnapshot.findFirst({ where: { userId, status: { in: USABLE_SNAPSHOT_STATUSES } }, include: { files: true } });
+     const out: DeletePreflight = {
+diff --git a/backend/src/modules/core/users/users.controller.ts b/backend/src/modules/core/users/users.controller.ts
+index 8e4fd9d5dde324fd97d0964ab8b127f305b52a04..abb8eaf71391b360694049a6f824f55ed1e56903 100644
+--- a/backend/src/modules/core/users/users.controller.ts
++++ b/backend/src/modules/core/users/users.controller.ts
+@@ -186,8 +186,8 @@ export class UsersController {
+ 
+   @Put(':id/reset-password')
+   @UseGuards(RolesGuard) @Roles(ROLES.ADMIN, ROLES.SUPER_ADMIN)
+-  resetPassword(@Param('id') id: string, @Body() body: { newPassword: string }) {
+-    return this.usersService.resetPassword(id, body.newPassword);
++  resetPassword(@Param('id') id: string, @Body() body: { newPassword: string }, @CurrentUser() actor: any) {
++    return this.usersService.resetPassword(id, body?.newPassword, actor?.id);
+   }
+ 
+   // Archive User and permanent deletion moved to UserLifecycleController
+diff --git a/backend/src/modules/core/users/users.service.ts b/backend/src/modules/core/users/users.service.ts
+index 06f202e27496b3c4b837e53fb9697cd8c0a7696f..debbfbc6568217290860d18936bb0f97c3768b01 100644
+--- a/backend/src/modules/core/users/users.service.ts
++++ b/backend/src/modules/core/users/users.service.ts
+@@ -9,6 +9,7 @@ import { AttendanceCategory, PolicyStatus, Prisma } from '@prisma/client';
+ import * as bcrypt from 'bcryptjs';
+ import { randomUUID } from 'crypto';
+ import { sanitizeChannels } from '../../operations/notifications/notification-channels';
++import { assertSuperAdminBoundary } from '../../../common/services/super-admin-boundary';
+ import { RemediationException, buildRemediation } from '../../../common/remediation';
+ import { SetupIssueCode, UserSetupIssuesService } from './user-setup-issues.service';
+ import {
+@@ -516,6 +517,7 @@ export class UsersService {
+     // never be inferred from the user's role.
+     const joiningDate = this.joiningDate(data.joiningDate);
+     const scheduled = joiningDate.toISOString().slice(0, 10) > this.companyDate();
++    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: data?.roleId });
+ 
+     const hashedPassword = await bcrypt.hash(data.password, 10);
+     const user = await this.prisma.$transaction(async (tx) => {
+@@ -612,6 +614,7 @@ export class UsersService {
+       throw new BadRequestException({ message: `${user.name} is archived. Use Rehire to bring them back.`, code: 'USER_IS_ARCHIVED' });
+     }
+     const roleId = typeof data?.roleId === 'string' && data.roleId ? data.roleId : user.roleId;
++    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: roleId, targetUserId: userId });
+     const departmentId = data && 'departmentId' in data ? this.departmentInput(data.departmentId) : user.departmentId;
+     // Deactivated before their joining date: they go back to waiting for it,
+     // not straight in.
+@@ -705,6 +708,7 @@ export class UsersService {
+     if (user.isSystemAccount) throw new ForbiddenException('This is a system account and cannot be rehired.');
+     if (userId === actorId) throw new ForbiddenException('Cannot rehire your own account');
+     if (user.isActive) throw new BadRequestException(`${user.name} is already active.`);
++    await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: data?.roleId, targetUserId: userId });
+     // Rehire is for archived people only (B7). A deactivated person keeps
+     // their employment period and comes back through Reactivate.
+     if (!(await this.archivedAt(userId))) {
+@@ -1069,6 +1073,10 @@ export class UsersService {
+       }
+     }
+ 
++    if (['roleId', 'departmentId', 'isActive', 'isHR'].some((field) => clean[field] !== undefined)) {
++      await assertSuperAdminBoundary(this.prisma, actorId, { grantRoleId: clean.roleId, targetUserId: id });
++    }
++
+     const user = await this.prisma.user.update({
+       where: { id },
+       data: clean,
+@@ -1139,8 +1147,10 @@ export class UsersService {
+     return { success: true };
+   }
+ 
+-  async resetPassword(id: string, newPassword: string) {
++  async resetPassword(id: string, newPassword: string, actorId?: string) {
+     await this.assertNotSystemAccount(id);
++    this.assertPassword(newPassword);
++    await assertSuperAdminBoundary(this.prisma, actorId, { targetUserId: id });
+     const hashedPassword = await bcrypt.hash(newPassword, 10);
+     // A password reset by an administrator signs the person out everywhere.
+     await this.prisma.user.update({ where: { id }, data: { password: hashedPassword, sessionsRevokedAt: new Date() } });
+@@ -1149,6 +1159,7 @@ export class UsersService {
+ 
+   async remove(id: string, actorId?: string, otherFields: Record<string, unknown> = {}) {
+     await this.assertNotSystemAccount(id);
++    await assertSuperAdminBoundary(this.prisma, actorId, { targetUserId: id });
+     const now = new Date();
+     await this.prisma.$transaction(async (tx) => {
+       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${id} FOR UPDATE`;
+@@ -1444,6 +1455,7 @@ export class UsersService {
+     }
+ 
+     await this.assertNotSystemAccount(targetUserId);
++    await assertSuperAdminBoundary(this.prisma, actor, { targetUserId });
+     const target = await this.prisma.user.findUnique({ where: { id: targetUserId } });
+     if (!target) throw new NotFoundException('User not found');
+ 
+diff --git a/backend/src/shared/guards/app-throttler.guard.ts b/backend/src/shared/guards/app-throttler.guard.ts
+index 5ff99fa21bca4923bd82d9bfa0773b1a3f85e3f0..70fafe86d2afebfaa85defd4f873b63d3c3b2a7e 100644
+--- a/backend/src/shared/guards/app-throttler.guard.ts
++++ b/backend/src/shared/guards/app-throttler.guard.ts
+@@ -7,10 +7,13 @@ export class AppThrottlerGuard extends ThrottlerGuard {
+ 
+   protected async getTracker(req: Record<string, any>): Promise<string> {
+     const path = req.path || req.url || '';
+-    if (path.endsWith('/auth/login')) {
++    // Sign-in and password-reset limits count per email, so one person's
++    // attempts never lock out colleagues behind the same address.
++    const authRoute = ['/auth/login', '/auth/forgot-password', '/auth/reset-password'].find((route) => path.endsWith(route));
++    if (authRoute) {
+       const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown-ip';
+       const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : '';
+-      return `login-${email}-${ip}`;
++      return `${authRoute.slice(6)}-${email}-${ip}`;
+     }
+     return req.ip;
+   }
+diff --git a/backend/test/unit/auth.otp.spec.ts b/backend/test/unit/auth.otp.spec.ts
+index 7586ca27993ace3c163f6424df18a0712546c7eb..c992a1ad3d43e5f0d9a69ca19841a014abccfcae 100644
+--- a/backend/test/unit/auth.otp.spec.ts
++++ b/backend/test/unit/auth.otp.spec.ts
+@@ -172,6 +172,23 @@ describe('AuthService — OTP', () => {
+     ).rejects.toThrow('Invalid or expired code');
+   });
+ 
++  it('kills the code after 5 wrong guesses, so the right code no longer works', async () => {
++    const email = 'guess@apex.local';
++    mockPrisma.user.findUnique.mockResolvedValue({ id: '1', email, isActive: true });
++    mockEmailService.sendOtpEmail.mockResolvedValue(undefined);
++    await service.sendOtp(email);
++    const realCode = (service as any).otpStore.get(email).otp;
++    const wrong = realCode === '000000' ? '111111' : '000000';
++
++    for (let i = 0; i < 4; i++) {
++      await expect(service.resetPasswordWithOtp(email, wrong, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
++    }
++    expect((service as any).otpStore.has(email)).toBe(true); // 4 wrong tries: still alive
++    await expect(service.resetPasswordWithOtp(email, wrong, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
++    expect((service as any).otpStore.has(email)).toBe(false); // 5th wrong try: gone
++    await expect(service.resetPasswordWithOtp(email, realCode, 'NewPass@123')).rejects.toThrow('Invalid or expired code');
++  });
++
+   it('returns "Invalid or expired code" for expired OTP', async () => {
+     const email = 'expired@apex.local';
+     mockPrisma.user.findUnique.mockResolvedValue({ id: 'uid2', email, isActive: true });
+diff --git a/backend/test/unit/auth.throttle.spec.ts b/backend/test/unit/auth.throttle.spec.ts
+index 04ae8da747450d91395f1dbaddaa10181eb3cd10..1d8d55987e3561abdfd2dcf1a734f357b75c14a2 100644
+--- a/backend/test/unit/auth.throttle.spec.ts
++++ b/backend/test/unit/auth.throttle.spec.ts
+@@ -33,9 +33,16 @@ describe('AppThrottlerGuard — Rate Limiting Scoping', () => {
+     expect(keyA).not.toBe(keyB); // Different users on same IP do not share bucket
+   });
+ 
++  it('counts password-reset requests per email, like login', async () => {
++    const forgot = { path: '/api/auth/forgot-password', ip: '1.2.3.4', body: { email: 'UserA@apex.local' }, headers: {} };
++    const reset = { path: '/api/auth/reset-password', ip: '1.2.3.4', body: { email: 'usera@apex.local' }, headers: {} };
++    expect(await (AppThrottlerGuard.prototype as any).getTracker(forgot)).toBe('forgot-password-usera@apex.local-1.2.3.4');
++    expect(await (AppThrottlerGuard.prototype as any).getTracker(reset)).toBe('reset-password-usera@apex.local-1.2.3.4');
++  });
++
+   it('generates key based on IP only for other routes', async () => {
+     const req = {
+-      path: '/auth/forgot-password',
++      path: '/api/tickets',
+       ip: '1.2.3.4',
+       body: { email: 'usera@apex.local' },
+       headers: {},
+diff --git a/backend/test/unit/super-admin-boundary.spec.ts b/backend/test/unit/super-admin-boundary.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9820054f2712f5cb914bc4e3f3dd935443963f2
+--- /dev/null
++++ b/backend/test/unit/super-admin-boundary.spec.ts
+@@ -0,0 +1,62 @@
++import { ForbiddenException } from '@nestjs/common';
++import { assertSuperAdminBoundary } from '../../src/common/services/super-admin-boundary';
++import { UsersService } from '../../src/modules/core/users/users.service';
++
++// Only a Super Admin may grant the Super Admin role or change a Super Admin
++// account. An ADMIN must not be able to promote anyone (themselves included)
++// or reset the Super Admin's password.
++
++const ROLE_NAMES: Record<string, string> = { 'role-sa': 'SUPER_ADMIN', 'role-admin': 'ADMIN', 'role-emp': 'EMPLOYEE' };
++const USER_ROLES: Record<string, string> = { sa: 'SUPER_ADMIN', admin: 'ADMIN', emp: 'EMPLOYEE' };
++
++function db() {
++  return {
++    role: { findUnique: jest.fn(async ({ where }: any) => (ROLE_NAMES[where.id] ? { name: ROLE_NAMES[where.id] } : null)) },
++    user: {
++      findUnique: jest.fn(async ({ where }: any) => (USER_ROLES[where.id] ? { role: { name: USER_ROLES[where.id] }, isSystemAccount: false } : null)),
++      update: jest.fn(async () => ({})),
++    },
++  };
++}
++
++describe('assertSuperAdminBoundary', () => {
++  it('stops an Admin granting the Super Admin role, including to themselves', async () => {
++    await expect(assertSuperAdminBoundary(db(), 'admin', { grantRoleId: 'role-sa', targetUserId: 'admin' })).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(assertSuperAdminBoundary(db(), 'admin', { grantRoleId: 'role-sa', targetUserId: 'emp' })).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('stops an Admin changing a Super Admin account', async () => {
++    await expect(assertSuperAdminBoundary(db(), 'admin', { targetUserId: 'sa' })).rejects.toBeInstanceOf(ForbiddenException);
++    await expect(assertSuperAdminBoundary(db(), { id: 'admin', role: { name: 'ADMIN' } }, { targetUserId: 'sa' })).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('refuses when the actor is unknown', async () => {
++    await expect(assertSuperAdminBoundary(db(), undefined, { grantRoleId: 'role-sa' })).rejects.toBeInstanceOf(ForbiddenException);
++  });
++
++  it('lets a Super Admin do both, and an Admin manage everyone else', async () => {
++    await expect(assertSuperAdminBoundary(db(), 'sa', { grantRoleId: 'role-sa', targetUserId: 'emp' })).resolves.toBeUndefined();
++    await expect(assertSuperAdminBoundary(db(), 'admin', { grantRoleId: 'role-emp', targetUserId: 'emp' })).resolves.toBeUndefined();
++    await expect(assertSuperAdminBoundary(db(), 'admin', { targetUserId: 'emp' })).resolves.toBeUndefined();
++  });
++});
++
++describe('UsersService routes use the boundary', () => {
++  const service = (prisma: any) => new UsersService(prisma, {} as any, { log: jest.fn(async () => undefined) } as any, {} as any, {} as any);
++
++  it('an Admin cannot reset the Super Admin password', async () => {
++    const prisma = db();
++    await expect(service(prisma).resetPassword('sa', 'a-long-new-password', 'admin')).rejects.toBeInstanceOf(ForbiddenException);
++    expect(prisma.user.update).not.toHaveBeenCalled();
++  });
++
++  it('a password reset must be 8-128 characters', async () => {
++    await expect(service(db()).resetPassword('emp', 'x', 'admin')).rejects.toThrow('Password must be between 8 and 128 characters');
++  });
++
++  it('an Admin cannot promote themselves through the edit route', async () => {
++    const prisma = db();
++    await expect(service(prisma).update('admin', { roleId: 'role-sa' }, 'admin')).rejects.toBeInstanceOf(ForbiddenException);
++    expect(prisma.user.update).not.toHaveBeenCalled();
++  });
++});
+diff --git a/backend/test/unit/users.attendance-onboarding.spec.ts b/backend/test/unit/users.attendance-onboarding.spec.ts
+index 9fd9b6df50dca14be3001b7db68604789b382c5d..76e036792c06cd658ebf5e2f94278e030fb7dc47 100644
+--- a/backend/test/unit/users.attendance-onboarding.spec.ts
++++ b/backend/test/unit/users.attendance-onboarding.spec.ts
+@@ -64,7 +64,8 @@ function fixture(roleName: string = 'INTERN') {
+     $queryRaw: jest.fn().mockResolvedValue([{ employeeId: 'TE-101' }]),
+   };
+   const prisma = {
+-    user: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
++    // The acting admin-1 is a Super Admin, so granting any role (SUPER_ADMIN included) is allowed.
++    user: { findUnique: jest.fn(async ({ where }: any) => (where?.id === 'admin-1' ? { role: { name: 'SUPER_ADMIN' } } : null)), findFirst: jest.fn().mockResolvedValue(null) },
+     role: { findUnique: jest.fn().mockResolvedValue({ id: `role-${roleSlug}`, name: roleName }) },
+     $transaction: jest.fn(async (callback: any) => callback(tx)),
+   };
+@@ -386,7 +387,7 @@ describe('UsersService attendance onboarding', () => {
+         password: 'password1',
+         roleId: 'role-super_admin',
+         joiningDate: '2026-09-01',
+-      }),
++      }, 'admin-1'),
+     ).rejects.toThrow('profile insert failed');
+ 
+     expect(tx.user.create).toHaveBeenCalledTimes(1);

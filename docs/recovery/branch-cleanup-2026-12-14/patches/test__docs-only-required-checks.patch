@@ -1,0 +1,11 @@
+diff --git a/docs/ci/docs-only-check.md b/docs/ci/docs-only-check.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e3ac3d5c803ad94aa363ba8190ee0dd847b2ed3
+--- /dev/null
++++ b/docs/ci/docs-only-check.md
+@@ -0,0 +1,5 @@
++# Docs-only CI check (test)
++
++Throwaway file for PR #289's proof: a change to `docs/**` only. The three
++required checks should report as passed (skipped), with no install or suite.
++Close this PR without merging once the checks have reported.

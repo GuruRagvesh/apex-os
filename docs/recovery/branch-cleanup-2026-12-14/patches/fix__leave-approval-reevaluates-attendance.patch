@@ -1,0 +1,439 @@
+diff --git a/backend/src/common/services/event-logger.service.ts b/backend/src/common/services/event-logger.service.ts
+index 4889846017b62d2dc0efba0f29d90573bed84782..3fd5ff7b54a16a66408f025b227d9de2f35b2863 100644
+--- a/backend/src/common/services/event-logger.service.ts
++++ b/backend/src/common/services/event-logger.service.ts
+@@ -69,6 +69,7 @@ export enum OperationalAction {
+   ATTENDANCE_ABSENCE_REPORTED = 'ATTENDANCE_ABSENCE_REPORTED',
+   ATTENDANCE_UNREPORTED_ABSENCE_LWP = 'ATTENDANCE_UNREPORTED_ABSENCE_LWP',
+   ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED = 'ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED',
++  ATTENDANCE_LEAVE_REEVALUATED = 'ATTENDANCE_LEAVE_REEVALUATED',
+ 
+   // ── Comp off ──────────────────────────────────────────────────────────────
+   COMP_OFF_GRANTED = 'COMP_OFF_GRANTED',
+diff --git a/backend/src/modules/operations/leave/leave-settlement.service.ts b/backend/src/modules/operations/leave/leave-settlement.service.ts
+index 7b5e12067d0ef0b0bd6bad78a45817790cb4138f..076a7a98a1fe72397eee9b9f3fe94566d081efa1 100644
+--- a/backend/src/modules/operations/leave/leave-settlement.service.ts
++++ b/backend/src/modules/operations/leave/leave-settlement.service.ts
+@@ -1,4 +1,5 @@
+ import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
++import { EventEmitter2 } from '@nestjs/event-emitter';
+ import { LeaveStatus, LeaveType, Prisma } from '@prisma/client';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { TVAService } from '../../../common/services/tva.service';
+@@ -27,6 +28,19 @@ import { bucketOf, type PaidBucket } from './leave-rules';
+ 
+ export type FundingOutcome = 'PAID' | 'UNPAID' | 'PARTIAL';
+ 
++/**
++ * Emitted after a leave becomes (or is re-settled as) final-approved, so
++ * attendance days already evaluated for its dates can be re-evaluated.
++ * Leave owns no attendance rule; it only says which days may have changed.
++ */
++export const LEAVE_ATTENDANCE_AFFECTED = 'leave.attendance_affected';
++export interface LeaveAttendanceAffectedEvent {
++  leaveId: string;
++  userId: string;
++  startDate: Date;
++  endDate: Date;
++}
++
+ export interface Settlement {
+   fundingOutcome: FundingOutcome;
+   paidDays: number;
+@@ -42,8 +56,20 @@ export class LeaveSettlementService {
+     private readonly tva: TVAService,
+     private readonly balance: LeaveBalanceService,
+     @Optional() private readonly compOff?: CompOffService,
++    @Optional() private readonly events?: EventEmitter2,
+   ) {}
+ 
++  /** After commit only: a listener must never see a leave that rolled back. */
++  private announce(leave: { id: string; userId: string; startDate: Date; endDate: Date }) {
++    const event: LeaveAttendanceAffectedEvent = {
++      leaveId: leave.id,
++      userId: leave.userId,
++      startDate: leave.startDate,
++      endDate: leave.endDate,
++    };
++    this.events?.emit(LEAVE_ATTENDANCE_AFFECTED, event);
++  }
++
+   /**
+    * Splits a requested duration against an available balance.
+    *
+@@ -194,7 +220,7 @@ export class LeaveSettlementService {
+   }): Promise<{ leave: any; settlement: Settlement | null }> {
+     const approverId = input.approverId ?? input.hrApproverId;
+     if (!approverId) throw new ForbiddenException('An approver is required');
+-    return this.prisma.$transaction(async (tx) => {
++    const out = await this.prisma.$transaction(async (tx) => {
+       await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${input.leaveId} FOR UPDATE`;
+       const leave = await tx.leaveRequest.findUnique({ where: { id: input.leaveId } });
+       if (!leave) throw new NotFoundException('Leave request not found');
+@@ -236,6 +262,8 @@ export class LeaveSettlementService {
+ 
+       return { leave: updated, settlement };
+     });
++    this.announce(out.leave);
++    return out;
+   }
+ 
+   /**
+@@ -272,10 +300,12 @@ export class LeaveSettlementService {
+             setupStatus: 'RESOLVED',
+           },
+         });
+-        return true;
++        return leave;
+       });
+-      if (done) settled.push(row.id);
+-      else stillPending += 1;
++      if (done) {
++        settled.push(row.id);
++        this.announce(done);
++      } else stillPending += 1;
+     }
+     return { settled, stillPending };
+   }
+diff --git a/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts b/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
+index 84bf51cc364e0693599a15d39ea59c3739e18297..1530e23adb0a6e702ad3f98b21c7d99912daefb5 100644
+--- a/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
++++ b/backend/src/modules/platform/attendance/processing/attendance-processing.module.ts
+@@ -5,17 +5,19 @@ import { DailyAttendanceModule } from '../evaluation/daily-attendance.module';
+ import { SettingsModule } from '../../settings/settings.module';
+ import { NotificationsModule } from '../../../operations/notifications/notifications.module';
+ import { AttendanceRegularizationReminderService } from './attendance-regularization-reminder.service';
++import { LeaveAttendanceReevaluationListener } from './leave-attendance-reevaluation.listener';
+ 
+ /**
+  * Attendance processing and scheduling (SS-1).
+  *
+  * The cron service and the HR console both depend on AttendanceProcessingService,
+  * which depends on the AE-1 evaluator. That is the whole chain: one evaluator,
+- * one processing service, two triggers.
++ * one processing service, two triggers. Leave final approval is a third: it
++ * re-evaluates the leave's already-evaluated days through the same evaluator.
+  */
+ @Module({
+   imports: [DailyAttendanceModule, SettingsModule, NotificationsModule],
+-  providers: [AttendanceProcessingService, AttendanceSchedulerService, AttendanceRegularizationReminderService],
++  providers: [AttendanceProcessingService, AttendanceSchedulerService, AttendanceRegularizationReminderService, LeaveAttendanceReevaluationListener],
+   exports: [AttendanceProcessingService],
+ })
+ export class AttendanceProcessingModule {}
+diff --git a/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts b/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f31ee9097321edc45fc467ec994adfb06ed6798
+--- /dev/null
++++ b/backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts
+@@ -0,0 +1,152 @@
++import { Injectable, Logger } from '@nestjs/common';
++import { OnEvent } from '@nestjs/event-emitter';
++import { Cron } from '@nestjs/schedule';
++import { LeaveStatus } from '@prisma/client';
++import { PrismaService } from '../../../../prisma/prisma.service';
++import { TVAService } from '../../../../common/services/tva.service';
++import { COMPANY_CRON_TIMEZONE } from '../../../../common/constants/company-time.constants';
++import { EventLoggerService, OperationalAction } from '../../../../common/services/event-logger.service';
++import { DailyAttendanceEvaluatorService } from '../evaluation/daily-attendance-evaluator.service';
++import { describeSettlement, businessMonthOf } from '../evaluation/attendance-settlement';
++import { AttendanceProcessingService } from './attendance-processing.service';
++import {
++  LEAVE_ATTENDANCE_AFFECTED,
++  type LeaveAttendanceAffectedEvent,
++} from '../../../operations/leave/leave-settlement.service';
++
++/** How far back the daily sweep looks for approvals whose event may have been lost. */
++const SWEEP_LOOKBACK_DAYS = 7;
++
++export interface LeaveReevaluationResult {
++  written: string[];
++  unchanged: string[];
++  /** Settled days (finalized, locked, corrected, payroll-closed): left for HR. */
++  settled: Array<{ businessDate: string; reasons: string[] }>;
++  failed: string[];
++}
++
++/**
++ * Re-evaluates attendance after a leave is final-approved.
++ *
++ * Without this, a leave approved after its days were evaluated stayed
++ * ABSENT / LWP / MISSING_PUNCH, because the scheduled passes only revisit
++ * today and yesterday. Only past days up to today are touched; future days
++ * are evaluated by the ordinary passes when they come.
++ *
++ * Follows the processing-mode gate (OFFICIAL only), and never changes a
++ * settled day (TP11): finalized, locked, manually corrected or in a
++ * finalized/sent payroll month. Those are recorded for HR instead.
++ *
++ * The event is in-process, so a restart between commit and listener loses it.
++ * The daily sweep re-runs the same idempotent pass for recent approvals:
++ * unchanged days stay UNCHANGED, so repeats write nothing.
++ */
++@Injectable()
++export class LeaveAttendanceReevaluationListener {
++  private readonly logger = new Logger(LeaveAttendanceReevaluationListener.name);
++
++  constructor(
++    private readonly prisma: PrismaService,
++    private readonly tva: TVAService,
++    private readonly eventLogger: EventLoggerService,
++    private readonly evaluator: DailyAttendanceEvaluatorService,
++    private readonly processing: AttendanceProcessingService,
++  ) {}
++
++  @OnEvent(LEAVE_ATTENDANCE_AFFECTED, { async: true })
++  async onLeaveAffected(event: LeaveAttendanceAffectedEvent) {
++    // A listener failure must never surface as a failed leave approval.
++    try {
++      await this.reevaluate(event);
++    } catch (error: any) {
++      this.logger.warn(`Leave re-evaluation failed for leave ${event.leaveId}: ${error?.message ?? error}`);
++    }
++  }
++
++  /**
++   * Safety net for lost events. After the 00:30 post-day pass and before the
++   * 01:00 LWP job and 02:00 finalize, so a missed correction lands before the
++   * day can be finalized.
++   */
++  @Cron('45 0 * * *', { name: 'attendance-leave-reevaluation-sweep', timeZone: COMPANY_CRON_TIMEZONE })
++  async sweepRecentApprovals() {
++    const state = await this.processing.mode();
++    if (state.mode !== 'OFFICIAL') return { leaves: 0, written: 0 };
++    const since = new Date(this.tva.now().getTime() - SWEEP_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
++    const leaves = await this.prisma.leaveRequest.findMany({
++      where: { status: LeaveStatus.APPROVED, approvalStage: 'COMPLETE', updatedAt: { gte: since } },
++      select: { id: true, userId: true, startDate: true, endDate: true },
++    });
++    let written = 0;
++    for (const leave of leaves) {
++      try {
++        const out = await this.reevaluate(
++          { leaveId: leave.id, userId: leave.userId, startDate: leave.startDate, endDate: leave.endDate },
++          'sweep',
++        );
++        written += out?.written.length ?? 0;
++      } catch (error: any) {
++        this.logger.warn(`Leave re-evaluation sweep failed for leave ${leave.id}: ${error?.message ?? error}`);
++      }
++    }
++    return { leaves: leaves.length, written };
++  }
++
++  async reevaluate(
++    event: LeaveAttendanceAffectedEvent,
++    source: 'event' | 'sweep' = 'event',
++  ): Promise<LeaveReevaluationResult | null> {
++    const state = await this.processing.mode();
++    if (state.mode !== 'OFFICIAL') return null;
++
++    const today = this.tva.companyToday();
++    const from = this.tva.companyBusinessDate(event.startDate);
++    const last = this.tva.companyBusinessDate(event.endDate);
++    const through = last < today ? last : today;
++    const result: LeaveReevaluationResult = { written: [], unchanged: [], settled: [], failed: [] };
++    if (from > through) return result;
++
++    for (let d = from; d <= through; d = this.addDays(d, 1)) {
++      try {
++        const date = new Date(`${d}T00:00:00.000Z`);
++        const [day, monthClose] = await Promise.all([
++          this.prisma.dailyAttendance.findUnique({ where: { userId_date: { userId: event.userId, date } } }),
++          this.prisma.attendanceMonthClose.findUnique({ where: { month: businessMonthOf(d) }, select: { status: true } }),
++        ]);
++        const reasons: string[] = describeSettlement({ day, monthClose });
++        if ((day?.revision ?? 0) > 0) reasons.push('CORRECTED_DAY');
++        if (reasons.length > 0) {
++          result.settled.push({ businessDate: d, reasons });
++          continue;
++        }
++        const out = await this.evaluator.evaluateAndPersist(event.userId, d);
++        if (out.persisted) result.written.push(d);
++        else if (out.reason === 'LOCKED') result.settled.push({ businessDate: d, reasons: ['LOCKED_DAY'] });
++        else result.unchanged.push(d);
++      } catch (error: any) {
++        result.failed.push(d);
++        this.logger.warn(`Leave re-evaluation failed for ${event.userId} ${d}: ${error?.message ?? error}`);
++      }
++    }
++
++    // The event run reports settled days to HR once; the sweep repeats daily, so
++    // it only records when it actually repaired or failed something.
++    const settledToReport = source === 'event' ? result.settled : [];
++    if (result.written.length || settledToReport.length || result.failed.length) {
++      this.eventLogger.log({
++        actorId: 'system',
++        entityType: 'LeaveRequest',
++        entityId: event.leaveId,
++        action: OperationalAction.ATTENDANCE_LEAVE_REEVALUATED,
++        metadata: { source, userId: event.userId, written: result.written, settled: result.settled, failed: result.failed },
++      }).catch(() => {});
++    }
++    return result;
++  }
++
++  private addDays(date: string, days: number) {
++    const d = new Date(`${date}T12:00:00.000Z`);
++    d.setUTCDate(d.getUTCDate() + days);
++    return d.toISOString().slice(0, 10);
++  }
++}
+diff --git a/backend/test/unit/leave-attendance-reevaluation.spec.ts b/backend/test/unit/leave-attendance-reevaluation.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..adf68ff33a0df8080a8ab602e1184a17ed188ebf
+--- /dev/null
++++ b/backend/test/unit/leave-attendance-reevaluation.spec.ts
+@@ -0,0 +1,152 @@
++import { LeaveAttendanceReevaluationListener } from '../../src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener';
++import { LeaveSettlementService, LEAVE_ATTENDANCE_AFFECTED } from '../../src/modules/operations/leave/leave-settlement.service';
++
++const TODAY = '2026-11-03';
++const tva = {
++  companyToday: () => TODAY,
++  companyBusinessDate: (d: Date) => d.toISOString().slice(0, 10),
++  now: () => new Date(`${TODAY}T06:00:00.000Z`),
++} as any;
++const event = (from: string, to: string) => ({
++  leaveId: 'leave1', userId: 'u1', startDate: new Date(`${from}T00:00:00.000Z`), endDate: new Date(`${to}T00:00:00.000Z`),
++});
++
++describe('LeaveAttendanceReevaluationListener', () => {
++  const build = (opts: { mode?: string; days?: Record<string, any>; months?: Record<string, string>; leaves?: any[] } = {}) => {
++    const prisma = {
++      leaveRequest: { findMany: jest.fn(async () => opts.leaves ?? []) },
++      dailyAttendance: { findUnique: jest.fn(async ({ where }: any) => opts.days?.[where.userId_date.date.toISOString().slice(0, 10)] ?? null) },
++      attendanceMonthClose: { findUnique: jest.fn(async ({ where }: any) => (opts.months?.[where.month] ? { status: opts.months[where.month] } : null)) },
++    };
++    const evaluator = { evaluateAndPersist: jest.fn(async () => ({ persisted: true, reason: 'WRITTEN' })) };
++    const processing = { mode: jest.fn(async () => ({ mode: opts.mode ?? 'OFFICIAL' })) };
++    const eventLogger = { log: jest.fn().mockResolvedValue(undefined) };
++    const listener = new LeaveAttendanceReevaluationListener(prisma as any, tva, eventLogger as any, evaluator as any, processing as any);
++    return { listener, evaluator, eventLogger };
++  };
++
++  it.each(['DISABLED', 'SHADOW', 'CONFIGURATION_ERROR'])('writes nothing in %s mode', async (mode) => {
++    const { listener, evaluator } = build({ mode });
++    await expect(listener.reevaluate(event('2026-10-27', '2026-10-28'))).resolves.toBeNull();
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++  });
++
++  it('re-evaluates every past day of the leave and records it', async () => {
++    const { listener, evaluator, eventLogger } = build();
++    const out = await listener.reevaluate(event('2026-10-27', '2026-10-29'));
++    expect(out!.written).toEqual(['2026-10-27', '2026-10-28', '2026-10-29']);
++    expect(evaluator.evaluateAndPersist).toHaveBeenCalledWith('u1', '2026-10-28');
++    expect(eventLogger.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'ATTENDANCE_LEAVE_REEVALUATED', entityId: 'leave1' }));
++  });
++
++  it('stops at today and ignores a leave that is entirely in the future', async () => {
++    const { listener, evaluator } = build();
++    const out = await listener.reevaluate(event('2026-11-02', '2026-11-10'));
++    expect(out!.written).toEqual(['2026-11-02', TODAY]);
++    evaluator.evaluateAndPersist.mockClear();
++    await listener.reevaluate(event('2026-11-05', '2026-11-06'));
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++  });
++
++  it('never touches finalized, locked, corrected or payroll-closed days (TP11)', async () => {
++    const { listener, evaluator } = build({
++      days: {
++        '2026-09-29': { evaluationState: 'FINALIZED', locked: false, revision: 0 },
++        '2026-09-30': { evaluationState: 'CALCULATED', locked: false, revision: 1 },
++      },
++      months: { '2026-10': 'FINALIZED' },
++    });
++    const out = await listener.reevaluate(event('2026-09-29', '2026-10-01'));
++    expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++    expect(out!.settled).toEqual([
++      { businessDate: '2026-09-29', reasons: ['FINALIZED_DAY'] },
++      { businessDate: '2026-09-30', reasons: ['CORRECTED_DAY'] },
++      { businessDate: '2026-10-01', reasons: ['FINALIZED_MONTH'] },
++    ]);
++  });
++
++  it('records an evaluator LOCKED refusal as settled and keeps going after a failing day', async () => {
++    const { listener, evaluator } = build();
++    evaluator.evaluateAndPersist
++      .mockResolvedValueOnce({ persisted: false, reason: 'LOCKED' } as any)
++      .mockRejectedValueOnce(new Error('boom'))
++      .mockResolvedValueOnce({ persisted: false, reason: 'UNCHANGED' } as any);
++    const out = await listener.reevaluate(event('2026-10-20', '2026-10-22'));
++    expect(out).toEqual({
++      written: [], unchanged: ['2026-10-22'], failed: ['2026-10-21'],
++      settled: [{ businessDate: '2026-10-20', reasons: ['LOCKED_DAY'] }],
++    });
++  });
++
++  it('a repeated event writes nothing new and the sweep logs nothing when nothing changed', async () => {
++    const { listener, evaluator, eventLogger } = build();
++    await listener.reevaluate(event('2026-10-27', '2026-10-28'));
++    evaluator.evaluateAndPersist.mockResolvedValue({ persisted: false, reason: 'UNCHANGED' } as any);
++    eventLogger.log.mockClear();
++    const again = await listener.reevaluate(event('2026-10-27', '2026-10-28'));
++    expect(again!.written).toEqual([]);
++    expect(again!.unchanged).toEqual(['2026-10-27', '2026-10-28']);
++    expect(eventLogger.log).not.toHaveBeenCalled();
++  });
++
++  it('the sweep reports settled days only on the event run, not every night', async () => {
++    const { listener, eventLogger } = build({ days: { '2026-10-27': { evaluationState: 'FINALIZED', locked: true, revision: 0 } } });
++    await listener.reevaluate(event('2026-10-27', '2026-10-27'), 'sweep');
++    expect(eventLogger.log).not.toHaveBeenCalled();
++    await listener.reevaluate(event('2026-10-27', '2026-10-27'), 'event');
++    expect(eventLogger.log).toHaveBeenCalledTimes(1);
++  });
++
++  describe('daily sweep for lost events', () => {
++    const leaves = [
++      { id: 'l1', userId: 'u1', startDate: new Date('2026-10-27T00:00:00.000Z'), endDate: new Date('2026-10-27T00:00:00.000Z') },
++      { id: 'l2', userId: 'u2', startDate: new Date('2026-10-28T00:00:00.000Z'), endDate: new Date('2026-10-29T00:00:00.000Z') },
++    ];
++
++    it('does nothing outside OFFICIAL mode', async () => {
++      const { listener, evaluator } = build({ mode: 'SHADOW', leaves });
++      await expect(listener.sweepRecentApprovals()).resolves.toEqual({ leaves: 0, written: 0 });
++      expect(evaluator.evaluateAndPersist).not.toHaveBeenCalled();
++    });
++
++    it('re-runs final-approved leave updated in the last 7 days, isolating failures', async () => {
++      const { listener, evaluator } = build({ leaves });
++      const prismaFind = (listener as any).prisma.leaveRequest.findMany;
++      const spy = jest.spyOn(listener, 'reevaluate');
++      spy.mockRejectedValueOnce(new Error('boom'));
++      const out = await listener.sweepRecentApprovals();
++      const where = prismaFind.mock.calls[0][0].where;
++      expect(where).toMatchObject({ status: 'APPROVED', approvalStage: 'COMPLETE' });
++      expect(where.updatedAt.gte.toISOString()).toBe('2026-10-27T06:00:00.000Z');
++      expect(spy).toHaveBeenCalledTimes(2);
++      expect(out).toEqual({ leaves: 2, written: 2 });
++      expect(evaluator.evaluateAndPersist).toHaveBeenCalledTimes(2);
++    });
++  });
++
++  it('a listener error never escapes to the leave approval', async () => {
++    const { listener } = build();
++    jest.spyOn(listener, 'reevaluate').mockRejectedValue(new Error('db down'));
++    await expect(listener.onLeaveAffected(event('2026-10-20', '2026-10-20'))).resolves.toBeUndefined();
++  });
++});
++
++describe('LeaveSettlementService announces final approval only after commit', () => {
++  const leave = { id: 'leave1', userId: 'u1', startDate: new Date('2026-10-27T00:00:00.000Z'), endDate: new Date('2026-10-28T00:00:00.000Z') };
++
++  it('emits once the approval transaction has committed', async () => {
++    const events = { emit: jest.fn() };
++    const prisma = { $transaction: jest.fn(async () => ({ leave, settlement: null })) };
++    const service = new LeaveSettlementService(prisma as any, tva, {} as any, undefined, events as any);
++    await service.settleAndApprove({ leaveId: 'leave1', approverId: 'mgr1', routed: true });
++    expect(events.emit).toHaveBeenCalledWith(LEAVE_ATTENDANCE_AFFECTED, { leaveId: 'leave1', userId: 'u1', startDate: leave.startDate, endDate: leave.endDate });
++  });
++
++  it('emits nothing when the approval fails', async () => {
++    const events = { emit: jest.fn() };
++    const prisma = { $transaction: jest.fn(async () => { throw new Error('Only pending leave requests can be approved'); }) };
++    const service = new LeaveSettlementService(prisma as any, tva, {} as any, undefined, events as any);
++    await expect(service.settleAndApprove({ leaveId: 'leave1', approverId: 'mgr1', routed: true })).rejects.toThrow();
++    expect(events.emit).not.toHaveBeenCalled();
++  });
++});

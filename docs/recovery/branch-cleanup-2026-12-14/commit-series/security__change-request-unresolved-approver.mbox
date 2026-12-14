@@ -1,0 +1,160 @@
+From a1014092dad523ece08d24acee1121a5a72333c6 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Tue, 3 Nov 2026 15:40:35 +0530
+Subject: [PATCH 1/2] security(change-requests): require a named approver or
+ admin to decide (HR-01)
+
+When an employee's TL or manager code did not resolve to a user, the request
+was stored with currentApproverId = null and the approve/reject guard was
+skipped, so any signed-in user, including the employee, could decide it.
+
+- approve/reject: only the current approver or ADMIN/SUPER_ADMIN may act;
+  a stage with no resolved approver is admin-only
+- listPendingApprovals: admins also see TL/manager stages with no resolved
+  approver, so those requests are not orphaned
+- tests: the bypass, reject path, admin path and admin queue
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/src/modules/core/users/change-requests.service.ts b/backend/src/modules/core/users/change-requests.service.ts
+index 6196aa5c97a1dd993bcc82b02f6dd71773878d31..d810f54bfcb28592fd13aaacb458b16cc251f146 100644
+--- a/backend/src/modules/core/users/change-requests.service.ts
++++ b/backend/src/modules/core/users/change-requests.service.ts
+@@ -459,6 +459,8 @@ export class ChangeRequestsService {
+ 
+     if (['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
+       conditions.push({ status: 'PENDING_ADMIN_APPROVAL' });
++      // TL/manager stages whose approver code did not resolve can only be decided by an admin.
++      conditions.push({ currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } });
+     }
+ 
+     if (hasHrAuthority || ['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
+@@ -492,7 +494,8 @@ export class ChangeRequestsService {
+ 
+     const roleName = this.accessPolicy.roleName(requester);
+     
+-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
++    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
++    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+       throw new ForbiddenException('Not authorized to approve this request');
+     }
+ 
+@@ -573,7 +576,8 @@ export class ChangeRequestsService {
+     }
+ 
+     const roleName = this.accessPolicy.roleName(requester);
+-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
++    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
++    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+       throw new ForbiddenException('Not authorized to reject this request');
+     }
+ 
+diff --git a/backend/test/unit/users.change-requests.spec.ts b/backend/test/unit/users.change-requests.spec.ts
+index 21b8bf266ba75c9fe969fa682ba3eaea68cece1a..3ed67ff95c822400c90f63efbc7137c4c4c58f83 100644
+--- a/backend/test/unit/users.change-requests.spec.ts
++++ b/backend/test/unit/users.change-requests.spec.ts
+@@ -223,6 +223,36 @@ describe('ChangeRequestsService', () => {
+ 
+       await expect(service.approveChangeRequest('req1', otherUser)).rejects.toThrow(ForbiddenException);
+     });
++
++    describe('stage with an unresolved approver code (currentApproverId null)', () => {
++      const request = { id: 'req1', targetUserId: 'user1', requestedById: 'user1', status: 'PENDING_TL_APPROVAL', currentApproverId: null, changes: [{ field: 'teamLeadName', newValue: 'TE-9' }] };
++
++      beforeEach(() => {
++        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue(request);
++        prisma.employeeProfileChangeRequest.update.mockImplementation((args: any) => Promise.resolve({ ...request, ...args.data }));
++        prisma.user.findUnique.mockResolvedValue({ id: 'user1' });
++      });
++
++      it.each(['EMPLOYEE', 'TEAM_LEAD', 'MANAGER'])('%s (including the employee themself) cannot approve', async (role) => {
++        accessPolicy.roleName.mockReturnValue(role);
++        await expect(service.approveChangeRequest('req1', { id: 'user1' })).rejects.toThrow(ForbiddenException);
++        await expect(service.approveChangeRequest('req1', { id: 'someoneElse' })).rejects.toThrow(ForbiddenException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
++      it('a non-admin cannot reject it either', async () => {
++        accessPolicy.roleName.mockReturnValue('MANAGER');
++        await expect(service.rejectChangeRequest('req1', { id: 'someoneElse' }, 'no')).rejects.toThrow(ForbiddenException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
++      it('an admin can still decide it', async () => {
++        accessPolicy.roleName.mockReturnValue('ADMIN');
++        const res = await service.approveChangeRequest('req1', { id: 'admin1' });
++        expect(res.status).toBe('PENDING_ADMIN_APPROVAL');
++        expect(res.tlApproverId).toBe('admin1');
++      });
++    });
+   });
+ 
+   describe('listPendingApprovals', () => {
+@@ -243,6 +273,18 @@ describe('ChangeRequestsService', () => {
+       expect(callArg.where.status.in).not.toContain('REJECTED');
+       expect(callArg.where.status.in).not.toContain('CANCELLED');
+     });
++
++    it('admins, and only admins, see TL/manager stages with no resolved approver', async () => {
++      const orphaned = { currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } };
++      prisma.employeeProfileChangeRequest.findMany.mockResolvedValue([]);
++      prisma.user.findUnique.mockResolvedValue(null);
++
++      await service.listPendingApprovals('admin1', 'ADMIN');
++      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[0][0].where.OR).toContainEqual(orphaned);
++
++      await service.listPendingApprovals('mgr1', 'MANAGER');
++      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[1][0].where.OR).not.toContainEqual(orphaned);
++    });
+   });
+ 
+   describe('cancelChangeRequest', () => {
+
+From bbc083fb5241a378f76a6fb2b40d31a9f64e25a2 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Tue, 3 Nov 2026 18:41:40 +0530
+Subject: [PATCH 2/2] security(change-requests): only pending requests can be
+ rejected (HR-01b)
+
+rejectChangeRequest had no status check, so an approved request (whose
+changes were already applied to the user) could be relabelled REJECTED,
+and rejected or cancelled requests could be decided again.
+
+Reject now refuses anything outside PENDING_TL/MANAGER/ADMIN_APPROVAL,
+after the authorization check. Tests cover APPROVED, REJECTED, CANCELLED.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/src/modules/core/users/change-requests.service.ts b/backend/src/modules/core/users/change-requests.service.ts
+index d810f54bfcb28592fd13aaacb458b16cc251f146..b23c38d5544d188c928740e3b61f706a850400ee 100644
+--- a/backend/src/modules/core/users/change-requests.service.ts
++++ b/backend/src/modules/core/users/change-requests.service.ts
+@@ -580,6 +580,10 @@ export class ChangeRequestsService {
+     if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+       throw new ForbiddenException('Not authorized to reject this request');
+     }
++    // An approved request has already changed the user; relabelling it REJECTED would falsify the record.
++    if (!['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL'].includes(req.status)) {
++      throw new BadRequestException(`Cannot reject request in status ${req.status}`);
++    }
+ 
+     const updateData: any = {
+       status: 'REJECTED',
+diff --git a/backend/test/unit/users.change-requests.spec.ts b/backend/test/unit/users.change-requests.spec.ts
+index 3ed67ff95c822400c90f63efbc7137c4c4c58f83..f177f1377fcaf12fcba008a62cde1b2783a08fe6 100644
+--- a/backend/test/unit/users.change-requests.spec.ts
++++ b/backend/test/unit/users.change-requests.spec.ts
+@@ -246,6 +246,13 @@ describe('ChangeRequestsService', () => {
+         expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
+       });
+ 
++      it.each(['APPROVED', 'REJECTED', 'CANCELLED'])('a %s request cannot be rejected, even by an admin', async (status) => {
++        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue({ ...request, status });
++        accessPolicy.roleName.mockReturnValue('ADMIN');
++        await expect(service.rejectChangeRequest('req1', { id: 'admin1' }, 'no')).rejects.toThrow(BadRequestException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
+       it('an admin can still decide it', async () => {
+         accessPolicy.roleName.mockReturnValue('ADMIN');
+         const res = await service.approveChangeRequest('req1', { id: 'admin1' });

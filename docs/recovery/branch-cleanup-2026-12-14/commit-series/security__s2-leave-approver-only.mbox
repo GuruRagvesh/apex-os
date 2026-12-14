@@ -1,0 +1,742 @@
+From 9613666a3a5d24d1f4ff08c61f72144025c8f2fd Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Mon, 2 Nov 2026 15:00:25 +0530
+Subject: [PATCH 1/2] security(leave): only the routed approver decides or
+ forwards leave (S2)
+
+The review queue silently rewrote a leave request's route to whoever
+pressed Approve or Reject, so any reviewer allowed to see it (other
+TLs/Managers, HR, Admin) could decide it. The rewrite committed before
+the decision, so even a failed decision left the request rerouted, and
+legacy requests were converted into routed ones.
+
+- F1: decide() no longer reassigns; LeaveService enforces the routed
+  approver (legacy requests keep their LH-2 rules).
+- F2: only the current routed approver may forward a leave request,
+  checked under the row lock, and a reason is required.
+- F3: the approver is re-checked under the row lock at settlement, and
+  a routed reject only applies to the route it checked.
+
+Forward dialog marks the reason required for leave. Regression tests
+cover the authorization matrix and the reroute races.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/src/modules/operations/leave/leave-settlement.service.ts b/backend/src/modules/operations/leave/leave-settlement.service.ts
+index 7b5e12067d0ef0b0bd6bad78a45817790cb4138f..878d456f1735e471e61075078e8552f66d9dd937 100644
+--- a/backend/src/modules/operations/leave/leave-settlement.service.ts
++++ b/backend/src/modules/operations/leave/leave-settlement.service.ts
+@@ -209,6 +209,16 @@ export class LeaveSettlementService {
+             : 'This request has not completed reporting-manager review yet',
+         );
+       }
++      // Re-checked under the row lock, so a reroute that committed after the
++      // caller's own check cannot leave approvedBy different from the approver.
++      if (input.routed) {
++        const snapshot = leave.routingSnapshotId
++          ? await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId }, select: { resolvedApproverId: true } })
++          : null;
++        if (snapshot?.resolvedApproverId !== approverId) {
++          throw new ForbiddenException('This request is no longer routed to you');
++        }
++      }
+ 
+       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${leave.userId} FOR UPDATE`;
+ 
+diff --git a/backend/src/modules/operations/leave/leave.service.ts b/backend/src/modules/operations/leave/leave.service.ts
+index d2ed815d7b5bb20e271063e7abd60c2392a2627a..8b2d3f527ecfa023d485fe1c1629d223de965d4f 100644
+--- a/backend/src/modules/operations/leave/leave.service.ts
++++ b/backend/src/modules/operations/leave/leave.service.ts
+@@ -460,7 +460,7 @@ export class LeaveService {
+    * first when that approver has since become unavailable, so the request is
+    * never stranded.
+    */
+-  private async assertRoutedApprover(leave: any, actorId: string) {
++  private async assertRoutedApprover(leave: any, actorId: string): Promise<string> {
+     if (leave.userId === actorId) throw new ForbiddenException('You cannot act on your own leave request');
+     if (leave.status !== LeaveStatus.PENDING) throw new ForbiddenException('Only pending leave requests can be processed');
+     await this.routing?.rerouteIfUnavailable(leave.id).catch(() => false);
+@@ -478,6 +478,7 @@ export class LeaveService {
+           : 'This request has no available approver yet; it will be rerouted automatically.',
+       );
+     }
++    return snapshot.id;
+   }
+ 
+   async approve(id: string, approverId: string, user?: any) {
+@@ -632,8 +633,9 @@ export class LeaveService {
+     const raw = await this.prisma.leaveRequest.findUnique({ where: { id }, include });
+     if (!raw) throw new NotFoundException();
+ 
++    let routedSnapshotId: string | null = null;
+     if (raw.routingSnapshotId) {
+-      await this.assertRoutedApprover(raw, rejectorId);
++      routedSnapshotId = await this.assertRoutedApprover(raw, rejectorId);
+     } else {
+       const leave = user ? await this.leaveAccess.findAccessibleLeave(id, user, include) : raw;
+       const actor = user ?? await this.prisma.user.findUnique({ where: { id: rejectorId }, include: { role: true, department: true } });
+@@ -645,9 +647,10 @@ export class LeaveService {
+     }
+ 
+     // Conditional on PENDING, so a reject cannot overwrite an approval that
+-    // committed while this request was being read.
++    // committed while this request was being read; and on the route checked
++    // above, so a reroute in between refuses instead of rejecting.
+     const changed = await this.prisma.leaveRequest.updateMany({
+-      where: { id, status: LeaveStatus.PENDING },
++      where: { id, status: LeaveStatus.PENDING, ...(routedSnapshotId ? { routingSnapshotId: routedSnapshotId } : {}) },
+       data: { status: LeaveStatus.REJECTED, rejectedBy: rejectorId, rejectedAt: this.tva.now() },
+     });
+     if (changed.count !== 1) throw new ForbiddenException('Only pending leave requests can be processed');
+diff --git a/backend/src/modules/platform/review-queue/review-queue.service.ts b/backend/src/modules/platform/review-queue/review-queue.service.ts
+index c3ee55ad594afe7b5b0b9aceb732cc11e5b9e6ea..861a05cd6a5b03c4b352b1f6abc7742151c3f2d4 100644
+--- a/backend/src/modules/platform/review-queue/review-queue.service.ts
++++ b/backend/src/modules/platform/review-queue/review-queue.service.ts
+@@ -174,6 +174,7 @@ export class ReviewQueueService {
+     const targetId = typeof body?.reviewerId === 'string' ? body.reviewerId : '';
+     const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+     if (!targetId) throw new BadRequestException('Choose a reviewer');
++    if (type === 'LEAVE_REQUEST' && !reason) throw new BadRequestException('A reason is required to forward a leave request');
+     const candidates = await this.forwardCandidates(user, type, id);
+     if (!candidates.items.some((candidate) => candidate.id === targetId)) {
+       throw new ForbiddenException('That person is not eligible to review this request');
+@@ -221,7 +222,9 @@ export class ReviewQueueService {
+           : this.corrections.decideCompatibility(actorId, id, correctionInput);
+         break;
+       case 'LEAVE_REQUEST':
+-        await this.ensureLeaveReviewer(id, actorId);
++        // No reassignment here: LeaveService lets only the current routed
++        // approver decide (legacy requests keep their LH-2 rules). Handing a
++        // request on is the explicit, reasoned forward action.
+         result = decision === 'APPROVE'
+           ? await this.leave.approve(id, actorId, user)
+           : await this.leave.reject(id, actorId, user);
+@@ -349,6 +352,11 @@ export class ReviewQueueService {
+     const leave = await tx.leaveRequest.findUnique({ where: { id: leaveId }, include: { routingSnapshot: true } });
+     if (!leave || leave.status !== 'PENDING') throw new BadRequestException('Leave request is no longer pending');
+     const current = leave.routingSnapshot;
++    // Checked under the row lock: only the current routed approver hands a
++    // leave request on. A legacy request has none, so it is not forwarded.
++    if (!current?.resolvedApproverId || current.resolvedApproverId !== actorId) {
++      throw new ForbiddenException('Only the current approver can forward this leave request');
++    }
+     const reviewer = await tx.user.findUnique({
+       where: { id: reviewerId },
+       select: { isHR: true, role: { select: { name: true } } },
+@@ -371,12 +379,6 @@ export class ReviewQueueService {
+     await tx.leaveRequest.update({ where: { id: leave.id }, data: { routingSnapshotId: next.id } });
+   }
+ 
+-  private async ensureLeaveReviewer(leaveId: string, reviewerId: string) {
+-    const row = await this.prisma.leaveRequest.findUnique({ where: { id: leaveId }, select: { routingSnapshot: { select: { resolvedApproverId: true } } } });
+-    if (row?.routingSnapshot?.resolvedApproverId === reviewerId) return;
+-    await this.prisma.$transaction((tx) => this.routeLeave(tx, leaveId, reviewerId, reviewerId));
+-  }
+-
+   private async pendingItems(): Promise<ReviewQueueItem[]> {
+     const [corrections, leaves, transfers, punches, proposals, holds, fnf] = await Promise.all([
+       this.prisma.attendanceRegularization.findMany({
+diff --git a/backend/test/unit/leave-approval-funding.spec.ts b/backend/test/unit/leave-approval-funding.spec.ts
+index 43d627073463b999686b07b0e5390b97f40c39da..b405bcd7af9e7e04a32f7b3d98cfa5ab8d27a64d 100644
+--- a/backend/test/unit/leave-approval-funding.spec.ts
++++ b/backend/test/unit/leave-approval-funding.spec.ts
+@@ -845,3 +845,25 @@ describe('LH-2 migration invents no history', () => {
+     expect(/DELETE\s+FROM/i.test(sql)).toBe(false);
+   });
+ });
++
++describe('S2 routed settlement re-checks the approver under the row lock', () => {
++  const ROUTED = { ...LEAVE, approvalStage: 'MANAGER_REVIEW', routingSnapshotId: 'snap-2' };
++
++  it('refuses when the request was rerouted after the caller checked its approver', async () => {
++    const { service, tx, updates } = settlementRig({ leave: { ...ROUTED } });
++    tx.routingSnapshot = { findUnique: jest.fn().mockResolvedValue({ resolvedApproverId: 'someone-else' }) };
++
++    await expect(service.settleAndApprove({ leaveId: 'lv-1', approverId: 'tl-1', routed: true }))
++      .rejects.toThrow('This request is no longer routed to you');
++    expect(updates).toHaveLength(0);
++    expect(tx.routingSnapshot.findUnique).toHaveBeenCalledWith({ where: { id: 'snap-2' }, select: { resolvedApproverId: true } });
++  });
++
++  it('settles when the locked request is still routed to the approver', async () => {
++    const { service, tx, updates } = settlementRig({ leave: { ...ROUTED } });
++    tx.routingSnapshot = { findUnique: jest.fn().mockResolvedValue({ resolvedApproverId: 'tl-1' }) };
++
++    await service.settleAndApprove({ leaveId: 'lv-1', approverId: 'tl-1', routed: true });
++    expect(updates[0]).toMatchObject({ status: 'APPROVED', approvedBy: 'tl-1' });
++  });
++});
+diff --git a/backend/test/unit/s2-review-queue-leave-authority.spec.ts b/backend/test/unit/s2-review-queue-leave-authority.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..db602ec3b1e7053b33d24e4ddfe1e1c86d466b5e
+--- /dev/null
++++ b/backend/test/unit/s2-review-queue-leave-authority.spec.ts
+@@ -0,0 +1,269 @@
++import { BadRequestException, ForbiddenException } from '@nestjs/common';
++import { ReviewQueueService } from '../../src/modules/platform/review-queue/review-queue.service';
++import { LeaveService } from '../../src/modules/operations/leave/leave.service';
++
++// S2 regression: a review-queue reviewer who can SEE a leave request but is not
++// its current routed approver must not be able to decide it, take it over, or
++// forward it.
++//
++// Drives the REAL ReviewQueueService (decide, forward, authorizedItem,
++// routeLeave) and the REAL LeaveService.approve / reject against an in-memory
++// store whose transactions roll back on error. Settlement is a stand-in that
++// mirrors leave-settlement.service.ts: row lock, PENDING, stage and (S2/F3)
++// routed approver re-checked.
++
++type Leave = { id: string; userId: string; status: string; approvalStage: string; routingSnapshotId: string | null; approvedBy?: string; rejectedBy?: string };
++
++const PEOPLE: Record<string, any> = {
++  emp: { id: 'emp', name: 'Employee', employeeId: 'AP-1', isHR: false, isActive: true, role: { name: 'EMPLOYEE', level: 5 }, department: { id: 'd1', name: 'D1' } },
++  tl: { id: 'tl', name: 'Routed TL', employeeId: 'AP-2', isHR: false, isActive: true, role: { name: 'TEAM_LEAD', level: 4 }, department: { id: 'd1', name: 'D1' } },
++  tl2: { id: 'tl2', name: 'Other TL', employeeId: 'AP-3', isHR: false, isActive: true, role: { name: 'TEAM_LEAD', level: 4 }, department: { id: 'd1', name: 'D1' } },
++  mgr: { id: 'mgr', name: 'Manager', employeeId: 'AP-4', isHR: false, isActive: true, role: { name: 'MANAGER', level: 3 }, department: { id: 'd1', name: 'D1' } },
++  hr: { id: 'hr', name: 'HR', employeeId: 'AP-5', isHR: true, isActive: true, role: { name: 'EMPLOYEE', level: 5 }, department: { id: 'd9', name: 'HR' } },
++  admin: { id: 'admin', name: 'Admin', employeeId: 'AP-6', isHR: false, isActive: true, role: { name: 'ADMIN', level: 1 }, department: null },
++};
++
++/** Who the correction authority says may review `emp` (today's union of paths). */
++const ELIGIBLE: Record<string, 'team' | 'company'> = { tl: 'team', tl2: 'team', mgr: 'team', hr: 'company', admin: 'company' };
++
++function world(leave: Partial<Leave> = {}) {
++  let leaves = new Map<string, Leave>();
++  let snapshots = new Map<string, any>();
++  let assignments: any[] = [];
++  snapshots.set('snap-0', { id: 'snap-0', resolvedApproverId: 'tl', fallbackReason: null });
++  leaves.set('L1', {
++    id: 'L1', userId: 'emp', status: 'PENDING', approvalStage: 'MANAGER_REVIEW', routingSnapshotId: 'snap-0',
++    type: 'ANNUAL', startDate: new Date('2026-11-10T00:00:00.000Z'), endDate: new Date('2026-11-10T00:00:00.000Z'),
++    ...leave,
++  } as Leave);
++
++  const matches = (row: any, where: any) => Object.entries(where).every(([k, v]) => row[k] === v);
++  const prisma: any = {
++    $queryRaw: jest.fn().mockResolvedValue([]),
++    $executeRaw: jest.fn().mockResolvedValue(0),
++    // A failed transaction leaves no writes behind, as in PostgreSQL.
++    $transaction: jest.fn(async (fn: any) => {
++      const saved = {
++        leaves: new Map([...leaves].map(([k, v]) => [k, { ...v }])),
++        snapshots: new Map(snapshots),
++        assignments: assignments.map((a) => ({ ...a })),
++      };
++      try { return await fn(prisma); } catch (e) { leaves = saved.leaves; snapshots = saved.snapshots; assignments = saved.assignments; throw e; }
++    }),
++    user: {
++      findUnique: jest.fn(async ({ where }: any) => PEOPLE[where.id] ?? null),
++      findMany: jest.fn(async ({ where }: any) => (where.id?.in ?? []).map((id: string) => PEOPLE[id]).filter(Boolean)),
++    },
++    reviewQueueAssignment: {
++      findFirst: jest.fn(async ({ where }: any) => assignments.find((a) => a.requestType === where.requestType && a.requestId === where.requestId && a.endedAt === null) ?? null),
++      updateMany: jest.fn(async ({ where }: any) => {
++        let count = 0;
++        for (const a of assignments) if (a.requestType === where.requestType && (a.requestId === where.requestId || where.requestId?.in?.includes(a.requestId)) && a.endedAt === null) { a.endedAt = new Date(); count++; }
++        return { count };
++      }),
++      create: jest.fn(async ({ data }: any) => { assignments.push({ ...data, endedAt: null }); return data; }),
++    },
++    routingSnapshot: {
++      findUnique: jest.fn(async ({ where }: any) => snapshots.get(where.id) ?? null),
++      create: jest.fn(async ({ data }: any) => { snapshots.set(data.id, { ...data }); return data; }),
++    },
++    leaveRequest: {
++      findUnique: jest.fn(async ({ where, select, include }: any) => {
++        const row = leaves.get(where.id);
++        if (!row) return null;
++        const wantsSnapshot = select?.routingSnapshot || include?.routingSnapshot;
++        return { ...row, user: PEOPLE[row.userId], ...(wantsSnapshot ? { routingSnapshot: row.routingSnapshotId ? snapshots.get(row.routingSnapshotId) : null } : {}) };
++      }),
++      update: jest.fn(async ({ where, data }: any) => { Object.assign(leaves.get(where.id)!, data); return leaves.get(where.id); }),
++      updateMany: jest.fn(async ({ where, data }: any) => {
++        const row = leaves.get(where.id);
++        if (!row || !matches(row, where)) return { count: 0 };
++        Object.assign(row, data);
++        return { count: 1 };
++      }),
++    },
++  };
++
++  const authority: any = {
++    loadActor: jest.fn(async (id: string) => PEOPLE[id] ?? null),
++    eligibility: jest.fn(async (actor: any, subjectId: string) => (actor && actor.id !== subjectId && ELIGIBLE[actor.id] ? { scope: ELIGIBLE[actor.id] } : null)),
++    eligibleReviewerIds: jest.fn(async () => ({ team: ['tl', 'tl2', 'mgr'], company: ['hr', 'admin'] })),
++  };
++
++  // Hook so a test can interleave another write between the approver check and settlement.
++  const hooks: { beforeSettle?: () => Promise<void> } = {};
++  const legacyApprovals: string[] = [];
++
++  // The real LeaveService, with only the collaborators these paths touch.
++  const leaveService: any = Object.create(LeaveService.prototype);
++  Object.assign(leaveService, {
++    prisma,
++    tva: { now: () => new Date('2026-11-02T06:00:00.000Z') },
++    eventLogger: { log: jest.fn().mockResolvedValue(undefined) },
++    gateway: { emitLeaveStatusChanged: jest.fn() },
++    notificationEventService: { sendNotification: jest.fn().mockResolvedValue(undefined) },
++    routing: { rerouteIfUnavailable: jest.fn().mockResolvedValue(false) },
++    settings: { get: jest.fn().mockResolvedValue({}) }, // leaveApprovalEnabled off
++    leaveAccess: {
++      findAccessibleLeave: jest.fn(async (id: string) => ({ ...leaves.get(id), user: PEOPLE[leaves.get(id)!.userId] })),
++      assertCanApproveReject: jest.fn(async (actor: any) => { legacyApprovals.push(actor.id); }),
++    },
++    leaveSettlement: {
++      settleAndApprove: jest.fn(async ({ leaveId, approverId }: any) => {
++        await hooks.beforeSettle?.();
++        return prisma.$transaction(async () => {
++          const row = leaves.get(leaveId)!;
++          if (row.status !== 'PENDING') throw new ForbiddenException('Only pending leave requests can be approved');
++          if (row.approvalStage !== 'MANAGER_REVIEW') throw new ForbiddenException('This request is not awaiting its approver');
++          if (snapshots.get(row.routingSnapshotId!)?.resolvedApproverId !== approverId) throw new ForbiddenException('This request is no longer routed to you');
++          Object.assign(row, { status: 'APPROVED', approvedBy: approverId });
++          return { leave: row, settlement: null };
++        });
++      }),
++    },
++  });
++
++  const service = new ReviewQueueService(prisma, authority, {} as any, leaveService, {} as any, {} as any, {} as any, {} as any, {} as any, { log: jest.fn().mockResolvedValue(undefined) } as any);
++  // The queue's pending list is not under test here; it returns the live row.
++  jest.spyOn(service as any, 'pendingItems').mockImplementation(async () => {
++    const row = leaves.get('L1')!;
++    return [{ id: row.id, requestType: 'LEAVE_REQUEST', status: row.status === 'PENDING' ? 'PENDING' : 'DECIDED', subjectUserId: row.userId, details: {} }];
++  });
++
++  return {
++    service,
++    leaveService,
++    hooks,
++    legacyApprovals,
++    leave: () => leaves.get('L1')!,
++    snapshotCount: () => snapshots.size,
++    assignments: () => assignments,
++    currentApprover: () => snapshots.get(leaves.get('L1')!.routingSnapshotId!)?.resolvedApproverId ?? null,
++  };
++}
++
++const decide = (w: ReturnType<typeof world>, actor: string, decision: 'APPROVE' | 'REJECT') =>
++  w.service.decide({ id: actor }, 'LEAVE_REQUEST' as any, 'L1', { decision });
++const forward = (w: ReturnType<typeof world>, actor: string, reviewerId: string, reason?: string) =>
++  w.service.forward({ id: actor }, 'LEAVE_REQUEST' as any, 'L1', { reviewerId, reason });
++
++describe('S2 — review-queue leave decisions are the routed approver\'s alone', () => {
++  it('1. the current routed approver may approve; no new routing snapshot is written', async () => {
++    const w = world();
++    await decide(w, 'tl', 'APPROVE');
++    expect(w.leave()).toMatchObject({ status: 'APPROVED', approvedBy: 'tl', routingSnapshotId: 'snap-0' });
++    expect(w.snapshotCount()).toBe(1);
++  });
++
++  it('1. the current routed approver may reject', async () => {
++    const w = world();
++    await decide(w, 'tl', 'REJECT');
++    expect(w.leave()).toMatchObject({ status: 'REJECTED', rejectedBy: 'tl' });
++  });
++
++  it.each([
++    ['2. another Team Lead', 'tl2'],
++    ['2. a Manager', 'mgr'],
++    ['3. an HR observer', 'hr'],
++    ['4. an Admin observer', 'admin'],
++  ])('%s cannot approve or reject, and the route is untouched', async (_label, actor) => {
++    const w = world();
++    await expect(decide(w, actor, 'APPROVE')).rejects.toThrow('Only the current approver (Routed TL) can decide this request');
++    await expect(decide(w, actor, 'REJECT')).rejects.toThrow('Only the current approver (Routed TL) can decide this request');
++    expect(w.leave()).toMatchObject({ status: 'PENDING', routingSnapshotId: 'snap-0' });
++    expect(w.currentApprover()).toBe('tl');
++    expect(w.snapshotCount()).toBe(1);
++  });
++
++  it('5/6. after an explicit forward the forwarded reviewer decides and the original approver is refused', async () => {
++    const w = world();
++    await forward(w, 'tl', 'mgr', 'On leave this week');
++    expect(w.currentApprover()).toBe('mgr');
++    expect(w.assignments()[0]).toMatchObject({ forwardedById: 'tl', assignedReviewerId: 'mgr', forwardReason: 'On leave this week' });
++    await expect(decide(w, 'tl', 'APPROVE')).rejects.toThrow('This request was forwarded to another reviewer');
++    await expect(decide(w, 'hr', 'APPROVE')).rejects.toThrow('This request was forwarded to another reviewer');
++    await decide(w, 'mgr', 'APPROVE');
++    expect(w.leave()).toMatchObject({ status: 'APPROVED', approvedBy: 'mgr' });
++  });
++
++  it.each([['another Team Lead', 'tl2'], ['HR', 'hr'], ['Admin', 'admin']])(
++    'only the routed approver may forward: %s is refused and nothing is written',
++    async (_label, actor) => {
++      const w = world();
++      await expect(forward(w, actor, 'mgr', 'Taking this over')).rejects.toThrow('Only the current approver can forward this leave request');
++      expect(w.currentApprover()).toBe('tl');
++      expect(w.assignments()).toHaveLength(0);
++      expect(w.snapshotCount()).toBe(1);
++    },
++  );
++
++  it('a leave forward needs a reason', async () => {
++    const w = world();
++    await expect(forward(w, 'tl', 'mgr')).rejects.toBeInstanceOf(BadRequestException);
++    await expect(forward(w, 'tl', 'mgr', '   ')).rejects.toThrow('A reason is required to forward a leave request');
++    expect(w.currentApprover()).toBe('tl');
++  });
++
++  it('7. an employee cannot decide their own leave', async () => {
++    const w = world();
++    await expect(decide(w, 'emp', 'APPROVE')).rejects.toBeInstanceOf(ForbiddenException);
++    expect(w.leave().status).toBe('PENDING');
++    expect(w.currentApprover()).toBe('tl');
++  });
++
++  it('a failed decision changes nothing, including the route', async () => {
++    const w = world({ approvalStage: 'HR_REVIEW' });
++    await expect(decide(w, 'tl', 'APPROVE')).rejects.toThrow('This request is not awaiting its approver');
++    expect(w.leave()).toMatchObject({ status: 'PENDING', routingSnapshotId: 'snap-0' });
++    expect(w.snapshotCount()).toBe(1);
++  });
++
++  it('8. a legacy request keeps its LH-2 path: no routing snapshot is created and legacy authority decides', async () => {
++    const w = world({ routingSnapshotId: null, approvalStage: 'MANAGER_REVIEW' });
++    await decide(w, 'hr', 'APPROVE');
++    expect(w.leave()).toMatchObject({ status: 'APPROVED', approvedBy: 'hr', routingSnapshotId: null });
++    expect(w.legacyApprovals).toEqual(['hr']); // assertCanApproveReject ran, not the routed check
++    expect(w.snapshotCount()).toBe(1);
++  });
++
++  it('8. a legacy request cannot be forwarded into the routed path', async () => {
++    const w = world({ routingSnapshotId: null });
++    await expect(forward(w, 'hr', 'mgr', 'Please take this')).rejects.toThrow('Only the current approver can forward this leave request');
++    expect(w.leave().routingSnapshotId).toBeNull();
++    expect(w.assignments()).toHaveLength(0);
++  });
++
++  it('9. a reroute between the approver check and settlement refuses the stale approval (no partial transition)', async () => {
++    const w = world();
++    w.hooks.beforeSettle = async () => {
++      w.hooks.beforeSettle = undefined;
++      await forward(w, 'tl', 'mgr', 'Handing over'); // commits while tl's approval is in flight
++    };
++    await expect(decide(w, 'tl', 'APPROVE')).rejects.toThrow('This request is no longer routed to you');
++    expect(w.leave()).toMatchObject({ status: 'PENDING' });
++    expect(w.currentApprover()).toBe('mgr');
++    await decide(w, 'mgr', 'APPROVE');
++    expect(w.leave()).toMatchObject({ status: 'APPROVED', approvedBy: 'mgr' });
++  });
++
++  it('9. a reroute between the approver check and a reject refuses the stale reject', async () => {
++    const w = world();
++    const realAssert = (LeaveService.prototype as any).assertRoutedApprover;
++    jest.spyOn(w.leaveService, 'assertRoutedApprover').mockImplementation(async function (this: any, ...args: any[]) {
++      const checked = await realAssert.apply(this, args);
++      await forward(w, 'tl', 'mgr', 'Handing over'); // route changes after the check
++      return checked;
++    });
++    await expect(decide(w, 'tl', 'REJECT')).rejects.toThrow('Only pending leave requests can be processed');
++    expect(w.leave()).toMatchObject({ status: 'PENDING' });
++    expect(w.currentApprover()).toBe('mgr');
++  });
++
++  it('9. concurrent decisions by two non-routed reviewers write nothing', async () => {
++    const w = world();
++    const results = await Promise.allSettled([decide(w, 'mgr', 'APPROVE'), decide(w, 'hr', 'APPROVE')]);
++    expect(results.every((r) => r.status === 'rejected')).toBe(true);
++    expect(w.leave()).toMatchObject({ status: 'PENDING', routingSnapshotId: 'snap-0' });
++    expect(w.snapshotCount()).toBe(1);
++  });
++});
+diff --git a/frontend/components/attendance/UnifiedReviewQueue.tsx b/frontend/components/attendance/UnifiedReviewQueue.tsx
+index 5afb769ab334d1ef131b05d524cd55d090abca22..0775a2e154b825dcf199c3a13a7a4fc047a375cb 100644
+--- a/frontend/components/attendance/UnifiedReviewQueue.tsx
++++ b/frontend/components/attendance/UnifiedReviewQueue.tsx
+@@ -366,10 +366,10 @@ function TransferPicker({ item, onDone, onCancel }: { item: UnifiedReviewItem; o
+           </button>
+         ))}
+       </div>
+-      <textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Transfer note (optional)" rows={2} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
++      <textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder={item.requestType === 'LEAVE_REQUEST' ? 'Reason for transfer (required)' : 'Transfer note (optional)'} rows={2} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-950 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white" />
+       <div className="mt-3 flex justify-end gap-2">
+         <button type="button" onClick={onCancel} className="apex-btn apex-btn-secondary">Cancel</button>
+-        <button type="button" disabled={!selected || transfer.isPending} onClick={() => transfer.mutate()} className="apex-btn bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{transfer.isPending ? 'Transferring…' : 'Confirm Transfer'}</button>
++        <button type="button" disabled={!selected || transfer.isPending || (item.requestType === 'LEAVE_REQUEST' && !reason.trim())} onClick={() => transfer.mutate()} className="apex-btn bg-blue-600 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{transfer.isPending ? 'Transferring…' : 'Confirm Transfer'}</button>
+       </div>
+     </div>
+   );
+
+From b4ef197c1fa89738e5b1b6bccfe6e9f9ae3d8183 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 13:45:57 +0530
+Subject: [PATCH 2/2] WIP: preserve uncommitted work (19 Nov)
+
+Uncommitted and untracked files found in this worktree during the branch
+ledger cleanup, committed as-is so the work is not lost. Not reviewed;
+not ready to merge.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/test/integration-pg/s2-leave-approver.int-spec.ts b/backend/test/integration-pg/s2-leave-approver.int-spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..410303039a375e1c5eb638f5e29c9c18d5c3fb97
+--- /dev/null
++++ b/backend/test/integration-pg/s2-leave-approver.int-spec.ts
+@@ -0,0 +1,264 @@
++/**
++ * S2 against a real PostgreSQL server: only a leave request's current routed
++ * approver may decide or forward it, and races cannot record a decision under
++ * an approver the request is no longer routed to.
++ *
++ * Real: Prisma, every transaction boundary and rollback, the leave-row
++ * FOR UPDATE locks, ReviewQueueService (decide, forward, pending list),
++ * CorrectionAuthorityService eligibility, LeaveService approve/reject and the
++ * routed-approver check, LeaveSettlementService.settleAndApprove and
++ * LeaveAccessService for legacy requests.
++ *
++ * Substituted: notifications, the websocket gateway, audit logging, automatic
++ * rerouting (off), settings (approval lifecycle off), and the leave balance
++ * numbers (a fixed one-day request) -- none of them take part in the locking.
++ *
++ * Contention uses TWO independent connections: two transactions on one pooled
++ * client cannot contend, so a race written against one client proves nothing.
++ */
++
++import { PrismaClient } from '@prisma/client';
++import { ConfigService } from '@nestjs/config';
++import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
++import { rawClient } from './harness';
++import { TVAService } from '../../src/common/services/tva.service';
++import { AccessPolicyService } from '../../src/common/services/access-policy.service';
++import { LeaveAccessService } from '../../src/common/services/leave-access.service';
++import { CorrectionAuthorityService } from '../../src/modules/platform/attendance/regularization/correction-authority.service';
++import { ReviewQueueService } from '../../src/modules/platform/review-queue/review-queue.service';
++import { LeaveService } from '../../src/modules/operations/leave/leave.service';
++import { LeaveSettlementService } from '../../src/modules/operations/leave/leave-settlement.service';
++
++const T = 'LEAVE_REQUEST' as any;
++const tva = new TVAService({ get: () => undefined } as unknown as ConfigService);
++
++/** One complete service stack on its own connection. */
++function stack(prisma: PrismaClient) {
++  const access = new AccessPolicyService(prisma as any);
++  const settlement = new LeaveSettlementService(
++    prisma as any,
++    tva,
++    { getYearlyAllocation: async () => 14, getDurationForRequest: async () => 1 } as any,
++  );
++  const leave: any = Object.create(LeaveService.prototype);
++  Object.assign(leave, {
++    prisma,
++    tva,
++    leaveSettlement: settlement,
++    leaveAccess: new LeaveAccessService(prisma as any, access),
++    eventLogger: { log: async () => undefined },
++    gateway: { emitLeaveStatusChanged: () => undefined },
++    notificationEventService: { sendNotification: async () => undefined },
++    routing: { rerouteIfUnavailable: async () => false },
++    settings: { get: async () => ({}) },
++  });
++  const queue = new ReviewQueueService(
++    prisma as any, new CorrectionAuthorityService(prisma as any, access), {} as any, leave,
++    {} as any, {} as any, {} as any, {} as any, {} as any, { log: async () => undefined } as any,
++  );
++  return { queue, leave, settlement };
++}
++
++describe('S2 — leave decisions belong to the routed approver (PostgreSQL)', () => {
++  let a: PrismaClient;
++  let b: PrismaClient;
++  let A: ReturnType<typeof stack>;
++  let B: ReturnType<typeof stack>;
++
++  beforeAll(async () => {
++    assertIsolatedDatabase();
++    a = rawClient();
++    b = rawClient();
++    await assertServerIdentity(a as any);
++    await assertServerIdentity(b as any);
++    A = stack(a);
++    B = stack(b);
++  });
++  afterAll(async () => {
++    await a?.$disconnect();
++    await b?.$disconnect();
++  });
++
++  /**
++   * Synthetic company: employee E in department D. Eligible reviewers by
++   * today's union of paths -- TL (E.teamLeadName), TL2 (a second primary
++   * EMPLOYEE assignment), MGR (E.reportingManager), HR, ADMIN.
++   */
++  beforeEach(async () => {
++    await assertServerIdentity(a as any);
++    await a.$executeRawUnsafe(`
++      TRUNCATE TABLE review_queue_assignments, routing_snapshots, leave_requests,
++        hierarchy_assignments, operational_events, users, departments, roles
++      RESTART IDENTITY CASCADE`);
++    await a.role.createMany({ data: [
++      { id: 'r-admin', name: 'ADMIN', level: 1 }, { id: 'r-manager', name: 'MANAGER', level: 2 },
++      { id: 'r-lead', name: 'TEAM_LEAD', level: 3 }, { id: 'r-employee', name: 'EMPLOYEE', level: 4 },
++    ] });
++    await a.department.create({ data: { id: 'dept-d', name: 'S2 Test Department' } });
++    const mk = (id: string, employeeId: string, roleId: string, extra: any = {}) => a.user.create({ data: {
++      id, employeeId, roleId, name: `S2 ${id}`, email: `${id}@s2.integration.invalid`, password: 'not-a-real-hash',
++      departmentId: 'dept-d', joiningDate: new Date('2026-04-01T00:00:00.000Z'), ...extra,
++    } as any });
++    await mk('tl', 'S2-TL', 'r-lead');
++    await mk('tl2', 'S2-TL2', 'r-lead');
++    await mk('mgr', 'S2-MGR', 'r-manager');
++    await mk('hr', 'S2-HR', 'r-manager', { isHR: true, departmentId: null });
++    await mk('admin', 'S2-ADM', 'r-admin', { departmentId: null });
++    await mk('emp', 'S2-EMP', 'r-employee', { teamLeadName: 'S2-TL', reportingManager: 'S2-MGR' });
++    await a.hierarchyAssignment.create({ data: { id: 'ha-tl2', scope: 'EMPLOYEE', role: 'TEAM_LEAD', subjectUserId: 'emp', assigneeUserId: 'tl2', isPrimary: true, effectiveFrom: new Date('2026-04-01T00:00:00.000Z') } });
++  });
++
++  async function givenLeave(opts: { routed?: boolean; stage?: string } = {}) {
++    const routed = opts.routed ?? true;
++    if (routed) {
++      await a.routingSnapshot.create({ data: { id: 'snap-0', workflow: 'LEAVE', entityType: 'LeaveRequest', entityId: 'lv-1', subjectUserId: 'emp', resolvedApproverId: 'tl', tier: 'EMPLOYEE_TL' } as any });
++    }
++    await a.leaveRequest.create({ data: {
++      id: 'lv-1', userId: 'emp', type: 'UNPAID', reason: 'S2 integration', status: 'PENDING',
++      approvalStage: (opts.stage ?? 'MANAGER_REVIEW') as any,
++      startDate: new Date('2026-11-16T00:00:00.000Z'), endDate: new Date('2026-11-16T00:00:00.000Z'),
++      ...(routed ? { routingSnapshotId: 'snap-0' } : {}),
++    } as any });
++  }
++
++  const state = async () => {
++    const leave = await a.leaveRequest.findUnique({ where: { id: 'lv-1' } });
++    const snap = leave?.routingSnapshotId ? await a.routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId } }) : null;
++    return {
++      status: leave!.status,
++      approvedBy: leave!.approvedBy,
++      rejectedBy: (leave as any).rejectedBy,
++      routingSnapshotId: leave!.routingSnapshotId,
++      currentApprover: snap?.resolvedApproverId ?? null,
++      snapshots: await a.routingSnapshot.count(),
++      assignments: await a.reviewQueueAssignment.count(),
++    };
++  };
++  // The signed-in user as the JWT strategy provides it (role and isHR loaded).
++  const signedIn = (id: string) => a.user.findUnique({ where: { id }, include: { role: true, department: true } });
++  const decide = async (s: ReturnType<typeof stack>, actor: string, decision: 'APPROVE' | 'REJECT') =>
++    s.queue.decide(await signedIn(actor), T, 'lv-1', { decision });
++  /** Staggers the decision 0-24 ms behind the forward so both orders occur. */
++  const later = <R>(i: number, fn: () => Promise<R>) => new Promise<R>((ok, ko) => setTimeout(() => fn().then(ok, ko), i));
++  const forward = (s: ReturnType<typeof stack>, actor: string, to: string, reason = 'S2 hand-over') =>
++    s.queue.forward({ id: actor }, T, 'lv-1', { reviewerId: to, reason });
++
++  it('P1. the routed approver approves; settlement commits and the route is unchanged', async () => {
++    await givenLeave();
++    await decide(A, 'tl', 'APPROVE');
++    expect(await state()).toMatchObject({ status: 'APPROVED', approvedBy: 'tl', currentApprover: 'tl', snapshots: 1, assignments: 0 });
++  });
++
++  it('P2. the routed approver rejects', async () => {
++    await givenLeave();
++    await decide(A, 'tl', 'REJECT');
++    expect(await state()).toMatchObject({ status: 'REJECTED', rejectedBy: 'tl', currentApprover: 'tl', snapshots: 1 });
++  });
++
++  it.each(['tl2', 'mgr', 'hr', 'admin'])('P3. eligible non-approver %s is refused for approve and reject; nothing is written', async (actor) => {
++    await givenLeave();
++    await expect(decide(A, actor, 'APPROVE')).rejects.toThrow('Only the current approver');
++    await expect(decide(A, actor, 'REJECT')).rejects.toThrow('Only the current approver');
++    expect(await state()).toMatchObject({ status: 'PENDING', approvedBy: null, routingSnapshotId: 'snap-0', currentApprover: 'tl', snapshots: 1, assignments: 0 });
++  });
++
++  it('P4. a forward by the routed approver commits; the forwardee decides; the original approver is refused', async () => {
++    await givenLeave();
++    await forward(A, 'tl', 'mgr');
++    expect(await state()).toMatchObject({ currentApprover: 'mgr', snapshots: 2, assignments: 1 });
++    await expect(decide(B, 'tl', 'APPROVE')).rejects.toThrow('This request was forwarded to another reviewer');
++    await decide(B, 'mgr', 'APPROVE');
++    expect(await state()).toMatchObject({ status: 'APPROVED', approvedBy: 'mgr', currentApprover: 'mgr' });
++  });
++
++  it('P5. a forward by a non-approver rolls back completely (no assignment row, no snapshot)', async () => {
++    await givenLeave();
++    await expect(forward(A, 'hr', 'mgr')).rejects.toThrow('Only the current approver can forward this leave request');
++    expect(await state()).toMatchObject({ currentApprover: 'tl', snapshots: 1, assignments: 0 });
++  });
++
++  it('P6. a failed decision by the routed approver leaves no approval and no route change', async () => {
++    await givenLeave({ stage: 'HR_REVIEW' });
++    await expect(decide(A, 'tl', 'APPROVE')).rejects.toThrow('This request is not awaiting its approver');
++    expect(await state()).toMatchObject({ status: 'PENDING', approvedBy: null, routingSnapshotId: 'snap-0', currentApprover: 'tl', snapshots: 1 });
++  });
++
++  it('P7. stale approval: a forward that commits after the approver check is caught under the row lock', async () => {
++    await givenLeave();
++    const real = A.settlement.settleAndApprove.bind(A.settlement);
++    jest.spyOn(A.settlement, 'settleAndApprove').mockImplementationOnce(async (input: any) => {
++      await forward(B, 'tl', 'mgr'); // other connection, commits first
++      return real(input);
++    });
++    await expect(decide(A, 'tl', 'APPROVE')).rejects.toThrow('This request is no longer routed to you');
++    expect(await state()).toMatchObject({ status: 'PENDING', approvedBy: null, currentApprover: 'mgr' });
++  });
++
++  it('P8. stale reject: a forward that commits after the approver check refuses the reject', async () => {
++    await givenLeave();
++    const realAssert = (LeaveService.prototype as any).assertRoutedApprover;
++    jest.spyOn(A.leave, 'assertRoutedApprover').mockImplementationOnce(async function (this: any, ...args: any[]) {
++      const checked = await realAssert.apply(this, args);
++      await forward(B, 'tl', 'mgr');
++      return checked;
++    });
++    await expect(decide(A, 'tl', 'REJECT')).rejects.toThrow('Only pending leave requests can be processed');
++    expect(await state()).toMatchObject({ status: 'PENDING', rejectedBy: null, currentApprover: 'mgr' });
++  });
++
++  it('P9. true races, 25 rounds: approve vs forward on two connections never records a decision under a non-current approver', async () => {
++    const outcomes: Record<string, number> = {};
++    for (let i = 0; i < 25; i++) {
++      await a.$executeRawUnsafe('TRUNCATE TABLE review_queue_assignments, routing_snapshots, leave_requests RESTART IDENTITY CASCADE');
++      await givenLeave();
++      const [approve, fwd] = await Promise.allSettled([later(i, () => decide(A, 'tl', 'APPROVE')), forward(B, 'tl', 'mgr')]);
++      const s = await state();
++      if (s.status === 'APPROVED') expect(s.approvedBy).toBe(s.currentApprover);
++      else expect(s).toMatchObject({ status: 'PENDING', approvedBy: null });
++      // Exactly one of the two may win.
++      expect([approve.status, fwd.status].filter((x) => x === 'fulfilled')).toHaveLength(1);
++      const key = `${approve.status}/${fwd.status}`;
++      outcomes[key] = (outcomes[key] ?? 0) + 1;
++    }
++    // eslint-disable-next-line no-console
++    console.log('S2 P9 approve-vs-forward outcomes:', JSON.stringify(outcomes));
++  });
++
++  it('P10. true races, 25 rounds: reject vs forward never records a reject under a non-current approver', async () => {
++    const outcomes: Record<string, number> = {};
++    for (let i = 0; i < 25; i++) {
++      await a.$executeRawUnsafe('TRUNCATE TABLE review_queue_assignments, routing_snapshots, leave_requests RESTART IDENTITY CASCADE');
++      await givenLeave();
++      const [reject, fwd] = await Promise.allSettled([later(i, () => decide(A, 'tl', 'REJECT')), forward(B, 'tl', 'mgr')]);
++      const s = await state();
++      if (s.status === 'REJECTED') expect(s.rejectedBy).toBe(s.currentApprover);
++      else expect(s).toMatchObject({ status: 'PENDING', rejectedBy: null });
++      expect([reject.status, fwd.status].filter((x) => x === 'fulfilled')).toHaveLength(1);
++      const key = `${reject.status}/${fwd.status}`;
++      outcomes[key] = (outcomes[key] ?? 0) + 1;
++    }
++    // eslint-disable-next-line no-console
++    console.log('S2 P10 reject-vs-forward outcomes:', JSON.stringify(outcomes));
++  });
++
++  it('P11. true race: routed approver vs HR and Admin deciding at once — one approval by the approver, no takeover rows', async () => {
++    await givenLeave();
++    const results = await Promise.allSettled([decide(A, 'tl', 'APPROVE'), decide(B, 'hr', 'APPROVE'), decide(B, 'admin', 'REJECT')]);
++    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'rejected']);
++    expect(await state()).toMatchObject({ status: 'APPROVED', approvedBy: 'tl', currentApprover: 'tl', snapshots: 1, assignments: 0 });
++  });
++
++  it('P12. legacy request (no route): decided on the LH-2 path, never converted, never forwarded', async () => {
++    await givenLeave({ routed: false });
++    await expect(forward(A, 'hr', 'mgr')).rejects.toThrow('Only the current approver can forward this leave request');
++    expect(await state()).toMatchObject({ routingSnapshotId: null, snapshots: 0, assignments: 0 });
++    await decide(A, 'hr', 'APPROVE');
++    expect(await state()).toMatchObject({ status: 'APPROVED', approvedBy: 'hr', routingSnapshotId: null, snapshots: 0 });
++  });
++
++  it('P13. the employee cannot decide their own leave', async () => {
++    await givenLeave();
++    await expect(decide(A, 'emp', 'APPROVE')).rejects.toThrow();
++    expect(await state()).toMatchObject({ status: 'PENDING', currentApprover: 'tl', snapshots: 1 });
++  });
++});

@@ -1,0 +1,321 @@
+From 6f6f006a0c3357cb05856708e040f7ff8b1bbe1c Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Wed, 4 Nov 2026 15:41:38 +0530
+Subject: [PATCH] feat(attendance): consistent trust indicators; no unapproved
+ attendance %
+
+Attendance figures did not say how far they could be trusted: summaries
+mixed finalized and provisional days, the home calendar relabelled
+FINALIZED days as CALCULATED, and the register showed an attendance
+percentage that no business decision has approved (BD-01 deferred).
+
+- attendance-trust.ts: per day FINALIZED / PROVISIONAL (CALCULATED) /
+  NEEDS_REVIEW / NOT_EVALUATED; per summary FINAL / PROVISIONAL /
+  UNRESOLVED / UNAVAILABLE. An unknown not-evaluated count stays null,
+  never 0, and cannot read as FINAL. Labels only: no outcome changes.
+- The console daily summary and team-insights attendance summary return
+  a trust block; team-insights calendar days return evaluationState, and
+  the home calendar uses it instead of guessing.
+- The console register's Attendance % column shows "Definition pending
+  approval" (BD-01). Register exports and every formula are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/backend/src/modules/platform/attendance/console/attendance-console.service.ts b/backend/src/modules/platform/attendance/console/attendance-console.service.ts
+index 90f5ebe2aa7598fa227c3f60f4949260c0c1ba79..cb2f576c25f99b658a855e45bca2390ab7d9c2c3 100644
+--- a/backend/src/modules/platform/attendance/console/attendance-console.service.ts
++++ b/backend/src/modules/platform/attendance/console/attendance-console.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
++import { summarizeAttendanceTrust } from '../evaluation/attendance-trust';
+ import { PrismaService } from '../../../../prisma/prisma.service';
+ import { TVAService } from '../../../../common/services/tva.service';
+ import { AccessPolicyService } from '../../../../common/services/access-policy.service';
+@@ -333,6 +334,8 @@ export class AttendanceConsoleService {
+       needsReview,
+       finalized,
+       notEvaluated,
++      // Finalized / provisional / needs review / not evaluated, and one overall state.
++      trust: summarizeAttendanceTrust(records, notEvaluated),
+       exceptions,
+     };
+   }
+diff --git a/backend/src/modules/platform/attendance/evaluation/attendance-trust.ts b/backend/src/modules/platform/attendance/evaluation/attendance-trust.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5970fb90fbdc8c96ee82faffcd4873629633e5c
+--- /dev/null
++++ b/backend/src/modules/platform/attendance/evaluation/attendance-trust.ts
+@@ -0,0 +1,58 @@
++/**
++ * How far an attendance figure can be trusted (P1-6).
++ *
++ * Per day:
++ *   FINALIZED      evaluationState FINALIZED: settled, locked.
++ *   PROVISIONAL    evaluationState CALCULATED: the evaluator's current answer,
++ *                  which can still change on re-evaluation or correction.
++ *   NEEDS_REVIEW   evaluationState NEEDS_REVIEW: unresolved, not an outcome.
++ *   NOT_EVALUATED  no stored result: unknown, never an absence and never 0.
++ *
++ * Per summary: UNRESOLVED if any day needs review or was not evaluated;
++ * otherwise PROVISIONAL if any day is still calculated, or if how many days
++ * were expected is unknown; otherwise FINAL. UNAVAILABLE when there is
++ * nothing to summarise at all.
++ *
++ * This labels figures only. It changes no attendance outcome and computes no
++ * percentage (the official attendance percentage awaits BD-01).
++ */
++
++export type AttendanceDayTrust = 'FINALIZED' | 'PROVISIONAL' | 'NEEDS_REVIEW' | 'NOT_EVALUATED';
++export type AttendanceTrustState = 'FINAL' | 'PROVISIONAL' | 'UNRESOLVED' | 'UNAVAILABLE';
++
++export interface AttendanceTrust {
++  finalized: number;
++  provisional: number;
++  needsReview: number;
++  /** Expected days with no stored result; null when the expectation is unknown. */
++  notEvaluated: number | null;
++  state: AttendanceTrustState;
++}
++
++export function attendanceDayTrust(evaluationState: string | null | undefined): AttendanceDayTrust {
++  if (evaluationState === 'FINALIZED') return 'FINALIZED';
++  if (evaluationState === 'CALCULATED') return 'PROVISIONAL';
++  if (evaluationState === 'NEEDS_REVIEW') return 'NEEDS_REVIEW';
++  return 'NOT_EVALUATED';
++}
++
++export function summarizeAttendanceTrust(
++  rows: Array<{ evaluationState: string | null | undefined }>,
++  notEvaluated: number | null,
++): AttendanceTrust {
++  let finalized = 0;
++  let provisional = 0;
++  let needsReview = 0;
++  for (const row of rows) {
++    const trust = attendanceDayTrust(row.evaluationState);
++    if (trust === 'FINALIZED') finalized += 1;
++    else if (trust === 'PROVISIONAL') provisional += 1;
++    else if (trust === 'NEEDS_REVIEW') needsReview += 1;
++  }
++  const state: AttendanceTrustState =
++    rows.length === 0 && !notEvaluated ? 'UNAVAILABLE'
++      : needsReview > 0 || (notEvaluated ?? 0) > 0 ? 'UNRESOLVED'
++        : provisional > 0 || notEvaluated === null ? 'PROVISIONAL'
++          : 'FINAL';
++  return { finalized, provisional, needsReview, notEvaluated, state };
++}
+diff --git a/backend/src/modules/platform/dashboard/team-insights.service.ts b/backend/src/modules/platform/dashboard/team-insights.service.ts
+index 75e16d06feca11f63fd79751e183bf44c1d6b126..99efb5f90242d8245cbf7e29352263fd83068dfb 100644
+--- a/backend/src/modules/platform/dashboard/team-insights.service.ts
++++ b/backend/src/modules/platform/dashboard/team-insights.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
++import { summarizeAttendanceTrust } from '../attendance/evaluation/attendance-trust';
+ import { TicketStatus } from '@prisma/client';
+ import { formatInTimeZone } from 'date-fns-tz';
+ import { PrismaService } from '../../../prisma/prisma.service';
+@@ -631,7 +632,9 @@ export class TeamInsightsService {
+     const attendanceRate = expectedEmployeeDays && missingDays === 0 && unresolvedDays === 0
+       ? Math.round(((resolvedPresent + resolvedHalfDays * 0.5) / expectedEmployeeDays) * 1000) / 10
+       : null;
+-    return { scheduledWorkingDays: scheduledDates.length, expectedEmployeeDays, employmentExcludedDays, presentDays, halfDays, lateDays, lessWorkingHoursDays, absentDays, leaveDays, unresolvedDays, missingDays, attendanceRate, coverageRate };
++    // Trust labels only; attendanceRate keeps its formula until BD-01 is decided.
++    const trust = summarizeAttendanceTrust(applicable, missingDays);
++    return { scheduledWorkingDays: scheduledDates.length, expectedEmployeeDays, employmentExcludedDays, presentDays, halfDays, lateDays, lessWorkingHoursDays, absentDays, leaveDays, unresolvedDays, missingDays, attendanceRate, coverageRate, trust };
+   }
+ 
+   private async personalAttendanceCalendar(
+@@ -796,6 +799,8 @@ export class TeamInsightsService {
+       return {
+         date: day.businessDate,
+         status: canonicalStatus,
++        // Kept so a viewer can tell finalized days from provisional ones (P1-6).
++        evaluationState: canonical?.evaluationState ?? row?.evaluationState ?? null,
+         outcome: canonical?.outcome ?? outcome,
+         modifiers: canonicalModifiers,
+         isPresent: canonical ? ['PRESENT', 'HALF_DAY'].includes(canonical.outcome ?? '') : isPresent,
+diff --git a/backend/test/unit/attendance-console.spec.ts b/backend/test/unit/attendance-console.spec.ts
+index b32bca645c61db74e6e6a4b043a595bf96b769ac..5788dc8f10e98d7c396f18bd8bc6e7993aba6fa1 100644
+--- a/backend/test/unit/attendance-console.spec.ts
++++ b/backend/test/unit/attendance-console.spec.ts
+@@ -493,6 +493,8 @@ describe('HC-1 summary counts stored facts, never recalculates', () => {
+     expect(s.notEvaluated).toBe(2);
+     // The decisive assertion: unknown days do not silently become absences.
+     expect(s.absent).toBe(0);
++    // P1-6: the same unknown days make the day UNRESOLVED, never a zero.
++    expect(s.trust).toMatchObject({ notEvaluated: 2, state: 'UNRESOLVED' });
+   });
+ 
+   it('23. review is separated from every attendance status', async () => {
+diff --git a/backend/test/unit/attendance-trust.spec.ts b/backend/test/unit/attendance-trust.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6679ac5ca1d825f536013e368b0d3fc896afb681
+--- /dev/null
++++ b/backend/test/unit/attendance-trust.spec.ts
+@@ -0,0 +1,52 @@
++import { attendanceDayTrust, summarizeAttendanceTrust } from '../../src/modules/platform/attendance/evaluation/attendance-trust';
++
++// P1-6. One set of trust labels for every attendance figure. Labels only: no
++// outcome changes and no percentage (the official one awaits BD-01).
++
++const rows = (...states: Array<string | null>) => states.map((evaluationState) => ({ evaluationState }));
++
++describe('attendanceDayTrust', () => {
++  it('maps the stored evaluation state, and no row to NOT_EVALUATED', () => {
++    expect(attendanceDayTrust('FINALIZED')).toBe('FINALIZED');
++    expect(attendanceDayTrust('CALCULATED')).toBe('PROVISIONAL');
++    expect(attendanceDayTrust('NEEDS_REVIEW')).toBe('NEEDS_REVIEW');
++    expect(attendanceDayTrust(null)).toBe('NOT_EVALUATED');
++    expect(attendanceDayTrust(undefined)).toBe('NOT_EVALUATED');
++  });
++});
++
++describe('summarizeAttendanceTrust', () => {
++  it('FINAL only when every expected day is finalized', () => {
++    expect(summarizeAttendanceTrust(rows('FINALIZED', 'FINALIZED'), 0)).toEqual({
++      finalized: 2, provisional: 0, needsReview: 0, notEvaluated: 0, state: 'FINAL',
++    });
++  });
++
++  it('PROVISIONAL while any day is still calculated', () => {
++    expect(summarizeAttendanceTrust(rows('FINALIZED', 'CALCULATED'), 0).state).toBe('PROVISIONAL');
++  });
++
++  it('UNRESOLVED when any day needs review, or any expected day was not evaluated', () => {
++    expect(summarizeAttendanceTrust(rows('FINALIZED', 'NEEDS_REVIEW'), 0).state).toBe('UNRESOLVED');
++    expect(summarizeAttendanceTrust(rows('FINALIZED'), 2)).toMatchObject({ notEvaluated: 2, state: 'UNRESOLVED' });
++  });
++
++  it('keeps an unknown expectation unknown: notEvaluated stays null and the state cannot be FINAL', () => {
++    expect(summarizeAttendanceTrust(rows('FINALIZED'), null)).toEqual({
++      finalized: 1, provisional: 0, needsReview: 0, notEvaluated: null, state: 'PROVISIONAL',
++    });
++  });
++
++  it('UNAVAILABLE when there is nothing to summarise', () => {
++    expect(summarizeAttendanceTrust([], 0).state).toBe('UNAVAILABLE');
++    expect(summarizeAttendanceTrust([], null)).toEqual({
++      finalized: 0, provisional: 0, needsReview: 0, notEvaluated: null, state: 'UNAVAILABLE',
++    });
++  });
++
++  it('nothing evaluated out of an expected population is UNRESOLVED, not zero attendance', () => {
++    expect(summarizeAttendanceTrust([], 5)).toEqual({
++      finalized: 0, provisional: 0, needsReview: 0, notEvaluated: 5, state: 'UNRESOLVED',
++    });
++  });
++});
+diff --git a/backend/test/unit/team-insights.spec.ts b/backend/test/unit/team-insights.spec.ts
+index 3bb96cf1e14f50d902c87a5739c5b9c266b2291d..ad845bc6d841b5b206956b5291ad48cd4e030a06 100644
+--- a/backend/test/unit/team-insights.spec.ts
++++ b/backend/test/unit/team-insights.spec.ts
+@@ -168,6 +168,8 @@ describe('TeamInsightsService analytics rules', () => {
+       missingDays: 1,
+       attendanceRate: null,
+       coverageRate: 50,
++      // P1-6: 2 finalized, 1 under review, 1 never evaluated, so not final.
++      trust: { finalized: 2, provisional: 0, needsReview: 1, notEvaluated: 1, state: 'UNRESOLVED' },
+     });
+   });
+ 
+@@ -196,6 +198,14 @@ describe('TeamInsightsService analytics rules', () => {
+       ['2026-10-14', 'HOLIDAY'],
+       ['2026-10-15', 'FUTURE'],
+     ]);
++    // P1-6: each day carries its stored state, so a finalized day is not shown as provisional.
++    expect(days.map((day: any) => [day.date, day.evaluationState])).toEqual([
++      ['2026-10-11', null],
++      ['2026-10-12', 'NEEDS_REVIEW'],
++      ['2026-10-13', 'FINALIZED'],
++      ['2026-10-14', null],
++      ['2026-10-15', null],
++    ]);
+   });
+ 
+   it('marks verified overtime and productive days from recorded evidence', async () => {
+diff --git a/frontend/components/attendance-v2/home/HomeCalendarPanel.tsx b/frontend/components/attendance-v2/home/HomeCalendarPanel.tsx
+index af90e6b2ebe589c1d997050c4aa0eaa2f990191c..b30d73d14e843bbab50ff076a18a867e1eb276ec 100644
+--- a/frontend/components/attendance-v2/home/HomeCalendarPanel.tsx
++++ b/frontend/components/attendance-v2/home/HomeCalendarPanel.tsx
+@@ -45,6 +45,7 @@ type AttendanceFilter = typeof ATTENDANCE_LEGEND[number]['label'] | AttendanceKp
+ type PersonAttendanceDay = {
+   date: string;
+   status: string;
++  evaluationState?: string | null;
+   outcome: string | null;
+   modifiers: string[];
+   isPresent: boolean;
+@@ -127,7 +128,9 @@ function personDayToCalendarDay(day: PersonAttendanceDay): MyAttendanceDayV2 {
+     outcome,
+     modifiers,
+     exceptions: [],
+-    evaluationState: day.status === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : outcome ? 'CALCULATED' : null,
++    // The server's own state (P1-6), so a FINALIZED day is not shown as provisional.
++    evaluationState: (day.evaluationState as MyAttendanceDayV2['evaluationState'] | undefined)
++      ?? (day.status === 'NEEDS_REVIEW' ? 'NEEDS_REVIEW' : outcome ? 'CALCULATED' : null),
+     isApplicable: true,
+     isToday: day.date === localToday(),
+     isFuture,
+diff --git a/frontend/components/attendance/AttendanceConsole.tsx b/frontend/components/attendance/AttendanceConsole.tsx
+index 4102a7dbe1629516add5c3f256e2aba4fd17fae7..15664a6db106c5163e14d1ecc828a35a0aac5444 100644
+--- a/frontend/components/attendance/AttendanceConsole.tsx
++++ b/frontend/components/attendance/AttendanceConsole.tsx
+@@ -16,7 +16,6 @@ import {
+ import {
+   currentMonth,
+   formatBalance,
+-  formatCompletion,
+   formatHours,
+   formatProvisional,
+   isFutureMonth,
+@@ -261,7 +260,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
+               <p className="text-xs text-amber-800 dark:text-amber-300">
+                 No weekly-off policy could be resolved for this month, so weekends
+                 are being counted as working days. The working-day total and every
+-                percentage below it are unreliable until that is configured.
++                figure below it are unreliable until that is configured.
+               </p>
+             </div>
+           )}
+@@ -270,7 +269,7 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
+             <div className="rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
+               <p className="text-xs text-blue-800 dark:text-blue-300">
+                 {register.monthComplete
+-                  ? 'Provisional: some days are unresolved or have a correction still open. Attendance % stays blank for anyone with unresolved days until they are settled.'
++                  ? 'Provisional: some days are unresolved or have a correction still open, so these figures can still change.'
+                   : 'Provisional: this month is not complete yet, so every figure can still change.'}
+               </p>
+             </div>
+@@ -339,7 +338,10 @@ export function AttendanceConsole({ embedded = false }: { embedded?: boolean } =
+                       <td className="apex-text-muted px-3 py-4 text-right">{formatHours(e.approvedCompOff)}</td>
+                       <td className="apex-text-muted px-3 py-4 text-right">{e.unresolvedDays}</td>
+                       <td className="apex-text px-3 py-4 text-right">
+-                        {formatCompletion(e.attendanceCompletionPercentage)}
++                        {/* BD-01 deferred: no official attendance percentage is approved yet. */}
++                        <span className="apex-text-subtle text-[11px]" title="No official attendance percentage formula is approved yet (BD-01). Counts and their evaluation state are shown instead.">
++                          Definition pending approval
++                        </span>
+                       </td>
+                       <td className="apex-text-muted px-3 py-4 text-right">{formatProvisional(e.provisional)}</td>
+                     </tr>
+diff --git a/platforms/intelligence/dashboard/overview/frontend/screens/home-types.ts b/platforms/intelligence/dashboard/overview/frontend/screens/home-types.ts
+index 9567f82a8e16d77f7818df4a6af3679c30ede150..6d9d8b4a2c4e816916b6626f1606461624c3c1f0 100644
+--- a/platforms/intelligence/dashboard/overview/frontend/screens/home-types.ts
++++ b/platforms/intelligence/dashboard/overview/frontend/screens/home-types.ts
+@@ -61,6 +61,8 @@ export type TeamInsightPayload = {
+     employmentExcludedDays: number; unresolvedScheduleDays: number;
+     presentDays: number; halfDays: number; lateDays: number; lessWorkingHoursDays: number; absentDays: number; leaveDays: number;
+     unresolvedDays: number; missingDays: number; attendanceRate: number | null; coverageRate: number | null;
++    /** P1-6: finalized / provisional / needs review / not evaluated, and one overall state. */
++    trust?: { finalized: number; provisional: number; needsReview: number; notEvaluated: number | null; state: 'FINAL' | 'PROVISIONAL' | 'UNRESOLVED' | 'UNAVAILABLE' };
+     leaveUsage: null | {
+       allocatedDays: number; takenDays: number; pendingDays: number; financialYear: string;
+       leaves: Array<{ id: string; type: string; startDate: string; endDate: string; isHalfDay: boolean }>;
+@@ -68,6 +70,7 @@ export type TeamInsightPayload = {
+     attendanceCalendar: Array<{
+       date: string;
+       status: string;
++      evaluationState?: string | null;
+       outcome: string | null;
+       modifiers: string[];
+       isPresent: boolean;

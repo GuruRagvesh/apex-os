@@ -1,0 +1,2243 @@
+{
+  "format_version": 1,
+  "purpose": "Recovery archive only; no application code activated or merged",
+  "repository": "https://github.com/GuruRagvesh/apex-os.git",
+  "created_at": "2026-12-14T13:34:42.196Z",
+  "archive_branch": "Staging-Copy",
+  "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+  "source_branch_count": 36,
+  "branches": [
+    {
+      "branch": "backup/feat/a0-neutral-baseline-2026-12-08",
+      "source_tip": "514c9ecbe0336626ba18c756ff2d6e5e179e094a",
+      "snapshot_merge_base": "bd9621a5a9975a94c419aba581a6612c595c97b5",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/backup__feat__a0-neutral-baseline-2026-12-08.patch",
+      "patch_sha256": "0c9549c1daf28957999a0d74d7bfb4188b0cc702c224853a686bacb4b657e051",
+      "patch_bytes": 121904,
+      "commit_series": "commit-series/backup__feat__a0-neutral-baseline-2026-12-08.mbox",
+      "commit_series_sha256": "136996109bd797fda87ade24d5cde952159e45bd8aee6d3ca52150550383ffd8",
+      "commit_series_bytes": 128345,
+      "source_tree": "010c0b7afc92483108067625ebfc1ba410182177",
+      "recovered_tree": "010c0b7afc92483108067625ebfc1ba410182177",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/.env.example",
+        "backend/.env.production.example",
+        "backend/src/app.module.ts",
+        "backend/src/main.ts",
+        "backend/src/modules/ai/ai.cron.service.ts",
+        "backend/src/modules/core/users/change-requests.service.ts",
+        "backend/src/modules/operations/notifications/push-notification.service.ts",
+        "backend/src/modules/platform/email/email.service.ts",
+        "backend/src/modules/platform/health/health.controller.ts",
+        "backend/src/modules/platform/scheduler/scheduler.service.ts",
+        "backend/src/modules/platform/settings/branding.controller.ts",
+        "backend/src/modules/platform/settings/company-profile.ts",
+        "backend/src/modules/platform/settings/settings.controller.ts",
+        "backend/src/modules/platform/settings/settings.module.ts",
+        "backend/src/modules/platform/settings/settings.service.ts",
+        "backend/src/shared/config/ai-enabled.ts",
+        "backend/src/shared/config/public-company-branding.ts",
+        "backend/test/unit/ai-feature-flag.spec.ts",
+        "backend/test/unit/company-branding.spec.ts",
+        "backend/test/unit/scheduler-timezone.spec.ts",
+        "backend/test/unit/scheduler.recurring.spec.ts",
+        "docs/multi-company/a0-baseline.md",
+        "frontend/app/(auth)/change-password/page.tsx",
+        "frontend/app/(auth)/forgot-password/page.tsx",
+        "frontend/app/(auth)/login/page.tsx",
+        "frontend/app/(auth)/welcome/page.tsx",
+        "frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx",
+        "frontend/app/(dashboard)/(operations)/tickets/new/page.tsx",
+        "frontend/app/(dashboard)/layout.tsx",
+        "frontend/app/globals.css",
+        "frontend/app/home-v2/page.tsx",
+        "frontend/app/layout.tsx",
+        "frontend/app/page.tsx",
+        "frontend/components/layout/topbar.tsx",
+        "frontend/components/settings/SettingsCenter.tsx",
+        "frontend/lib/company-branding-data.ts",
+        "frontend/lib/company-branding.tsx",
+        "frontend/lib/get-company-branding.ts",
+        "frontend/lib/use-ai-enabled.ts",
+        "platforms/system/public-site/frontend/screens/ApexLandingPage.tsx",
+        "shared/utilities/appearance-preferences.ts",
+        "shared/utilities/use-theme.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "22b75ae6b5353f2c5bd802e9077d96a70622c23a",
+          "parents": [
+            "bd9621a5a9975a94c419aba581a6612c595c97b5"
+          ],
+          "date": "2026-11-25T10:36:03+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "docs: capture Apex A0 staging baseline"
+        },
+        {
+          "sha": "1253911a57c673aa0dba1d8909734d775d73c557",
+          "parents": [
+            "22b75ae6b5353f2c5bd802e9077d96a70622c23a"
+          ],
+          "date": "2026-11-25T05:06:19Z",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix: schedule jobs in explicit timezones"
+        },
+        {
+          "sha": "2113073abc87d9cc970607b06f55abb6c2cf0c87",
+          "parents": [
+            "1253911a57c673aa0dba1d8909734d775d73c557"
+          ],
+          "date": "2026-11-25T10:36:49+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix: make Apex AI features opt-in"
+        },
+        {
+          "sha": "514c9ecbe0336626ba18c756ff2d6e5e179e094a",
+          "parents": [
+            "2113073abc87d9cc970607b06f55abb6c2cf0c87"
+          ],
+          "date": "2026-11-25T10:46:27+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat: source application branding from company settings"
+        }
+      ]
+    },
+    {
+      "branch": "backup/feat/archive-unlinks-connections-2026-12-08",
+      "source_tip": "ded3451fe07d6a51d8bb6c5f7f39568bea24b7c2",
+      "snapshot_merge_base": "6d616737a7cc5ac9b34440e00afec98b600d14d6",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/backup__feat__archive-unlinks-connections-2026-12-08.patch",
+      "patch_sha256": "fd6e2368b293ed70e7541a1d98875664e0e965537920af3cd23e9f3120c38d2e",
+      "patch_bytes": 6006,
+      "commit_series": "commit-series/backup__feat__archive-unlinks-connections-2026-12-08.mbox",
+      "commit_series_sha256": "33871d6468574518aa6ab354946509a6af816d052084fa51c0fb8230a1bac1a9",
+      "commit_series_bytes": 6408,
+      "source_tree": "d325d39f720d0e9593de76cf748f634a17567bb5",
+      "recovered_tree": "d325d39f720d0e9593de76cf748f634a17567bb5",
+      "restoration_verified": true,
+      "changed_paths": [
+        ".claude/launch.json",
+        ".github/copilot-instructions.md",
+        "backend/scripts/local/create-dev-admin.ts",
+        "frontend/AGENTS.md"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "ded3451fe07d6a51d8bb6c5f7f39568bea24b7c2",
+          "parents": [
+            "6d616737a7cc5ac9b34440e00afec98b600d14d6"
+          ],
+          "date": "2026-12-08T13:34:49+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "backup: uncommitted work before PC reset (2026-12-08)"
+        }
+      ]
+    },
+    {
+      "branch": "backup/feature/attendance-settings-control-center-2026-12-08",
+      "source_tip": "6fbac3e2ca3a34a902f4b09086b1d435262f4212",
+      "snapshot_merge_base": "56f9a51403c7d1c8a761564f7501413491c41a05",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/backup__feature__attendance-settings-control-center-2026-12-08.patch",
+      "patch_sha256": "c78623e193e4f3778e13bd10904fd3f73373d6184c94f8ad16c8e385a1bca4d7",
+      "patch_bytes": 1700690,
+      "commit_series": "commit-series/backup__feature__attendance-settings-control-center-2026-12-08.mbox",
+      "commit_series_sha256": "a187bc3362e20b7e96f2cad2f0654e3e353b194f1ae76b59fbcf5466d53c9851",
+      "commit_series_bytes": 1974394,
+      "source_tree": "71d39c9b29b24f74cc0fb282aeea7cb99c8c06d3",
+      "recovered_tree": "71d39c9b29b24f74cc0fb282aeea7cb99c8c06d3",
+      "restoration_verified": true,
+      "changed_paths": [
+        ".gitignore",
+        "backend/package.json",
+        "backend/prisma/migrations/20260903120000_workday_reminders/migration.sql",
+        "backend/prisma/migrations/20260905000000_comp_off_requests/migration.sql",
+        "backend/prisma/schema.prisma",
+        "backend/scripts/audit/gate4-float-distribution.sql",
+        "backend/scripts/audit/run-attendance-turbulence.ts",
+        "backend/scripts/audit/turbulence-classify.ts",
+        "backend/scripts/backup/run-vault-health.ts",
+        "backend/scripts/backup/vault-health.ts",
+        "backend/scripts/run-staging-preflight.ps1",
+        "backend/src/app.module.ts",
+        "backend/src/modules/operations/leave/comp-off-request.controller.ts",
+        "backend/src/modules/operations/leave/comp-off-request.service.ts",
+        "backend/src/modules/operations/leave/comp-off-workflow.ts",
+        "backend/src/modules/operations/leave/comp-off.service.ts",
+        "backend/src/modules/operations/leave/leave.module.ts",
+        "backend/src/modules/platform/attendance/analytics/company-attendance-analytics.controller.ts",
+        "backend/src/modules/platform/attendance/analytics/company-attendance-analytics.module.ts",
+        "backend/src/modules/platform/attendance/analytics/company-attendance-analytics.service.ts",
+        "backend/src/modules/platform/attendance/analytics/company-attendance-analytics.ts",
+        "backend/src/modules/platform/attendance/audit/legacy-units-audit.ts",
+        "backend/src/modules/platform/attendance/audit/shadow-comparison.ts",
+        "backend/src/modules/platform/attendance/policy/policy-version.module.ts",
+        "backend/src/modules/platform/attendance/policy/policy-version.service.ts",
+        "backend/src/modules/platform/attendance/regularization/regularization.module.ts",
+        "backend/src/modules/platform/attendance/regularization/regularization.service.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-policy-admin.service.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-policy-settings.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-policy.controller.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-settings.controller.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-settings.module.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-settings.service.ts",
+        "backend/src/modules/platform/attendance/settings/attendance-settings.types.ts",
+        "backend/src/modules/platform/attendance/settings/policy-capabilities.ts",
+        "backend/src/modules/platform/attendance/summary/employee-attendance-summary.controller.ts",
+        "backend/src/modules/platform/attendance/summary/employee-attendance-summary.module.ts",
+        "backend/src/modules/platform/attendance/summary/employee-attendance-summary.service.ts",
+        "backend/src/modules/platform/attendance/summary/employee-attendance-summary.ts",
+        "backend/src/modules/platform/attendance/vnext/attendance-units.ts",
+        "backend/src/modules/platform/attendance/vnext/leave-accrual.ts",
+        "backend/src/modules/platform/attendance/vnext/shadow-balance.ts",
+        "backend/src/modules/platform/attendance/vnext/vnext-evaluator.ts",
+        "backend/src/modules/platform/gateway/events.gateway.ts",
+        "backend/src/modules/platform/workday/reminders/in-app-socket-delivery.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder-delivery.interface.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder-scheduler.service.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder-settings.service.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder.controller.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder.module.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder.service.ts",
+        "backend/src/modules/platform/workday/reminders/workday-reminder.types.ts",
+        "backend/src/modules/platform/workday/workday.module.ts",
+        "backend/src/modules/platform/workday/workday.service.ts",
+        "backend/test/helpers/tva-double.ts",
+        "backend/test/helpers/workday-reminder-rig.ts",
+        "backend/test/helpers/workday-reminder-store.ts",
+        "backend/test/unit/attendance-analytics-presentation.spec.ts",
+        "backend/test/unit/attendance-import.spec.ts",
+        "backend/test/unit/attendance-policy-authority.spec.ts",
+        "backend/test/unit/attendance-policy-presentation.spec.ts",
+        "backend/test/unit/attendance-policy-settings.spec.ts",
+        "backend/test/unit/attendance-regularization.spec.ts",
+        "backend/test/unit/attendance-settings-presentation.spec.ts",
+        "backend/test/unit/attendance-settings.spec.ts",
+        "backend/test/unit/attendance-turbulence-audit.spec.ts",
+        "backend/test/unit/attendance-vnext-arithmetic.spec.ts",
+        "backend/test/unit/attendance-vnext-evaluator.spec.ts",
+        "backend/test/unit/comp-off-presentation.spec.ts",
+        "backend/test/unit/comp-off-request.spec.ts",
+        "backend/test/unit/comp-off-workflow.spec.ts",
+        "backend/test/unit/comp-off.spec.ts",
+        "backend/test/unit/company-attendance-analytics-service.spec.ts",
+        "backend/test/unit/company-attendance-analytics.spec.ts",
+        "backend/test/unit/employee-attendance-dashboard-presentation.spec.ts",
+        "backend/test/unit/employee-attendance-summary-service.spec.ts",
+        "backend/test/unit/employee-attendance-summary.spec.ts",
+        "backend/test/unit/employment-date-authority.spec.ts",
+        "backend/test/unit/legacy-units-audit.spec.ts",
+        "backend/test/unit/manual-attendance-recovery.spec.ts",
+        "backend/test/unit/policy-capabilities.spec.ts",
+        "backend/test/unit/profile-consolidation.spec.ts",
+        "backend/test/unit/punch-workday.spec.ts",
+        "backend/test/unit/tva-attendance-authority.spec.ts",
+        "backend/test/unit/vault-health.spec.ts",
+        "backend/test/unit/workday-reminder-cycle.spec.ts",
+        "backend/test/unit/workday-reminder-domain.spec.ts",
+        "backend/test/unit/workday-reminder-presentation.spec.ts",
+        "backend/test/unit/workday-reminder-service.spec.ts",
+        "backend/test/unit/workday-status-cache-hygiene.spec.ts",
+        "backend/test/unit/workday.finalize-session.spec.ts",
+        "backend/test/unit/workday.history.spec.ts",
+        "backend/test/unit/workday.meeting-break.spec.ts",
+        "backend/test/unit/workday.release-a.spec.ts",
+        "docs/architecture/APEX_OS_ARCHITECTURE_EXECUTIVE_SUMMARY.md",
+        "docs/architecture/APEX_OS_ARCHITECTURE_INVENTORY.json",
+        "docs/architecture/APEX_OS_COMPLETE_ARCHITECTURE.md",
+        "docs/architecture/README.md",
+        "frontend/app/(dashboard)/attendance/analytics/page.tsx",
+        "frontend/app/(dashboard)/attendance/page.tsx",
+        "frontend/app/(dashboard)/attendance/settings/page.tsx",
+        "frontend/app/(dashboard)/layout.tsx",
+        "frontend/components/attendance/AttendanceAnalytics.tsx",
+        "frontend/components/attendance/AttendanceConsole.tsx",
+        "frontend/components/attendance/AttendanceDayDetail.tsx",
+        "frontend/components/attendance/AttendanceLeaveSummary.tsx",
+        "frontend/components/attendance/AttendanceSettings.tsx",
+        "frontend/components/attendance/AttendanceToday.tsx",
+        "frontend/components/attendance/EmployeeAttendanceDashboard.tsx",
+        "frontend/components/attendance/LeaveBalanceCard.tsx",
+        "frontend/components/attendance/PolicyLifecycle.tsx",
+        "frontend/components/attendance/SettingsSections.tsx",
+        "frontend/components/attendance/analytics-api.ts",
+        "frontend/components/attendance/analytics-presentation.ts",
+        "frontend/components/attendance/analytics-types.ts",
+        "frontend/components/attendance/employee-summary-api.ts",
+        "frontend/components/attendance/employee-summary-presentation.ts",
+        "frontend/components/attendance/leave-balance-api.ts",
+        "frontend/components/attendance/leave-balance-rules.ts",
+        "frontend/components/attendance/policy-presentation.ts",
+        "frontend/components/attendance/settings-api.ts",
+        "frontend/components/attendance/settings-presentation.ts",
+        "frontend/components/layout/sidebar.tsx",
+        "frontend/components/layout/topbar.tsx",
+        "frontend/components/workday/AutoCloseConsentModal.tsx",
+        "frontend/components/workday/BreakModal.tsx",
+        "frontend/components/workday/EndDayModal.tsx",
+        "frontend/components/workday/ReminderAlarm.tsx",
+        "frontend/components/workday/WorkdayBar.tsx",
+        "frontend/components/workday/reminder-api.ts",
+        "frontend/components/workday/reminder-presentation.ts",
+        "frontend/components/workday/reminder-sound.ts",
+        "frontend/hooks/useSocket.ts",
+        "frontend/hooks/useWorkdayReminders.ts",
+        "frontend/lib/workday-status-keys.ts",
+        "frontend/tsconfig.json",
+        "package.json",
+        "platforms/core/users/administration/frontend/screens/UsersScreen.tsx",
+        "platforms/core/users/profiles/frontend/screens/UserProfileScreen.tsx",
+        "platforms/core/users/profiles/shared/profile-fields.ts",
+        "platforms/workforce/leave/applications/frontend/api/comp-off-requests-api.ts",
+        "platforms/workforce/leave/applications/frontend/api/index.ts",
+        "platforms/workforce/leave/applications/frontend/components/CompOffGrantPanel.tsx",
+        "platforms/workforce/leave/applications/frontend/components/CompOffWorkflow.tsx",
+        "platforms/workforce/leave/applications/frontend/lib/comp-off-presentation.ts",
+        "platforms/workforce/leave/applications/frontend/screens/LeaveScreen.tsx",
+        "scripts/frontend/verify-attendance-settings.mjs",
+        "scripts/frontend/verify-profile-consolidation.mjs"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "b0580a72a750fe5cb9f8d02b32e1c15a2a725cb5",
+          "parents": [
+            "ab23738af5121f8273af1ef31151c7cbe4d44539"
+          ],
+          "date": "2026-09-03T17:40:43+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let HR grant the operator capability, and nothing else"
+        },
+        {
+          "sha": "c4748243dd2ae5c8e0a3c48eb0dae7c802ac765e",
+          "parents": [
+            "b0580a72a750fe5cb9f8d02b32e1c15a2a725cb5"
+          ],
+          "date": "2026-09-03T17:51:31+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Show HR the settings, and refuse to offer the dead ones"
+        },
+        {
+          "sha": "64141d6bd450fc4bcc7c8cab268f0f258400a902",
+          "parents": [
+            "c4748243dd2ae5c8e0a3c48eb0dae7c802ac765e"
+          ],
+          "date": "2026-09-03T18:19:21+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Give HR the settings screen, and three honest ways to say no"
+        },
+        {
+          "sha": "a66e189d23ccf0563d81a97d0a86f6ce3a4752f6",
+          "parents": [
+            "64141d6bd450fc4bcc7c8cab268f0f258400a902"
+          ],
+          "date": "2026-09-03T18:34:59+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Give the server a reminder it owes somebody, and four invariants it cannot break"
+        },
+        {
+          "sha": "c602120b8180a5fc148cbeaa98909cd42975af14",
+          "parents": [
+            "a66e189d23ccf0563d81a97d0a86f6ce3a4752f6"
+          ],
+          "date": "2026-09-04T15:08:18+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let the server nudge somebody, and refuse to nudge them about something that already ended"
+        },
+        {
+          "sha": "5d43a4f340116a7efee8334baab5a7f3c4a7a767",
+          "parents": [
+            "c602120b8180a5fc148cbeaa98909cd42975af14"
+          ],
+          "date": "2026-09-04T15:30:52+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Ask production what is wrong with attendance, and give it no way to answer by changing it"
+        },
+        {
+          "sha": "9f807e90269f158a8283b24a072f9ba51e0c2735",
+          "parents": [
+            "5d43a4f340116a7efee8334baab5a7f3c4a7a767"
+          ],
+          "date": "2026-09-04T15:35:48+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Separate what a backup listing can prove from what it merely suggests"
+        },
+        {
+          "sha": "7359f383d3ed2720f5471017b86ed47a0f72adf8",
+          "parents": [
+            "9f807e90269f158a8283b24a072f9ba51e0c2735"
+          ],
+          "date": "2026-09-04T15:59:54+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Stop the pencil promising to edit an employee when it edits their authority"
+        },
+        {
+          "sha": "25a4733cce523548eea8615cc865b24355ac7526",
+          "parents": [
+            "7359f383d3ed2720f5471017b86ed47a0f72adf8"
+          ],
+          "date": "2026-09-04T16:42:23+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let HR say when somebody joined, and never let the employee say it"
+        },
+        {
+          "sha": "56d91aa8d589a3b149aa7613caae9ed38df7206f",
+          "parents": [
+            "25a4733cce523548eea8615cc865b24355ac7526"
+          ],
+          "date": "2026-09-04T17:05:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Count attendance consequences in sixths, because a third is not a float"
+        },
+        {
+          "sha": "4bf2951dc8129bb7be4aec2774273665ecedf41d",
+          "parents": [
+            "56d91aa8d589a3b149aa7613caae9ed38df7206f"
+          ],
+          "date": "2026-09-05T08:40:56+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Say \"we cannot tell\" instead of quietly saying zero"
+        },
+        {
+          "sha": "fd000726d5ac19031412feaa8bfaeccecb635681",
+          "parents": [
+            "4bf2951dc8129bb7be4aec2774273665ecedf41d"
+          ],
+          "date": "2026-09-05T08:54:13+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Test the employees who were already here, not only the ones who just joined"
+        },
+        {
+          "sha": "fcd6204c3c558f31f94215c65c68314c5ee90076",
+          "parents": [
+            "fd000726d5ac19031412feaa8bfaeccecb635681"
+          ],
+          "date": "2026-09-05T09:05:12+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Ask what kind of day it was before asking what it costs"
+        },
+        {
+          "sha": "f2289b30829292c729206c6b0b8dd763276885ed",
+          "parents": [
+            "fcd6204c3c558f31f94215c65c68314c5ee90076"
+          ],
+          "date": "2026-09-05T09:18:56+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Judge a half day on the half that was worked, and name the correction that outranks the punches"
+        },
+        {
+          "sha": "971993e62c17d3412974188f6b50f48e2d07b36c",
+          "parents": [
+            "f2289b30829292c729206c6b0b8dd763276885ed"
+          ],
+          "date": "2026-09-05T09:51:00+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Configure a half day with something other than the default"
+        },
+        {
+          "sha": "c7f52ec6ed51dd03265ec898817fda253a3b9302",
+          "parents": [
+            "971993e62c17d3412974188f6b50f48e2d07b36c"
+          ],
+          "date": "2026-09-05T09:53:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Show HR one required-presence number, and say where it came from"
+        },
+        {
+          "sha": "574822b05a4872c891edb4505b7dee460d83038e",
+          "parents": [
+            "c7f52ec6ed51dd03265ec898817fda253a3b9302"
+          ],
+          "date": "2026-09-05T10:00:51+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Refuse the data operator the policy, and the policy the lifecycle it does not own"
+        },
+        {
+          "sha": "ecebc6abb975995dae0f5209989d8da0e0fa359a",
+          "parents": [
+            "574822b05a4872c891edb4505b7dee460d83038e"
+          ],
+          "date": "2026-09-05T10:33:14+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Reject the typo instead of reporting success for a change that never happened"
+        },
+        {
+          "sha": "7cecfbcbe6d17ad75b962447a78e3b4dcde9ff45",
+          "parents": [
+            "ecebc6abb975995dae0f5209989d8da0e0fa359a"
+          ],
+          "date": "2026-09-05T10:39:51+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let the server say who may activate, and stop claiming a safeguard we do not have"
+        },
+        {
+          "sha": "843c7bccdb9c2523260b916293a63c5b43bd92d2",
+          "parents": [
+            "7cecfbcbe6d17ad75b962447a78e3b4dcde9ff45"
+          ],
+          "date": "2026-09-05T10:52:00+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Cache the policy by who is looking at it, not just by what it is"
+        },
+        {
+          "sha": "42616d4ef40830f5309ea643b366eaaaa2d0d957",
+          "parents": [
+            "843c7bccdb9c2523260b916293a63c5b43bd92d2"
+          ],
+          "date": "2026-09-05T10:58:19+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Give every attendance rule a place on the settings page"
+        },
+        {
+          "sha": "2b17ac891947574cf15812ebb3ffeef05c3cbdd6",
+          "parents": [
+            "42616d4ef40830f5309ea643b366eaaaa2d0d957"
+          ],
+          "date": "2026-09-05T11:03:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let HR run the policy, not only read it"
+        },
+        {
+          "sha": "0ebae9c8e4be043ab6a2d903c7de77d8214ee85a",
+          "parents": [
+            "2b17ac891947574cf15812ebb3ffeef05c3cbdd6"
+          ],
+          "date": "2026-09-05T11:08:24+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Measure a comp off ceiling from the grant, not from the last extension"
+        },
+        {
+          "sha": "59d502af6af62d7a23ede66a749e93c524fffa60",
+          "parents": [
+            "0ebae9c8e4be043ab6a2d903c7de77d8214ee85a"
+          ],
+          "date": "2026-09-05T11:14:04+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Count comp off validity in calendar months, and leave the old policies counting days"
+        },
+        {
+          "sha": "eedef4f59cab44a5ec644d606c1291b5a5d65f61",
+          "parents": [
+            "59d502af6af62d7a23ede66a749e93c524fffa60"
+          ],
+          "date": "2026-09-05T11:25:06+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Refuse a comp off policy that is half configured, rather than finishing it"
+        },
+        {
+          "sha": "b360d33bd576bf87a8c9cb3eb93f36589e10bd65",
+          "parents": [
+            "eedef4f59cab44a5ec644d606c1291b5a5d65f61"
+          ],
+          "date": "2026-09-05T13:41:09+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Give comp off a claim, a grant date, and an extension record"
+        },
+        {
+          "sha": "32e679a432e40e113e57193854b3623d05ceefbe",
+          "parents": [
+            "b360d33bd576bf87a8c9cb3eb93f36589e10bd65"
+          ],
+          "date": "2026-09-05T13:56:27+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Let an employee claim a comp off, and let exactly one credit come of it"
+        },
+        {
+          "sha": "82e4991b6ebcdfa1807f4c82a4fa18be4da2fa3f",
+          "parents": [
+            "32e679a432e40e113e57193854b3623d05ceefbe"
+          ],
+          "date": "2026-09-05T14:11:29+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Show an employee their comp off, and offer only what the server would allow"
+        },
+        {
+          "sha": "a66c5fe07e9711a574deea66f8d2221218f61330",
+          "parents": [
+            "82e4991b6ebcdfa1807f4c82a4fa18be4da2fa3f"
+          ],
+          "date": "2026-09-05T15:06:11+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Never serve one employee's comp off to whoever logs in next"
+        },
+        {
+          "sha": "a380ba294fe232feb900d387bf6b419c09656bd4",
+          "parents": [
+            "a66c5fe07e9711a574deea66f8d2221218f61330"
+          ],
+          "date": "2026-09-23T15:08:32+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Ring three times, then stop; and never confuse that with a snooze"
+        },
+        {
+          "sha": "36c732ee8f742b1c2f835969e752126d89387f2e",
+          "parents": [
+            "a380ba294fe232feb900d387bf6b419c09656bd4"
+          ],
+          "date": "2026-09-23T15:33:02+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Stop reading ShiftPolicy alone for a completion time Attendance itself resolves differently"
+        },
+        {
+          "sha": "b869df4d003ee3542f1e3b2a72ae7de4bfa3d650",
+          "parents": [
+            "36c732ee8f742b1c2f835969e752126d89387f2e"
+          ],
+          "date": "2026-09-23T15:49:37+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Ring the break alarm, and say a day is done exactly once"
+        },
+        {
+          "sha": "2810ee9547767e277bb32e4818fbd48c8b1d605b",
+          "parents": [
+            "b869df4d003ee3542f1e3b2a72ae7de4bfa3d650"
+          ],
+          "date": "2026-09-24T10:47:51+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "One completion authority, and one spelling for ten cache keys that were nine"
+        },
+        {
+          "sha": "739348588ba897862e3d23a47aff3f173db705a2",
+          "parents": [
+            "2810ee9547767e277bb32e4818fbd48c8b1d605b"
+          ],
+          "date": "2026-09-24T11:22:19+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Give an employee one true read of their own month, not a second copy of it"
+        },
+        {
+          "sha": "9a2a4d2aad6444344cfda2caca09a056d868c5c5",
+          "parents": [
+            "739348588ba897862e3d23a47aff3f173db705a2"
+          ],
+          "date": "2026-09-24T11:29:42+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Tell a day with nothing wrong apart from a day with something wrong"
+        },
+        {
+          "sha": "c43a06ff69161f40f66fc85082241af7354cb4bb",
+          "parents": [
+            "9a2a4d2aad6444344cfda2caca09a056d868c5c5"
+          ],
+          "date": "2026-09-24T11:52:09+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Show an employee their own month, and refuse to guess the parts it cannot know"
+        },
+        {
+          "sha": "5e5c22fb5cfdb4b39907736b1fd6b093a888dce4",
+          "parents": [
+            "c43a06ff69161f40f66fc85082241af7354cb4bb"
+          ],
+          "date": "2026-09-24T12:24:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Report the month that was sealed, not the month today's policy would produce"
+        },
+        {
+          "sha": "0792489521673a336ddf7459ef6427c9270498c0",
+          "parents": [
+            "5e5c22fb5cfdb4b39907736b1fd6b093a888dce4"
+          ],
+          "date": "2026-09-24T15:52:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Print every rate beside the population it was measured against"
+        },
+        {
+          "sha": "04a4444b0f21a3f7b3c1e3d77cf80ae9491cb124",
+          "parents": [
+            "0792489521673a336ddf7459ef6427c9270498c0"
+          ],
+          "date": "2026-09-24T18:49:23+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Stop an employee approving their own leave by asking for it"
+        },
+        {
+          "sha": "795c5cdb1fccd2b237c64892de13157ddf513706",
+          "parents": [
+            "04a4444b0f21a3f7b3c1e3d77cf80ae9491cb124"
+          ],
+          "date": "2026-09-28T12:13:53+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Refuse to guess what a legacy fraction of a day was meant to be"
+        },
+        {
+          "sha": "cf35fc69ac640226114b1d6e0c64abe2c0259118",
+          "parents": [
+            "795c5cdb1fccd2b237c64892de13157ddf513706"
+          ],
+          "date": "2026-09-28T12:28:49+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Track the audit query the operator command already told people to run"
+        },
+        {
+          "sha": "a531d8689760880497dacb6ae22badeccc34cf4f",
+          "parents": [
+            "cf35fc69ac640226114b1d6e0c64abe2c0259118",
+            "56f9a51403c7d1c8a761564f7501413491c41a05"
+          ],
+          "date": "2026-10-22T17:34:19+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "Merge main into feature/attendance-settings-control-center: attendance onboarding hotfix"
+        },
+        {
+          "sha": "6fbac3e2ca3a34a902f4b09086b1d435262f4212",
+          "parents": [
+            "a531d8689760880497dacb6ae22badeccc34cf4f"
+          ],
+          "date": "2026-10-22T17:34:25+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "recovery: add architecture inventory documents and staging preflight script"
+        }
+      ]
+    },
+    {
+      "branch": "backup/fix/backend-memory-headroom-2026-12-08",
+      "source_tip": "61375633f8f5092f8790202b0de675996ad79515",
+      "snapshot_merge_base": "b8aa24050490f14c839a9aba5d8ce9ec218a9e85",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/backup__fix__backend-memory-headroom-2026-12-08.patch",
+      "patch_sha256": "b40b242ea24bc953abc609beaea020bf4c99eb0d9e4739e2e666af046fabf325",
+      "patch_bytes": 26764,
+      "commit_series": "commit-series/backup__fix__backend-memory-headroom-2026-12-08.mbox",
+      "commit_series_sha256": "6f7310360b5753c11b4eb03e5a2004cbbff4e2f1b186e39cb4cdad270197dd5e",
+      "commit_series_bytes": 27166,
+      "source_tree": "c99871f8b23492d2711b57780b601a8354dc6df4",
+      "recovered_tree": "c99871f8b23492d2711b57780b601a8354dc6df4",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/package.json",
+        "backend/src/prisma/prisma.service.ts",
+        "backend/test/unit/prisma-memory-defaults.spec.ts",
+        "docs/operations/BACKEND_REPOSITORY_ROOT_DEPLOYMENT.md",
+        "frontend/__tests__/console-access-gate.test.tsx",
+        "frontend/components/attendance/AttendanceConsole.tsx",
+        "frontend/components/attendance/ConsoleAccessGate.tsx",
+        "frontend/components/attendance/ImportWorkspace.tsx",
+        "frontend/components/attendance/analytics/AttendanceAnalytics.tsx",
+        "platforms/intelligence/dashboard/overview/frontend/screens/DashboardScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "61375633f8f5092f8790202b0de675996ad79515",
+          "parents": [
+            "b8aa24050490f14c839a9aba5d8ce9ec218a9e85"
+          ],
+          "date": "2026-12-08T13:34:48+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "backup: uncommitted work before PC reset (2026-12-08)"
+        }
+      ]
+    },
+    {
+      "branch": "codex/policy-center-validation-20261117",
+      "source_tip": "fc769734821cdf29ffbfd85c29113d17c390567c",
+      "snapshot_merge_base": "85034a8ed79a8ac75e3c781531a02de346ef7462",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/codex__policy-center-validation-20261117.patch",
+      "patch_sha256": "3db3ace07e27f54ae69a0f7398d5ed4ce56f9ea2cff68fda50f5ad663d3408ec",
+      "patch_bytes": 265718,
+      "commit_series": "commit-series/codex__policy-center-validation-20261117.mbox",
+      "commit_series_sha256": "726d577fe5ffe205de0fe661ac7f2019e5ce8f2cde363cbfdb717b1507a955f8",
+      "commit_series_bytes": 441341,
+      "source_tree": "0a33f4d2804c736b8be8a1b38f3b71dd11889c53",
+      "recovered_tree": "0a33f4d2804c736b8be8a1b38f3b71dd11889c53",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/prisma/schema.prisma",
+        "backend/src/common/services/effective-system-setting.ts",
+        "backend/src/common/services/ticket-timing.service.ts",
+        "backend/src/modules/platform/settings/policy-center.catalog.ts",
+        "backend/src/modules/platform/settings/policy-center.service.ts",
+        "backend/src/modules/platform/settings/refined-policy-clauses.ts",
+        "backend/src/modules/platform/settings/settings.controller.ts",
+        "backend/src/modules/platform/settings/settings.module.ts",
+        "backend/src/modules/platform/settings/settings.service.ts",
+        "backend/src/modules/platform/task-types/task-types.controller.ts",
+        "backend/src/modules/platform/workday/workday.service.ts",
+        "backend/test/unit/effective-system-setting.spec.ts",
+        "backend/test/unit/policy-center-controller-identity.spec.ts",
+        "backend/test/unit/policy-center.service.spec.ts",
+        "backend/test/unit/settings-center-safety.spec.ts",
+        "backend/test/unit/settings.service.spec.ts",
+        "backend/test/unit/ticket-classification-policy.spec.ts",
+        "docs/policy-center-source-audit.md",
+        "frontend/components/settings/LeaveAuthorityEditor.tsx",
+        "frontend/components/settings/MyPoliciesSection.tsx",
+        "frontend/components/settings/PolicyAdministrationSection.tsx",
+        "frontend/components/settings/SettingsCenter.tsx",
+        "frontend/components/settings/SystemPoliciesSection.tsx",
+        "frontend/components/settings/SystemSettingsSection.tsx",
+        "frontend/components/settings/TicketClassificationDraftEditor.tsx",
+        "frontend/lib/api.ts",
+        "frontend/package.json",
+        "package-lock.json"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "2a4f2388601af9dc0587e95669b8926d7f92e62a",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-05T17:09:19+05:30",
+          "author": "Pratikms10",
+          "email": "shardalap123@gmail.com",
+          "subject": "feat(settings): consolidate policy center"
+        },
+        {
+          "sha": "165910e798469d5edcacd37065d544e436d70679",
+          "parents": [
+            "2a4f2388601af9dc0587e95669b8926d7f92e62a",
+            "2fd8bda7cf07bb684fb5d3dd0b2af5c18b6cbd33"
+          ],
+          "date": "2026-11-17T14:44:57+05:30",
+          "author": "Pratikms10",
+          "email": "shardalap123@gmail.com",
+          "subject": "Merge remote-tracking branch 'origin/staging' into codex/local-run"
+        },
+        {
+          "sha": "4eb5483b433cbc13285a86e53c1cb7e819f8a0fc",
+          "parents": [
+            "165910e798469d5edcacd37065d544e436d70679",
+            "85034a8ed79a8ac75e3c781531a02de346ef7462"
+          ],
+          "date": "2026-11-17T17:28:07+05:30",
+          "author": "Pratikms10",
+          "email": "shardalap123@gmail.com",
+          "subject": "Merge remote-tracking branch 'origin/staging' into codex/local-run"
+        },
+        {
+          "sha": "fc769734821cdf29ffbfd85c29113d17c390567c",
+          "parents": [
+            "4eb5483b433cbc13285a86e53c1cb7e819f8a0fc"
+          ],
+          "date": "2026-11-17T18:33:09+05:30",
+          "author": "Pratikms10",
+          "email": "shardalap123@gmail.com",
+          "subject": "feat(settings): govern company and system policies"
+        }
+      ]
+    },
+    {
+      "branch": "codex/popup-modal-policy-staging",
+      "source_tip": "3cf4246e1ca4634fd6d6de0981af84248dc50ab7",
+      "snapshot_merge_base": "fa1295ff35cdf9222b3f5698e70aa61ce9f3b85b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/codex__popup-modal-policy-staging.patch",
+      "patch_sha256": "f92460dab260eae87dc03f689f4c87b446a5ed1cb0624659c15a3889a32131b8",
+      "patch_bytes": 45867,
+      "commit_series": "commit-series/codex__popup-modal-policy-staging.mbox",
+      "commit_series_sha256": "34a00abb9918bf8091b7c1260752ed62c08aa6936542525d6ee84061ea031f53",
+      "commit_series_bytes": 50931,
+      "source_tree": "d183493cbe281ef259325d34cc1e160944917316",
+      "recovered_tree": "d183493cbe281ef259325d34cc1e160944917316",
+      "restoration_verified": true,
+      "changed_paths": [
+        "frontend/app/(dashboard)/(operations)/asset-forms/[id]/page.tsx",
+        "frontend/app/(dashboard)/(operations)/assets/issuers-dialog.tsx",
+        "frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx",
+        "frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx",
+        "frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx",
+        "frontend/app/globals.css",
+        "frontend/components/attendance-v2/AttendanceDialog.tsx",
+        "frontend/components/attendance-v2/MyAttendanceInsights.tsx",
+        "frontend/components/attendance-v2/MyAttendanceV2.tsx",
+        "frontend/components/attendance/AttendanceImportLauncher.tsx",
+        "frontend/components/attendance/UnifiedReviewQueue.tsx",
+        "frontend/components/ui/ModalPortal.tsx",
+        "frontend/components/workday/BreakModal.tsx",
+        "frontend/components/workday/MeetingStartModal.tsx",
+        "platforms/business/sales-crm/database/frontend/components/DuplicateModal.tsx",
+        "platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx",
+        "platforms/core/users/administration/frontend/screens/UserLifecycleModals.tsx",
+        "shared/ui/frontend/components/modal-policy.ts",
+        "shared/ui/frontend/index.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "54cd68d43d1d5cde37c2bb8294f3a37b1ddf1858",
+          "parents": [
+            "17453dc6dd910dffe38f59d794a47b2e8f7b898e"
+          ],
+          "date": "2026-11-27T18:18:23+05:30",
+          "author": "Shama",
+          "email": "kadamshama31@gmail.com",
+          "subject": "fix(ui): standardize popup dismissal and full-screen blur"
+        },
+        {
+          "sha": "417d6e83c4e6d214d323aa6685f9d04da7ed9991",
+          "parents": [
+            "54cd68d43d1d5cde37c2bb8294f3a37b1ddf1858"
+          ],
+          "date": "2026-11-27T18:51:56+05:30",
+          "author": "Shama",
+          "email": "kadamshama31@gmail.com",
+          "subject": "fix(ui): dismiss workday popover outside"
+        },
+        {
+          "sha": "3cf4246e1ca4634fd6d6de0981af84248dc50ab7",
+          "parents": [
+            "417d6e83c4e6d214d323aa6685f9d04da7ed9991",
+            "fa1295ff35cdf9222b3f5698e70aa61ce9f3b85b"
+          ],
+          "date": "2026-12-07T18:12:26+05:30",
+          "author": "Shama",
+          "email": "kadamshama31@gmail.com",
+          "subject": "Merge staging into codex/popup-modal-policy-staging"
+        }
+      ]
+    },
+    {
+      "branch": "codex/sonalikarveer-ci-single-pr-checks",
+      "source_tip": "926f7a0a417fcc69146474d12b83a15e61041f8b",
+      "snapshot_merge_base": "13bccb57863fa3a6ec15b68abaea7cc1bb5735e9",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/codex__sonalikarveer-ci-single-pr-checks.patch",
+      "patch_sha256": "769dbc69919cc47a7624677df597c00a24948ea04c4d2bd2d75f62f0c59e42e8",
+      "patch_bytes": 25047,
+      "commit_series": "commit-series/codex__sonalikarveer-ci-single-pr-checks.mbox",
+      "commit_series_sha256": "93c5f143d5f026c30a1b9cb4533d7e89c0a622fe858ea544e86174c58410be15",
+      "commit_series_bytes": 26997,
+      "source_tree": "0add9702be8e3c4eea5dd400b174152a39aa34b5",
+      "recovered_tree": "0add9702be8e3c4eea5dd400b174152a39aa34b5",
+      "restoration_verified": true,
+      "changed_paths": [
+        ".github/workflows/architecture-boundaries.yml",
+        ".github/workflows/ci.yml",
+        "backend/src/common/services/sales-access.service.ts",
+        "backend/src/modules/business/sales-crm/access/sales-crm-authorization.service.ts",
+        "backend/src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service.ts",
+        "backend/test/unit/sales-crm-dashboard-sections.spec.ts",
+        "backend/test/unit/sales-crm-frontend-gating.spec.ts",
+        "backend/test/unit/sales-crm-transaction-observers.spec.ts",
+        "backend/test/unit/sales-crm-wp02-access.spec.ts",
+        "backend/test/unit/sales-crm-wp07-common.spec.ts",
+        "backend/test/unit/sales-crm-wp20-recipients.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "d0fccd62c53514486e85c27cd3c6d66ee1e439b2",
+          "parents": [
+            "13bccb57863fa3a6ec15b68abaea7cc1bb5735e9"
+          ],
+          "date": "2026-12-08T12:26:28+05:30",
+          "author": "Sonali",
+          "email": "sonalikarveerkarveer@gmail.com",
+          "subject": "ci: avoid duplicate staging push and pull request checks"
+        },
+        {
+          "sha": "0e312bad210402d5e92e1b751c72eb0222badcb2",
+          "parents": [
+            "d0fccd62c53514486e85c27cd3c6d66ee1e439b2"
+          ],
+          "date": "2026-12-08T12:28:27+05:30",
+          "author": "Sonali",
+          "email": "sonalikarveerkarveer@gmail.com",
+          "subject": "ci: validate pull requests only"
+        },
+        {
+          "sha": "926f7a0a417fcc69146474d12b83a15e61041f8b",
+          "parents": [
+            "0e312bad210402d5e92e1b751c72eb0222badcb2"
+          ],
+          "date": "2026-12-08T12:40:07+05:30",
+          "author": "Sonali",
+          "email": "sonalikarveerkarveer@gmail.com",
+          "subject": "fix(sales-crm): keep dashboard observer reads inside writer transactions"
+        }
+      ]
+    },
+    {
+      "branch": "docs/insights-threshold-approvals",
+      "source_tip": "ee863f5b64b46d97c0c8ad479ce3cd35fbba6d9d",
+      "snapshot_merge_base": "dfed0417423788526c7dcfcfa3a6b14b7f5ad233",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/docs__insights-threshold-approvals.patch",
+      "patch_sha256": "667c74bf2c415beff894786624889d1e59dabb03662d58a16947a6e7b4b2d3dd",
+      "patch_bytes": 40886,
+      "commit_series": "commit-series/docs__insights-threshold-approvals.mbox",
+      "commit_series_sha256": "48bb3efa3d741aad83a356c643e4f1f341f1001acd90f9ecba8cdf50e2f8ab78",
+      "commit_series_bytes": 41562,
+      "source_tree": "9304615e418eddad496102cf318b16564a152726",
+      "recovered_tree": "9304615e418eddad496102cf318b16564a152726",
+      "restoration_verified": true,
+      "changed_paths": [
+        "docs/insights/APPROVALS.md"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "ee863f5b64b46d97c0c8ad479ce3cd35fbba6d9d",
+          "parents": [
+            "dfed0417423788526c7dcfcfa3a6b14b7f5ad233"
+          ],
+          "date": "2026-11-25T15:55:24+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "docs(insights): every \"needs attention\" threshold approved as a starting point"
+        }
+      ]
+    },
+    {
+      "branch": "docs/knowledge-base-recovery",
+      "source_tip": "d77cf6262eeccb6a13a59bb59d2c8d6749b6779e",
+      "snapshot_merge_base": "1e653eb87c05643f42c474fae1f531bcd408a73d",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/docs__knowledge-base-recovery.patch",
+      "patch_sha256": "440206afad3b40b2a800a451776e1cfb96765fb68fa1c42541b7a1824f635800",
+      "patch_bytes": 53494,
+      "commit_series": "commit-series/docs__knowledge-base-recovery.mbox",
+      "commit_series_sha256": "19c2b3d0ff4434d9102add3b523ae9ae95ad26fc8dac687586812b133edb5253",
+      "commit_series_bytes": 55879,
+      "source_tree": "412e4fdaa6e3af2b93cf1e4dc550d8616c835942",
+      "recovered_tree": "412e4fdaa6e3af2b93cf1e4dc550d8616c835942",
+      "restoration_verified": true,
+      "changed_paths": [
+        "CLAUDE.md",
+        "docs/architecture/decisions/DECISION_REGISTER.md",
+        "docs/architecture/system/SYSTEM_OVERVIEW.md",
+        "docs/audits/ATTENDANCE_ARCHITECTURE_REVIEW_2026-10-30.md",
+        "docs/operations/backup-recovery/DEVELOPMENT_ENVIRONMENT_RECOVERY_2026-10-30.md"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "24e011b31a16f34cc980c544b842e03a7a5f6415",
+          "parents": [
+            "1e653eb87c05643f42c474fae1f531bcd408a73d"
+          ],
+          "date": "2026-10-30T17:16:39+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "docs: restore project knowledge base after environment recovery"
+        },
+        {
+          "sha": "d77cf6262eeccb6a13a59bb59d2c8d6749b6779e",
+          "parents": [
+            "24e011b31a16f34cc980c544b842e03a7a5f6415"
+          ],
+          "date": "2026-10-31T08:39:12+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "docs: record HierarchyAssignment as manager/TL scope authority (H1)"
+        }
+      ]
+    },
+    {
+      "branch": "feat/attendance-trust-indicators",
+      "source_tip": "6f6f006a0c3357cb05856708e040f7ff8b1bbe1c",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/feat__attendance-trust-indicators.patch",
+      "patch_sha256": "3a126b8f83778754fb8c04a138dd698020de315eea09e475279ed4862d8751fb",
+      "patch_bytes": 16587,
+      "commit_series": "commit-series/feat__attendance-trust-indicators.mbox",
+      "commit_series_sha256": "90fe19e0c4a0665a40f8ddcdd4a1cd495090c89b038af3fbb0b7f89551d80a43",
+      "commit_series_bytes": 17803,
+      "source_tree": "4a2fdefe8a5bb035617d4c70087b3b9ca0118c74",
+      "recovered_tree": "4a2fdefe8a5bb035617d4c70087b3b9ca0118c74",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/attendance/console/attendance-console.service.ts",
+        "backend/src/modules/platform/attendance/evaluation/attendance-trust.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/test/unit/attendance-console.spec.ts",
+        "backend/test/unit/attendance-trust.spec.ts",
+        "backend/test/unit/team-insights.spec.ts",
+        "frontend/components/attendance-v2/home/HomeCalendarPanel.tsx",
+        "frontend/components/attendance/AttendanceConsole.tsx",
+        "platforms/intelligence/dashboard/overview/frontend/screens/home-types.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "6f6f006a0c3357cb05856708e040f7ff8b1bbe1c",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T15:41:38+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat(attendance): consistent trust indicators; no unapproved attendance %"
+        }
+      ]
+    },
+    {
+      "branch": "feat/data-health-panel",
+      "source_tip": "f56bc0847e9c76b99b6c7946fc3ecc6afbd47d0b",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/feat__data-health-panel.patch",
+      "patch_sha256": "bf0d47f226799b37722fe6d4cf16ea7254fc3b5ee9c3acf240eb026bf282d2f8",
+      "patch_bytes": 24581,
+      "commit_series": "commit-series/feat__data-health-panel.mbox",
+      "commit_series_sha256": "38cede8deef27b0d99c5338fecddd07ce9fa77b4d8bd6025420aa200cb171f5c",
+      "commit_series_bytes": 25612,
+      "source_tree": "1c2b8d4a600c4c7827fb837bd3cb6bafdad4ec22",
+      "recovered_tree": "1c2b8d4a600c4c7827fb837bd3cb6bafdad4ec22",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/analytics/analytics.controller.ts",
+        "backend/src/modules/platform/analytics/analytics.module.ts",
+        "backend/src/modules/platform/analytics/data-health.service.ts",
+        "backend/test/unit/data-health.service.spec.ts",
+        "frontend/app/(workspaces)/hrms/page.tsx",
+        "frontend/components/data-health/data-health-api.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "f56bc0847e9c76b99b6c7946fc3ecc6afbd47d0b",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T11:42:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat(analytics): data-health counts for HR and Admin"
+        }
+      ]
+    },
+    {
+      "branch": "feat/hr-assets-register-fields",
+      "source_tip": "ef0c689ce675f9b7f4bed40c1531aac59f169706",
+      "snapshot_merge_base": "13bccb57863fa3a6ec15b68abaea7cc1bb5735e9",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/feat__hr-assets-register-fields.patch",
+      "patch_sha256": "ed3ce935add8c267e3a68cee53206e93f63c032f9fd32327b25f86d90f76fe26",
+      "patch_bytes": 63965,
+      "commit_series": "commit-series/feat__hr-assets-register-fields.mbox",
+      "commit_series_sha256": "699db2d3df601db92c7c77928f2fbcc11379cf19cfd1eedc3da736c19ad0c381",
+      "commit_series_bytes": 65394,
+      "source_tree": "90c046861fcb169e13877e6577b3dc873a76cab1",
+      "recovered_tree": "90c046861fcb169e13877e6577b3dc873a76cab1",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/operations/assets/asset-register-fields.spec.ts",
+        "backend/src/modules/operations/assets/asset-register-fields.ts",
+        "backend/src/modules/operations/assets/assets.service.spec.ts",
+        "backend/src/modules/operations/assets/assets.service.ts",
+        "backend/src/modules/platform/hr-analytics/assets/hr-assets.compute.ts",
+        "backend/src/modules/platform/hr-analytics/assets/hr-assets.service.ts",
+        "backend/src/modules/platform/hr-analytics/assets/hr-assets.types.ts",
+        "backend/test/integration-pg/hr4-hr-assets-tab.int-spec.ts",
+        "backend/test/unit/hr-assets-compute.spec.ts",
+        "frontend/components/hr-management/__tests__/assets-form.test.tsx",
+        "frontend/components/hr-management/__tests__/assets-views.test.tsx",
+        "frontend/components/hr-management/assets/assets-api.ts",
+        "frontend/components/hr-management/assets/assets-dialogs.tsx",
+        "frontend/components/hr-management/assets/assets-register.tsx",
+        "frontend/components/hr-management/assets/assets-types.ts",
+        "frontend/components/hr-management/assets/assets-ui.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "ef0c689ce675f9b7f4bed40c1531aac59f169706",
+          "parents": [
+            "13bccb57863fa3a6ec15b68abaea7cc1bb5735e9"
+          ],
+          "date": "2026-12-08T12:37:21+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat(hr-assets): register fields on Add/Edit, register and item story (Block 7 item 1)"
+        }
+      ]
+    },
+    {
+      "branch": "feat/kpi-review-backlog-ages",
+      "source_tip": "0de9f746aad61f0909eedd92155685ae889dfa61",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/feat__kpi-review-backlog-ages.patch",
+      "patch_sha256": "9babb5ccbbab7ed0c834754d9ba4813f0b0d030cdbbeb4ef98dc00867b1614a5",
+      "patch_bytes": 10616,
+      "commit_series": "commit-series/feat__kpi-review-backlog-ages.mbox",
+      "commit_series_sha256": "6854a403452732c9af96e3cc0b34691d148fa18ddee730c91ae7f66ff195e206",
+      "commit_series_bytes": 11632,
+      "source_tree": "f17e5edb3f8543d756700154a280f2897d2b27ea",
+      "recovered_tree": "f17e5edb3f8543d756700154a280f2897d2b27ea",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/services/review-metrics.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/review-backlog-ages.spec.ts",
+        "platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "0de9f746aad61f0909eedd92155685ae889dfa61",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:20:45+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat(kpi): review backlog by age beside review turnaround"
+        }
+      ]
+    },
+    {
+      "branch": "fix/analytics-list-truncation",
+      "source_tip": "8a550966b83cef2dd20c73ac0bd27ca2e7dcad0f",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__analytics-list-truncation.patch",
+      "patch_sha256": "6341d3c1cb4cc1f7715c1862b906b85fc34da1b4266ca76fb442bf3690eabf8c",
+      "patch_bytes": 19117,
+      "commit_series": "commit-series/fix__analytics-list-truncation.mbox",
+      "commit_series_sha256": "e064f6ab11cf43ceca994dea512b8d612095f0c09ca726c18a3d06fe5d636fee",
+      "commit_series_bytes": 19951,
+      "source_tree": "026e80d69f701e0a4a280df027c31703fe3e401a",
+      "recovered_tree": "026e80d69f701e0a4a280df027c31703fe3e401a",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/core/users/users.controller.ts",
+        "backend/src/modules/core/users/users.service.ts",
+        "backend/src/modules/operations/tickets/tickets.service.ts",
+        "backend/src/modules/platform/review-queue/review-queue.service.ts",
+        "backend/test/unit/review-queue.service.spec.ts",
+        "backend/test/unit/review-queue.system-alerts.spec.ts",
+        "backend/test/unit/tickets-500-polling-repair.spec.ts",
+        "backend/test/unit/users.attendance-onboarding.spec.ts",
+        "frontend/app/(workspaces)/hrms/page.tsx",
+        "platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "8a550966b83cef2dd20c73ac0bd27ca2e7dcad0f",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-02T13:10:27+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(analytics): stop list truncation hiding pending and open work"
+        }
+      ]
+    },
+    {
+      "branch": "fix/finalize-catch-up",
+      "source_tip": "d2ab58ba1044edb1281130425f545aad2aceab32",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__finalize-catch-up.patch",
+      "patch_sha256": "9fd2f29684627ad5fa1f23426e6e999cffa130e0ca1e5c1e10a5f044fb55c120",
+      "patch_bytes": 11021,
+      "commit_series": "commit-series/fix__finalize-catch-up.mbox",
+      "commit_series_sha256": "50957038513743efa32f9ecd2a145ff35f5869d3989d9772069c38c2375b6319",
+      "commit_series_bytes": 11964,
+      "source_tree": "3adc909e8584d3cb80577e4013192dcd6eec9673",
+      "recovered_tree": "3adc909e8584d3cb80577e4013192dcd6eec9673",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/attendance/processing/attendance-processing.service.ts",
+        "backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts",
+        "backend/test/unit/attendance-finalize-catch-up.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "d2ab58ba1044edb1281130425f545aad2aceab32",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T11:08:02+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): nightly finalize catches up days missed in the last 7"
+        }
+      ]
+    },
+    {
+      "branch": "fix/insights-attendance-worked-days-off",
+      "source_tip": "dcdc73782b390c07340947b80be52427b7d7b392",
+      "snapshot_merge_base": "9ce210cf528c4b5fd584a9bb7da6774283128d6e",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__insights-attendance-worked-days-off.patch",
+      "patch_sha256": "4abec3a4d49b4bb4b5dc3991523bd465d156c5b20c2f626ca160450bbe68481c",
+      "patch_bytes": 99038,
+      "commit_series": "commit-series/fix__insights-attendance-worked-days-off.mbox",
+      "commit_series_sha256": "ab1e71fc00fe8e5480d08b73d17adfd3f87cbfc2606daa716344b6270bb5f6ac",
+      "commit_series_bytes": 116091,
+      "source_tree": "2c686ae1e6c807eadbf773e2acd59eb75e2f996c",
+      "recovered_tree": "2c686ae1e6c807eadbf773e2acd59eb75e2f996c",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/insights/attendance/attendance-dashboard.ts",
+        "backend/src/modules/platform/insights/attendance/attendance-day.ts",
+        "backend/src/modules/platform/insights/attendance/attendance-insights.service.ts",
+        "backend/src/modules/platform/insights/attendance/attendance-insights.types.ts",
+        "backend/src/modules/platform/insights/attendance/attendance.definitions.ts",
+        "backend/test/integration-pg/i1n-insights-attendance-dashboard.int-spec.ts",
+        "backend/test/integration-pg/i1r-insights-attendance-report-parity.int-spec.ts",
+        "backend/test/unit/insights-attendance-dashboard.spec.ts",
+        "backend/test/unit/insights-attendance-day.spec.ts",
+        "docs/insights/DECISIONS.md",
+        "frontend/components/insights/attendance/attendance-dashboard-screen.tsx",
+        "frontend/components/insights/insights-types.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "53e0b9d53dd2850cddef9a6cd9d44b36bf8edc4b",
+          "parents": [
+            "9ce210cf528c4b5fd584a9bb7da6774283128d6e"
+          ],
+          "date": "2026-11-25T11:01:13+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(insights): Present counts days off worked, as the monthly report does"
+        },
+        {
+          "sha": "dcdc73782b390c07340947b80be52427b7d7b392",
+          "parents": [
+            "53e0b9d53dd2850cddef9a6cd9d44b36bf8edc4b"
+          ],
+          "date": "2026-11-25T12:37:13+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(insights): Attendance tab counts people and days exactly as the monthly report"
+        }
+      ]
+    },
+    {
+      "branch": "fix/kpi-completion-time",
+      "source_tip": "272b3d8a78e6563c688b9add477d758ec104599f",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__kpi-completion-time.patch",
+      "patch_sha256": "10a0016236bb4f38898a066901f36e6886c4366ca9a00bb8ceeea8a1ba872b13",
+      "patch_bytes": 63860,
+      "commit_series": "commit-series/fix__kpi-completion-time.mbox",
+      "commit_series_sha256": "fdd4cc70599db59e05100a777f0d2f532e1767ed2f497b0cd380c25dcbab3da4",
+      "commit_series_bytes": 81931,
+      "source_tree": "0717542f64f98c7c10cc600d98d8d29a9123b83f",
+      "recovered_tree": "0717542f64f98c7c10cc600d98d8d29a9123b83f",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/constants/ticket-outcomes.ts",
+        "backend/src/modules/operations/projects/projects.service.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/src/modules/platform/dashboard/home-carousel.service.ts",
+        "backend/src/modules/platform/dashboard/home-experience.service.ts",
+        "backend/src/modules/platform/dashboard/home-insights.service.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/home-insights.spec.ts",
+        "backend/test/unit/kpi-completion-time.spec.ts",
+        "backend/test/unit/kpi-overdue-project-health.spec.ts",
+        "backend/test/unit/kpi-ticket-completion.spec.ts",
+        "backend/test/unit/team-insights.spec.ts",
+        "docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md",
+        "platforms/operations/projects/project-management/frontend/lib/project-health.ts",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "2672ca3521d039466bde69ae376045077260905d",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:13:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): completed means DONE; CLOSED is cancelled"
+        },
+        {
+          "sha": "6c84830fedca7d51e29f93b203f01bfd6a5940a8",
+          "parents": [
+            "2672ca3521d039466bde69ae376045077260905d"
+          ],
+          "date": "2026-11-04T13:37:14+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): one overdue rule in team insights; project health on the server"
+        },
+        {
+          "sha": "272b3d8a78e6563c688b9add477d758ec104599f",
+          "parents": [
+            "6c84830fedca7d51e29f93b203f01bfd6a5940a8"
+          ],
+          "date": "2026-11-04T15:41:28+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): one canonical ticket completion time"
+        }
+      ]
+    },
+    {
+      "branch": "fix/kpi-overdue-project-health",
+      "source_tip": "6c84830fedca7d51e29f93b203f01bfd6a5940a8",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__kpi-overdue-project-health.patch",
+      "patch_sha256": "2e13c88faf7a865d5e7f3433f7fb5a06ba1603ed8f491f8c79e1d58b8baef222",
+      "patch_bytes": 45758,
+      "commit_series": "commit-series/fix__kpi-overdue-project-health.mbox",
+      "commit_series_sha256": "0299ede3888bca8b6bf77d7dbff4b083e97edf681f22fa9867c89506153622a6",
+      "commit_series_bytes": 52209,
+      "source_tree": "beda830dd788794fa42d769a54588e236b43cc63",
+      "recovered_tree": "beda830dd788794fa42d769a54588e236b43cc63",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/constants/ticket-outcomes.ts",
+        "backend/src/modules/operations/projects/projects.service.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/src/modules/platform/dashboard/home-carousel.service.ts",
+        "backend/src/modules/platform/dashboard/home-experience.service.ts",
+        "backend/src/modules/platform/dashboard/home-insights.service.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/kpi-overdue-project-health.spec.ts",
+        "backend/test/unit/kpi-ticket-completion.spec.ts",
+        "backend/test/unit/team-insights.spec.ts",
+        "docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md",
+        "platforms/operations/projects/project-management/frontend/lib/project-health.ts",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "2672ca3521d039466bde69ae376045077260905d",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:13:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): completed means DONE; CLOSED is cancelled"
+        },
+        {
+          "sha": "6c84830fedca7d51e29f93b203f01bfd6a5940a8",
+          "parents": [
+            "2672ca3521d039466bde69ae376045077260905d"
+          ],
+          "date": "2026-11-04T13:37:14+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): one overdue rule in team insights; project health on the server"
+        }
+      ]
+    },
+    {
+      "branch": "fix/kpi-reporting-week",
+      "source_tip": "a3f9bd1e1158969a5d03d5b71cddd0d2daf89d25",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__kpi-reporting-week.patch",
+      "patch_sha256": "e63ef16e0d7d04c5441c587c9f3218291a9c26b5fe2a524313dadea12edf5d27",
+      "patch_bytes": 74596,
+      "commit_series": "commit-series/fix__kpi-reporting-week.mbox",
+      "commit_series_sha256": "3466a2d183c93a9bfb42ce15bf8832548aaaf5b2cfd191520d41f7eca9e1d35d",
+      "commit_series_bytes": 94403,
+      "source_tree": "cbc81430a8e908f05d33e82fb6e67c2e438f3b1b",
+      "recovered_tree": "cbc81430a8e908f05d33e82fb6e67c2e438f3b1b",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/constants/ticket-outcomes.ts",
+        "backend/src/modules/operations/projects/projects.service.ts",
+        "backend/src/modules/platform/analytics/analytics-period.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/src/modules/platform/dashboard/dashboard.service.ts",
+        "backend/src/modules/platform/dashboard/home-carousel.service.ts",
+        "backend/src/modules/platform/dashboard/home-experience.service.ts",
+        "backend/src/modules/platform/dashboard/home-insights.service.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/home-insights.spec.ts",
+        "backend/test/unit/kpi-completion-time.spec.ts",
+        "backend/test/unit/kpi-overdue-project-health.spec.ts",
+        "backend/test/unit/kpi-reporting-week.spec.ts",
+        "backend/test/unit/kpi-ticket-completion.spec.ts",
+        "backend/test/unit/team-insights.spec.ts",
+        "docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md",
+        "platforms/operations/projects/project-management/frontend/lib/project-health.ts",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "2672ca3521d039466bde69ae376045077260905d",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:13:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): completed means DONE; CLOSED is cancelled"
+        },
+        {
+          "sha": "6c84830fedca7d51e29f93b203f01bfd6a5940a8",
+          "parents": [
+            "2672ca3521d039466bde69ae376045077260905d"
+          ],
+          "date": "2026-11-04T13:37:14+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): one overdue rule in team insights; project health on the server"
+        },
+        {
+          "sha": "272b3d8a78e6563c688b9add477d758ec104599f",
+          "parents": [
+            "6c84830fedca7d51e29f93b203f01bfd6a5940a8"
+          ],
+          "date": "2026-11-04T15:41:28+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): one canonical ticket completion time"
+        },
+        {
+          "sha": "a3f9bd1e1158969a5d03d5b71cddd0d2daf89d25",
+          "parents": [
+            "272b3d8a78e6563c688b9add477d758ec104599f"
+          ],
+          "date": "2026-11-04T16:28:12+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): \"this week\" is the Monday-Sunday IST reporting week"
+        }
+      ]
+    },
+    {
+      "branch": "fix/kpi-rework-rate",
+      "source_tip": "ef8b4b347c95f20549c600cd7e9ab09eacf23959",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__kpi-rework-rate.patch",
+      "patch_sha256": "1c944dddfd230536a297fd439e1cefe88686fea7cad747f9c6ea7590107fe41f",
+      "patch_bytes": 6544,
+      "commit_series": "commit-series/fix__kpi-rework-rate.mbox",
+      "commit_series_sha256": "439d724741031d0a589669b64c5733b5e7a6cd98dee435dd6becff25dada8a26",
+      "commit_series_bytes": 7381,
+      "source_tree": "41d57e6bb4830b1f42db24539e12b0d095b34958",
+      "recovered_tree": "41d57e6bb4830b1f42db24539e12b0d095b34958",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "platforms/intelligence/analytics/overview/frontend/screens/AnalyticsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "ef8b4b347c95f20549c600cd7e9ab09eacf23959",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:13:50+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): rework rate is reworked tickets over reviewed tickets"
+        }
+      ]
+    },
+    {
+      "branch": "fix/kpi-ticket-completion",
+      "source_tip": "2672ca3521d039466bde69ae376045077260905d",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__kpi-ticket-completion.patch",
+      "patch_sha256": "29d5042a5fabcd1af7ff1df4546c304eb0310cc353891245d243e72e72973f20",
+      "patch_bytes": 21425,
+      "commit_series": "commit-series/fix__kpi-ticket-completion.mbox",
+      "commit_series_sha256": "3cec872fc4a113d032eb222c52eeb2f26d5ff9666a59c368c8719a808c8f1f2d",
+      "commit_series_bytes": 22660,
+      "source_tree": "c1b234212c24ae1a5afdbfc06333177dc61c7e60",
+      "recovered_tree": "c1b234212c24ae1a5afdbfc06333177dc61c7e60",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/constants/ticket-outcomes.ts",
+        "backend/src/modules/operations/projects/projects.service.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/src/modules/platform/dashboard/home-carousel.service.ts",
+        "backend/src/modules/platform/dashboard/home-experience.service.ts",
+        "backend/src/modules/platform/dashboard/home-insights.service.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/kpi-ticket-completion.spec.ts",
+        "docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx",
+        "platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "2672ca3521d039466bde69ae376045077260905d",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T12:13:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(kpi): completed means DONE; CLOSED is cancelled"
+        }
+      ]
+    },
+    {
+      "branch": "fix/leave-approval-reevaluates-attendance",
+      "source_tip": "a853352dfc14507111b85c3d98b3acf08dd47a7e",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__leave-approval-reevaluates-attendance.patch",
+      "patch_sha256": "9e17e429b022003a579b3600a5620af5d26bc8b8833cf39760f194baa38d10e0",
+      "patch_bytes": 22607,
+      "commit_series": "commit-series/fix__leave-approval-reevaluates-attendance.mbox",
+      "commit_series_sha256": "d6c055a4690b3f89d04700333f44aae32af9c4269872f035bb1586bb0ff20a91",
+      "commit_series_bytes": 23951,
+      "source_tree": "e8683739b07ea6d1cd35ba6cd9d32a00415ac54e",
+      "recovered_tree": "e8683739b07ea6d1cd35ba6cd9d32a00415ac54e",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/services/event-logger.service.ts",
+        "backend/src/modules/operations/leave/leave-settlement.service.ts",
+        "backend/src/modules/platform/attendance/processing/attendance-processing.module.ts",
+        "backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts",
+        "backend/test/unit/leave-attendance-reevaluation.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "a853352dfc14507111b85c3d98b3acf08dd47a7e",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T10:57:04+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): re-evaluate past days when leave is final-approved"
+        }
+      ]
+    },
+    {
+      "branch": "fix/payroll-preview-read-only",
+      "source_tip": "97039e1e9bc4c7de7ec8f57f551bd1ef7c7729f8",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__payroll-preview-read-only.patch",
+      "patch_sha256": "39ebd557fa67b90c635ea5d2efab8a047ecf8cf53b6a35904e2e1609df32e424",
+      "patch_bytes": 12991,
+      "commit_series": "commit-series/fix__payroll-preview-read-only.mbox",
+      "commit_series_sha256": "cb2a4445d28c4d3cfa1ac9f7f6763bac0c2b9b926abc51637dd6eec62c751647",
+      "commit_series_bytes": 13940,
+      "source_tree": "cdbf1587de7bb5fa836e59faa2252fc67dd553f8",
+      "recovered_tree": "cdbf1587de7bb5fa836e59faa2252fc67dd553f8",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/attendance/reports/payroll-report.controller.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.service.ts",
+        "backend/test/unit/attendance-settlement.spec.ts",
+        "backend/test/unit/payroll-month-close.spec.ts",
+        "frontend/components/attendance/PayrollMonthClose.tsx",
+        "frontend/components/attendance/payroll-api.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "97039e1e9bc4c7de7ec8f57f551bd1ef7c7729f8",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T11:25:26+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(payroll): preview is read-only; HR starts the month review explicitly"
+        }
+      ]
+    },
+    {
+      "branch": "fix/payroll-register-reconciliation",
+      "source_tip": "da761d5f6ab2a7030a48c7e73acefb60d61207cc",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__payroll-register-reconciliation.patch",
+      "patch_sha256": "3493cfd700fe5147ecd20b55635b7d9a30bd35829da1454ad1dbab74b3767918",
+      "patch_bytes": 37209,
+      "commit_series": "commit-series/fix__payroll-register-reconciliation.mbox",
+      "commit_series_sha256": "17b1a2ee6ad502db24cbb000270a3a69188f6c8a3a058cedae2f9dcc9946f483",
+      "commit_series_bytes": 40515,
+      "source_tree": "ae39334819ced7383cae2ebc9946d35427e10254",
+      "recovered_tree": "ae39334819ced7383cae2ebc9946d35427e10254",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/attendance/console/attendance-console.module.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-register-reconciliation.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.controller.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.module.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.service.ts",
+        "backend/test/unit/attendance-settlement.spec.ts",
+        "backend/test/unit/payroll-month-close.spec.ts",
+        "backend/test/unit/payroll-register-parity.spec.ts",
+        "frontend/components/attendance/PayrollMonthClose.tsx",
+        "frontend/components/attendance/payroll-api.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "97039e1e9bc4c7de7ec8f57f551bd1ef7c7729f8",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T11:25:26+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(payroll): preview is read-only; HR starts the month review explicitly"
+        },
+        {
+          "sha": "da761d5f6ab2a7030a48c7e73acefb60d61207cc",
+          "parents": [
+            "97039e1e9bc4c7de7ec8f57f551bd1ef7c7729f8"
+          ],
+          "date": "2026-11-19T13:45:56+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "WIP: preserve uncommitted work (19 Nov)"
+        }
+      ]
+    },
+    {
+      "branch": "fix/ticket-sla-integrity",
+      "source_tip": "6a9dab9466cb206376f76b232770421a984defbc",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__ticket-sla-integrity.patch",
+      "patch_sha256": "dbac285b23a6271d97ae98cadc10c9de7a3a7301fbe6377679f8623088a3db18",
+      "patch_bytes": 17618,
+      "commit_series": "commit-series/fix__ticket-sla-integrity.mbox",
+      "commit_series_sha256": "67c9cbe92b49ff9df0087fec19a2b2ae046ebbd848abc08d941391983f226948",
+      "commit_series_bytes": 18245,
+      "source_tree": "a82eb29dad1c8782b0466b1b1104679c8d2d1214",
+      "recovered_tree": "a82eb29dad1c8782b0466b1b1104679c8d2d1214",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/operations/tickets/tickets.service.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/test/integration-pg/t21-analytics-figures.int-spec.ts",
+        "backend/test/unit/analytics.spec.ts",
+        "backend/test/unit/blocked-ticket.spec.ts",
+        "backend/test/unit/ticket.guardrails.spec.ts",
+        "frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "6a9dab9466cb206376f76b232770421a984defbc",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-02T13:10:28+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(tickets): pause SLA while blocked, keep time logs, count DONE only"
+        }
+      ]
+    },
+    {
+      "branch": "fix/ticket-websocket-scope",
+      "source_tip": "3be0a5525233376a9e760ee9f657000452558715",
+      "snapshot_merge_base": "9f21e4d2f23ecd3e07850277f7f72cce888694e4",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__ticket-websocket-scope.patch",
+      "patch_sha256": "52a8f5ee50d26c0d2bc90babcbe927720536252f0b5ffe044e817ebe06db9fca",
+      "patch_bytes": 14282,
+      "commit_series": "commit-series/fix__ticket-websocket-scope.mbox",
+      "commit_series_sha256": "153c7e751b6b6163f2df188b9ab60856cd849367412be9d08a58b0d0102b15f9",
+      "commit_series_bytes": 14502,
+      "source_tree": "2768ec2fb507f359f57da965124a701bd16e02f0",
+      "recovered_tree": "2768ec2fb507f359f57da965124a701bd16e02f0",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/gateway/events.gateway.ts",
+        "backend/test/unit/p1.ticket-websocket-scope.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "3be0a5525233376a9e760ee9f657000452558715",
+          "parents": [
+            "9f21e4d2f23ecd3e07850277f7f72cce888694e4"
+          ],
+          "date": "2026-08-11T18:37:35+05:30",
+          "author": "Guru Ragvesh",
+          "email": "gururagvesh2015@gmail.com",
+          "subject": "fix(security): scope ticket websocket events"
+        }
+      ]
+    },
+    {
+      "branch": "fix/unreported-absence-processing-mode",
+      "source_tip": "06a4d7bc7daf1a1d3f963dd02f592361be2597c6",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__unreported-absence-processing-mode.patch",
+      "patch_sha256": "cb870556fad2fa8df6fdbe90f3616c0df2a1f5baf498a550848b21bdcf5961ce",
+      "patch_bytes": 5074,
+      "commit_series": "commit-series/fix__unreported-absence-processing-mode.mbox",
+      "commit_series_sha256": "8c6be3710aed154ef47ecc6566afccb9ee6c35779ba2d7567c1fc1e914c7b237",
+      "commit_series_bytes": 5889,
+      "source_tree": "91debd0058a67f510a9d7a7ab322ac27a1a2adaf",
+      "recovered_tree": "91debd0058a67f510a9d7a7ab322ac27a1a2adaf",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/attendance/absence/unreported-absence.service.ts",
+        "backend/test/integration-pg/p3-workflows.int-spec.ts",
+        "backend/test/unit/unreported-absence-processing-mode.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "06a4d7bc7daf1a1d3f963dd02f592361be2597c6",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-03T19:08:26+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): run the three-day LWP job only in OFFICIAL mode"
+        }
+      ]
+    },
+    {
+      "branch": "fix/workday-auto-close-reliability",
+      "source_tip": "bff832b3e5673d62f070ca5893de96fad930ac7b",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/fix__workday-auto-close-reliability.patch",
+      "patch_sha256": "904d59dfc3036927dd668d695d8841779a6e038800ecf88d915f2b8521d565c2",
+      "patch_bytes": 13229,
+      "commit_series": "commit-series/fix__workday-auto-close-reliability.mbox",
+      "commit_series_sha256": "aa64cd747a96c84f0ba4e361248160dda2beffc260ea1ae606d117fe9548a2e8",
+      "commit_series_bytes": 14170,
+      "source_tree": "c703cc9bda2db7079ea2f10650fbb6b263445b77",
+      "recovered_tree": "c703cc9bda2db7079ea2f10650fbb6b263445b77",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/platform/scheduler/scheduler.service.ts",
+        "backend/test/unit/scheduler.service.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "bff832b3e5673d62f070ca5893de96fad930ac7b",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-04T11:15:15+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(workday): keep the auto-close sweep going past failing sessions"
+        }
+      ]
+    },
+    {
+      "branch": "integration/p0-analytics",
+      "source_tip": "a7ab303667dee43c0feb9a3dd4faad422ee2ceae",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/integration__p0-analytics.patch",
+      "patch_sha256": "9d83995c2e2c662c6493776eec158d116edbb97406687d7fb202faeee886afc0",
+      "patch_bytes": 89503,
+      "commit_series": "commit-series/integration__p0-analytics.mbox",
+      "commit_series_sha256": "f95c80dd47347bc65907f273797dcfa794df96ae7ed3ace4a9908a72a111c302",
+      "commit_series_bytes": 95969,
+      "source_tree": "f1db36de217c01bbcaf7cf89cac086f7e1352244",
+      "recovered_tree": "f1db36de217c01bbcaf7cf89cac086f7e1352244",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/services/event-logger.service.ts",
+        "backend/src/modules/operations/leave/leave-settlement.service.ts",
+        "backend/src/modules/platform/analytics/analytics.controller.ts",
+        "backend/src/modules/platform/analytics/analytics.module.ts",
+        "backend/src/modules/platform/analytics/data-health.service.ts",
+        "backend/src/modules/platform/attendance/absence/unreported-absence.service.ts",
+        "backend/src/modules/platform/attendance/processing/attendance-processing.module.ts",
+        "backend/src/modules/platform/attendance/processing/attendance-processing.service.ts",
+        "backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts",
+        "backend/src/modules/platform/attendance/processing/leave-attendance-reevaluation.listener.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.controller.ts",
+        "backend/src/modules/platform/attendance/reports/payroll-report.service.ts",
+        "backend/src/modules/platform/scheduler/scheduler.service.ts",
+        "backend/test/integration-pg/p3-workflows.int-spec.ts",
+        "backend/test/unit/attendance-finalize-catch-up.spec.ts",
+        "backend/test/unit/attendance-settlement.spec.ts",
+        "backend/test/unit/data-health.service.spec.ts",
+        "backend/test/unit/leave-attendance-reevaluation.spec.ts",
+        "backend/test/unit/payroll-month-close.spec.ts",
+        "backend/test/unit/scheduler.service.spec.ts",
+        "backend/test/unit/unreported-absence-processing-mode.spec.ts",
+        "frontend/app/(workspaces)/hrms/page.tsx",
+        "frontend/components/attendance/PayrollMonthClose.tsx",
+        "frontend/components/attendance/payroll-api.ts",
+        "frontend/components/data-health/data-health-api.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "8c5e9772a40841eee72925e341218cde7ed4cfae",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-03T19:08:26+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): run the three-day LWP job only in OFFICIAL mode"
+        },
+        {
+          "sha": "cde64de080963f5b210d4f5d4b39ccd7136c0e5d",
+          "parents": [
+            "8c5e9772a40841eee72925e341218cde7ed4cfae"
+          ],
+          "date": "2026-11-04T10:57:04+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): re-evaluate past days when leave is final-approved"
+        },
+        {
+          "sha": "077f0000b195a9eb1f66c1a67585164883621203",
+          "parents": [
+            "cde64de080963f5b210d4f5d4b39ccd7136c0e5d"
+          ],
+          "date": "2026-11-04T11:08:02+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(attendance): nightly finalize catches up days missed in the last 7"
+        },
+        {
+          "sha": "8aac08c6d5a6302a334a13dd70151de1b3c5931a",
+          "parents": [
+            "077f0000b195a9eb1f66c1a67585164883621203"
+          ],
+          "date": "2026-11-04T11:15:15+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(workday): keep the auto-close sweep going past failing sessions"
+        },
+        {
+          "sha": "a5747905ce49c4b2283b9bba6e966e3aa3f37879",
+          "parents": [
+            "8aac08c6d5a6302a334a13dd70151de1b3c5931a"
+          ],
+          "date": "2026-11-04T11:25:26+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "fix(payroll): preview is read-only; HR starts the month review explicitly"
+        },
+        {
+          "sha": "a7ab303667dee43c0feb9a3dd4faad422ee2ceae",
+          "parents": [
+            "a5747905ce49c4b2283b9bba6e966e3aa3f37879"
+          ],
+          "date": "2026-11-04T11:42:30+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "feat(analytics): data-health counts for HR and Admin"
+        }
+      ]
+    },
+    {
+      "branch": "security/change-request-unresolved-approver",
+      "source_tip": "bbc083fb5241a378f76a6fb2b40d31a9f64e25a2",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__change-request-unresolved-approver.patch",
+      "patch_sha256": "d55f036e97bf2ca63ce4ade5e45b6667bf4c08c6ea05f8ee88255266c65d3d4e",
+      "patch_bytes": 6109,
+      "commit_series": "commit-series/security__change-request-unresolved-approver.mbox",
+      "commit_series_sha256": "5edfefba2c258af2fb8903c8397d8da72b5959aeb1a6fd309e74170d8d2459fa",
+      "commit_series_bytes": 8926,
+      "source_tree": "45baf14d8fc6997729853ee804a740087e755728",
+      "recovered_tree": "45baf14d8fc6997729853ee804a740087e755728",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/core/users/change-requests.service.ts",
+        "backend/test/unit/users.change-requests.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "a1014092dad523ece08d24acee1121a5a72333c6",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-03T15:40:35+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(change-requests): require a named approver or admin to decide (HR-01)"
+        },
+        {
+          "sha": "bbc083fb5241a378f76a6fb2b40d31a9f64e25a2",
+          "parents": [
+            "a1014092dad523ece08d24acee1121a5a72333c6"
+          ],
+          "date": "2026-11-03T18:41:40+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(change-requests): only pending requests can be rejected (HR-01b)"
+        }
+      ]
+    },
+    {
+      "branch": "security/hierarchy-scope-resolver",
+      "source_tip": "b9da471e18aac208126d56c16de3d4e1116dc5b5",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__hierarchy-scope-resolver.patch",
+      "patch_sha256": "309a5e274a27ebbd44897f8ac3d75ad2e57521e2aa642c5fc37f80bdc8a3a71c",
+      "patch_bytes": 23050,
+      "commit_series": "commit-series/security__hierarchy-scope-resolver.mbox",
+      "commit_series_sha256": "dde125d944e1ef545a1484b4e15f38aeeaa525e54f42a18a434de8fe99e93174",
+      "commit_series_bytes": 23864,
+      "source_tree": "8954d95d41aa661515cb21bdda3af5d7b5fc5889",
+      "recovered_tree": "8954d95d41aa661515cb21bdda3af5d7b5fc5889",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/common.module.ts",
+        "backend/src/common/services/hierarchy-scope.service.ts",
+        "backend/src/modules/platform/analytics/analytics.service.ts",
+        "backend/src/modules/platform/attendance/console/attendance-console.service.ts",
+        "backend/src/modules/platform/dashboard/team-insights.service.ts",
+        "backend/src/modules/platform/settings/settings.service.ts",
+        "backend/test/unit/hierarchy-scope.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "b9da471e18aac208126d56c16de3d4e1116dc5b5",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-02T13:22:35+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(scope): HierarchyAssignment resolver for Manager/TL scope (H1)"
+        }
+      ]
+    },
+    {
+      "branch": "security/hierarchy-summary-exposure",
+      "source_tip": "b453b4433675f627bc9d447c1e66a288ae290c6a",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__hierarchy-summary-exposure.patch",
+      "patch_sha256": "753813425ab8cb73a20e1f39162644cc491e6b6d7c87ac43511038ad5ae6c515",
+      "patch_bytes": 3295,
+      "commit_series": "commit-series/security__hierarchy-summary-exposure.mbox",
+      "commit_series_sha256": "5d3edf2c40ba596f44ccee24c8d9acdcf7dd9b3f9c8948aeb693d3589f5acd30",
+      "commit_series_bytes": 4024,
+      "source_tree": "a55d0586bf7e4dae191ca460815bae5c16b9b476",
+      "recovered_tree": "a55d0586bf7e4dae191ca460815bae5c16b9b476",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/core/users/change-requests.service.ts",
+        "backend/test/unit/users.change-requests.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "b453b4433675f627bc9d447c1e66a288ae290c6a",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-03T18:41:41+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(users): hierarchy summary must not list every user (SEC-17)"
+        }
+      ]
+    },
+    {
+      "branch": "security/s2-leave-approver-only",
+      "source_tip": "b4ef197c1fa89738e5b1b6bccfe6e9f9ae3d8183",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__s2-leave-approver-only.patch",
+      "patch_sha256": "d8358c99ac367234f4436ef0e2356f1f436c6a909de3fc123f600ed0ea905131",
+      "patch_bytes": 41539,
+      "commit_series": "commit-series/security__s2-leave-approver-only.mbox",
+      "commit_series_sha256": "8d067971686af246600ff7c5c3267e40e1e4a377f0bde95edc32354482985fec",
+      "commit_series_bytes": 43156,
+      "source_tree": "fd25852e3c28733e4b0b83b603d69fc6f66d26cd",
+      "recovered_tree": "fd25852e3c28733e4b0b83b603d69fc6f66d26cd",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/operations/leave/leave-settlement.service.ts",
+        "backend/src/modules/operations/leave/leave.service.ts",
+        "backend/src/modules/platform/review-queue/review-queue.service.ts",
+        "backend/test/integration-pg/s2-leave-approver.int-spec.ts",
+        "backend/test/unit/leave-approval-funding.spec.ts",
+        "backend/test/unit/s2-review-queue-leave-authority.spec.ts",
+        "frontend/components/attendance/UnifiedReviewQueue.tsx"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "9613666a3a5d24d1f4ff08c61f72144025c8f2fd",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-02T15:00:25+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(leave): only the routed approver decides or forwards leave (S2)"
+        },
+        {
+          "sha": "b4ef197c1fa89738e5b1b6bccfe6e9f9ae3d8183",
+          "parents": [
+            "9613666a3a5d24d1f4ff08c61f72144025c8f2fd"
+          ],
+          "date": "2026-11-19T13:45:57+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "WIP: preserve uncommitted work (19 Nov)"
+        }
+      ]
+    },
+    {
+      "branch": "security/super-admin-guard-and-reset-codes",
+      "source_tip": "282751501cb4dcdc199ac1a12f086a2576a8b4b6",
+      "snapshot_merge_base": "bc770812d8fea309a5aa9e51b5ee64f2b4844c1c",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__super-admin-guard-and-reset-codes.patch",
+      "patch_sha256": "afad82b78debfff8dccf9e820c280f19ea047834026574730a759906710d9bd9",
+      "patch_bytes": 26592,
+      "commit_series": "commit-series/security__super-admin-guard-and-reset-codes.mbox",
+      "commit_series_sha256": "4d073ff4a6ca39d33a92bf52c8e64cacac108bcca0da5051fd3ef51fc34074af",
+      "commit_series_bytes": 28171,
+      "source_tree": "fc7ced4475202dd35533d06e0acd1c6afb617101",
+      "recovered_tree": "fc7ced4475202dd35533d06e0acd1c6afb617101",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/common/services/super-admin-boundary.ts",
+        "backend/src/modules/core/auth/auth.controller.ts",
+        "backend/src/modules/core/auth/auth.service.ts",
+        "backend/src/modules/core/users/lifecycle/user-lifecycle.service.ts",
+        "backend/src/modules/core/users/users.controller.ts",
+        "backend/src/modules/core/users/users.service.ts",
+        "backend/src/shared/guards/app-throttler.guard.ts",
+        "backend/test/unit/auth.otp.spec.ts",
+        "backend/test/unit/auth.throttle.spec.ts",
+        "backend/test/unit/super-admin-boundary.spec.ts",
+        "backend/test/unit/users.attendance-onboarding.spec.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "f7b8bb27ba3fd658fff7e09db9457b2b47ec7d10",
+          "parents": [
+            "bc770812d8fea309a5aa9e51b5ee64f2b4844c1c"
+          ],
+          "date": "2026-11-06T17:41:39+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(users): only a Super Admin can grant or change Super Admin"
+        },
+        {
+          "sha": "282751501cb4dcdc199ac1a12f086a2576a8b4b6",
+          "parents": [
+            "f7b8bb27ba3fd658fff7e09db9457b2b47ec7d10"
+          ],
+          "date": "2026-11-06T17:41:39+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(auth): password-reset codes cannot be brute-forced"
+        }
+      ]
+    },
+    {
+      "branch": "security/ticket-visibility",
+      "source_tip": "f3571e6fd20c86cec55b59a13a1023152ed855ba",
+      "snapshot_merge_base": "e8c8e91b1212aa9c9afba3c04d4217b74a10756b",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/security__ticket-visibility.patch",
+      "patch_sha256": "4bbf0fea87cceb80844c7288ae0e459e222469aa4ddb8db7b962f0ecd834ae88",
+      "patch_bytes": 16540,
+      "commit_series": "commit-series/security__ticket-visibility.mbox",
+      "commit_series_sha256": "66072e4436feac45c089136e03b0f06cc86c16fcc3eca5725a85be728d64fb14",
+      "commit_series_bytes": 17090,
+      "source_tree": "30797c37cac1cf237c0c318f117ac84bcd86c2ab",
+      "recovered_tree": "30797c37cac1cf237c0c318f117ac84bcd86c2ab",
+      "restoration_verified": true,
+      "changed_paths": [
+        "backend/src/modules/operations/projects/projects.service.ts",
+        "backend/src/modules/platform/gateway/events.gateway.ts",
+        "backend/test/integration-pg/t20-project-scope.int-spec.ts",
+        "backend/test/unit/fp14b.project-stages.spec.ts",
+        "backend/test/unit/p0.project-access.spec.ts",
+        "backend/test/unit/p0.ticket-created-broadcast.spec.ts",
+        "backend/test/unit/phase7-project-benchmarks.spec.ts",
+        "frontend/hooks/useSocket.ts"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "f3571e6fd20c86cec55b59a13a1023152ed855ba",
+          "parents": [
+            "e8c8e91b1212aa9c9afba3c04d4217b74a10756b"
+          ],
+          "date": "2026-11-02T13:10:28+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "security(tickets): scope new-ticket broadcast and project ticket lists"
+        }
+      ]
+    },
+    {
+      "branch": "test/docs-only-required-checks",
+      "source_tip": "e002e88c97686f2701c3d71468f575b4cfe25964",
+      "snapshot_merge_base": "e46a74927baba2fa38d38f472798549e951fc53f",
+      "archive_base": "ca1c79f8e96399c9443723723dcba1ab8916d9fc",
+      "patch": "patches/test__docs-only-required-checks.patch",
+      "patch_sha256": "24d6895fab433f6c6a6bae101dca60407520b528eb1229db9b42fd39905b9ba0",
+      "patch_bytes": 488,
+      "commit_series": "commit-series/test__docs-only-required-checks.mbox",
+      "commit_series_sha256": "b0c15a4ce825d773246416e615c4d135fd213da54232b2a5e0c8728ba49fd65c",
+      "commit_series_bytes": 793,
+      "source_tree": "4ea46f4ee23b467cd385178186773bdc78def920",
+      "recovered_tree": "4ea46f4ee23b467cd385178186773bdc78def920",
+      "restoration_verified": true,
+      "changed_paths": [
+        "docs/ci/docs-only-check.md"
+      ],
+      "branch_only_commits": [
+        {
+          "sha": "e002e88c97686f2701c3d71468f575b4cfe25964",
+          "parents": [
+            "e46a74927baba2fa38d38f472798549e951fc53f"
+          ],
+          "date": "2026-12-08T14:40:21+05:30",
+          "author": "Guru Ragvesh",
+          "email": "132070160+GuruRagvesh@users.noreply.github.com",
+          "subject": "docs(ci): docs-only test file for #289 (do not merge)"
+        }
+      ]
+    }
+  ]
+}

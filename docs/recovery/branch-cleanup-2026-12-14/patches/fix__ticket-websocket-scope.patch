@@ -1,0 +1,331 @@
+diff --git a/backend/src/modules/platform/gateway/events.gateway.ts b/backend/src/modules/platform/gateway/events.gateway.ts
+index e8d41940390f60e0eaa4dbe77a9ae21d860872d0..f3b2e5fd1c6a09d284ddffaabcdb30730f379fc7 100644
+--- a/backend/src/modules/platform/gateway/events.gateway.ts
++++ b/backend/src/modules/platform/gateway/events.gateway.ts
+@@ -9,6 +9,8 @@ import { Logger } from '@nestjs/common';
+ import { JwtService } from '@nestjs/jwt';
+ import { ConfigService } from '@nestjs/config';
+ import { Server, Socket } from 'socket.io';
++import { PrismaService } from '../../../prisma/prisma.service';
++import { TicketAccessService } from '../../../common/services/ticket-access.service';
+ 
+ const WS_ORIGINS = [
+   'http://localhost:3000',    // local frontend dev server
+@@ -26,6 +28,8 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+   constructor(
+     private jwtService: JwtService,
+     private configService: ConfigService,
++    private prisma: PrismaService,
++    private ticketAccess: TicketAccessService,
+   ) {}
+ 
+   afterInit() {
+@@ -64,14 +68,90 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+     this.logger.log(`Disconnected: ${client.id}`);
+   }
+ 
+-  /** Broadcast to every connected client */
+-  emitTicketCreated(ticket: any) {
+-    this.server?.emit('ticket:created', { ticket });
++  // ── Ticket events: scoped to the users who may actually VIEW the ticket ────
++  //
++  // These two were `server.emit(...)` — every authenticated socket received
++  // them regardless of REST ticket visibility, which disclosed the full created
++  // ticket (title, description, department, project, assignees, creator and
++  // assignee emails, and the latest comment body) to any logged-in user
++  // including an INTERN. That was BUG-H.
++  //
++  // The audience is now derived from the SAME authority the REST API uses —
++  // TicketAccessService.canViewTicket -> buildTicketWhereForUser -> the scope
++  // rules. No role, department or ownership rule is restated here; if REST
++  // visibility changes, this changes with it automatically.
++
++  /** The user ids currently holding at least one authenticated socket. */
++  private connectedUserIds(): string[] {
++    const sockets = this.server?.sockets?.sockets;
++    if (!sockets) return [];
++    const ids = new Set<string>();
++    for (const [, client] of sockets) {
++      const userId = (client as Socket).data?.userId;
++      if (userId) ids.add(userId);
++    }
++    return [...ids];
++  }
++
++  /**
++   * Exactly the connected users allowed to view this ticket.
++   *
++   * Only connected users are authorised because only they can receive anything
++   * — this narrows the candidate set, it can never widen the audience.
++   *
++   * FAILS CLOSED. Any error resolving the audience returns an empty list, so a
++   * live refresh is missed rather than a ticket disclosed. Clients converge
++   * anyway: the ticket list refetches on its own queries and the kanban board
++   * polls on a 30s interval.
++   */
++  private async ticketAudience(ticketId: string): Promise<string[]> {
++    try {
++      const userIds = this.connectedUserIds();
++      if (userIds.length === 0) return [];
++      // Same shape AccessPolicyService.hydrateUser produces — the scope rules
++      // read user.id, user.role.name and user.departmentId.
++      const users = await this.prisma.user.findMany({
++        where: { id: { in: userIds } },
++        include: { role: true, department: true },
++      });
++      const allowed: string[] = [];
++      for (const user of users) {
++        if (await this.ticketAccess.canViewTicket(user, ticketId)) allowed.push(user.id);
++      }
++      return allowed;
++    } catch (err: any) {
++      this.logger.error(
++        `Could not resolve the audience for ticket ${ticketId}; emitting to nobody: ${err?.message}`,
++      );
++      return [];
++    }
++  }
++
++  // Callers fire these without awaiting, so this must never reject — an
++  // unhandled rejection would take the process down.
++  private async emitToTicketAudience(ticketId: string, event: string, payload: any) {
++    try {
++      if (!ticketId) return;
++      for (const userId of await this.ticketAudience(ticketId)) {
++        this.server?.to(`user:${userId}`).emit(event, payload);
++      }
++    } catch (err: any) {
++      this.logger.error(`Failed to emit ${event} for ticket ${ticketId}: ${err?.message}`);
++    }
++  }
++
++  /** Send to the users who may view this ticket. Payload unchanged. */
++  async emitTicketCreated(ticket: any) {
++    await this.emitToTicketAudience(ticket?.id, 'ticket:created', { ticket });
+   }
+ 
+-  /** Broadcast status change to everyone (kanban/list pages update live) */
+-  emitTicketStatusChanged(ticketId: string, newStatus: string, updatedBy: string) {
+-    this.server?.emit('ticket:status_changed', { ticketId, newStatus, updatedBy });
++  /** Send to the users who may view this ticket. Payload unchanged. */
++  async emitTicketStatusChanged(ticketId: string, newStatus: string, updatedBy: string) {
++    await this.emitToTicketAudience(ticketId, 'ticket:status_changed', {
++      ticketId,
++      newStatus,
++      updatedBy,
++    });
+   }
+ 
+   /** Send a notification only to the target user's room */
+diff --git a/backend/test/unit/p1.ticket-websocket-scope.spec.ts b/backend/test/unit/p1.ticket-websocket-scope.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..684dc840241f8aa909af8d6ae5cad5f8a66a5891
+--- /dev/null
++++ b/backend/test/unit/p1.ticket-websocket-scope.spec.ts
+@@ -0,0 +1,206 @@
++import { Test, TestingModule } from '@nestjs/testing';
++import { JwtService } from '@nestjs/jwt';
++import { ConfigService } from '@nestjs/config';
++import * as fs from 'fs';
++import * as path from 'path';
++import { EventsGateway } from '../../src/modules/platform/gateway/events.gateway';
++import { PrismaService } from '../../src/prisma/prisma.service';
++import { TicketAccessService } from '../../src/common/services/ticket-access.service';
++
++// BUG-H — ticket:created and ticket:status_changed were emitted with
++// server.emit(), so every authenticated socket received them regardless of REST
++// ticket visibility. ticket:created carried the whole ticket including the
++// creator's and assignee's emails and the latest comment body.
++//
++// These tests pin the fix behaviourally: the audience must be exactly the
++// connected users that TicketAccessService.canViewTicket allows, and nothing
++// may fall back to a global broadcast.
++
++const TICKET_ID = 'ticket-1';
++
++// A ticket payload shaped like the real one (includeOptions) so a regression
++// that leaks it is obvious in the assertion.
++const TICKET = {
++  id: TICKET_ID,
++  ticketId: 'TKT-001',
++  title: 'Payroll discrepancy for March',
++  description: 'Confidential: salary correction required',
++  departmentId: 'dept-finance',
++  createdBy: { id: 'u-manager', name: 'Manager', email: 'manager@technoedge.test' },
++  assignedTo: { id: 'u-assignee', name: 'Assignee', email: 'assignee@technoedge.test' },
++  comments: [{ content: 'Confidential comment body', author: { id: 'u-manager', name: 'Manager' } }],
++};
++
++// Connected users: one authorised (assignee), one not (an intern in another
++// department). The intern is the case the disclosure was proven reachable by.
++const AUTHORISED = { id: 'u-assignee', role: { name: 'EMPLOYEE' }, departmentId: 'dept-finance' };
++const UNAUTHORISED = { id: 'u-intern', role: { name: 'INTERN' }, departmentId: 'dept-other' };
++
++describe('EventsGateway — ticket event scope (BUG-H)', () => {
++  let gateway: EventsGateway;
++  let emitted: Array<{ room: string | null; event: string; payload: any }>;
++  let canViewTicket: jest.Mock;
++
++  const makeServer = (connectedUsers: any[]) => {
++    const sockets = new Map<string, any>(
++      connectedUsers.map((u, i) => [`sock-${i}`, { data: { userId: u.id } }]),
++    );
++    return {
++      sockets: { sockets },
++      // A global broadcast would land here with room === null.
++      emit: (event: string, payload: any) => emitted.push({ room: null, event, payload }),
++      to: (room: string) => ({
++        emit: (event: string, payload: any) => emitted.push({ room, event, payload }),
++      }),
++    };
++  };
++
++  const setup = async (connectedUsers: any[]) => {
++    emitted = [];
++    canViewTicket = jest.fn(async (user: any) => user.id === AUTHORISED.id);
++
++    const module: TestingModule = await Test.createTestingModule({
++      providers: [
++        EventsGateway,
++        { provide: JwtService, useValue: { verify: jest.fn() } },
++        { provide: ConfigService, useValue: { get: jest.fn(() => 'test-secret') } },
++        {
++          provide: PrismaService,
++          useValue: {
++            user: {
++              findMany: jest.fn(async ({ where }: any) =>
++                connectedUsers.filter((u) => where.id.in.includes(u.id)),
++              ),
++            },
++          },
++        },
++        { provide: TicketAccessService, useValue: { canViewTicket } },
++      ],
++    }).compile();
++
++    gateway = module.get(EventsGateway);
++    (gateway as any).server = makeServer(connectedUsers);
++    return gateway;
++  };
++
++  const roomsFor = (event: string) =>
++    emitted.filter((e) => e.event === event).map((e) => e.room);
++
++  describe('ticket:created', () => {
++    it('reaches a user authorised to view the ticket', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketCreated(TICKET);
++      expect(roomsFor('ticket:created')).toEqual([`user:${AUTHORISED.id}`]);
++    });
++
++    it('does NOT reach an unauthorised low-authority user (INTERN)', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketCreated(TICKET);
++      expect(roomsFor('ticket:created')).not.toContain(`user:${UNAUTHORISED.id}`);
++    });
++
++    it('never broadcasts globally, so no confidential field can leak', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketCreated(TICKET);
++      const global = emitted.filter((e) => e.room === null);
++      expect(global).toHaveLength(0);
++      // and the payload only ever went to the authorised room
++      const leaked = emitted.filter((e) => e.room !== `user:${AUTHORISED.id}`);
++      expect(leaked).toHaveLength(0);
++    });
++
++    it('consults the REST visibility authority for every connected user', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketCreated(TICKET);
++      expect(canViewTicket).toHaveBeenCalledTimes(2);
++      expect(canViewTicket).toHaveBeenCalledWith(
++        expect.objectContaining({ id: UNAUTHORISED.id }),
++        TICKET_ID,
++      );
++    });
++  });
++
++  describe('ticket:status_changed', () => {
++    it('reaches a user authorised to view the ticket', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketStatusChanged(TICKET_ID, 'IN_PROGRESS', 'u-manager');
++      expect(roomsFor('ticket:status_changed')).toEqual([`user:${AUTHORISED.id}`]);
++    });
++
++    it('does NOT reach an unauthorised low-authority user (INTERN)', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      await gateway.emitTicketStatusChanged(TICKET_ID, 'IN_PROGRESS', 'u-manager');
++      expect(roomsFor('ticket:status_changed')).not.toContain(`user:${UNAUTHORISED.id}`);
++      expect(emitted.filter((e) => e.room === null)).toHaveLength(0);
++    });
++
++    it('preserves the payload contract the ticket detail screen reads', async () => {
++      await setup([AUTHORISED]);
++      await gateway.emitTicketStatusChanged(TICKET_ID, 'REVIEW', 'u-manager');
++      expect(emitted[0].payload).toEqual({
++        ticketId: TICKET_ID,
++        newStatus: 'REVIEW',
++        updatedBy: 'u-manager',
++      });
++    });
++  });
++
++  describe('fails closed', () => {
++    it('emits to nobody when the audience cannot be resolved', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      canViewTicket.mockRejectedValue(new Error('db down'));
++      await gateway.emitTicketCreated(TICKET);
++      expect(emitted).toHaveLength(0);
++    });
++
++    it('emits to nobody when no user is connected', async () => {
++      await setup([]);
++      await gateway.emitTicketStatusChanged(TICKET_ID, 'DONE', 'u-manager');
++      expect(emitted).toHaveLength(0);
++    });
++
++    it('does not reject when called without await, as the ticket service does', async () => {
++      await setup([AUTHORISED]);
++      canViewTicket.mockRejectedValue(new Error('db down'));
++      await expect(gateway.emitTicketCreated(TICKET)).resolves.toBeUndefined();
++    });
++  });
++
++  describe('user-scoped events are unchanged', () => {
++    it('notification:new still targets only the recipient room', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      gateway.emitNotificationToUser('u-target', { title: 'Hi' });
++      expect(emitted).toEqual([
++        { room: 'user:u-target', event: 'notification:new', payload: { notification: { title: 'Hi' } } },
++      ]);
++    });
++
++    it('leave:status_changed still targets only the leave owner room', async () => {
++      await setup([AUTHORISED, UNAUTHORISED]);
++      gateway.emitLeaveStatusChanged('leave-1', 'APPROVED', 'u-target');
++      expect(emitted).toEqual([
++        { room: 'user:u-target', event: 'leave:status_changed', payload: { leaveId: 'leave-1', status: 'APPROVED' } },
++      ]);
++    });
++  });
++
++  describe('no global ticket emit remains in the source', () => {
++    const src = fs.readFileSync(
++      path.join(__dirname, '../../src/modules/platform/gateway/events.gateway.ts'),
++      'utf8',
++    );
++
++    it('has no server.emit for ticket:created', () => {
++      expect(src).not.toMatch(/server\??\.emit\(\s*['"]ticket:created['"]/);
++    });
++
++    it('has no server.emit for ticket:status_changed', () => {
++      expect(src).not.toMatch(/server\??\.emit\(\s*['"]ticket:status_changed['"]/);
++    });
++
++    it('routes both ticket events through the audience resolver', () => {
++      expect(src).toContain("emitToTicketAudience(ticket?.id, 'ticket:created'");
++      expect(src).toContain("emitToTicketAudience(ticketId, 'ticket:status_changed'");
++    });
++  });
++});

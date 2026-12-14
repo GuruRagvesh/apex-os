@@ -1,0 +1,1089 @@
+diff --git a/backend/src/common/constants/ticket-outcomes.ts b/backend/src/common/constants/ticket-outcomes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b13b47dda7c40a83f7d95d383ba90343b9e7653f
+--- /dev/null
++++ b/backend/src/common/constants/ticket-outcomes.ts
+@@ -0,0 +1,75 @@
++import { TicketStatus } from '@prisma/client';
++
++/**
++ * Ticket outcome contract for every KPI (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md).
++ *
++ * - Completed = DONE. DONE is reached only through review approval.
++ * - Cancelled = CLOSED. Closing always stamps cancelledAt and the canonical
++ *   timing service reports it as 'cancelled'. There is no CANCELLED status.
++ * - Resolved / terminal = DONE or CLOSED: finished either way. Use it only for
++ *   "no longer active" filters or a KPI explicitly labelled "resolved".
++ *
++ * Closing also stamps actualCompletedAt, so a timestamp alone never proves
++ * completion: always filter on COMPLETED_TICKET_STATUSES too.
++ */
++export const COMPLETED_TICKET_STATUSES: TicketStatus[] = [TicketStatus.DONE];
++export const CANCELLED_TICKET_STATUSES: TicketStatus[] = [TicketStatus.CLOSED];
++export const RESOLVED_TICKET_STATUSES: TicketStatus[] = [TicketStatus.DONE, TicketStatus.CLOSED];
++
++/** The stamps a completion time is read from (and, for history, status changes). */
++export interface TicketCompletionStamps {
++  status: TicketStatus | string;
++  closedAt?: Date | null;
++  resolvedAt?: Date | null;
++  actualCompletedAt?: Date | null;
++  history?: Array<{ field: string; newValue: string | null; changedAt: Date }>;
++}
++
++/**
++ * When a ticket was completed, or null.
++ *
++ * Only DONE tickets have one (CLOSED is cancelled). Order: closedAt (set once
++ * by the system at completion), resolvedAt (system, but rewritten on later
++ * terminal saves), actualCompletedAt (also accepted from client input), then
++ * the latest status change to DONE in loaded history. Reopening clears all
++ * three stamps, so they always describe the latest completion. With none of
++ * these the time is unknown: never guessed from updatedAt or createdAt.
++ */
++export function ticketCompletedAt(ticket: TicketCompletionStamps): Date | null {
++  if (ticket.status !== TicketStatus.DONE) return null;
++  const stamp = ticket.closedAt ?? ticket.resolvedAt ?? ticket.actualCompletedAt;
++  if (stamp) return stamp;
++  let latest: Date | null = null;
++  for (const entry of ticket.history ?? []) {
++    if (entry.field === 'status' && entry.newValue === TicketStatus.DONE && (!latest || entry.changedAt > latest)) {
++      latest = entry.changedAt;
++    }
++  }
++  return latest;
++}
++
++/**
++ * Prisma filter for "completed within [start, end)", using the same stamp
++ * order as ticketCompletedAt so a count and a per-ticket check agree. Tickets
++ * known only from history are not found by it: their time is uncertain.
++ */
++export function completedWithinWhere(start: Date, end?: Date) {
++  const range = end ? { gte: start, lt: end } : { gte: start };
++  return {
++    status: TicketStatus.DONE,
++    OR: [
++      { closedAt: range },
++      { closedAt: null, resolvedAt: range },
++      { closedAt: null, resolvedAt: null, actualCompletedAt: range },
++    ],
++  };
++}
++
++/** The `limit` most recently completed tickets, newest first, by ticketCompletedAt. */
++export function newestCompleted<T extends TicketCompletionStamps>(tickets: T[], limit: number): Array<T & { completedAt: Date }> {
++  return tickets
++    .map((ticket) => ({ ...ticket, completedAt: ticketCompletedAt(ticket) }))
++    .filter((ticket): ticket is T & { completedAt: Date } => ticket.completedAt !== null)
++    .sort((a, b) => b.completedAt.getTime() - a.completedAt.getTime())
++    .slice(0, limit);
++}
+diff --git a/backend/src/modules/operations/projects/projects.service.ts b/backend/src/modules/operations/projects/projects.service.ts
+index eb54cbd3b497b09a5a4276602230b0a5615e4a50..c762c2ad7330a3424edc7a225115b52325822ba1 100644
+--- a/backend/src/modules/operations/projects/projects.service.ts
++++ b/backend/src/modules/operations/projects/projects.service.ts
+@@ -1,10 +1,12 @@
+ import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
++import { COMPLETED_TICKET_STATUSES, CANCELLED_TICKET_STATUSES } from '../../../common/constants/ticket-outcomes';
+ import { PrismaService } from '../../../prisma/prisma.service';
+-import { ProjectStatus, Priority } from '@prisma/client';
++import { ProjectStatus, Priority, TicketStatus } from '@prisma/client';
+ import { AccessPolicyService } from '../../../common/services/access-policy.service';
+ import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
+ import { ROLES } from '../../../shared/constants/roles';
+ import { NotificationEventService } from '../notifications/notification-event.service';
++import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+ 
+ const VALID_STAGE_STATUSES = ['PLANNED', 'ACTIVE', 'COMPLETED', 'SKIPPED'] as const;
+ const VALID_MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'] as const;
+@@ -13,6 +15,50 @@ function isUUID(str: string): boolean {
+   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str ?? '');
+ }
+ 
++/**
++ * Project progress = completed ÷ in-scope tickets, as an integer 0–100. CLOSED
++ * is cancelled: out of scope, neither done nor remaining
++ * (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md).
++ */
++export function projectTicketStats(tickets: Array<{ status: TicketStatus | string }>) {
++  const total = tickets.length;
++  const done = tickets.filter((t) => COMPLETED_TICKET_STATUSES.includes(t.status as TicketStatus)).length;
++  const cancelled = tickets.filter((t) => CANCELLED_TICKET_STATUSES.includes(t.status as TicketStatus)).length;
++  const inScope = total - cancelled;
++  return { total, done, cancelled, open: inScope - done, progress: inScope > 0 ? Math.round((done / inScope) * 100) : 0 };
++}
++
++export type ProjectHealthLabel = 'AT_RISK' | 'NEEDS_REVIEW' | 'NO_WORK' | 'COMPLETED' | 'HEALTHY';
++
++/**
++ * Project health, decided on the server so the list and the detail page agree.
++ * Order: any overdue ticket -> At risk; else any in review -> Needs review;
++ * else no in-scope tickets -> No work; else all done -> Completed; else Healthy.
++ * `isOverdue` is the canonical TicketTimingService answer (blocked = paused).
++ */
++export function projectHealth(
++  tickets: Array<{ status: TicketStatus | string }>,
++  isOverdue: (ticket: any) => boolean,
++): { label: ProjectHealthLabel; overdue: number; inReview: number } {
++  const stats = projectTicketStats(tickets);
++  const overdue = tickets.filter((t) => isOverdue(t)).length;
++  const inReview = tickets.filter((t) => t.status === TicketStatus.REVIEW).length;
++  const label: ProjectHealthLabel =
++    overdue > 0 ? 'AT_RISK'
++      : inReview > 0 ? 'NEEDS_REVIEW'
++        : stats.total - stats.cancelled === 0 ? 'NO_WORK'
++          : stats.progress === 100 ? 'COMPLETED'
++            : 'HEALTHY';
++  return { label, overdue, inReview };
++}
++
++/** The ticket fields TicketTimingService reads to decide overdue. */
++const TICKET_TIMING_SELECT = {
++  id: true, status: true, priority: true, isBlocked: true, blockedAt: true, cancelledAt: true,
++  dueDate: true, executionDueAt: true, reviewDueAt: true, estimatedMinutes: true,
++  submittedAt: true, reviewStartedAt: true, actualStartAt: true, createdAt: true, updatedAt: true,
++} as const;
++
+ @Injectable()
+ export class ProjectsService {
+   constructor(
+@@ -20,6 +66,9 @@ export class ProjectsService {
+     private accessPolicy: AccessPolicyService,
+     private eventLogger: EventLoggerService,
+     @Optional() private notificationEventService?: NotificationEventService,
++    // Always provided by Nest (CommonModule); absent only in hand-built tests,
++    // where health is omitted rather than guessed.
++    @Optional() private ticketTiming?: TicketTimingService,
+   ) {}
+ 
+   async findAll(query: { search?: string; status?: ProjectStatus; departmentId?: string; userId?: string; page?: number; limit?: number }, user?: any) {
+@@ -60,9 +109,7 @@ export class ProjectsService {
+           department: true,
+           teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
+           members: { include: { user: { select: { id: true, name: true, avatar: true } } } },
+-          tickets: {
+-            select: { id: true, status: true, dueDate: true, executionDueAt: true, reviewDueAt: true, submittedAt: true }
+-          },
++          tickets: { select: TICKET_TIMING_SELECT },
+           _count: { select: { tickets: true, members: true } },
+         },
+         orderBy: { createdAt: 'desc' },
+@@ -70,7 +117,14 @@ export class ProjectsService {
+         take: limit,
+       }),
+     ]);
+-    return { projects, total, page, limit, totalPages: Math.ceil(total / limit) };
++    const health = await this.healthFor();
++    return {
++      projects: projects.map((project) => {
++        const { progress, ...ticketStats } = projectTicketStats(project.tickets);
++        return { ...project, progress, ticketStats, health: health?.(project.tickets) };
++      }),
++      total, page, limit, totalPages: Math.ceil(total / limit),
++    };
+   }
+ 
+   async findOne(id: string, user?: any) {
+@@ -94,14 +148,18 @@ export class ProjectsService {
+     });
+     if (!project) throw new ForbiddenException('You do not have permission to view this project');
+ 
+-    // Compute progress: percentage of linked tickets in terminal state (DONE or CLOSED).
+-    // Returned as an integer 0–100 for direct use in progress bars.
+-    const tickets = project.tickets ?? [];
+-    const total = tickets.length;
+-    const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
+-    const progress = total > 0 ? Math.round((done / total) * 100) : 0;
++    const { progress, ...ticketStats } = projectTicketStats(project.tickets ?? []);
++    const health = await this.healthFor();
++    return { ...project, progress, ticketStats, health: health?.(project.tickets ?? []) };
++  }
+ 
+-    return { ...project, progress, ticketStats: { total, done, open: total - done } };
++  /** A health function bound to one SLA config read, or null without the timing service. */
++  private async healthFor() {
++    if (!this.ticketTiming) return null;
++    const timing = this.ticketTiming;
++    const sla = await timing.getSlaConfig();
++    return (tickets: Array<{ status: TicketStatus | string }>) =>
++      projectHealth(tickets, (ticket) => timing.getTimingState(ticket, sla).isOverdue);
+   }
+ 
+   async create(body: any, user: any) {
+diff --git a/backend/src/modules/platform/analytics/analytics.service.ts b/backend/src/modules/platform/analytics/analytics.service.ts
+index 2d553df084721ee378c0c3a0d175e1c235a70927..14e76a35f8d36668ae37d684d5a650b004bc8109 100644
+--- a/backend/src/modules/platform/analytics/analytics.service.ts
++++ b/backend/src/modules/platform/analytics/analytics.service.ts
+@@ -1,4 +1,5 @@
+ import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
++import { COMPLETED_TICKET_STATUSES, completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { TicketAccessService } from '../../../common/services/ticket-access.service';
+ import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+@@ -26,7 +27,8 @@ const REVIEWER_ACTIVE_LOGS = {
+   countsAsWork: true,
+ };
+ 
+-const COMPLETED = ['DONE', 'CLOSED'];
++// Completed = DONE only; CLOSED is cancelled (common/constants/ticket-outcomes.ts).
++const COMPLETED = COMPLETED_TICKET_STATUSES;
+ 
+ export interface ProductivityQuery {
+   from?: string;
+@@ -107,8 +109,9 @@ export class AnalyticsService {
+     return project;
+   }
+ 
+-  private completedAt(t: { actualCompletedAt?: Date | null; resolvedAt?: Date | null; closedAt?: Date | null }): Date | null {
+-    return t.actualCompletedAt ?? t.resolvedAt ?? t.closedAt ?? null;
++  /** The canonical completion time (common/constants/ticket-outcomes.ts). */
++  private completedAt(t: { status: string; actualCompletedAt?: Date | null; resolvedAt?: Date | null; closedAt?: Date | null }): Date | null {
++    return ticketCompletedAt(t);
+   }
+ 
+   // ── PHASE 1: EMPLOYEE METRICS (all time) ─────────────────────────────────────
+@@ -116,7 +119,7 @@ export class AnalyticsService {
+     await this.assertCanViewUser(targetUserId, currentUser);
+ 
+     const [ticketsCompleted, ticketsUnderReview, ticketsReworked] = await Promise.all([
+-      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: ['DONE', 'CLOSED'] } } }),
++      this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: { in: COMPLETED } } }),
+       this.prisma.ticket.count({ where: { assignedToId: targetUserId, status: 'REVIEW' } }),
+       this.prisma.ticket.count({ where: { assignedToId: targetUserId, reworkCount: { gt: 0 } } }),
+     ]);
+@@ -210,15 +213,11 @@ export class AnalyticsService {
+       }),
+       this.prisma.ticket.findMany({
+         where: {
+-          assignedToId: { in: userIds }, status: { in: COMPLETED as any },
++          assignedToId: { in: userIds },
+           ...(project ? { projectId: project.id } : {}),
+-          OR: [
+-            { actualCompletedAt: { gte: range.start, lt: range.end } },
+-            { resolvedAt: { gte: range.start, lt: range.end } },
+-            { closedAt: { gte: range.start, lt: range.end } },
+-          ],
++          ...completedWithinWhere(range.start, range.end),
+         },
+-        select: { assignedToId: true, actualCompletedAt: true, resolvedAt: true, closedAt: true },
++        select: { assignedToId: true, status: true, actualCompletedAt: true, resolvedAt: true, closedAt: true },
+       }),
+       this.prisma.reviewCycleLog.findMany({
+         where: {
+@@ -380,7 +379,7 @@ export class AnalyticsService {
+       : await this.accessPolicy.managedDepartmentIds(currentUser);
+ 
+     const ticketsCompleted = await this.prisma.ticket.count({
+-      where: { departmentId: { in: deptIds }, status: { in: ['DONE', 'CLOSED'] } },
++      where: { departmentId: { in: deptIds }, status: { in: COMPLETED } },
+     });
+ 
+     const overdueTickets = await this.prisma.ticket.findMany({
+@@ -440,7 +439,7 @@ export class AnalyticsService {
+       where: this.andWhere(ticketScope, { status: { in: COMPLETED as any } }),
+       select: {
+         id: true, priority: true, executionDueAt: true, actualStartAt: true, estimatedMinutes: true, dueDate: true,
+-        submittedAt: true, actualCompletedAt: true, resolvedAt: true, closedAt: true,
++        status: true, submittedAt: true, actualCompletedAt: true, resolvedAt: true, closedAt: true,
+         reviewCycles: { select: { createdAt: true }, orderBy: { cycleNo: 'asc' }, take: 1 },
+       },
+     });
+@@ -564,15 +563,8 @@ export class AnalyticsService {
+       this.prisma.leaveRequest.count({ where: this.andWhere(leaveScope, { status: 'PENDING' }) }),
+       this.prisma.ticket.count({ where: this.andWhere(ticketScope, { createdAt: { gte: since } }) }),
+       this.prisma.ticket.count({
+-        where: this.andWhere(ticketScope, {
+-          status: { in: COMPLETED },
+-          // Same completion moment as completedAt(): first stamp present wins.
+-          OR: [
+-            { actualCompletedAt: { gte: since } },
+-            { actualCompletedAt: null, resolvedAt: { gte: since } },
+-            { actualCompletedAt: null, resolvedAt: null, closedAt: { gte: since } },
+-          ],
+-        }),
++        // Same completion moment as completedAt() (ticket-outcomes.ts).
++        where: this.andWhere(ticketScope, completedWithinWhere(since)),
+       }),
+     ]);
+ 
+diff --git a/backend/src/modules/platform/dashboard/home-carousel.service.ts b/backend/src/modules/platform/dashboard/home-carousel.service.ts
+index 38288e26a9a219036c76dc6478217550a03c036f..cc5f18eab8a1b2e81a6ed32d097e8299575bf7ff 100644
+--- a/backend/src/modules/platform/dashboard/home-carousel.service.ts
++++ b/backend/src/modules/platform/dashboard/home-carousel.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
++import { completedWithinWhere, newestCompleted } from '../../../common/constants/ticket-outcomes';
+ import { DailyAttendanceEvaluationState, DailyAttendanceStatus, NotificationType, TicketStatus } from '@prisma/client';
+ import { randomUUID } from 'crypto';
+ import { PrismaService } from '../../../prisma/prisma.service';
+@@ -212,24 +213,17 @@ export class HomeCarouselService {
+ 
+   private async getRecognition(user: any, now: Date) {
+     const scope = await this.ticketAccess.buildTicketWhereForUser({}, user);
+-    const tickets = await this.prisma.ticket.findMany({
+-      where: {
+-        AND: [
+-          scope,
+-          { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] } },
+-          { resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } },
+-        ],
+-      },
+-      select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
+-      orderBy: { resolvedAt: 'desc' },
+-      take: 5,
++    // Bounded to 14 days, then newest by the canonical completion time.
++    const candidates = await this.prisma.ticket.findMany({
++      where: { AND: [scope, completedWithinWhere(new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000))] },
++      select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, assignedTo: { select: { name: true } } },
+     });
+-    return tickets.map((ticket) => ({
++    return newestCompleted(candidates, 5).map((ticket) => ({
+       id: ticket.id,
+       person: ticket.assignedTo?.name ?? 'Team member',
+       title: ticket.title,
+       ticketId: ticket.ticketId,
+-      date: ticket.resolvedAt,
++      date: ticket.completedAt,
+       url: `/tickets/${ticket.id}`,
+     }));
+   }
+diff --git a/backend/src/modules/platform/dashboard/home-experience.service.ts b/backend/src/modules/platform/dashboard/home-experience.service.ts
+index 9dff90e163ef285b2df4cfdf2395b17ed09c649a..f1f664ae112ea261a510e53a7b3c8ad7c0a54c6f 100644
+--- a/backend/src/modules/platform/dashboard/home-experience.service.ts
++++ b/backend/src/modules/platform/dashboard/home-experience.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, Injectable } from '@nestjs/common';
++import { completedWithinWhere, newestCompleted } from '../../../common/constants/ticket-outcomes';
+ import { LeaveStatus, TicketStatus } from '@prisma/client';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { AccessPolicyService } from '../../../common/services/access-policy.service';
+@@ -272,9 +273,8 @@ export class HomeExperienceService {
+         select: { id: true, startDate: true, user: { select: { name: true } } }, take: 6, orderBy: { startDate: 'asc' },
+       }),
+       this.prisma.ticket.findMany({
+-        where: this.andWhere(scope, { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] }, resolvedAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000) } }),
+-        select: { id: true, ticketId: true, title: true, resolvedAt: true, assignedTo: { select: { name: true } } },
+-        orderBy: { resolvedAt: 'desc' }, take: 3,
++        where: this.andWhere(scope, completedWithinWhere(new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000))),
++        select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, assignedTo: { select: { name: true } } },
+       }),
+       this.prisma.employeeProfileChangeRequest.findMany({
+         where: { currentApproverId: user.id, status: { startsWith: 'PENDING' } },
+@@ -351,9 +351,10 @@ export class HomeExperienceService {
+         ticketReviewLabel: isContributor ? 'In review' : 'Ticket reviews',
+         leaveReviewLabel: isContributor && !user.isHR ? 'My leave requests' : 'Leave reviews',
+       },
+-      recognition: recognitionTickets.map((ticket) => ({
++      // Newest three by the canonical completion time (ticket-outcomes.ts).
++      recognition: newestCompleted(recognitionTickets, 3).map((ticket) => ({
+         id: ticket.id, person: ticket.assignedTo?.name ?? 'Team member', title: ticket.title,
+-        ticketId: ticket.ticketId, date: ticket.resolvedAt, url: `/tickets/${ticket.id}`,
++        ticketId: ticket.ticketId, date: ticket.completedAt, url: `/tickets/${ticket.id}`,
+       })),
+       personalSummary,
+       team,
+diff --git a/backend/src/modules/platform/dashboard/home-insights.service.ts b/backend/src/modules/platform/dashboard/home-insights.service.ts
+index e9f50c4132732341cd3a6df6f4d575fc44bae5dc..f56a999600763386bf00d0c9b65e8db1bbc249a3 100644
+--- a/backend/src/modules/platform/dashboard/home-insights.service.ts
++++ b/backend/src/modules/platform/dashboard/home-insights.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, Injectable } from '@nestjs/common';
++import { completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
+ import { LeaveStatus, TicketStatus } from '@prisma/client';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { LeaveAccessService } from '../../../common/services/leave-access.service';
+@@ -6,7 +7,6 @@ import { TVAService } from '../../../common/services/tva.service';
+ import { addDays } from '../analytics/analytics-period';
+ import { LeaveService } from '../../operations/leave/leave.service';
+ 
+-const DONE_STATUSES = [TicketStatus.DONE, TicketStatus.CLOSED];
+ const LEAD_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
+ /** Two months plus a week covers a calendar month and the week before it. */
+ const MAX_RANGE_DAYS = 70;
+@@ -126,8 +126,9 @@ export class HomeInsightsService {
+ 
+     const [done, submitted, created, logs] = await Promise.all([
+       this.prisma.ticket.findMany({
+-        where: this.andWhere(mine, { status: { in: DONE_STATUSES }, closedAt: inRange }),
+-        select: { id: true, ticketId: true, title: true, closedAt: true, estimatedMinutes: true },
++        // Completed (DONE) in the range by the canonical completion time (ticket-outcomes.ts).
++        where: this.andWhere(mine, completedWithinWhere(rangeStart, rangeEnd)),
++        select: { id: true, ticketId: true, title: true, status: true, closedAt: true, resolvedAt: true, actualCompletedAt: true, estimatedMinutes: true },
+       }),
+       this.prisma.ticket.findMany({
+         where: this.andWhere(mine, { submittedAt: inRange }),
+@@ -158,7 +159,7 @@ export class HomeInsightsService {
+     const bucket = (at: Date | null | undefined) => (at ? days.get(this.tva.companyBusinessDate(at)) : undefined);
+ 
+     for (const t of done) {
+-      const row = bucket(t.closedAt);
++      const row = bucket(ticketCompletedAt(t));
+       if (!row) continue;
+       row.ticketsDone += 1;
+       row.estimatedMinutesDone += t.estimatedMinutes ?? 0;
+diff --git a/backend/src/modules/platform/dashboard/team-insights.service.ts b/backend/src/modules/platform/dashboard/team-insights.service.ts
+index 75e16d06feca11f63fd79751e183bf44c1d6b126..df58678da49f79bc90106a3d78acdf327859ca6b 100644
+--- a/backend/src/modules/platform/dashboard/team-insights.service.ts
++++ b/backend/src/modules/platform/dashboard/team-insights.service.ts
+@@ -1,4 +1,5 @@
+ import { BadRequestException, ForbiddenException, Injectable, Optional } from '@nestjs/common';
++import { completedWithinWhere, ticketCompletedAt } from '../../../common/constants/ticket-outcomes';
+ import { TicketStatus } from '@prisma/client';
+ import { formatInTimeZone } from 'date-fns-tz';
+ import { PrismaService } from '../../../prisma/prisma.service';
+@@ -107,7 +108,18 @@ function ticketStatusAt(ticket: any, instant: Date): TicketStatus | null {
+   return TicketStatus.OPEN;
+ }
+ 
+-function ticketCompletionAt(ticket: any): Date | null {
++/** Completed (DONE, never CLOSED/cancelled) within the period, by the canonical completion time. */
++function ticketCompletedIn(ticket: any, range: Range): boolean {
++  const completedAt = ticketCompletedAt(ticket);
++  return !!completedAt && completedAt >= range.start && completedAt < range.end;
++}
++
++/**
++ * When a ticket finished either way (DONE or CLOSED), for "is it still open /
++ * can it be overdue" questions. Not the completion KPI: that is
++ * ticketCompletedAt (DONE only) in common/constants/ticket-outcomes.ts.
++ */
++function ticketResolvedAt(ticket: any): Date | null {
+   const milestone = ticket.closedAt ?? ticket.resolvedAt ?? ticket.actualCompletedAt ?? null;
+   if (milestone) return milestone;
+   const transition = [...(ticket.history ?? [])]
+@@ -117,8 +129,11 @@ function ticketCompletionAt(ticket: any): Date | null {
+ }
+ 
+ export function ticketOverduePhase(ticket: any, asOf: Date): 'EXECUTION' | 'REVIEW' | null {
+-  const completedAt = ticketCompletionAt(ticket);
++  const completedAt = ticketResolvedAt(ticket);
+   if (completedAt && completedAt <= asOf) return null;
++  // Blocked since before asOf: still blocked then, so its SLA was paused, the
++  // same rule as TicketTimingService. Earlier, ended blocks are not recorded.
++  if (ticket.isBlocked && (ticket.blockedAt ?? ticket.updatedAt) <= asOf) return null;
+   const status = ticketStatusAt(ticket, asOf);
+   if (status === TicketStatus.REVIEW) {
+     const due = ticket.reviewDueAt ?? ticket.dueDate;
+@@ -884,6 +899,18 @@ export class TeamInsightsService {
+     };
+   }
+ 
++  /**
++   * Overdue phase of a ticket as of `asOf`. The current period asks the
++   * canonical TicketTimingService (blocked tickets paused, same due basis as
++   * every other screen); a past period can only be reconstructed from history.
++   */
++  private overduePhase(ticket: any, asOf: Date, now: Date, sla: Parameters<TicketTimingService['getTimingState']>[1]) {
++    if (asOf.getTime() < now.getTime()) return ticketOverduePhase(ticket, asOf);
++    const timing = this.timing.getTimingState(ticket, sla, now);
++    if (!timing.isOverdue) return null;
++    return timing.timerType === 'review' ? 'REVIEW' : 'EXECUTION';
++  }
++
+   private async ticketMetrics(userIds: string[], range: Range) {
+     if (!userIds.length) return { active: 0, inProgress: 0, underReview: 0, completed: 0, overdue: 0, sentForReview: 0, executionOverdue: 0, reviewOverdue: 0, reworkTickets: 0, reworkAttempts: 0 };
+     const assignment = { OR: [{ assignedToId: { in: userIds } }, { assignees: { some: { userId: { in: userIds } } } }] };
+@@ -906,9 +933,11 @@ export class TeamInsightsService {
+     ]);
+     const executionOverdueIds = new Set<string>();
+     const reviewOverdueIds = new Set<string>();
+-    const asOf = new Date(Math.min(range.end.getTime(), this.tva.now().getTime()));
++    const now = this.tva.now();
++    const asOf = new Date(Math.min(range.end.getTime(), now.getTime()));
++    const sla = await this.timing.getSlaConfig();
+     for (const ticket of tickets) {
+-      const overduePhase = ticketOverduePhase(ticket, asOf);
++      const overduePhase = this.overduePhase(ticket, asOf, now, sla);
+       if (overduePhase === 'EXECUTION') executionOverdueIds.add(ticket.id);
+       if (overduePhase === 'REVIEW') reviewOverdueIds.add(ticket.id);
+     }
+@@ -917,10 +946,7 @@ export class TeamInsightsService {
+       active: activeInPeriod.length,
+       inProgress: tickets.filter((ticket) => ticketHadStatus(ticket, TicketStatus.IN_PROGRESS, range)).length,
+       underReview: tickets.filter((ticket) => ticketHadStatus(ticket, TicketStatus.REVIEW, range)).length,
+-      completed: tickets.filter((ticket) => {
+-        const completedAt = ticketCompletionAt(ticket);
+-        return completedAt && completedAt >= range.start && completedAt < range.end;
+-      }).length,
++      completed: tickets.filter((ticket) => ticketCompletedIn(ticket, range)).length,
+       overdue: new Set([...executionOverdueIds, ...reviewOverdueIds]).size,
+       sentForReview: new Set(reviewStarts.map((row) => row.ticketId)).size,
+       executionOverdue: executionOverdueIds.size,
+@@ -967,6 +993,7 @@ export class TeamInsightsService {
+           id: true, status: true, assignedToId: true, dueDate: true, executionDueAt: true, reviewDueAt: true,
+           createdAt: true, updatedAt: true, actualStartAt: true, actualCompletedAt: true, submittedAt: true,
+           reviewStartedAt: true, closedAt: true, resolvedAt: true, cancelledAt: true,
++          priority: true, isBlocked: true, blockedAt: true, estimatedMinutes: true,
+           department: { select: { id: true, name: true } },
+           assignees: { select: { userId: true } },
+           history: { where: { field: 'status' }, orderBy: { changedAt: 'asc' } },
+@@ -977,23 +1004,19 @@ export class TeamInsightsService {
+     });
+     const now = this.tva.now();
+     const asOf = new Date(Math.min(range.end.getTime(), now.getTime()));
++    const sla = await this.timing.getSlaConfig();
+     return projects.map((project) => {
+       const inPeriod = (ticket: any) => activeTicketIds.has(ticket.id)
+         || ACTIVE_TICKET_STATUSES.some((status) => ticketHadStatus(ticket, status, range))
+-        || (() => { const completedAt = ticketCompletionAt(ticket); return completedAt && completedAt >= range.start && completedAt < range.end; })();
++        || (() => { const completedAt = ticketResolvedAt(ticket); return completedAt && completedAt >= range.start && completedAt < range.end; })();
+       const mine = project.tickets.filter((ticket) => assignment(ticket) && inPeriod(ticket));
+-      const completedInPeriod = (ticket: any) => {
+-        const completedAt = ticketCompletionAt(ticket);
+-        return completedAt && completedAt >= range.start && completedAt < range.end;
+-      };
++      const completedInPeriod = (ticket: any) => ticketCompletedIn(ticket, range);
+       const done = mine.filter(completedInPeriod).length;
+       const active = mine.filter((ticket) => {
+         const status = ticketStatusAt(ticket, asOf);
+         return status != null && ACTIVE_TICKET_STATUSES.includes(status);
+       }).length;
+-      const overdue = mine.filter((ticket) => {
+-        return ticketOverduePhase(ticket, asOf) != null;
+-      }).length;
++      const overdue = mine.filter((ticket) => this.overduePhase(ticket, asOf, now, sla) != null).length;
+       const allDone = project.tickets.filter((ticket) => inPeriod(ticket) && completedInPeriod(ticket)).length;
+       const inferredDepartments = [...new Map(project.tickets
+         .flatMap((ticket) => ticket.department ? [[ticket.department.id, ticket.department] as const] : [])).values()];
+@@ -1033,7 +1056,7 @@ export class TeamInsightsService {
+       const active = statuses.filter(({ status }) => status != null && ACTIVE_TICKET_STATUSES.includes(status)).length;
+       const inProgress = statuses.filter(({ status }) => status === TicketStatus.IN_PROGRESS).length;
+       const done = project.tickets.filter((ticket) => {
+-        const completedAt = ticketCompletionAt(ticket);
++        const completedAt = ticketResolvedAt(ticket);
+         return completedAt && completedAt >= range.start && completedAt < range.end;
+       }).length;
+       const inferredDepartments = [...new Map(project.tickets
+@@ -1083,13 +1106,7 @@ export class TeamInsightsService {
+       }),
+       this.prisma.ticket.findMany({
+         where: {
+-          AND: [assignment, { status: { in: [TicketStatus.DONE, TicketStatus.CLOSED] } }, {
+-            OR: [
+-              { actualCompletedAt: { gte: range.start, lt: range.end } },
+-              { closedAt: { gte: range.start, lt: range.end } },
+-              { resolvedAt: { gte: range.start, lt: range.end } },
+-            ],
+-          }],
++          AND: [assignment, completedWithinWhere(range.start, range.end)],
+         },
+         select: { assignedToId: true, assignees: { select: { userId: true } } },
+       }),
+diff --git a/backend/test/unit/analytics.spec.ts b/backend/test/unit/analytics.spec.ts
+index d254e2026a2afa54475686f1fd2de3d8740af78b..144d9a636112031aa06e8e6d0bc56d56bf83d706 100644
+--- a/backend/test/unit/analytics.spec.ts
++++ b/backend/test/unit/analytics.spec.ts
+@@ -88,6 +88,8 @@ describe('AnalyticsService', () => {
+       const result = await service.getEmployeeMetrics('user-1', { id: 'user-1' });
+ 
+       expect(result.ticketsCompleted).toBe(5);
++      // P1-1: completed means DONE; CLOSED is cancelled and never counted.
++      expect(prisma.ticket.count.mock.calls[0][0].where.status).toEqual({ in: ['DONE'] });
+       expect(result.ticketsUnderReview).toBe(2);
+       expect(result.ticketsReworked).toBe(1);
+       expect(result.productiveHours).toBe(3);
+diff --git a/backend/test/unit/home-insights.spec.ts b/backend/test/unit/home-insights.spec.ts
+index 82826d782927b7128ebcdbe321de596d37631159..0ab6366feecb16d864dead49549e6b4c5366d6bb 100644
+--- a/backend/test/unit/home-insights.spec.ts
++++ b/backend/test/unit/home-insights.spec.ts
+@@ -69,7 +69,7 @@ describe('HomeInsightsService', () => {
+   it('buckets done tickets by company date, not UTC date', async () => {
+     prisma.ticket.findMany
+       // closed 2026-10-06 20:00 UTC = 2026-10-07 01:30 IST
+-      .mockResolvedValueOnce([{ id: 't1', ticketId: 'TKT-1', title: 'A', closedAt: new Date('2026-10-06T20:00:00Z'), estimatedMinutes: 60 }])
++      .mockResolvedValueOnce([{ id: 't1', ticketId: 'TKT-1', title: 'A', status: 'DONE', closedAt: new Date('2026-10-06T20:00:00Z'), estimatedMinutes: 60 }])
+       .mockResolvedValueOnce([]);
+     const days = await make().getDailyProductivity(employee, '2026-10-06', '2026-10-07');
+     expect(days.map((d) => d.ticketsDone)).toEqual([0, 1]);
+diff --git a/backend/test/unit/kpi-completion-time.spec.ts b/backend/test/unit/kpi-completion-time.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..65f03fa1468a95f01604f21a85d84f08ea4ad333
+--- /dev/null
++++ b/backend/test/unit/kpi-completion-time.spec.ts
+@@ -0,0 +1,100 @@
++import { TicketStatus } from '@prisma/client';
++import { completedWithinWhere, newestCompleted, ticketCompletedAt } from '../../src/common/constants/ticket-outcomes';
++
++// P1-2. One completion time for every KPI (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md).
++// Analytics used actualCompletedAt first (client-settable), team insights and
++// home used closedAt, recognition used resolvedAt (rewritten on later saves).
++
++const at = (iso: string) => new Date(iso);
++const h = (changedAt: string, newValue: string) => ({ field: 'status', newValue, changedAt: at(changedAt) });
++
++describe('ticketCompletedAt', () => {
++  it('only a DONE ticket has a completion time; CLOSED (cancelled) and open tickets never do', () => {
++    const stamps = { closedAt: at('2026-11-01T10:00:00Z'), resolvedAt: at('2026-11-01T10:00:00Z'), actualCompletedAt: at('2026-11-01T10:00:00Z') };
++    expect(ticketCompletedAt({ status: 'DONE', ...stamps })).toEqual(at('2026-11-01T10:00:00Z'));
++    for (const status of ['CLOSED', 'OPEN', 'IN_PROGRESS', 'REVIEW', 'PENDING_APPROVAL']) {
++      expect(ticketCompletedAt({ status, ...stamps })).toBeNull();
++    }
++  });
++
++  it('prefers closedAt, then resolvedAt, then actualCompletedAt', () => {
++    // A re-save of a DONE ticket rewrites resolvedAt; a client may set actualCompletedAt.
++    expect(ticketCompletedAt({ status: 'DONE', closedAt: at('2026-11-01T10:00:00Z'), resolvedAt: at('2026-11-03T09:00:00Z'), actualCompletedAt: at('2026-10-20T00:00:00Z') }))
++      .toEqual(at('2026-11-01T10:00:00Z'));
++    expect(ticketCompletedAt({ status: 'DONE', closedAt: null, resolvedAt: at('2026-11-03T09:00:00Z'), actualCompletedAt: at('2026-10-20T00:00:00Z') }))
++      .toEqual(at('2026-11-03T09:00:00Z'));
++    expect(ticketCompletedAt({ status: 'DONE', closedAt: null, resolvedAt: null, actualCompletedAt: at('2026-10-20T00:00:00Z') }))
++      .toEqual(at('2026-10-20T00:00:00Z'));
++  });
++
++  it('without stamps, uses the LATEST change to DONE (after a reopen), never a change to CLOSED', () => {
++    const history = [h('2026-10-01T09:00:00Z', 'DONE'), h('2026-10-02T09:00:00Z', 'IN_PROGRESS'), h('2026-10-05T09:00:00Z', 'DONE'), h('2026-10-06T09:00:00Z', 'CLOSED')];
++    expect(ticketCompletedAt({ status: 'DONE', history: history.slice(0, 3) })).toEqual(at('2026-10-05T09:00:00Z'));
++    expect(ticketCompletedAt({ status: 'CLOSED', history })).toBeNull();
++  });
++
++  it('keeps an unknown completion time unknown', () => {
++    expect(ticketCompletedAt({ status: 'DONE' })).toBeNull();
++    expect(ticketCompletedAt({ status: 'DONE', history: [h('2026-10-01T09:00:00Z', 'REVIEW')] })).toBeNull();
++  });
++
++  it('DONE then CLOSED is cancelled: the earlier completion stamps no longer count', () => {
++    expect(ticketCompletedAt({ status: 'CLOSED', closedAt: at('2026-11-01T10:00:00Z'), actualCompletedAt: at('2026-11-01T10:00:00Z') })).toBeNull();
++  });
++});
++
++describe('completedWithinWhere agrees with ticketCompletedAt', () => {
++  // A stand-in for how PostgreSQL evaluates the filter, so the filter and the
++  // per-ticket resolver are compared on the same tickets.
++  const matches = (t: any, where: any): boolean => {
++    if (t.status !== where.status) return false;
++    return where.OR.some((clause: any) => Object.entries(clause).every(([field, cond]: [string, any]) => {
++      const v = t[field] ?? null;
++      if (cond === null) return v === null;
++      if (v === null) return false;
++      return v >= cond.gte && (cond.lt === undefined || v < cond.lt);
++    }));
++  };
++  // IST week of Mon 2026-11-02: 2026-11-01T18:30Z to 2026-11-08T18:30Z.
++  const start = at('2026-11-01T18:30:00Z');
++  const end = at('2026-11-08T18:30:00Z');
++  const tickets = [
++    { id: 'starts-inclusive', status: 'DONE', closedAt: start },
++    { id: 'end-exclusive', status: 'DONE', closedAt: end },
++    { id: 'just-before', status: 'DONE', closedAt: at('2026-11-01T18:29:59Z') },
++    { id: 'resolved-only', status: 'DONE', closedAt: null, resolvedAt: at('2026-11-03T10:00:00Z') },
++    { id: 'closedAt-wins', status: 'DONE', closedAt: at('2026-10-01T10:00:00Z'), resolvedAt: at('2026-11-03T10:00:00Z') },
++    { id: 'actual-only', status: 'DONE', closedAt: null, resolvedAt: null, actualCompletedAt: at('2026-11-07T23:00:00Z') },
++    { id: 'cancelled', status: 'CLOSED', closedAt: at('2026-11-03T10:00:00Z') },
++    { id: 'no-stamps', status: 'DONE' },
++  ];
++
++  it('selects exactly the tickets whose completion time is in [start, end)', () => {
++    const where = completedWithinWhere(start, end);
++    const byFilter = tickets.filter((t) => matches(t, where)).map((t) => t.id);
++    const byResolver = tickets.filter((t) => { const c = ticketCompletedAt(t as any); return !!c && c >= start && c < end; }).map((t) => t.id);
++    expect(byFilter).toEqual(byResolver);
++    expect(byFilter).toEqual(['starts-inclusive', 'resolved-only', 'actual-only']);
++  });
++
++  it('an open-ended filter (since) has no upper bound', () => {
++    const where = completedWithinWhere(start);
++    expect(where.status).toBe(TicketStatus.DONE);
++    expect(tickets.filter((t) => matches(t, where)).map((t) => t.id)).toContain('end-exclusive');
++  });
++});
++
++describe('newestCompleted', () => {
++  it('orders by completion time, drops tickets without one, and keeps the time for display', () => {
++    const out = newestCompleted([
++      { id: 'a', status: 'DONE', closedAt: at('2026-11-01T10:00:00Z'), resolvedAt: at('2026-11-04T10:00:00Z') },
++      { id: 'b', status: 'DONE', closedAt: at('2026-11-03T10:00:00Z') },
++      { id: 'c', status: 'DONE' },
++      { id: 'd', status: 'CLOSED', closedAt: at('2026-11-04T11:00:00Z') },
++    ], 5);
++    expect(out.map((t) => [t.id, t.completedAt.toISOString()])).toEqual([
++      ['b', '2026-11-03T10:00:00.000Z'],
++      ['a', '2026-11-01T10:00:00.000Z'],
++    ]);
++  });
++});
+diff --git a/backend/test/unit/kpi-overdue-project-health.spec.ts b/backend/test/unit/kpi-overdue-project-health.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..63f1fe15e7794ccb487e973f2cf05272a8be49ea
+--- /dev/null
++++ b/backend/test/unit/kpi-overdue-project-health.spec.ts
+@@ -0,0 +1,78 @@
++import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
++import { projectHealth } from '../../src/modules/operations/projects/projects.service';
++import { ticketOverduePhase, TeamInsightsService } from '../../src/modules/platform/dashboard/team-insights.service';
++
++// P1-3. Overdue means what TicketTimingService says (blocked = paused), and
++// project health is decided on the server instead of in two screens.
++
++const NOW = new Date('2026-11-04T06:00:00.000Z');
++const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
++const SLA = { execution: { MEDIUM: 24 }, review: { MEDIUM: 24 } } as any;
++const timing = new TicketTimingService({} as any, { now: () => NOW } as any);
++const isOverdue = (t: any) => timing.getTimingState(t, SLA, NOW).isOverdue;
++
++const ticket = (over: any = {}) => ({
++  id: 't', status: 'IN_PROGRESS', priority: 'MEDIUM', isBlocked: false, blockedAt: null,
++  executionDueAt: hoursAgo(5), reviewDueAt: null, dueDate: null, cancelledAt: null,
++  actualStartAt: hoursAgo(30), createdAt: hoursAgo(40), updatedAt: hoursAgo(1), history: [],
++  ...over,
++});
++
++describe('project health (server)', () => {
++  it('an overdue ticket puts the project at risk', () => {
++    expect(projectHealth([ticket(), ticket({ status: 'DONE' })], isOverdue)).toEqual({ label: 'AT_RISK', overdue: 1, inReview: 0 });
++  });
++
++  it('a blocked ticket past its due date is paused, not overdue', () => {
++    const blocked = ticket({ isBlocked: true, blockedAt: hoursAgo(10) });
++    expect(projectHealth([blocked], isOverdue)).toEqual({ label: 'HEALTHY', overdue: 0, inReview: 0 });
++  });
++
++  it('then review, no work, completed and healthy, in that order', () => {
++    expect(projectHealth([ticket({ status: 'REVIEW', reviewDueAt: hoursAgo(-5) })], isOverdue).label).toBe('NEEDS_REVIEW');
++    expect(projectHealth([], isOverdue).label).toBe('NO_WORK');
++    expect(projectHealth([ticket({ status: 'CLOSED', cancelledAt: hoursAgo(2) })], isOverdue).label).toBe('NO_WORK');
++    expect(projectHealth([ticket({ status: 'DONE' }), ticket({ status: 'CLOSED', cancelledAt: hoursAgo(2) })], isOverdue).label).toBe('COMPLETED');
++    expect(projectHealth([ticket({ executionDueAt: hoursAgo(-5) })], isOverdue).label).toBe('HEALTHY');
++  });
++
++  it('cancelled and done tickets are never overdue', () => {
++    expect(projectHealth([ticket({ status: 'CLOSED', cancelledAt: hoursAgo(2) }), ticket({ status: 'DONE' })], isOverdue).overdue).toBe(0);
++  });
++});
++
++describe('team insights overdue', () => {
++  it('in the current period, asks TicketTimingService (blocked tickets paused)', () => {
++    const service = new TeamInsightsService({} as any, {} as any, timing, { now: () => NOW } as any);
++    const phase = (t: any) => (service as any).overduePhase(t, NOW, NOW, SLA);
++    expect(phase(ticket())).toBe('EXECUTION');
++    expect(phase(ticket({ isBlocked: true, blockedAt: hoursAgo(10) }))).toBeNull();
++    expect(phase(ticket({ status: 'REVIEW', submittedAt: hoursAgo(30), reviewDueAt: hoursAgo(6) }))).toBe('REVIEW');
++  });
++
++  it('counts a ticket as completed in the period only when it is DONE, never CLOSED (cancelled)', async () => {
++    const closedAt = hoursAgo(3);
++    const prisma: any = {
++      ticket: { findMany: jest.fn(async () => [
++        ticket({ id: 'done', status: 'DONE', closedAt, assignedToId: 'u1', assignees: [] }),
++        ticket({ id: 'cancelled', status: 'CLOSED', closedAt, cancelledAt: closedAt, assignedToId: 'u1', assignees: [] }),
++      ]) },
++      reviewCycleLog: { findMany: jest.fn(async () => []) },
++    };
++    const service = new TeamInsightsService(prisma, {} as any, timing, { now: () => NOW } as any);
++    jest.spyOn(timing, 'getSlaConfig').mockResolvedValue(SLA);
++    const range = { start: hoursAgo(24), end: new Date(NOW.getTime() + 3_600_000) };
++
++    const metrics = await (service as any).ticketMetrics(['u1'], range);
++
++    expect(metrics.completed).toBe(1);
++  });
++
++  it('for a past period, reconstructs from history and treats a block already in place as paused', () => {
++    const asOf = hoursAgo(2);
++    expect(ticketOverduePhase(ticket(), asOf)).toBe('EXECUTION');
++    expect(ticketOverduePhase(ticket({ isBlocked: true, blockedAt: hoursAgo(10) }), asOf)).toBeNull();
++    // Blocked only after asOf: it was still running then, so it was overdue then.
++    expect(ticketOverduePhase(ticket({ isBlocked: true, blockedAt: hoursAgo(1) }), asOf)).toBe('EXECUTION');
++  });
++});
+diff --git a/backend/test/unit/kpi-ticket-completion.spec.ts b/backend/test/unit/kpi-ticket-completion.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..741506c47cd10a58ecabdf5951b61f68b1962076
+--- /dev/null
++++ b/backend/test/unit/kpi-ticket-completion.spec.ts
+@@ -0,0 +1,68 @@
++import { readFileSync } from 'fs';
++import { resolve } from 'path';
++import { TicketStatus } from '@prisma/client';
++import {
++  CANCELLED_TICKET_STATUSES,
++  COMPLETED_TICKET_STATUSES,
++  RESOLVED_TICKET_STATUSES,
++} from '../../src/common/constants/ticket-outcomes';
++import { projectTicketStats } from '../../src/modules/operations/projects/projects.service';
++
++// P1-1. Completed = DONE; CLOSED = cancelled (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md).
++// Every completion KPI counted CLOSED as completed, inflating throughput,
++// on-time delivery, recognition and project progress with cancelled work.
++
++describe('ticket outcome contract', () => {
++  it('defines completed, cancelled and resolved without overlap between the first two', () => {
++    expect(COMPLETED_TICKET_STATUSES).toEqual([TicketStatus.DONE]);
++    expect(CANCELLED_TICKET_STATUSES).toEqual([TicketStatus.CLOSED]);
++    expect(RESOLVED_TICKET_STATUSES).toEqual([TicketStatus.DONE, TicketStatus.CLOSED]);
++  });
++});
++
++describe('project progress', () => {
++  const t = (...statuses: string[]) => statuses.map((status) => ({ status }));
++
++  it('counts DONE as completed and leaves CLOSED (cancelled) out of scope', () => {
++    // 8 done, 2 cancelled: all in-scope work is finished.
++    expect(projectTicketStats(t(...Array(8).fill('DONE'), 'CLOSED', 'CLOSED'))).toEqual({
++      total: 10, done: 8, cancelled: 2, open: 0, progress: 100,
++    });
++  });
++
++  it('a cancelled ticket is never counted as done', () => {
++    expect(projectTicketStats(t('DONE', 'CLOSED', 'OPEN', 'REVIEW'))).toEqual({
++      total: 4, done: 1, cancelled: 1, open: 2, progress: 33,
++    });
++  });
++
++  it('shows 0% for no tickets, or only cancelled ones', () => {
++    expect(projectTicketStats([]).progress).toBe(0);
++    expect(projectTicketStats(t('CLOSED', 'CLOSED')).progress).toBe(0);
++  });
++});
++
++describe('no completion KPI counts CLOSED as completed', () => {
++  // A source guard: "DONE or CLOSED" as a completion filter is what the contract
++  // replaced. Terminal "notIn" filters (not active any more) are unaffected.
++  const files = [
++    'src/modules/platform/analytics/analytics.service.ts',
++    'src/modules/platform/dashboard/home-insights.service.ts',
++    'src/modules/platform/dashboard/home-carousel.service.ts',
++    'src/modules/platform/dashboard/home-experience.service.ts',
++    'src/modules/platform/dashboard/team-insights.service.ts',
++    'src/modules/operations/projects/projects.service.ts',
++  ];
++  const completionAsDoneOrClosed = [
++    /in:\s*\[\s*'DONE',\s*'CLOSED'\s*\]/,
++    /in:\s*\[\s*TicketStatus\.DONE,\s*TicketStatus\.CLOSED\s*\]/,
++    /=\s*\[\s*'DONE',\s*'CLOSED'\s*\]/,
++    /=\s*\[\s*TicketStatus\.DONE,\s*TicketStatus\.CLOSED\s*\]/,
++    /status === 'DONE' \|\| t\.status === 'CLOSED'/,
++  ];
++
++  it.each(files)('%s', (file) => {
++    const source = readFileSync(resolve(__dirname, '../..', file), 'utf8');
++    for (const pattern of completionAsDoneOrClosed) expect(source).not.toMatch(pattern);
++  });
++});
+diff --git a/backend/test/unit/team-insights.spec.ts b/backend/test/unit/team-insights.spec.ts
+index 3bb96cf1e14f50d902c87a5739c5b9c266b2291d..098d0943f659b7050d886c2a723bd1f8d50ce3d6 100644
+--- a/backend/test/unit/team-insights.spec.ts
++++ b/backend/test/unit/team-insights.spec.ts
+@@ -1,4 +1,5 @@
+ import { TeamInsightsService, netSessionMinutes, unionMinutes } from '../../src/modules/platform/dashboard/team-insights.service';
++import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
+ 
+ const NOW = new Date('2026-10-14T18:00:00.000Z');
+ 
+@@ -405,7 +406,11 @@ describe('TeamInsightsService analytics rules', () => {
+         { id: 't2', status: 'DONE', assignedToId: 'u1', dueDate: null, executionDueAt: null, reviewDueAt: null, createdAt: new Date('2026-10-14T08:00:00Z'), actualStartAt: new Date('2026-10-14T09:00:00Z'), submittedAt: new Date('2026-10-14T11:00:00Z'), closedAt: new Date('2026-10-14T12:00:00Z'), resolvedAt: null, assignees: [] },
+       ],
+     }]);
+-    const service = new TeamInsightsService(prisma, access, timing, tva);
++    // The range includes "now", so overdue is the real TicketTimingService's answer
++    // (P1-3); only its settings read is stubbed. t1 is past its dueDate.
++    const realTiming = new TicketTimingService({} as any, tva);
++    jest.spyOn(realTiming, 'getSlaConfig').mockResolvedValue({ execution: {}, review: {} } as any);
++    const service = new TeamInsightsService(prisma, access, realTiming, tva);
+ 
+     const projects = await (service as any).projects(['u1'], range, false);
+ 
+diff --git a/docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md b/docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdbb3a7f087e9810df041936241ec460166d5f51
+--- /dev/null
++++ b/docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md
+@@ -0,0 +1,28 @@
++# KPI contract — ticket outcomes
++
++Canonical code: `backend/src/common/constants/ticket-outcomes.ts`. Every analytics, dashboard, home and project figure uses these sets.
++
++| Term | Statuses | Evidence in code |
++|---|---|---|
++| **Completed** | `DONE` | `DONE` is reachable only through review approval (`approve()`); a plain status change to DONE is refused. |
++| **Cancelled** | `CLOSED` | Closing always stamps `cancelledAt` (`tickets.service.ts`, completion stamps); `TicketTimingService` reports a CLOSED ticket as `cancelled`. There is no separate CANCELLED status. |
++| **Resolved / terminal** | `DONE`, `CLOSED` | "Finished either way". Use only for "no longer active" filters or a KPI explicitly labelled *resolved*. |
++| **Active** | `OPEN`, `IN_PROGRESS`, `REVIEW` | Everything not terminal and not `PENDING_APPROVAL`. |
++
++## Rules
++1. "Completed", "done", "throughput", "on-time delivery" and "recognition" count **Completed** only.
++2. Closing a ticket also stamps `actualCompletedAt`, so a completion timestamp alone is not proof of completion: always filter on status too.
++3. **Project progress** = Completed ÷ (all linked tickets − Cancelled). Cancelled tickets are out of scope: they count as neither done nor remaining. A project with no non-cancelled tickets shows 0%.
++4. A *resolved* KPI must say "resolved" on screen; it is not a completion figure.
++5. **Completion time** = `ticketCompletedAt` (`ticket-outcomes.ts`), DONE tickets only:
++   - First `closedAt` (set once by the system at completion).
++   - Then `resolvedAt` (system, but rewritten on later terminal saves).
++   - Then `actualCompletedAt` (also accepted from client input).
++   - Then the latest status change to DONE in history.
++   - Reopening clears the three stamps, so they always describe the latest completion.
++6. **Period filters** use `completedWithinWhere(start, end)`, the same order as a database filter: start inclusive, end exclusive. A count and a per-ticket check therefore agree.
++7. **Unknown stays unknown.** A DONE ticket with no stamps and no loaded history has no completion time. It is not placed in any period and is never dated from `updatedAt` or `createdAt`.
++
++## Open business decisions (not decided here)
++- **QUERY / HELP tickets closed as a workaround.** Employee-created QUERY/HELP tickets cannot currently be approved (defect TK-04), so an admin may CLOSE them to clear the queue. Those are recorded as cancelled even if the help was given. Fix TK-04, or decide whether such closures should count as completed.
++- **Project progress scope.** Rule 3 follows the Phase 1 blueprint ("progress must exclude CLOSED"). Confirm that cancelled work leaves project scope.
+diff --git a/platforms/operations/projects/project-management/frontend/lib/project-health.ts b/platforms/operations/projects/project-management/frontend/lib/project-health.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..48c49f97f8887a728df5f46f75901ad1f64e0fdb
+--- /dev/null
++++ b/platforms/operations/projects/project-management/frontend/lib/project-health.ts
+@@ -0,0 +1,21 @@
++// Project health display — owned by this component.
++//
++// The health itself is decided by the server (projects.service projectHealth,
++// using TicketTimingService for overdue). Screens only render it, so the list
++// card and the detail page can no longer disagree.
++
++export type ProjectHealthLabel = 'AT_RISK' | 'NEEDS_REVIEW' | 'NO_WORK' | 'COMPLETED' | 'HEALTHY';
++
++export interface ProjectHealth {
++  label: ProjectHealthLabel;
++  overdue: number;
++  inReview: number;
++}
++
++export const PROJECT_HEALTH_DISPLAY: Record<ProjectHealthLabel, { text: string; className: string }> = {
++  AT_RISK: { text: 'At Risk', className: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800' },
++  NEEDS_REVIEW: { text: 'Needs Review', className: 'bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800' },
++  NO_WORK: { text: 'No Work', className: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800/40 dark:text-slate-400 dark:border-slate-800' },
++  COMPLETED: { text: 'Completed', className: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800' },
++  HEALTHY: { text: 'Healthy', className: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800' },
++};
+diff --git a/platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx b/platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx
+index ba7c7dc36a777617c1504cc4c8a27cc440f3662b..b9d0eaeba9af4d41ba093621e3592c00086c28be 100644
+--- a/platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx
++++ b/platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx
+@@ -9,6 +9,7 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
+ import { teamsApi } from '@apex/workforce-teams/api';
+ import { useAuthStore } from '@apex/core-identity';
+ import { PROJECT_STATUS_COLORS, PROJECT_STATUS_LABELS } from '../lib/project-status';
++import { PROJECT_HEALTH_DISPLAY, type ProjectHealth } from '../lib/project-health';
+ import { formatRelativeTime } from '@apex/shared-utilities';
+ import { PRIORITY_COLORS, PRIORITY_LABELS } from '@apex/shared-configuration';
+ import { cn, formatDate, getInitials } from '@apex/shared-utilities';
+@@ -208,44 +209,18 @@ export default function ProjectDetailPage() {
+   }
+   if (!project) return <div className="text-center py-12 text-slate-500">This project could not be located</div>;
+ 
+-  // Use backend-computed progress (ticketStats.done / ticketStats.total).
+-  // Falls back to client-side calculation only if the backend field is absent (e.g. old API).
+-  const progress: number = project.progress ??
+-    (project.ticketStats?.total > 0
+-      ? Math.round((project.ticketStats.done / project.ticketStats.total) * 100)
+-      : (project.tickets?.length
+-          ? Math.round(
+-              (project.tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length /
+-                project.tickets.length) * 100,
+-            )
+-          : 0));
++  // Backend-computed progress only (docs/product/KPI_CONTRACT_TICKET_OUTCOMES.md):
++  // a second formula here is how the card and the detail page drifted apart.
++  const progress: number = project.progress ?? 0;
+ 
+   const tickets = project.tickets || [];
+   const totalTickets = tickets.length;
+-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length;
+   const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
+   const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;
+-  const overdueCount = tickets.filter((t: any) => {
+-    if (t.status === 'DONE' || t.status === 'CLOSED') return false;
+-    const deadline = t.executionDueAt || t.dueDate;
+-    return deadline && new Date(deadline) < new Date();
+-  }).length;
+-
+-  let healthLabel = "Healthy";
+-  let healthColor = "bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800";
+-  if (overdueCount > 0) {
+-    healthLabel = "At Risk";
+-    healthColor = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800";
+-  } else if (reviewCount > 0) {
+-    healthLabel = "Needs Review";
+-    healthColor = "bg-yellow-50 text-yellow-700 border-yellow-250 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800";
+-  } else if (totalTickets === 0) {
+-    healthLabel = "No Work";
+-    healthColor = "bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800";
+-  } else if (progress === 100) {
+-    healthLabel = "Completed";
+-    healthColor = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800";
+-  }
++  // Health and overdue are decided by the server (TicketTimingService), like progress.
++  const health: ProjectHealth | undefined = project.health;
++  const healthDisplay = health ? PROJECT_HEALTH_DISPLAY[health.label] : null;
++  const overdueCount = health?.overdue ?? 0;
+ 
+ 
+   return (
+@@ -395,7 +370,7 @@ export default function ProjectDetailPage() {
+             <div className="space-y-3">
+               <div className="flex items-center justify-between">
+                 <h3 className="font-semibold text-slate-705 text-sm">Project Health</h3>
+-                <span className={cn('text-xs px-2 py-0.5 rounded-full font-semibold border', healthColor)}>{healthLabel}</span>
++                {healthDisplay && <span className={cn('text-xs px-2 py-0.5 rounded-full font-semibold border', healthDisplay.className)}>{healthDisplay.text}</span>}
+               </div>
+               <div className="grid grid-cols-3 gap-2 text-center pt-1">
+                 <div className="bg-slate-50 dark:bg-slate-800/40 rounded-lg p-2">
+@@ -426,7 +401,7 @@ export default function ProjectDetailPage() {
+               <p className="text-xs text-slate-400 mt-2">
+                 {totalTickets === 0
+                   ? "No linked tickets yet."
+-                  : `${project.ticketStats?.done ?? project.tickets?.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length ?? 0} of ${project.ticketStats?.total ?? project.tickets?.length ?? 0} tickets resolved`
++                  : `${project.ticketStats?.done ?? 0} of ${(project.ticketStats?.total ?? 0) - (project.ticketStats?.cancelled ?? 0)} tickets completed${project.ticketStats?.cancelled ? ` · ${project.ticketStats.cancelled} cancelled` : ''}`
+                 }
+               </p>
+             </div>
+diff --git a/platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx b/platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx
+index d314d376eb8aa7273563b38230d6ab42187231bf..95f933c1e396d39d3f92bcd741a3289d85f87907 100644
+--- a/platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx
++++ b/platforms/operations/projects/project-management/frontend/screens/ProjectsScreen.tsx
+@@ -7,6 +7,7 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
+ import { teamsApi } from '@apex/workforce-teams/api';
+ import { useAuthStore } from '@apex/core-identity';
+ import { PROJECT_STATUS_COLORS } from '../lib/project-status';
++import { PROJECT_HEALTH_DISPLAY, type ProjectHealth } from '../lib/project-health';
+ import { PRIORITY_COLORS } from '@apex/shared-configuration';
+ import { cn, formatDate, getInitials } from '@apex/shared-utilities';
+ import { Plus, Ticket, Calendar, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+@@ -24,33 +25,15 @@ function ProjectCard({ project }: { project: any }) {
+   const members = project.members?.slice(0, 4) || [];
+   const tickets = project.tickets || [];
+ 
+-  const totalTickets = tickets.length;
+-  const doneTickets = tickets.filter((t: any) => t.status === 'DONE' || t.status === 'CLOSED').length;
+-  const progress = totalTickets > 0 ? Math.round((doneTickets / totalTickets) * 100) : 0;
++  // Progress, health and overdue come from the server (projects.service):
++  // computing them here is how the card and the detail page drifted apart.
++  const progress: number = project.progress ?? 0;
++  const health: ProjectHealth | undefined = project.health;
++  const healthDisplay = health ? PROJECT_HEALTH_DISPLAY[health.label] : null;
++  const overdueCount = health?.overdue ?? 0;
+ 
+   const activeCount = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
+   const reviewCount = tickets.filter((t: any) => t.status === 'REVIEW').length;
+-  const overdueCount = tickets.filter((t: any) => {
+-    if (t.status === 'DONE' || t.status === 'CLOSED') return false;
+-    const deadline = t.executionDueAt || t.dueDate;
+-    return deadline && new Date(deadline) < new Date();
+-  }).length;
+-
+-  let healthLabel = "Healthy";
+-  let healthColor = "bg-green-50 text-green-700 border-green-200 dark:bg-green-950/20 dark:text-green-400 dark:border-green-800";
+-  if (overdueCount > 0) {
+-    healthLabel = "At Risk";
+-    healthColor = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/20 dark:text-red-400 dark:border-red-800";
+-  } else if (reviewCount > 0) {
+-    healthLabel = "Needs Review";
+-    healthColor = "bg-yellow-50 text-yellow-700 border-yellow-200 dark:bg-yellow-950/20 dark:text-yellow-400 dark:border-yellow-800";
+-  } else if (totalTickets === 0) {
+-    healthLabel = "No Work";
+-    healthColor = "bg-slate-50 text-slate-650 border-slate-200 dark:bg-slate-800/40 dark:text-slate-400 dark:border-slate-800";
+-  } else if (progress === 100) {
+-    healthLabel = "Completed";
+-    healthColor = "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-800";
+-  }
+ 
+   return (
+     <Link
+@@ -65,7 +48,7 @@ function ProjectCard({ project }: { project: any }) {
+         <div className="flex flex-col items-end gap-1">
+           <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', statusColor)}>{project.status}</span>
+           <div className="flex gap-1 items-center">
+-            <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium border', healthColor)}>{healthLabel}</span>
++            {healthDisplay && <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium border', healthDisplay.className)}>{healthDisplay.text}</span>}
+             <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-medium', PRIORITY_COLORS[project.priority])}>{project.priority}</span>
+           </div>
+         </div>

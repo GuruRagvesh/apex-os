@@ -1,0 +1,2025 @@
+From 22b75ae6b5353f2c5bd802e9077d96a70622c23a Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 10:36:03 +0530
+Subject: [PATCH 1/4] docs: capture Apex A0 staging baseline
+
+
+diff --git a/docs/multi-company/a0-baseline.md b/docs/multi-company/a0-baseline.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..48b53483b8ffbab3d1ed68985fe6cd8d17d3e584
+--- /dev/null
++++ b/docs/multi-company/a0-baseline.md
+@@ -0,0 +1,138 @@
++# A0 baseline for TechnoEdge
++
++**PASS — source snapshot.** This record describes staging commit `bd9621a5a9975a94c419aba581a6612c595c97b5`, ten commits ahead of the design's `4f9679f8` with no commits unique to the older side. File lines refer to the pinned commit. The cron count, AI wiring and TechnoEdge text counts from the design still match. The newer staging removed the Insights switches.
++
++**NOT CHECKED — running installation.** Saved settings and secrets, live job registration and execution, actual server timezone, deployment-side jobs, production routes and screenshots require runtime evidence. The results below are source checks.
++
++## Scheduled work
++
++**PASS — 31 declarations in 13 files.** Twenty-three declare `COMPANY_CRON_TIMEZONE` and eight omit a timezone. In the table, **Company** means the shared startup constant and **Host** means the cron library's server-clock default. The constant reads `COMPANY_TIMEZONE` and defaults to Asia/Kolkata. The 24-hour descriptions for Company rows assume that default. For Host rows, the India conversions assume a UTC server. The source describes that hosting setup. The live server clock is NOT CHECKED.
++
++| Job and source | Schedule as declared | Timezone | What the handler does |
++| --- | --- | --- | --- |
++| Daily digest — `backend/src/modules/ai/ai.cron.service.ts:21` | `0 18 * * *` | Host | Reads tickets and leave, then logs counts. Email sending is disabled. A UTC host fires at 18:00 UTC / 23:30 IST. The intended India time needs owner confirmation. |
++| Employee confirmation — `backend/src/modules/core/users/change-requests.service.ts:254` | `CronExpression.EVERY_HOUR` | Host | Checks pending employee confirmations hourly. Eligibility starts after 48 hours, with deduplication in 72-hour windows. |
++| New-hire activation — `backend/src/modules/core/users/scheduled-user-activation.service.ts:23` | `*/5 * * * *` | Company | Activates scheduled hires due on the company date. |
++| Transfer midnight — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:36` | `30 0 0 * * *` | Company | Activates due transfers at 00:00:30, subject to the transfer capability. |
++| Transfer sweep — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:39` | `0 */15 * * * *` | Company | Rechecks due transfers every 15 minutes. |
++| Separation midnight — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:42` | `0 1 0 * * *` | Company | Processes due employment separations at 00:01, subject to the exit capability. |
++| Separation reconcile — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:45` | `0 */15 * * * *` | Company | Rechecks due separations every 15 minutes. |
++| Full-and-final escalation — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:48` | `0 20 9 * * *` | Company | Checks overdue settlement cases for escalation at 09:20. |
++| Legal holds — `backend/src/modules/core/users/transitions/transitions-scheduler.service.ts:51` | `0 40 9 * * *` | Company | Checks due legal-hold reminders at 09:40. |
++| User setup — `backend/src/modules/core/users/user-setup-issues.service.ts:255` | `0 9 * * *` | Company | Processes open user-setup issues for recurring reminders at 09:00. |
++| Asset forms — `backend/src/modules/operations/assets/asset-form-reminder.scheduler.ts:17` | `0 10 * * 1-5` | Company | Sends eligible asset-form reminders at 10:00 Monday–Friday. |
++| Leave reroute — `backend/src/modules/operations/leave/leave-scheduler.service.ts:17` | `*/15 * * * *` | Company | Checks pending requests whose approvers need rerouting. |
++| Leave setup resettle — `backend/src/modules/operations/leave/leave-scheduler.service.ts:23` | `10 * * * *` | Company | Retries eligible requests waiting for leave setup, hourly at minute 10. |
++| Emergency leave — `backend/src/modules/operations/leave/leave-scheduler.service.ts:29` | `0 10 * * *` | Company | Checks due emergency-leave follow-ups at 10:00. |
++| Push delivery — `backend/src/modules/operations/notifications/push-notification.service.ts:147` | `* * * * *` | Host | Attempts pending or retryable notifications every minute when push is configured. |
++| Unreported absence — `backend/src/modules/platform/attendance/absence/unreported-absence.service.ts:197` | `0 1 * * *` | Company | Checks employees for unreported absences at 01:00. |
++| Policy settlement — `backend/src/modules/platform/attendance/policy/policy-lifecycle.scheduler.ts:22` | `5 0 * * *` | Company | Marks due scheduled policy versions active at 00:05. The same handler runs at startup. Effective dates already govern independently of settlement. |
++| Attendance in-day — `backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts:54` | `20 10-20 * * *` | Company | Evaluates today's attendance in shadow or official mode, hourly at minute 20 from 10:20 to 20:20. |
++| Attendance post-day — `backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts:75` | `30 0 * * *` | Company | At 00:30, evaluates the previous date in shadow or official mode. |
++| Attendance corrections — `backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts:90` | `45 20 * * *` | Company | Checks at 20:45 and sends unresolved-day correction reminders on the last calendar day of the month. |
++| Attendance finalization — `backend/src/modules/platform/attendance/processing/attendance-scheduler.service.ts:111` | `0 2 * * *` | Company | At 02:00, finalizes eligible previous-day records in official write mode. |
++| Overdue alerts — `backend/src/modules/platform/automation/overdue-alerts.service.ts:107` | `*/15 * * * *` | Company | Checks execution and review SLAs and alerts eligible recipients. |
++| Weekly overdue summary — `backend/src/modules/platform/automation/overdue-alerts.service.ts:149` | `0 9 * * 1-6` | Company | At 09:00 Monday–Saturday, sends a summary on the recipient's last working day of the week. |
++| Meeting start and end — `backend/src/modules/platform/scheduler/scheduler.service.ts:84` | `* * * * *` | Host | Declared every minute with an empty handler. |
++| Planned break — `backend/src/modules/platform/scheduler/scheduler.service.ts:124` | `* * * * *` | Host | Polls every minute for due planned-break warnings or end alarms. |
++| Scheduled-ticket reminders — `backend/src/modules/platform/scheduler/scheduler.service.ts:213` | `0 * * * *` | Host | Checks one-time reminders with a one-hour lookback and recurring rules against company-local time. On a UTC host the hourly tick is :30 IST. The 09:00 and 18:00 company-hour rules therefore match at 09:30 and 18:30 IST. |
++| Leave status — `backend/src/modules/platform/scheduler/scheduler.service.ts:304` | `1 0 * * *` | Company | At 00:01, sets approved leave users and their daily work sessions to on leave, then sets other users offline. |
++| Midnight workday close — `backend/src/modules/platform/scheduler/scheduler.service.ts:354` | `*/15 * * * *` | Host | Polls stale sessions and workday policy stops. Reads the configured local cutoff and skips closure when a meeting prevents it. |
++| Workday start — `backend/src/modules/platform/scheduler/scheduler.service.ts:460` | `*/15 9-11 * * 1-6` | Company | Sends deduplicated start reminders to eligible people who have yet to start. The active window is 09:30–11:00 Monday–Saturday. |
++| Workday end — `backend/src/modules/platform/scheduler/scheduler.service.ts:488` | `*/15 18-20 * * 1-6` | Company | Sends deduplicated end reminders to people still active. The active window is 18:30–20:00 Monday–Saturday. |
++| Inactive logout — `backend/src/modules/platform/scheduler/scheduler.service.ts:514` | `0 * * * *` | Host | Closes eligible sessions after two hours idle, using a local 09:00–20:00 hour guard. On a UTC host the eligible ticks run 09:30–20:30 IST. |
++
++Counts by area are 9 people and lifecycle, 6 attendance and policy, 5 leave/assets/push, 10 shared scheduler and overdue alerts, and 1 AI digest.
++
++## Company-owned settings
++
++**PASS — 18 distinct shared keys with current source references.** The `AppSetting` table has one unique key per JSON value for the entire installation (`backend/prisma/schema.prisma:749`). These are fallbacks before any saved overrides. The values currently saved in a database are **NOT CHECKED**.
++
++| Key | Code default and reader |
++| --- | --- |
++| `company` | Name TechnoEdge Learning Services, logo `/brand/technoedge-logo.png`, contact `hr@technoedgels.com`, website `https://www.technoedgels.com/`, country India, timezone Asia/Kolkata, currency INR, registered office Office No. B-2/201, Umang Premiere, G.No.677, 687(P), 6 Tal-Haveli, Dist-Pune, Wagholi-412207, Maharashtra, India, head office Baner Biz Bay, Office No. B-704, B-705 & B-706, 7th Floor, Laxman Nagar, Baner, Pune - 411045, Maharashtra, India, working days `Mon-Sat`. Full addresses are at `backend/src/modules/platform/settings/settings.service.ts:20–21`. The service overlays saved fields and refills blank profile strings. Settings Center reads the profile. The dashboard layout uses the accompanying appearance defaults. |
++| `theme_defaults` | Theme `technoedge-light`, accent `royal-blue`. The service also accepts `john-wick-dark` and five other accents. Reads and validation are in `backend/src/modules/platform/settings/settings.service.ts:111–145`. |
++| `workday_policy` | Asia/Kolkata, 540-minute minimum, employee 09:30–18:30 fixed, team lead entry 09:30–10:30 and exit 18:30–19:30 with a 540-minute minimum, manager flexible, auto-close on at 23:59. Workday services and the auto-close job read it. The settings route blocks direct edits. |
++| `leave_policy` | Legacy annual quotas in days: employee 12, team lead 12, manager 15, intern 6. Working days `Mon–Sat`. Legacy leave uses these defaults and a built-in holiday list. The settings route blocks direct edits. |
++| `sla` | Execution hours by priority, urgent 4, high 8, medium 24, low 72. Ticket timing, dashboards, analytics, reminders and Policy Center read it. |
++| `review_sla` | Review hours by priority, urgent 2, high 4, medium 24, low 48. Same ticket-timing reader. Direct SLA edits through Settings are blocked. |
++| `smtp` | Blank host, email and password, port `587`. The deprecated endpoint returns blanks and refuses changes. Resend uses `RESEND_API_KEY` and `RESEND_FROM_EMAIL` instead. See `backend/src/modules/platform/email/email.service.ts:50–56` and `backend/src/modules/platform/settings/settings.controller.ts:173–184`. |
++| `attendance_v2` | Seven flags default false: `punchEvidenceEnabled`, `leaveAuthorityEnabled`, `leaveApprovalEnabled`, `regularizationEnabled`, `shadowEnabled`, `automaticEvaluationEnabled`, `officialWriteEnabled`. Attendance processing, punches, corrections and leave services read them. |
++| `attendance_recovery` | Four flags default false: `ATTENDANCE_RECOVERY_ENABLED`, `ATTENDANCE_RECOVERY_R2_ENABLED`, `ATTENDANCE_RECONCILIATION_ENABLED`, `ATTENDANCE_AUTO_REPAIR_ENABLED`. Damage limits default to manual approval above 25 employee-days, hard stop above 5%, and whole-month loss hard stop on. See `backend/src/modules/platform/attendance/recovery/recovery-flags.ts:18–43` and `backend/src/modules/platform/attendance/recovery/damage-limits.ts:21–25`. |
++| `attendance.payrollReportRecipient` | No recipient. Reads a valid To plus optional CC, or an older bare address. HR sets it. See `backend/src/modules/platform/attendance/reports/payroll-report.service.ts:45,520–553`. |
++| `payroll.unresolvedAckRequired` | False. Gates acknowledgement of unresolved payroll items. See `backend/src/modules/platform/attendance/reports/payroll-report.service.ts:364`. |
++| `assets.issuers` | Missing or empty list falls back to active HR accounts, excluding system accounts. Admins can save a list. See `backend/src/modules/operations/assets/asset-issuers.ts:9–35`. |
++| `assets.ticketHandlers` | Missing or empty list gives no handlers. The first matching configured account receives new tickets. See `backend/src/modules/operations/assets/asset-mail.service.ts:9,34–44`. |
++| `home_announcements_v1` | Empty array. Home reads active entries by audience and date. See `backend/src/modules/platform/dashboard/home-carousel.service.ts:10,39–47`. |
++| `transitions.transferEnabled` | False. Enables department transfers when the required tables and columns are present. |
++| `transitions.exitEnabled` | False. Enables exit and separation workflows when the required tables and columns are present. |
++| `compliance.adminEnabled` | False. Enables compliance administration when the required tables and columns are present. |
++| `compliance.retentionDefaultDeny` | False. Retention and proposal services check it. See `backend/src/modules/core/users/lifecycle/retention.ts:135–142` and `backend/src/modules/core/users/transitions/compliance/retention-proposals.service.ts:166`. |
++
++Sources for the core defaults and edit rules are `backend/src/modules/platform/settings/settings.service.ts:11–59` and `backend/src/modules/platform/settings/settings.controller.ts:51–184`. Transition and compliance switches are defined in `backend/src/modules/core/users/transitions/capabilities.service.ts:16–28,66–80`. Ticket timing reads stored SLA maps at `backend/src/common/services/ticket-timing.service.ts:31–35,202–213`.
++
++The old `insights` key has no current application reader at this pin. The dashboard switches were removed and server access now follows the reader's role (`backend/src/modules/platform/insights/insights-access.service.ts:6–20`). The `user-prefs-${userId}` records belong to individuals. Sales CRM's separate company-profile form stores values in the browser (`platforms/business/sales-crm/settings/frontend/lib/settings-store.ts:185,234–248,861–864`).
++
++### Time, calendars and numbering
++
++- `COMPANY_TIMEZONE` is read by the server's business-time service (`backend/src/common/services/tva.service.ts:45–46`) and independently by cron registration (`backend/src/common/constants/company-time.constants.ts:19`). Auth, user scheduling, Settings and Policy Center also read the deployment variable directly. Workday calculations can use the separate `workday_policy.timezone`. Browser helpers such as `frontend/lib/company-date.ts:10` still use Asia/Kolkata in code. Editing the profile timezone does not change those sources.
++- `FINANCIAL_YEAR_START_MONTH` is read at `backend/src/common/services/tva.service.ts:142–174`. Valid months are 1–12, with April as the default. Leave balance and settlement, holidays, My Attendance, team Insights and Insights period helpers use the resulting year boundaries.
++- Attendance and the newer leave path resolve employee assignments against dated shifts, weekly-off policies, holiday calendars and special working day or closure overrides. See `backend/src/modules/platform/attendance/context/daily-context.service.ts:53–79`, `backend/src/modules/platform/attendance/calendar/business-calendar.service.ts:85–108,256–306` and `backend/src/modules/operations/leave/leave-working-day.service.ts:123–169`. The company profile's working-days label serves the profile screen. Legacy leave uses its own setting.
++- Numbering is coded separately. Tickets use a `TKT-` high-water mark, projects a count-based `PRJ-` code, quick templates `QTT-` and asset forms `AF-` with a date and random suffix. HR can enter a validated `OWN` employee code with four digits. Otherwise the database allocates a `TE-` number. See `backend/src/modules/operations/tickets/tickets.service.ts:1424–1457`, `backend/src/modules/operations/projects/projects.service.ts:134`, `backend/src/modules/operations/tickets/ticket-templates.service.ts:244`, `backend/src/modules/operations/assets/asset-forms.service.ts:144` and `backend/src/modules/core/users/users.service.ts:554–563`.
++
++## AI module and claims
++
++**PASS — one unconditional application module import, one digest declaration, four API handlers, two ticket interfaces, five other browser claim surfaces and one backend API documentation surface.** The pinned source still mounts the module and renders these controls and claims. Actual deployment credentials, API responses and live provider use are **NOT CHECKED**.
++
++| Place | Pinned behavior |
++| --- | --- |
++| Backend load | `backend/src/app.module.ts:28,93` imports and mounts `AiModule` unconditionally. `backend/src/modules/ai/ai.module.ts:8–11` registers the controller, service and cron provider. |
++| API | `backend/src/modules/ai/ai.controller.ts:11–47` exposes signed-in POST routes for priority, ticket summary, ticket-specific suggestions and manual digest. Summary and manual digest have additional role restrictions. Swagger labels the group AI Assistant. |
++| Provider and writes | `backend/src/modules/ai/ai.service.ts:19–47,66–195` creates an OpenAI client for a nonblank `OPENAI_API_KEY`. With both provider keys absent it returns disabled or fallback responses. The checks also look for `ANTHROPIC_API_KEY` and this service has no Anthropic client. The model calls can send ticket text, comments, and summary input to OpenAI. The service reads tickets and computes responses without persisting results. The new-ticket browser can apply the suggested priority to a draft. Normal ticket creation persists it if the user submits the draft. |
++| Digest | `backend/src/modules/ai/ai.cron.service.ts:21–90` registers the scheduled digest independently of provider credentials. The handler queries and logs, with email sending disabled. The manual digest returns disabled without provider keys. The branded HTML builder remains in the source at lines 143 and 229. |
++| Browser API | `frontend/lib/api.ts:39–48` defines four client helpers. The priority and ticket-specific helpers have UI callers. |
++| New ticket | `frontend/app/(dashboard)/(operations)/tickets/new/page.tsx:456–461,903–913` offers Suggest before checking provider state. The handler is enabled when the row is ready. A successful enabled response can show an AI toast. |
++| Ticket details | `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx:405–481,2455` always renders the suggestions panel. It requests data on expansion, then shows the disabled message if applicable. |
++| Page metadata | `frontend/app/layout.tsx:9,11` claims AI-powered in the title and description. |
++| Login and change password | `frontend/app/(auth)/login/page.tsx:98` and `frontend/app/(auth)/change-password/page.tsx:71` display an AI-powered tagline. |
++| Welcome | `frontend/app/(auth)/welcome/page.tsx:85,99` calls Apex an AI-powered command centre and lists the assistant. |
++| Public landing | `platforms/system/public-site/frontend/screens/ApexLandingPage.tsx:18,50,105,195–202,352–358` has AI navigation, claims in the hero and feature list, and a dedicated AI section. |
++| API description | `backend/src/main.ts:58–68,78–80` uses AI wording in non-production Swagger and warns when the OpenAI key is absent. |
++
++The five browser claim surfaces are page metadata, login, change password, welcome, and the public landing page. Swagger is an additional backend claim surface. The forgot-password page has TechnoEdge copy and no Apex AI claim. The Sales CRM lead service category, ticket department labels and Code of Conduct references describe business services, departments or policy. They are outside the Apex product claims above.
++
++## TechnoEdge literals
++
++**PASS — 188 text matches across 26 files in the four runtime trees, plus one named binary asset.** This is a case-insensitive count of the contiguous spelling in tracked `backend/src`, `frontend`, `platforms`, and `shared` text, excluding tests, docs, migrations, seeds and scripts. The design's wider repository search still yields 551 hits in 79 text files. Counts below include source examples and one source comment. The category applies to each file once.
++
++| Category | Files / hits | Pinned evidence |
++| --- | ---: | --- |
++| Brand and copy | 15 / 33 | `backend/src/main.ts:62`; `backend/src/modules/core/auth/dto/login.dto.ts:5` (API example); `frontend/app/(auth)/change-password/page.tsx:71,205`; `frontend/app/(auth)/forgot-password/page.tsx:124`; `frontend/app/(auth)/login/page.tsx:98,113,154`; `frontend/app/(auth)/welcome/page.tsx:85`; `frontend/app/(dashboard)/layout.tsx:54`; `frontend/app/globals.css:158`; `frontend/app/layout.tsx:9,11,28,33`; `frontend/components/layout/topbar.tsx:171–178`; `platforms/core/users/administration/frontend/screens/UsersScreen.tsx:861` and `platforms/core/users/profiles/frontend/screens/UserProfileScreen.tsx:613,657` (examples); `platforms/system/public-site/frontend/screens/ApexLandingPage.tsx:455,459`; `shared/utilities/appearance-preferences.ts:3–7`; `shared/utilities/use-theme.ts:6,18,20,31,75`. |
++| Email | 2 / 4 | `backend/src/modules/platform/email/email.service.ts:180,189`; `backend/src/modules/ai/ai.cron.service.ts:143,229` (retained digest template). |
++| Legal and policy content | 3 / 126 | `backend/src/modules/platform/settings/code-of-conduct.content.ts` (116 matches); `platforms/system/public-site/frontend/screens/PrivacyScreen.tsx:13,23,35`; `platforms/system/public-site/frontend/screens/TermsScreen.tsx:13,19,23,27,31,35`. |
++| Holiday data | 1 / 3 | `backend/src/modules/platform/attendance/calendar/official-holidays-2026.ts:2,17,30`. The import and seed path uses this dataset. Runtime holiday resolution reads stored calendars. |
++| Settings defaults | 2 / 19 | `backend/src/modules/platform/settings/settings.service.ts:13–16,117,131,140`; `frontend/components/settings/SettingsCenter.tsx:703–706,764,1547,1555,1612–1613,1717,1838`. |
++| Payroll and finance labels | 2 / 2 | `backend/src/modules/platform/attendance/reports/finance-handoff.ts:353`; `backend/src/modules/platform/attendance/reports/payroll-report.service.ts:273`. |
++| Source comment | 1 / 1 | `backend/src/common/services/tva.service.ts:134`, explaining the April financial-year default. |
++| Named logo asset | 1 binary | `frontend/public/brand/technoedge-logo.png`. |
++
++### Parked for A1
++
++| Area | Reason |
++| --- | --- |
++| Code of Conduct, privacy and terms | Preserve the applicable policy and legal wording until content can be assigned to the correct legal company. |
++| Official 2026 holidays | Preserve the approved calendar source until holiday datasets are linked to companies. |
++| Payroll and finance handoff | Preserve workbook labels and handoff behavior until export data is company-scoped. |
++| Seeds, scripts, migrations and tests | The runtime literal table excludes these files. Company-specific provisioning, maintenance and test fixtures can be addressed when A1 introduces company records. Existing migration history stays intact. |
++
++## Check record
++
++| Check | Result |
++| --- | --- |
++| Pinned staging ancestry and comparison to the design commit | PASS |
++| Cron source declarations, file/line anchors, schedules and timezones | PASS |
++| Shared setting keys, source defaults and deployment variable readers | PASS |
++| AI module import, endpoints, visible copy and dormant or active source paths | PASS |
++| Runtime literal scan and parked A1 areas | PASS |
++| Running services, database connectivity and values, deployment secrets and cron registration | NOT CHECKED |
++| UI screenshots, builds and tests | NOT CHECKED in this read-only baseline |
+
+From 1253911a57c673aa0dba1d8909734d775d73c557 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 05:06:19 +0000
+Subject: [PATCH 2/4] fix: schedule jobs in explicit timezones
+
+
+diff --git a/backend/src/modules/ai/ai.cron.service.ts b/backend/src/modules/ai/ai.cron.service.ts
+index 3d4098257ae3e2c3f697c1ef297e8f658a71e16c..e24dddc882b2c9bf55325d5fa3a081121d0fa0e2 100644
+--- a/backend/src/modules/ai/ai.cron.service.ts
++++ b/backend/src/modules/ai/ai.cron.service.ts
+@@ -17,8 +17,8 @@ export class AiCronService {
+     private tva: TVAService,
+   ) {}
+ 
+-  // Run every day at 18:00 (6 PM) server time
+-  @Cron('0 18 * * *', { name: 'daily-digest' })
++  // Keep the existing 18:00 UTC time. The owner must confirm the intended India time.
++  @Cron('0 18 * * *', { name: 'daily-digest', timeZone: 'UTC' })
+   async sendDailyDigest() {
+     this.logger.log('Running daily digest cron job…');
+     const today = this.tva.companyDayStart();
+diff --git a/backend/src/modules/core/users/change-requests.service.ts b/backend/src/modules/core/users/change-requests.service.ts
+index 87a6e0fc5749a281343541152389a56e7c363c33..012bcf2110c5b039c8869c742d3cbcc698e61e16 100644
+--- a/backend/src/modules/core/users/change-requests.service.ts
++++ b/backend/src/modules/core/users/change-requests.service.ts
+@@ -1,3 +1,4 @@
++import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
+ import { viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
+ import { Injectable, Inject, forwardRef, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+ import { PrismaService } from '../../../prisma/prisma.service';
+@@ -251,7 +252,7 @@ export class ChangeRequestsService {
+     ));
+   }
+ 
+-  @Cron(CronExpression.EVERY_HOUR)
++  @Cron(CronExpression.EVERY_HOUR, { timeZone: COMPANY_CRON_TIMEZONE })
+   async sendEmployeeConfirmationReminders() {
+     const now = this.tva.now();
+     const waiting = await this.prisma.employeeProfileChangeRequest.findMany({
+diff --git a/backend/src/modules/operations/notifications/push-notification.service.ts b/backend/src/modules/operations/notifications/push-notification.service.ts
+index 8ea53d16f040d561c693913773c77a8ede72af28..69fdac9722f4f47e2e92d81d3eecbcf761f8ae1e 100644
+--- a/backend/src/modules/operations/notifications/push-notification.service.ts
++++ b/backend/src/modules/operations/notifications/push-notification.service.ts
+@@ -1,3 +1,4 @@
++import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
+ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+ import { ConfigService } from '@nestjs/config';
+ import { Cron } from '@nestjs/schedule';
+@@ -144,7 +145,7 @@ export class PushNotificationService {
+   }
+ 
+   /** Retries recent unread notifications created by legacy/direct producers. */
+-  @Cron('* * * * *', { name: 'push-notification-delivery' })
++  @Cron('* * * * *', { name: 'push-notification-delivery', timeZone: COMPANY_CRON_TIMEZONE })
+   async deliverPending() {
+     if (!this.configured) return;
+     const now = this.tva.now();
+diff --git a/backend/src/modules/platform/scheduler/scheduler.service.ts b/backend/src/modules/platform/scheduler/scheduler.service.ts
+index 36609338ab11dcd6dee37c149c8fd0a71640d412..c235f9110c1439ad47a0e6429d9859ad0b54b55a 100644
+--- a/backend/src/modules/platform/scheduler/scheduler.service.ts
++++ b/backend/src/modules/platform/scheduler/scheduler.service.ts
+@@ -81,16 +81,13 @@ export class SchedulerService {
+     private workdayService: WorkdayService,
+   ) {}
+ 
+-  @Cron('* * * * *', { name: 'meeting-start-and-end' })
+-  async processMeetings() {
+-  }
+-
+   private async sendScheduleNotification(ticket: any, prefix: string) {
+-    const occurrenceDate = formatInTimeZone(
+-      this.tva.now(),
+-      this.tva.companyTimezone(),
+-      'yyyy-MM-dd',
+-    );
++    const timezone = this.tva.companyTimezone();
++    const runDate = formatInTimeZone(this.tva.now(), timezone, 'yyyy-MM-dd');
++    const occurrenceDate = prefix === 'Scheduled ticket'
++      ? formatInTimeZone(new Date(ticket.scheduledFor), timezone, 'yyyy-MM-dd')
++      : runDate;
++    const dedupeKey = `scheduled-ticket:${ticket.id}:${prefix}:${occurrenceDate}`;
+     const recipientIds = new Set<string>();
+     if (ticket.assignedTo?.id) recipientIds.add(ticket.assignedTo.id);
+     for (const a of ticket.assignees ?? []) {
+@@ -98,6 +95,13 @@ export class SchedulerService {
+     }
+     for (const uid of recipientIds) {
+       try {
++        // Before A0, one-time notifications used the run date. Recognize that
++        // key too when an old hourly run crossed midnight during cutover.
++        if (occurrenceDate !== runDate && await this.prisma.notification.findFirst({
++          where: { userId: uid, dedupeKey: `scheduled-ticket:${ticket.id}:${prefix}:${runDate}` },
++          select: { id: true },
++        })) continue;
++
+         await this.notificationEventService.sendNotification(uid, 'statusChanged', {
+             title: `${prefix} reminder`,
+             message: `Ticket ${ticket.ticketId}: ${ticket.title}`,
+@@ -108,7 +112,7 @@ export class SchedulerService {
+             // Cron catch-up can see the same ticket more than once in an hour.
+             // The company date prevents duplicates while allowing the next
+             // daily/weekly/monthly occurrence to notify again.
+-            dedupeKey: `scheduled-ticket:${ticket.id}:${prefix}:${occurrenceDate}`,
++            dedupeKey,
+         });
+       } catch (err) {
+         this.logger.error(`[scheduler] Failed to notify user ${uid}: ${err}`);
+@@ -121,7 +125,7 @@ export class SchedulerService {
+    * minutes early; the end-time alarm is armed only when the person chooses
+    * Later. Estimates of five minutes or less have one alarm at their end.
+    */
+-  @Cron('* * * * *', { name: 'planned-break-overrun-reminders' })
++  @Cron('* * * * *', { name: 'planned-break-overrun-reminders', timeZone: COMPANY_CRON_TIMEZONE })
+   async plannedBreakOverrunReminders() {
+     const now = this.tva.now();
+     // One indexed query returns only the alarms that are due this minute.
+@@ -210,7 +214,7 @@ export class SchedulerService {
+   }
+ 
+   /** Runs every hour — handles both one-time and recurring scheduled tickets */
+-  @Cron('0 * * * *', { name: 'scheduled-ticket-reminders' })
++  @Cron('0 * * * *', { name: 'scheduled-ticket-reminders', timeZone: COMPANY_CRON_TIMEZONE })
+   async checkScheduledTickets() {
+     const now = this.tva.now();
+     // Company-local hour, weekday and day of month, never the host's: on a UTC
+@@ -351,7 +355,7 @@ export class SchedulerService {
+   }
+ 
+   // 1b. AUTO-CLOSE MIDNIGHT SESSIONS & POLICY AUTO STOP — every 15 minutes
+-  @Cron('*/15 * * * *')
++  @Cron('*/15 * * * *', { timeZone: COMPANY_CRON_TIMEZONE })
+   async autoCloseMidnightSessions() {
+     try {
+       const policy = await this.settingsService.getWorkdayPolicy();
+@@ -511,7 +515,7 @@ export class SchedulerService {
+   }
+ 
+   // 3. AUTO LOGOUT — every hour
+-  @Cron('0 * * * *')
++  @Cron('0 * * * *', { timeZone: COMPANY_CRON_TIMEZONE })
+   async autoLogoutInactive() {
+     const now = this.tva.now();
+     // Company-local hour, not server-local. `getHours()` reads the HOST's
+diff --git a/backend/test/unit/scheduler-timezone.spec.ts b/backend/test/unit/scheduler-timezone.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8ffcb587f050897be06ccd54fdda6aababda576
+--- /dev/null
++++ b/backend/test/unit/scheduler-timezone.spec.ts
+@@ -0,0 +1,20 @@
++import { CronTime } from 'cron';
++import { COMPANY_CRON_TIMEZONE } from '../../src/common/constants/company-time.constants';
++import { SchedulerService } from '../../src/modules/platform/scheduler/scheduler.service';
++
++describe('SchedulerService company-time schedules', () => {
++  it.each([
++    ['checkScheduledTickets', '2026-11-25T03:00:00Z', '2026-11-25T03:30:00.000Z'],
++    ['checkScheduledTickets', '2026-11-25T12:00:00Z', '2026-11-25T12:30:00.000Z'],
++    ['autoLogoutInactive', '2026-11-25T03:00:00Z', '2026-11-25T03:30:00.000Z'],
++    ['autoLogoutInactive', '2026-11-25T14:00:00Z', '2026-11-25T14:30:00.000Z'],
++  ] as const)('%s runs at the intended India-time hour after %s on a UTC host', (name, start, expected) => {
++    const metadata = Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', SchedulerService.prototype[name]);
++    expect(metadata.timeZone).toBe(COMPANY_CRON_TIMEZONE);
++
++    const run = new CronTime(metadata.cronTime, metadata.timeZone)
++      .getNextDateFrom(new Date(start), metadata.timeZone ?? 'UTC');
++
++    expect(run.toUTC().toISO()).toBe(expected);
++  });
++});
+diff --git a/backend/test/unit/scheduler.recurring.spec.ts b/backend/test/unit/scheduler.recurring.spec.ts
+index 775e8e317eb9701e299362ddfbe9b00fb45d9747..095973e3fa5ae093dfcadf4c3a1a3cbb4e7c07bf 100644
+--- a/backend/test/unit/scheduler.recurring.spec.ts
++++ b/backend/test/unit/scheduler.recurring.spec.ts
+@@ -113,6 +113,31 @@ describe('SchedulerService — recurring ticket query', () => {
+ 
+   // ── Query shape tests ───────────────────────────────────────────────────────
+ 
++  it('recognizes the old one-time reminder key across company midnight', async () => {
++    jest.useFakeTimers({ now: new Date('2026-10-05T18:30:00.000Z') });
++    try {
++      mockPrisma.ticket.findMany.mockResolvedValueOnce([{
++        id: 'tk1', ticketId: 'TKT-001', title: 'One-time ticket',
++        scheduledFor: new Date('2026-10-05T18:15:00.000Z'),
++        assignedTo: { id: 'u1' }, assignees: [],
++      }]);
++      mockPrisma.notification.findFirst.mockResolvedValueOnce({ id: 'sent' });
++
++      await service.checkScheduledTickets();
++
++      expect(mockPrisma.notification.findFirst).toHaveBeenCalledWith({
++        where: {
++          userId: 'u1',
++          dedupeKey: 'scheduled-ticket:tk1:Scheduled ticket:2026-10-06',
++        },
++        select: { id: true },
++      });
++      expect(mockNotificationEvent.sendNotification).not.toHaveBeenCalled();
++    } finally {
++      jest.useRealTimers();
++    }
++  });
++
+   it('recurring query does NOT pass null inside a notIn array', async () => {
+     await service.checkScheduledTickets();
+ 
+
+From 2113073abc87d9cc970607b06f55abb6c2cf0c87 Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 10:36:49 +0530
+Subject: [PATCH 3/4] fix: make Apex AI features opt-in
+
+
+diff --git a/backend/.env.example b/backend/.env.example
+index e56b5cb11341656462b4cd966aed3120c69cb5aa..c9fd6b65deb2163de2bd408bf06d75f4a10c10cd 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -46,6 +46,8 @@ CLOUDINARY_API_KEY="your-api-key"
+ CLOUDINARY_API_SECRET="your-api-secret"
+ 
+ # ── OpenAI (optional -- AI features show "coming soon" if unset) ─────────────
++# Set to true to enable AI routes, ticket suggestions and the daily digest.
++# AI_ENABLED=true
+ OPENAI_API_KEY="sk-..."
+ 
+ # ── Web Push (optional -- background system notifications disabled if unset) ─
+diff --git a/backend/.env.production.example b/backend/.env.production.example
+index ed7706aeee3eb1dbd5a55fa0ad3b68ea4d419b37..dc1173892fc82a1029196a38e5548e69baf11086 100644
+--- a/backend/.env.production.example
++++ b/backend/.env.production.example
+@@ -33,6 +33,8 @@ SMTP_FROM=noreply@yourdomain.com
+ 
+ # ── Optional: OpenAI ─────────────────────────────────────
+ # If not set, AI features return "coming soon" responses gracefully.
++# Set to true to enable AI routes, ticket suggestions and the daily digest.
++# AI_ENABLED=true
+ OPENAI_API_KEY=sk-...
+ 
+ # ── Optional: Web Push notifications ─────────────────────
+diff --git a/backend/src/app.module.ts b/backend/src/app.module.ts
+index 26c49d0cacc784990deccfdab87b480d2297153b..d54268b5ac9eda09dfcee00d1c6737a145b4593e 100644
+--- a/backend/src/app.module.ts
++++ b/backend/src/app.module.ts
+@@ -1,6 +1,6 @@
+ import { Module } from '@nestjs/common';
+ import { APP_GUARD } from '@nestjs/core';
+-import { ConfigModule } from '@nestjs/config';
++import { ConditionalModule, ConfigModule } from '@nestjs/config';
+ import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+ import { ScheduleModule } from '@nestjs/schedule';
+ import { EventEmitterModule } from '@nestjs/event-emitter';
+@@ -26,6 +26,7 @@ import { AssetsModule } from './modules/operations/assets/assets.module';
+ 
+ // ── 🤖 AI ─────────────────────────────────────────────────────────────────────
+ import { AiModule } from './modules/ai/ai.module';
++import { isAiEnabled } from './shared/config/ai-enabled';
+ 
+ // ── 💼 Business ───────────────────────────────────────────────────────────────
+ import { SalesCrmModule } from './modules/business/sales-crm/sales-crm.module';
+@@ -68,7 +69,7 @@ const isTest = process.env.NODE_ENV === 'test';
+     ...(isTest ? [] : [{ provide: APP_GUARD, useClass: AppThrottlerGuard }]),
+   ],
+   imports: [
+-    ConfigModule.forRoot({ isGlobal: true }),
++    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: isTest }),
+     ScheduleModule.forRoot(),
+     ThrottlerModule.forRoot([{ ttl: 60000, limit: isTest ? 10000 : 100 }]),
+     EventEmitterModule.forRoot(),
+@@ -90,7 +91,7 @@ const isTest = process.env.NODE_ENV === 'test';
+     TeamModule,
+     AssetsModule,
+     // 🤖 AI
+-    AiModule,
++    ConditionalModule.registerWhen(AiModule, isAiEnabled, { debug: false }),
+     // 💼 Business
+     SalesCrmModule,
+     // 🚀 Platform
+diff --git a/backend/src/main.ts b/backend/src/main.ts
+index 391d8356cf795e5fc5cb34d8b0fafb95f4682155..5697515bb09220a6b190b7d9596dad7759898d96 100644
+--- a/backend/src/main.ts
++++ b/backend/src/main.ts
+@@ -6,6 +6,7 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
+ import * as compression from 'compression';
+ import helmet from 'helmet';
+ import { AppModule } from './app.module';
++import { isAiEnabled } from './shared/config/ai-enabled';
+ import { resolveCorsOrigins } from './shared/config/cors-origins';
+ import { REQUEST_ID_HEADER, RequestIdExceptionFilter, requestIdMiddleware } from './common/observability/request-id';
+ 
+@@ -59,7 +60,7 @@ async function bootstrap() {
+   if (!isProd) {
+     const config = new DocumentBuilder()
+       .setTitle('Apex OS API')
+-      .setDescription('TechnoEdge AI-Powered Business OS — API')
++      .setDescription('TechnoEdge Business OS — API')
+       .setVersion('1.0')
+       .addBearerAuth()
+       .build();
+@@ -75,9 +76,9 @@ async function bootstrap() {
+     console.error(`\n❌ FATAL: Missing required env vars: ${missing.join(', ')}\n`);
+     process.exit(1);
+   }
+-  ['OPENAI_API_KEY']
+-    .filter((k) => !process.env[k])
+-    .forEach((k) => console.warn(`⚠️  WARN: ${k} not set — related features disabled`));
++  if (isAiEnabled() && !process.env.OPENAI_API_KEY) {
++    console.warn('⚠️  WARN: OPENAI_API_KEY not set — related features disabled');
++  }
+ 
+   // Attendance photo storage needs all three, and PunchPhotoStorage fails
+   // closed unless it has them. Warning on CLOUDINARY_CLOUD_NAME alone was
+diff --git a/backend/src/modules/platform/health/health.controller.ts b/backend/src/modules/platform/health/health.controller.ts
+index 05ec0de67005af2c1c8b9d4be1d6693c8a260b56..8ba8db23de2f8cc53e6618ee47ea4638204fd5f0 100644
+--- a/backend/src/modules/platform/health/health.controller.ts
++++ b/backend/src/modules/platform/health/health.controller.ts
+@@ -3,6 +3,7 @@ import { SkipThrottle } from '@nestjs/throttler';
+ import { ApiTags, ApiOperation } from '@nestjs/swagger';
+ import { Prisma } from '@prisma/client';
+ import { PrismaService } from '../../../prisma/prisma.service';
++import { isAiEnabled } from '../../../shared/config/ai-enabled';
+ import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
+ 
+ /** How long the health probe waits for the database before answering anyway. */
+@@ -40,6 +41,11 @@ export class HealthController {
+     private readonly punchPhotoStorage: PunchPhotoStorage,
+   ) {}
+ 
++  @Get('features')
++  getFeatures() {
++    return { aiEnabled: isAiEnabled() };
++  }
++
+   @Get()
+   @ApiOperation({
+     summary: 'Health check â€” returns API status and DB connectivity',
+diff --git a/backend/src/shared/config/ai-enabled.ts b/backend/src/shared/config/ai-enabled.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6d19a4255e1d8d16ca4a6dd2b839f651851febf
+--- /dev/null
++++ b/backend/src/shared/config/ai-enabled.ts
+@@ -0,0 +1,3 @@
++export function isAiEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
++  return env.AI_ENABLED === 'true';
++}
+diff --git a/backend/test/unit/ai-feature-flag.spec.ts b/backend/test/unit/ai-feature-flag.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..710289cdcf6671022d6a072422a7550d9116dedb
+--- /dev/null
++++ b/backend/test/unit/ai-feature-flag.spec.ts
+@@ -0,0 +1,46 @@
++import type { INestApplication } from '@nestjs/common';
++import * as request from 'supertest';
++
++describe('AI feature registration', () => {
++  afterEach(() => jest.restoreAllMocks());
++
++  it.each([undefined, 'false', 'true'])('registers AI only when AI_ENABLED is true (%s)', async (flag) => {
++    const env = { ...process.env, AI_ENABLED: flag };
++    if (flag === undefined) delete env.AI_ENABLED;
++    jest.replaceProperty(process, 'env', env);
++
++    await jest.isolateModulesAsync(async () => {
++      const { Test } = await import('@nestjs/testing');
++      const { SchedulerRegistry } = await import('@nestjs/schedule');
++      const { AppModule } = await import('../../src/app.module');
++      const { AiModule } = await import('../../src/modules/ai/ai.module');
++      const { PrismaService } = await import('../../src/prisma/prisma.service');
++      const { PolicyVersionService } = await import('../../src/modules/platform/attendance/policy/policy-version.service');
++      const module = await Test.createTestingModule({ imports: [AppModule] })
++        .overrideProvider(PrismaService).useValue({})
++        .overrideProvider(PolicyVersionService).useValue({ settleScheduledSupersessions: async () => 0 })
++        .compile();
++
++      const app: INestApplication = module.createNestApplication({ logger: false });
++      try {
++        app.setGlobalPrefix('api');
++        await app.init();
++
++        const enabled = flag === 'true';
++        if (enabled) expect(app.select(AiModule)).toBeDefined();
++        else expect(() => app.select(AiModule)).toThrow();
++
++        expect(app.get(SchedulerRegistry).doesExist('cron', 'daily-digest')).toBe(enabled);
++        await request(app.getHttpServer()).get('/api/health/features').expect(200, { aiEnabled: enabled });
++
++        // Registered routes still require auth. Unregistered routes answer 404.
++        const status = enabled ? 401 : 404;
++        for (const route of ['suggest-priority', 'summarize-tickets', 'ticket-suggestions/test', 'trigger-digest']) {
++          await request(app.getHttpServer()).post(`/api/ai/${route}`).expect(status);
++        }
++      } finally {
++        await app.close();
++      }
++    });
++  });
++});
+diff --git a/frontend/app/(auth)/change-password/page.tsx b/frontend/app/(auth)/change-password/page.tsx
+index 8c6ade525738b4a896cf5850c10e3d80175eaf80..9638c695f982741895050a07a120456af27dac76 100644
+--- a/frontend/app/(auth)/change-password/page.tsx
++++ b/frontend/app/(auth)/change-password/page.tsx
+@@ -68,7 +68,7 @@ export default function ChangePasswordPage() {
+             <span className="text-white text-2xl font-bold">A</span>
+           </div>
+           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
+-          <p className="text-slate-400 mt-1 text-sm">AI-Powered Business OS · TechnoEdge</p>
++          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
+         </div>
+ 
+         {/* Warning banner */}
+diff --git a/frontend/app/(auth)/login/page.tsx b/frontend/app/(auth)/login/page.tsx
+index c163feec00dfd12a6a757e603d0c918d3397dad0..1ad2e72e754bea24a0bf654c97d1ee9c6217c840 100644
+--- a/frontend/app/(auth)/login/page.tsx
++++ b/frontend/app/(auth)/login/page.tsx
+@@ -95,7 +95,7 @@ function LoginForm() {
+             <span className="text-white text-2xl font-bold">A</span>
+           </div>
+           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
+-          <p className="text-slate-400 mt-1 text-sm">AI-Powered Business OS · TechnoEdge</p>
++          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
+         </div>
+ 
+         {/* Card */}
+diff --git a/frontend/app/(auth)/welcome/page.tsx b/frontend/app/(auth)/welcome/page.tsx
+index 49064aeb79dd668bd1dfe4c15e5a1e01458fe859..627857f62659032f4340f865f4fba35d220a5055 100644
+--- a/frontend/app/(auth)/welcome/page.tsx
++++ b/frontend/app/(auth)/welcome/page.tsx
+@@ -82,7 +82,7 @@ export default function WelcomePage() {
+             {greeting}, {firstName}! 👋
+           </h1>
+           <p className="text-slate-400 text-lg">
+-            Welcome to Apex OS — TechnoEdge&apos;s AI-powered command centre
++            Welcome to Apex OS — TechnoEdge&apos;s command centre
+           </p>
+         </div>
+ 
+@@ -96,7 +96,7 @@ export default function WelcomePage() {
+         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-3xl w-full mb-10">
+           {[
+             { icon: '🎫', title: 'Track Everything', desc: 'Every task gets a ticket. Every ticket gets done.' },
+-            { icon: '🤖', title: 'AI Assistant', desc: 'Priority suggestions, daily digest, smart assignment' },
++            { icon: '📋', title: 'Your Workday', desc: 'Track attendance, sessions and breaks' },
+             { icon: '👥', title: 'Your Team', desc: 'Real-time updates, leave management, team analytics' },
+           ].map((card, i) => (
+             <div
+diff --git a/frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx b/frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx
+index 2201c4da45b336986f2dbbb5d3ff121ac545d8db..93ea96b603424795776f58a63b70bcb3422e12e7 100644
+--- a/frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx
++++ b/frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx
+@@ -6,6 +6,7 @@ import { useState, useRef, useMemo, useEffect } from 'react';
+ import { useParams, useRouter, useSearchParams } from 'next/navigation';
+ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+ import { commentsApi, aiApi, workdayApi } from '@/lib/api';
++import { useAiEnabled } from '@/lib/use-ai-enabled';
+ import { usersApi } from '@apex/core-users/api';
+ import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
+ import { useAuthStore } from '@apex/core-identity';
+@@ -448,7 +449,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
+             style={{ background: 'linear-gradient(135deg,#1e40af,#4f46e5)' }}>
+             <Sparkles size={12} className="text-white" />
+           </div>
+-          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>AI Suggestions</span>
++          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Suggestions</span>
+           <span
+             className="text-[10px] font-medium px-1.5 py-0.5 rounded"
+             style={{ backgroundColor: 'var(--accent-subtle)', color: 'var(--accent)' }}
+@@ -467,7 +468,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
+           {isLoading && (
+             <div className="flex items-center gap-2 py-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
+               <Loader2 size={16} className="animate-spin text-indigo-400" />
+-              Analysing ticket with AI…
++              Analysing ticket…
+             </div>
+           )}
+           {error && !aiDisabled && (
+@@ -478,7 +479,7 @@ function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
+           {aiDisabled && (
+             <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
+               <Sparkles size={20} style={{ color: 'var(--text-tertiary)' }} />
+-              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>AI suggestions coming soon</p>
++              <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Suggestions are unavailable</p>
+               <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Smart next-action, assignee and time-estimate suggestions will appear here.</p>
+             </div>
+           )}
+@@ -735,6 +736,7 @@ export default function TicketDetailPage() {
+   const [showBlockModal, setShowBlockModal] = useState(false);
+   const [blockReason, setBlockReason] = useState('');
+ 
++  const aiEnabled = useAiEnabled();
+   const { data: ticket, isLoading, isError: ticketLoadFailed } = useQuery({
+     queryKey: ['ticket', id],
+     queryFn: () => ticketsApi.getOne(id) as Promise<any>,
+@@ -2451,8 +2453,7 @@ export default function TicketDetailPage() {
+             </div>
+           )}
+ 
+-          {/* AI Suggestions */}
+-          <AiSuggestionsPanel ticketId={ticket.id} />
++          {aiEnabled && <AiSuggestionsPanel ticketId={ticket.id} />}
+         </div>}
+       </div>
+     </div>
+diff --git a/frontend/app/(dashboard)/(operations)/tickets/new/page.tsx b/frontend/app/(dashboard)/(operations)/tickets/new/page.tsx
+index 0e49f923c7f53ad24c38ef67e1db72837a36001d..53493d8c21dca02bb4e389e9aa1c450f86ef433b 100644
+--- a/frontend/app/(dashboard)/(operations)/tickets/new/page.tsx
++++ b/frontend/app/(dashboard)/(operations)/tickets/new/page.tsx
+@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+ import { useRouter, useSearchParams } from 'next/navigation';
+ import { useQuery, useQueryClient } from '@tanstack/react-query';
+ import { aiApi, taskTypesApi, workdayApi } from '@/lib/api';
++import { useAiEnabled } from '@/lib/use-ai-enabled';
+ import { usersApi } from '@apex/core-users/api';
+ import { ticketsApi, ticketTemplatesApi } from '@apex/operations-tickets-lifecycle/api';
+ import { departmentsApi } from '@apex/core-organization-departments/api';
+@@ -210,6 +211,7 @@ export default function CreateTicketsPage() {
+   const assetOptions = useAssetTicketOptions(rows.some((row) => row.type === 'HELP'));
+   const creationGate = useTicketCreationGate();
+   const canCreate = creationGate.allowed;
++  const aiEnabled = useAiEnabled();
+ 
+   // ── Reference data ─────────────────────────────────────────────────────────
+   const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: () => departmentsApi.getAll() as Promise<any[]> });
+@@ -458,7 +460,7 @@ export default function CreateTicketsPage() {
+         setRows((rs) => rs.map((r) => (r.key === key
+           ? { ...r, priority: result.priority, aiReason: result.reason ?? '', aiBusy: false }
+           : r)));
+-        if (!result.disabled) toast.success(`AI suggests: ${result.priority}`, { icon: '✨' });
++        if (!result.disabled) toast.success(`Suggested priority: ${result.priority}`, { icon: '✨' });
+       } else {
+         patchRow(key, { aiBusy: false, aiReason: result?.reason ?? '' });
+       }
+@@ -902,15 +904,15 @@ export default function CreateTicketsPage() {
+                   <div>
+                     <div className="flex items-center justify-between mb-1.5">
+                       <label htmlFor={fid('priority')} className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Priority *</label>
+-                      <button type="button" onClick={() => suggestPriority(row.key)} disabled={row.aiBusy || !row.title.trim()}
++                      {aiEnabled && <button type="button" onClick={() => suggestPriority(row.key)} disabled={row.aiBusy || !row.title.trim()}
+                         className="flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-md border border-indigo-200 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed">
+                         {row.aiBusy ? <><Loader2 size={11} className="animate-spin" /> …</> : <><Sparkles size={11} /> Suggest</>}
+-                      </button>
++                      </button>}
+                     </div>
+                     <select id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} className={cn(inputCls, 'font-medium', PRIORITY_COLORS[row.priority])}>
+                       {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+                     </select>
+-                    {row.aiReason && <p className="mt-1 text-xs flex items-start gap-1" style={{ color: 'var(--text-tertiary)' }}><Sparkles size={10} className="text-indigo-400 mt-0.5" /> {row.aiReason}</p>}
++                    {aiEnabled && row.aiReason && <p className="mt-1 text-xs flex items-start gap-1" style={{ color: 'var(--text-tertiary)' }}><Sparkles size={10} className="text-indigo-400 mt-0.5" /> {row.aiReason}</p>}
+                   </div>
+                 </div>
+ 
+diff --git a/frontend/app/layout.tsx b/frontend/app/layout.tsx
+index 5b325879564fa5e7b32eb7671470ea2b78e21c61..b942e5bfc43c563415e38ae8fe3f1068db766e0a 100644
+--- a/frontend/app/layout.tsx
++++ b/frontend/app/layout.tsx
+@@ -6,9 +6,9 @@ import { StagingBanner } from '@apex/shared-ui/components/staging-banner';
+ export const metadata: Metadata = {
+   title: {
+     template: '%s — Apex OS',
+-    default: 'Apex OS — AI-Powered Business OS by TechnoEdge',
++    default: 'Apex OS — Business OS by TechnoEdge',
+   },
+-  description: 'Apex OS — AI-powered Business Operating System by TechnoEdge Learning Services',
++  description: 'Apex OS — Business Operating System by TechnoEdge Learning Services',
+   icons: { icon: '/favicon.svg' },
+   manifest: '/manifest.webmanifest',
+   other: {
+diff --git a/frontend/lib/use-ai-enabled.ts b/frontend/lib/use-ai-enabled.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b19b01b944065e92090a36ddce5e4b4b948d9d47
+--- /dev/null
++++ b/frontend/lib/use-ai-enabled.ts
+@@ -0,0 +1,12 @@
++import { useQuery } from '@tanstack/react-query';
++import { api, unwrap } from '@apex/shared-auth';
++
++export function useAiEnabled(): boolean {
++  const { data, isSuccess } = useQuery({
++    queryKey: ['runtime-features'],
++    queryFn: () => unwrap<{ aiEnabled: boolean }>(api.get('/health/features')),
++    retry: false,
++  });
++
++  return isSuccess && data.aiEnabled === true;
++}
+diff --git a/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx b/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
+index 478f9aaf192760a202668cce45dd37579790cca0..3f8bec0d0f568a57b8a80ab8c7704652309975a6 100644
+--- a/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
++++ b/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
+@@ -4,7 +4,7 @@ import {
+   Ticket, FolderKanban, Handshake, Clock, ClipboardCheck, BarChart3, Sparkles,
+   Users, UsersRound, UserCircle, TrendingUp, MessageSquare, UserPlus, Wrench,
+   Eye, CheckCircle2, ShieldCheck, History, Lock, ArrowRight, Building2,
+-  Briefcase, Radar, LayoutGrid, FileCheck2, Gauge,
++  Briefcase, Radar, LayoutGrid,
+ } from 'lucide-react';
+ 
+ // Shared Apex OS public landing page — rendered by both / (the main public
+@@ -15,7 +15,6 @@ const NAV_LINKS = [
+   { label: 'Platform', href: '#platform' },
+   { label: 'Workspaces', href: '#workspaces' },
+   { label: 'Features', href: '#features' },
+-  { label: 'AI', href: '#ai' },
+   { label: 'Security', href: '#trust' },
+ ];
+ 
+@@ -47,7 +46,6 @@ const PILLARS: Pillar[] = [
+   { icon: Clock, title: 'Workday & Attendance', desc: 'Login/logout sessions, breaks, and idle detection, visible to the people who need to see them.' },
+   { icon: ClipboardCheck, title: 'Approvals & Reviews', desc: 'Multi-stage approval chains for tasks, leave, and employee changes, each with a full review and rework cycle.' },
+   { icon: BarChart3, title: 'Analytics & Leadership Visibility', desc: 'Role-based dashboards — from one person’s workload up to company-wide execution health.' },
+-  { icon: Sparkles, title: 'AI Assistance', desc: 'AI-assisted priority suggestions, ticket summaries, and daily digests today, with more planned across the platform.' },
+ ];
+ 
+ interface WorkspaceCard {
+@@ -101,13 +99,6 @@ const ROLES: RoleCard[] = [
+   { icon: Briefcase, role: 'Sales', points: ['Client work today via tickets', 'A dedicated CRM workspace, growing over time'] },
+ ];
+ 
+-const AI_CAPABILITIES = [
+-  { icon: Gauge, title: 'Priority suggestions', desc: 'AI-assisted priority hints when a ticket is created.' },
+-  { icon: FileCheck2, title: 'Ticket summaries', desc: 'Automatic summaries so context is never lost between handoffs.' },
+-  { icon: MessageSquare, title: 'Per-ticket suggestions', desc: 'Contextual suggestions surfaced on individual tickets.' },
+-  { icon: History, title: 'Daily digest', desc: 'A daily email digest of what changed and what needs attention.' },
+-];
+-
+ const FLOW_STEPS = [
+   { icon: MessageSquare, label: 'Request' },
+   { icon: Ticket, label: 'Ticket / Task' },
+@@ -192,15 +183,14 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
+           <div className="max-w-4xl mx-auto text-center relative">
+             <div className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 mb-8 text-xs font-mono uppercase tracking-widest" style={{ background: 'rgba(37,99,235,0.1)', border: '1px solid rgba(37,99,235,0.25)', color: '#93c5fd' }}>
+               <Sparkles size={12} />
+-              AI-Powered Enterprise Execution OS
++              Enterprise Execution OS
+             </div>
+             <h1 className="text-4xl md:text-6xl font-black leading-tight mb-6" style={{ letterSpacing: '-0.02em', color: '#fff' }}>
+-              Run your company from<br />one AI-powered execution OS.
++              Run your company from<br />one execution OS.
+             </h1>
+             <p className="text-lg max-w-2xl mx-auto mb-10" style={{ color: '#94a3b8' }}>
+-              Apex OS brings tickets, projects, HR operations, sales workflows, approvals, workday tracking,
+-              analytics, and AI visibility into one execution layer — so every request becomes trackable work
+-              with a clear owner.
++              Apex OS brings tickets, projects, HR operations, sales workflows, approvals, workday tracking
++              and analytics together so every request becomes trackable work with a clear owner.
+             </p>
+             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-10">
+               <Link
+@@ -349,28 +339,6 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
+           </div>
+         </section>
+ 
+-        {/* ── AI ─────────────────────────────────────────────────────────────── */}
+-        <section id="ai" className="px-6 py-20 scroll-mt-16">
+-          <div className="max-w-6xl mx-auto">
+-            <SectionHeading
+-              eyebrow="AI"
+-              title="AI-assisted, not a black box."
+-              sub="Apex OS uses AI where it already helps today. As HRMS and Sales CRM mature, the same AI layer is designed to extend across them — summarizing deal health, follow-ups, and pipeline risk from a future operational command center."
+-            />
+-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
+-              {AI_CAPABILITIES.map((a) => (
+-                <div key={a.title} className="p-5 rounded-2xl" style={{ backgroundColor: '#0F172A', border: '1px solid #1E293B' }}>
+-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style={{ background: 'rgba(139,92,246,0.12)' }}>
+-                    <a.icon size={18} style={{ color: '#a78bfa' }} />
+-                  </div>
+-                  <h3 className="text-sm font-bold mb-1.5" style={{ color: '#f1f5f9' }}>{a.title}</h3>
+-                  <p className="text-xs leading-relaxed" style={{ color: '#8892a4' }}>{a.desc}</p>
+-                </div>
+-              ))}
+-            </div>
+-          </div>
+-        </section>
+-
+         {/* ── EXECUTION FLOW ─────────────────────────────────────────────────── */}
+         <section className="px-6 py-20" style={{ backgroundColor: '#070a12' }}>
+           <div className="max-w-6xl mx-auto">
+
+From 514c9ecbe0336626ba18c756ff2d6e5e179e094a Mon Sep 17 00:00:00 2001
+From: Guru Ragvesh <132070160+GuruRagvesh@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 10:46:27 +0530
+Subject: [PATCH 4/4] feat: source application branding from company settings
+
+
+diff --git a/backend/src/main.ts b/backend/src/main.ts
+index 5697515bb09220a6b190b7d9596dad7759898d96..0649fc2f884c2dfc456670bc54379e9dab187cc7 100644
+--- a/backend/src/main.ts
++++ b/backend/src/main.ts
+@@ -6,6 +6,8 @@ import { IoAdapter } from '@nestjs/platform-socket.io';
+ import * as compression from 'compression';
+ import helmet from 'helmet';
+ import { AppModule } from './app.module';
++import { PrismaService } from './prisma/prisma.service';
++import { DEFAULT_COMPANY_PROFILE, readCompanyProfile } from './modules/platform/settings/company-profile';
+ import { isAiEnabled } from './shared/config/ai-enabled';
+ import { resolveCorsOrigins } from './shared/config/cors-origins';
+ import { REQUEST_ID_HEADER, RequestIdExceptionFilter, requestIdMiddleware } from './common/observability/request-id';
+@@ -58,9 +60,10 @@ async function bootstrap() {
+ 
+   // ── Swagger (disable in production) ───────────────────────────────────────
+   if (!isProd) {
++    const { brandName } = await readCompanyProfile(app.get(PrismaService)).catch(() => DEFAULT_COMPANY_PROFILE);
+     const config = new DocumentBuilder()
+       .setTitle('Apex OS API')
+-      .setDescription('TechnoEdge Business OS — API')
++      .setDescription(`${brandName} Business OS — API`)
+       .setVersion('1.0')
+       .addBearerAuth()
+       .build();
+diff --git a/backend/src/modules/ai/ai.cron.service.ts b/backend/src/modules/ai/ai.cron.service.ts
+index e24dddc882b2c9bf55325d5fa3a081121d0fa0e2..65acdf58517749675ecd70060085c5d2aab4e3f2 100644
+--- a/backend/src/modules/ai/ai.cron.service.ts
++++ b/backend/src/modules/ai/ai.cron.service.ts
+@@ -1,6 +1,7 @@
+ import { Injectable, Logger } from '@nestjs/common';
+ import { Cron, CronExpression } from '@nestjs/schedule';
+ import { PrismaService } from '../../prisma/prisma.service';
++import { DEFAULT_COMPANY_PROFILE, escapeCompanyText, readCompanyProfile } from '../platform/settings/company-profile';
+ import { TicketTimingService } from '../../common/services/ticket-timing.service';
+ import { ConfigService } from '@nestjs/config';
+ 
+@@ -92,13 +93,16 @@ export class AiCronService {
+   }
+ 
+   // ── HTML builder ────────────────────────────────────────────────────────────
+-  private buildDigestHtml(
++  private async buildDigestHtml(
+     dateStr: string,
+     resolved: any[],
+     overdue: any[],
+     newTickets: any[],
+     pendingLeave: any[],
+-  ): string {
++  ): Promise<string> {
++    const profile = await readCompanyProfile(this.prisma).catch(() => DEFAULT_COMPANY_PROFILE);
++    const brandName = escapeCompanyText(profile.brandName);
++    const companyName = escapeCompanyText(profile.companyName);
+     const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:3000');
+ 
+     const stat = (value: number, label: string, color: string) =>
+@@ -140,7 +144,7 @@ export class AiCronService {
+         <table cellpadding="0" cellspacing="0"><tr>
+           <td style="width:36px;height:36px;background:rgba(255,255,255,.2);border-radius:8px;text-align:center;line-height:36px;font-weight:bold;color:#fff;font-size:18px">A</td>
+           <td style="padding-left:10px;color:#fff;font-size:17px;font-weight:700">Apex OS</td>
+-          <td style="padding-left:6px;color:#c7d2fe;font-size:11px;letter-spacing:.05em;text-transform:uppercase">TechnoEdge</td>
++          <td style="padding-left:6px;color:#c7d2fe;font-size:11px;letter-spacing:.05em;text-transform:uppercase">${brandName}</td>
+         </tr></table>
+       </td>
+       <td style="text-align:right;color:#c7d2fe;font-size:12px">Daily Digest</td>
+@@ -226,7 +230,7 @@ export class AiCronService {
+   <!-- Footer -->
+   <tr><td style="background:#f1f5f9;padding:16px 32px;text-align:center">
+     <p style="margin:0;font-size:12px;color:#94a3b8">
+-      © ${this.tva.now().getFullYear()} TechnoEdge Learning Services · Apex OS<br>
++      © ${this.tva.now().getFullYear()} ${companyName} · Apex OS<br>
+       This is an automated daily digest sent to managers and admins.
+     </p>
+   </td></tr>
+diff --git a/backend/src/modules/platform/email/email.service.ts b/backend/src/modules/platform/email/email.service.ts
+index 1fa22718c79637966591b5627017d5b3ececbc16..f9e5b82de911e0edbe44f8f17d846a7156c1cc28 100644
+--- a/backend/src/modules/platform/email/email.service.ts
++++ b/backend/src/modules/platform/email/email.service.ts
+@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/commo
+ import { ConfigService } from '@nestjs/config';
+ import { PrismaService } from '../../../prisma/prisma.service';
+ import { Resend } from 'resend';
++import { DEFAULT_COMPANY_PROFILE, escapeCompanyText, readCompanyProfile } from '../settings/company-profile';
+ 
+ /**
+  * EmailService — provider-agnostic email delivery.
+@@ -57,6 +58,18 @@ export class EmailService {
+     }
+   }
+ 
++  private companyProfile() {
++    return readCompanyProfile(this.prisma).catch(() => DEFAULT_COMPANY_PROFILE);
++  }
++
++  private async configuredFrom() {
++    const profile = await this.companyProfile();
++    const name = profile.emailSenderName.replace(/[<>\r\n]/g, '').trim();
++    if (!name) return this.resendFrom;
++    const address = this.resendFrom.match(/<([^<>]+)>\s*$/)?.[1] ?? this.resendFrom;
++    return `"${name.replace(/["\\]/g, '\\$&')}" <${address}>`;
++  }
++
+   // ── OTP email — strict path (throws on any failure) ────────────────────────
+ 
+   /**
+@@ -65,7 +78,7 @@ export class EmailService {
+    * Callers must NOT call this for unknown users (no side-channel via error timing).
+    */
+   async sendOtpEmail(to: string, otp: string): Promise<void> {
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       'Your Apex OS password reset code',
+       `<p>Hi,</p>
+        <p>You requested a password reset for your Apex OS account.</p>
+@@ -90,7 +103,7 @@ export class EmailService {
+     }
+ 
+     const { error } = await this.resendClient.emails.send({
+-      from:    this.resendFrom,
++      from:    await this.configuredFrom(),
+       to:      [to],
+       subject: 'Apex OS — Password reset code',
+       html,
+@@ -114,7 +127,7 @@ export class EmailService {
+ 
+     try {
+       const { error } = await this.resendClient.emails.send({
+-        from:    this.resendFrom,
++        from:    await this.configuredFrom(),
+         to:      [to],
+         subject,
+         html,
+@@ -142,10 +155,10 @@ export class EmailService {
+     if (!recipient) throw new BadRequestException('Test recipient is required.');
+     
+     const { error } = await this.resendClient.emails.send({
+-      from:    this.resendFrom,
++      from:    await this.configuredFrom(),
+       to:      [recipient],
+       subject: 'Apex OS Resend test',
+-      html:    this.buildHtml('Resend test successful',
++      html:    await this.buildHtml('Resend test successful',
+         '<p>This test email confirms Apex OS can send notifications via Resend.</p>'),
+     });
+     
+@@ -160,7 +173,10 @@ export class EmailService {
+ 
+   // ── HTML template builder ────────────────────────────────────────────────────
+ 
+-  private buildHtml(title: string, bodyHtml: string, btnText?: string, btnUrl?: string) {
++  private async buildHtml(title: string, bodyHtml: string, btnText?: string, btnUrl?: string) {
++    const profile = await this.companyProfile();
++    const brandName = escapeCompanyText(profile.brandName);
++    const companyName = escapeCompanyText(profile.companyName);
+     const btn = btnText && btnUrl
+       ? `<div style="text-align:center;margin:32px 0">
+            <a href="${btnUrl}" style="background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;
+@@ -177,7 +193,7 @@ export class EmailService {
+     <table cellpadding="0" cellspacing="0"><tr>
+       <td style="width:36px;height:36px;background:#2563eb;border-radius:8px;text-align:center;line-height:36px;font-weight:bold;color:#fff;font-size:18px">A</td>
+       <td style="padding-left:12px;color:#fff;font-size:17px;font-weight:700">Apex OS</td>
+-      <td style="padding-left:8px;color:#93c5fd;font-size:12px">TechnoEdge</td>
++      <td style="padding-left:8px;color:#93c5fd;font-size:12px">${brandName}</td>
+     </tr></table>
+   </td></tr>
+   <tr><td style="padding:32px">
+@@ -186,7 +202,7 @@ export class EmailService {
+     ${btn}
+   </td></tr>
+   <tr><td style="background:#f1f5f9;padding:14px 32px;text-align:center">
+-    <p style="margin:0;font-size:12px;color:#94a3b8">Copyright 2024 TechnoEdge Learning Services. Automated notification.</p>
++    <p style="margin:0;font-size:12px;color:#94a3b8">Copyright 2024 ${companyName}. Automated notification.</p>
+   </td></tr>
+ </table>
+ </td></tr>
+@@ -250,7 +266,7 @@ export class EmailService {
+       )
+       .join('');
+ 
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       `Final Attendance Register — ${monthLabel(facts.month)}`,
+       `<p>The final attendance register for <strong>${monthLabel(facts.month)}</strong> is attached.</p>
+        <table cellpadding="0" cellspacing="0" style="margin:20px 0">${summary}</table>
+@@ -261,7 +277,7 @@ export class EmailService {
+     try {
+       const { data, error } = await (this.resendClient as any).emails.send(
+         {
+-          from: this.resendFrom,
++          from: await this.configuredFrom(),
+           to: [to],
+           // The accountant acts on it; the others review. One TO makes whose
+           // action is expected unambiguous.
+@@ -314,7 +330,7 @@ export class EmailService {
+     }
+ 
+     const subject = `Apex OS — User archive backup: ${originalName}`;
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       `User archived: ${originalName}`,
+       `<p>An Apex OS user has been archived by an administrator. The full data backup is attached.</p>
+        <p style="background:#fef3c7;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:4px;margin:16px 0">
+@@ -330,7 +346,7 @@ export class EmailService {
+     for (const to of recipients) {
+       try {
+         const { error } = await (this.resendClient as any).emails.send({
+-          from: this.resendFrom,
++          from: await this.configuredFrom(),
+           to: [to],
+           subject,
+           html,
+@@ -355,7 +371,7 @@ export class EmailService {
+   // ── Notification helpers (unchanged callers — soft path) ─────────────────────
+ 
+   async sendTicketAssigned(to: string, ticketId: string, title: string, assignedByName: string, frontendUrl: string) {
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       'Ticket assigned to you',
+       `<p>Hi,</p>
+        <p><strong>${assignedByName}</strong> has assigned you a ticket:</p>
+@@ -376,7 +392,7 @@ export class EmailService {
+     const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+     const isAssign = input.purpose === 'ASSIGN';
+     const kind = `${isAssign ? 'asset issuance' : 'asset handover'} form (${input.scope === 'SINGLE' ? 'single asset' : 'multiple assets'})`;
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       isAssign ? 'Fill in your asset issuance form' : 'Fill in your asset handover form',
+       `<p>Hi ${esc(input.recipientName)},</p>
+        <p><strong>${esc(input.sentByName)}</strong> sent you an ${kind}:</p>
+@@ -398,7 +414,7 @@ export class EmailService {
+     const list = input.lines?.length
+       ? `<ul style="margin:12px 0;padding-left:20px">${input.lines.map((line) => `<li style="margin:4px 0">${esc(line)}</li>`).join('')}</ul>`
+       : '';
+-    const html = this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
++    const html = await this.buildHtml(input.heading, `<p>${esc(input.intro)}</p>${list}`, input.button?.text, input.button?.url);
+     return this.sendEmail(to, subject, html);
+   }
+ 
+@@ -415,7 +431,7 @@ export class EmailService {
+     const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+     const kind = input.purpose === 'ASSIGN' ? 'asset issuance form' : 'asset handover form';
+     const last = input.reminderNumber >= input.reminderLimit;
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       `Reminder: please fill in your ${kind}`,
+       `<p>Hi ${esc(input.recipientName)},</p>
+        <p>This is a reminder that your ${kind} is still waiting for you. <strong>${esc(input.sentByName)}</strong> sent it on ${esc(input.sentOn)}.</p>
+@@ -429,7 +445,7 @@ export class EmailService {
+   }
+ 
+   async sendTicketResolved(to: string, ticketId: string, title: string, frontendUrl: string) {
+-    const html = this.buildHtml(
++    const html = await this.buildHtml(
+       `Ticket ${ticketId} resolved`,
+       `<p>Hi,</p>
+        <p>A ticket assigned to you has been marked as <strong style="color:#16a34a">resolved</strong>:</p>
+@@ -453,7 +469,7 @@ export class EmailService {
+     const approved = status === 'APPROVED';
+     const color    = approved ? '#16a34a' : '#dc2626';
+     const word     = approved ? 'approved' : 'rejected';
+-    const html     = this.buildHtml(
++    const html     = await this.buildHtml(
+       `Leave request ${approved ? 'Approved' : 'Rejected'}`,
+       `<p>Hi,</p>
+        <p>Your <strong>${leaveType}</strong> leave request
+diff --git a/backend/src/modules/platform/settings/branding.controller.ts b/backend/src/modules/platform/settings/branding.controller.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c176f2d00cc4387c003d1caf5a3a76017904f86
+--- /dev/null
++++ b/backend/src/modules/platform/settings/branding.controller.ts
+@@ -0,0 +1,18 @@
++import { Controller, Get } from '@nestjs/common';
++import { Throttle } from '@nestjs/throttler';
++import { SettingsService } from './settings.service';
++
++@Controller('settings')
++export class BrandingController {
++  constructor(private readonly settings: SettingsService) {}
++
++  /** Public presentation fields only. Private company profile and sender settings stay private. */
++  @Get('branding')
++  // Frontend server-side requests share an IP across visitors.
++  @Throttle({ default: { limit: 600, ttl: 60_000 } })
++  async getBranding() {
++    const { companyName, brandName, logoUrl, exampleEmailDomain, publicContactEmail } =
++      await this.settings.get('company');
++    return { companyName, brandName, logoUrl, exampleEmailDomain, publicContactEmail };
++  }
++}
+diff --git a/backend/src/modules/platform/settings/company-profile.ts b/backend/src/modules/platform/settings/company-profile.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..59fb07c6579e6edf5c8eb4546e8076ecdf55e1a0
+--- /dev/null
++++ b/backend/src/modules/platform/settings/company-profile.ts
+@@ -0,0 +1,48 @@
++import type { PrismaService } from '../../../prisma/prisma.service';
++import { DEFAULT_PUBLIC_COMPANY_BRANDING } from '../../../shared/config/public-company-branding';
++
++export const DEFAULT_COMPANY_PROFILE = {
++  ...DEFAULT_PUBLIC_COMPANY_BRANDING,
++  contactEmail: 'hr@technoedgels.com',
++  website: 'https://www.technoedgels.com/',
++  country: 'India',
++  timezone: 'Asia/Kolkata',
++  currency: 'INR',
++  registeredOffice: 'Office No. B-2/201,\nUmang Premiere,\nG.No.677, 687(P), 6 Tal-Haveli,\nDist-Pune, Wagholi-412207,\nMaharashtra, India',
++  headOffice: 'Baner Biz Bay,\nOffice No. B-704, B-705 & B-706,\n7th Floor, Laxman Nagar,\nBaner, Pune - 411045,\nMaharashtra, India',
++  workingDays: 'Mon-Sat',
++  emailSenderName: '',
++};
++
++export function escapeCompanyText(text: string): string {
++  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
++}
++
++function resolveLogoUrl(value: string): string {
++  if (/^\/(?![\/\\])/.test(value)) return value;
++  // Old profile edits accepted protocol-relative logos. Keep those usable.
++  const candidate = value.startsWith('//') ? 'https:' + value : value;
++  try {
++    if (new URL(candidate).protocol === 'https:') return candidate;
++  } catch {
++    // Invalid legacy values fall back to the installed logo.
++  }
++  return DEFAULT_PUBLIC_COMPANY_BRANDING.logoUrl;
++}
++
++export async function readCompanyProfile(prisma: PrismaService) {
++  const row = await prisma.appSetting.findUnique({ where: { key: 'company' } });
++  const saved = row?.value;
++  const profile = {
++    ...DEFAULT_COMPANY_PROFILE,
++    ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}),
++  };
++
++  for (const field of Object.keys(DEFAULT_COMPANY_PROFILE) as (keyof typeof DEFAULT_COMPANY_PROFILE)[]) {
++    if (typeof profile[field] !== 'string' || !profile[field].trim()) {
++      profile[field] = DEFAULT_COMPANY_PROFILE[field];
++    }
++  }
++  profile.logoUrl = resolveLogoUrl(profile.logoUrl);
++  return profile;
++}
+diff --git a/backend/src/modules/platform/settings/settings.controller.ts b/backend/src/modules/platform/settings/settings.controller.ts
+index 3d316fa74ffb5d37eb170daef3c1f2d5b69be1cb..47c535e5f86749c91e18a729089c03d6fc60e91a 100644
+--- a/backend/src/modules/platform/settings/settings.controller.ts
++++ b/backend/src/modules/platform/settings/settings.controller.ts
+@@ -64,6 +64,7 @@ export class SettingsController {
+     const allowedFields = [
+       'companyName', 'logoUrl', 'contactEmail', 'website', 'country', 'timezone',
+       'currency', 'registeredOffice', 'headOffice', 'workingDays',
++      'brandName', 'exampleEmailDomain', 'publicContactEmail', 'emailSenderName',
+     ];
+     if (Object.keys(rest).some((field) => !allowedFields.includes(field))) {
+       throw new BadRequestException('Unknown company setting');
+@@ -83,6 +84,15 @@ export class SettingsController {
+     if (rest.contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest.contactEmail)) {
+       throw new BadRequestException('Invalid contact email');
+     }
++    if (rest.publicContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rest.publicContactEmail)) {
++      throw new BadRequestException('Invalid public contact email');
++    }
++    if (rest.exampleEmailDomain && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(rest.exampleEmailDomain)) {
++      throw new BadRequestException('Invalid example email domain');
++    }
++    if (rest.emailSenderName && /[<>\r\n]/.test(rest.emailSenderName)) {
++      throw new BadRequestException('Invalid sender name');
++    }
+     if (rest.website) {
+       try {
+         const website = new URL(rest.website);
+@@ -91,7 +101,7 @@ export class SettingsController {
+         throw new BadRequestException('Website must be a valid HTTPS URL');
+       }
+     }
+-    if (rest.logoUrl && !rest.logoUrl.startsWith('/')) {
++    if (rest.logoUrl && (!rest.logoUrl.startsWith('/') || /^\/[\/\\]/.test(rest.logoUrl))) {
+       try {
+         const logoUrl = new URL(rest.logoUrl);
+         if (logoUrl.protocol !== 'https:') throw new Error();
+diff --git a/backend/src/modules/platform/settings/settings.module.ts b/backend/src/modules/platform/settings/settings.module.ts
+index c60c2c75a8fded32f16cebdb781c9c02d124f20e..d07d4ddc6bd584311022f584146c9e0e6f042b4d 100644
+--- a/backend/src/modules/platform/settings/settings.module.ts
++++ b/backend/src/modules/platform/settings/settings.module.ts
+@@ -1,4 +1,5 @@
+ import { Module } from '@nestjs/common';
++import { BrandingController } from './branding.controller';
+ import { SettingsController } from './settings.controller';
+ import { SettingsService } from './settings.service';
+ import { EmailModule } from '../email/email.module';
+@@ -6,7 +7,7 @@ import { PolicyCenterService } from './policy-center.service';
+ 
+ @Module({
+   imports: [EmailModule],
+-  controllers: [SettingsController],
++  controllers: [SettingsController, BrandingController],
+   providers: [SettingsService, PolicyCenterService],
+   exports: [SettingsService],
+ })
+diff --git a/backend/src/modules/platform/settings/settings.service.ts b/backend/src/modules/platform/settings/settings.service.ts
+index 1f94feb55a56175493b93177739d8ff52377816d..0cfcad67a5de14af5889788e0f4cf00a0e051387 100644
+--- a/backend/src/modules/platform/settings/settings.service.ts
++++ b/backend/src/modules/platform/settings/settings.service.ts
+@@ -1,5 +1,6 @@
+ import { BadRequestException, Injectable } from '@nestjs/common';
+ import { PrismaService } from '../../../prisma/prisma.service';
++import { readCompanyProfile } from './company-profile';
+ import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
+ import {
+   GOVERNING_POLICY_STATUSES,
+@@ -9,18 +10,6 @@ import {
+ 
+ // ── Default values ────────────────────────────────────────────────────────────
+ const DEFAULTS: Record<string, any> = {
+-  company: {
+-    companyName: 'TechnoEdge Learning Services',
+-    logoUrl: '/brand/technoedge-logo.png',
+-    contactEmail: 'hr@technoedgels.com',
+-    website: 'https://www.technoedgels.com/',
+-    country: 'India',
+-    timezone: 'Asia/Kolkata',
+-    currency: 'INR',
+-    registeredOffice: 'Office No. B-2/201,\nUmang Premiere,\nG.No.677, 687(P), 6 Tal-Haveli,\nDist-Pune, Wagholi-412207,\nMaharashtra, India',
+-    headOffice: 'Baner Biz Bay,\nOffice No. B-704, B-705 & B-706,\n7th Floor, Laxman Nagar,\nBaner, Pune - 411045,\nMaharashtra, India',
+-    workingDays: 'Mon-Sat',
+-  },
+   leave_policy: {
+     quotas: { EMPLOYEE: 12, TEAM_LEAD: 12, MANAGER: 15, INTERN: 6 },
+     workingDays: 'Mon–Sat',
+@@ -71,20 +60,11 @@ export class SettingsService {
+   ) {}
+ 
+   async get(key: string): Promise<any> {
++    if (key === 'company') return readCompanyProfile(this.prisma);
+     const row = await this.prisma.appSetting.findUnique({ where: { key } });
+     if (!row) return DEFAULTS[key] ?? {};
+     
+-    if (key === 'workday_policy' || key === 'company') {
+-      const merged = { ...DEFAULTS[key], ...(row.value as any) };
+-      if (key === 'company') {
+-        for (const [field, defaultValue] of Object.entries(DEFAULTS.company)) {
+-          if (typeof defaultValue === 'string' && (!merged[field] || !String(merged[field]).trim())) {
+-            merged[field] = defaultValue;
+-          }
+-        }
+-      }
+-      return merged;
+-    }
++    if (key === 'workday_policy') return { ...DEFAULTS[key], ...(row.value as any) };
+     return row.value as any;
+   }
+ 
+@@ -114,7 +94,7 @@ export class SettingsService {
+     const parsed = this.parseThemeDefaults(themeRaw?.value);
+     return {
+       ...company,
+-      defaultTheme: parsed.theme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light',
++      defaultTheme: parsed.theme === 'john-wick-dark' ? 'john-wick-dark' : 'light',
+       defaultAccent: ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(parsed.accent) ? parsed.accent : 'royal-blue',
+     };
+   }
+@@ -128,7 +108,7 @@ export class SettingsService {
+   }
+ 
+   async upsertThemeDefaults(theme?: string, accent?: string, updatedBy?: string): Promise<void> {
+-    if (theme !== undefined && !['technoedge-light', 'john-wick-dark'].includes(theme)) {
++    if (theme !== undefined && !['light', 'technoedge-light', 'john-wick-dark'].includes(theme)) {
+       throw new BadRequestException('Unsupported company theme');
+     }
+     if (accent !== undefined && !['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(accent)) {
+@@ -137,7 +117,7 @@ export class SettingsService {
+     const current = await this.prisma.appSetting.findFirst({ where: { key: 'theme_defaults' } });
+     const currentVal = this.parseThemeDefaults(current?.value);
+     const newVal = {
+-      theme: theme || currentVal.theme || 'technoedge-light',
++      theme: (theme ?? currentVal.theme) === 'john-wick-dark' ? 'john-wick-dark' : 'light',
+       accent: accent || currentVal.accent || 'royal-blue',
+     };
+     await this.prisma.appSetting.upsert({
+diff --git a/backend/src/shared/config/public-company-branding.ts b/backend/src/shared/config/public-company-branding.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a3d181c0287fb61e9368ecc0df88748e6ceb842
+--- /dev/null
++++ b/backend/src/shared/config/public-company-branding.ts
+@@ -0,0 +1,8 @@
++/** Public presentation defaults shared by the API and the web fallback. */
++export const DEFAULT_PUBLIC_COMPANY_BRANDING = {
++  companyName: 'TechnoEdge Learning Services',
++  brandName: 'TechnoEdge',
++  logoUrl: '/brand/technoedge-logo.png',
++  exampleEmailDomain: 'technoedge.com',
++  publicContactEmail: 'admin@technoedgels.com',
++};
+diff --git a/backend/test/unit/company-branding.spec.ts b/backend/test/unit/company-branding.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4dc298bf539b52d0d4af799ac6aa0f7b2c37d0a8
+--- /dev/null
++++ b/backend/test/unit/company-branding.spec.ts
+@@ -0,0 +1,70 @@
++import { SettingsService } from '../../src/modules/platform/settings/settings.service';
++import { BrandingController } from '../../src/modules/platform/settings/branding.controller';
++import { EmailService } from '../../src/modules/platform/email/email.service';
++
++describe('company branding defaults', () => {
++  it('uses the configured profile and preserves default branding for older rows', async () => {
++    const prisma = {
++      appSetting: {
++        findUnique: jest.fn().mockResolvedValue({ value: { companyName: 'Example Ltd' } }),
++        findFirst: jest.fn().mockResolvedValue({ value: { theme: 'technoedge-light' } }),
++      },
++    };
++    const service = new SettingsService(prisma as any, {} as any);
++
++    await expect(service.getCompanyWithTheme()).resolves.toMatchObject({
++      companyName: 'Example Ltd',
++      brandName: 'TechnoEdge',
++      logoUrl: '/brand/technoedge-logo.png',
++      exampleEmailDomain: 'technoedge.com',
++      defaultTheme: 'light',
++    });
++  });
++
++  it('only exposes public fields and normalizes an existing protocol-relative logo', async () => {
++    const prisma = {
++      appSetting: {
++        findUnique: jest.fn().mockResolvedValue({
++          value: {
++            brandName: 'Example',
++            logoUrl: '//example.com/logo.png',
++            emailSenderName: 'Private Sender',
++            contactEmail: 'private@example.com',
++          },
++        }),
++      },
++    };
++    const service = new SettingsService(prisma as any, {} as any);
++    const controller = new BrandingController(service);
++
++    await expect(controller.getBranding()).resolves.toEqual({
++      companyName: 'TechnoEdge Learning Services',
++      brandName: 'Example',
++      logoUrl: 'https://example.com/logo.png',
++      exampleEmailDomain: 'technoedge.com',
++      publicContactEmail: 'admin@technoedgels.com',
++    });
++  });
++
++  it('uses configured email branding without changing the verified sender address', async () => {
++    const prisma = {
++      appSetting: {
++        findUnique: jest.fn().mockResolvedValue({
++          value: { brandName: 'Example <West>', companyName: 'Example & Co', emailSenderName: 'Example Mail' },
++        }),
++      },
++    };
++    const service = new EmailService(prisma as any);
++    const send = jest.fn().mockResolvedValue({ error: null });
++    Object.assign(service, {
++      resendClient: { emails: { send } },
++      resendFrom: 'Existing Sender <approved@example.com>',
++    });
++
++    await service.sendTestEmail('person@example.com');
++    const payload = send.mock.calls[0][0];
++    expect(payload.from).toBe('"Example Mail" <approved@example.com>');
++    expect(payload.html).toContain('Example &lt;West&gt;');
++    expect(payload.html).toContain('Example &amp; Co');
++  });
++});
+diff --git a/docs/multi-company/a0-baseline.md b/docs/multi-company/a0-baseline.md
+index 48b53483b8ffbab3d1ed68985fe6cd8d17d3e584..9c91e02c1ee37b18966b5f9785f81a4e8e36be1a 100644
+--- a/docs/multi-company/a0-baseline.md
++++ b/docs/multi-company/a0-baseline.md
+@@ -123,8 +123,15 @@ The five browser claim surfaces are page metadata, login, change password, welco
+ | Code of Conduct, privacy and terms | Preserve the applicable policy and legal wording until content can be assigned to the correct legal company. |
+ | Official 2026 holidays | Preserve the approved calendar source until holiday datasets are linked to companies. |
+ | Payroll and finance handoff | Preserve workbook labels and handoff behavior until export data is company-scoped. |
++| Employee company label and example addresses | The profile company label will come from the employee's real company in A1. User administration, profile and API documentation example addresses sit outside the listed A0 brand surfaces. |
+ | Seeds, scripts, migrations and tests | The runtime literal table excludes these files. Company-specific provisioning, maintenance and test fixtures can be addressed when A1 introduces company records. Existing migration history stays intact. |
+ 
++### A0 handoff notes
++
++- The default logo asset and company text remain in shared public settings defaults. `technoedge-light` remains an accepted saved/API value. New output uses `light`.
++- A blank sender-name setting preserves the existing Resend From value. A configured name changes only the display name. The address remains the verified address selected by the deployment.
++- When this scheduler change is eventually released, use a single active scheduler. For the expected UTC host and Asia/Kolkata company timezone, switch after the old half-hour tick completes and before the new top-of-hour tick, away from midnight. This keeps the hourly reminder windows overlapping without a gap. The existing notification key suppresses repeated reminders in that window. Record the schedule and check delivery on each side of the release. **NOT CHECKED** in A0.
++
+ ## Check record
+ 
+ | Check | Result |
+diff --git a/frontend/app/(auth)/change-password/page.tsx b/frontend/app/(auth)/change-password/page.tsx
+index 9638c695f982741895050a07a120456af27dac76..3139c17ba1d239b683c70e868ab83b24da851bd8 100644
+--- a/frontend/app/(auth)/change-password/page.tsx
++++ b/frontend/app/(auth)/change-password/page.tsx
+@@ -2,12 +2,14 @@
+ 
+ import { useState, useEffect } from 'react';
+ import { useRouter } from 'next/navigation';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import { useAuthStore } from '@apex/core-identity';
+ import { authApi } from '@apex/core-identity/api';
+ import toast from 'react-hot-toast';
+ import { ShieldAlert, Eye, EyeOff, Lock } from 'lucide-react';
+ 
+ export default function ChangePasswordPage() {
++  const { brandName, companyName } = useCompanyBranding();
+   const router = useRouter();
+   const { user, setAuth, token } = useAuthStore();
+ 
+@@ -68,7 +70,7 @@ export default function ChangePasswordPage() {
+             <span className="text-white text-2xl font-bold">A</span>
+           </div>
+           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
+-          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
++          <p className="text-slate-400 mt-1 text-sm">{`Business OS · ${brandName}`}</p>
+         </div>
+ 
+         {/* Warning banner */}
+@@ -202,7 +204,7 @@ export default function ChangePasswordPage() {
+         </div>
+ 
+         <p className="text-center text-slate-500 text-xs mt-6">
+-          © 2026 TechnoEdge Learning Services. All rights reserved.
++          {`© 2026 ${companyName}. All rights reserved.`}
+         </p>
+       </div>
+     </div>
+diff --git a/frontend/app/(auth)/forgot-password/page.tsx b/frontend/app/(auth)/forgot-password/page.tsx
+index 3e21875274ab048dae6d8172603f923714c1a76c..96f750d85a6b6ff1467ade7c4dfab64cafb44841 100644
+--- a/frontend/app/(auth)/forgot-password/page.tsx
++++ b/frontend/app/(auth)/forgot-password/page.tsx
+@@ -3,6 +3,7 @@
+ import { useState, useEffect } from 'react';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import { authApi } from '@apex/core-identity/api';
+ import toast from 'react-hot-toast';
+ import { Mail, KeyRound, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+@@ -10,6 +11,7 @@ import { Mail, KeyRound, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+ type Step = 'email' | 'reset';
+ 
+ export default function ForgotPasswordPage() {
++  const { exampleEmailDomain } = useCompanyBranding();
+   const router = useRouter();
+   const [step, setStep] = useState<Step>('email');
+   const [email, setEmail] = useState('');
+@@ -121,7 +123,7 @@ export default function ForgotPasswordPage() {
+                       value={email}
+                       onChange={(e) => setEmail(e.target.value)}
+                       className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+-                      placeholder="you@technoedge.com"
++                      placeholder={`you@${exampleEmailDomain}`}
+                       required
+                       autoFocus
+                     />
+diff --git a/frontend/app/(auth)/login/page.tsx b/frontend/app/(auth)/login/page.tsx
+index 1ad2e72e754bea24a0bf654c97d1ee9c6217c840..eccb2c96353859f1292c2ec110f5236634321ee4 100644
+--- a/frontend/app/(auth)/login/page.tsx
++++ b/frontend/app/(auth)/login/page.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { useState, useEffect, Suspense } from 'react';
+ import { useRouter, useSearchParams } from 'next/navigation';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import Link from 'next/link';
+ import { useAuthStore } from '@apex/core-identity';
+ import { authApi } from '@apex/core-identity/api';
+@@ -10,6 +11,7 @@ import { clearAllStored } from '@apex/operations-tickets-lifecycle/shared/ticket
+ import { rememberReturnPath, safeReturnPath } from '@/lib/return-path';
+ 
+ function LoginForm() {
++  const { brandName, companyName, exampleEmailDomain } = useCompanyBranding();
+   const [email, setEmail] = useState('');
+   const [password, setPassword] = useState('');
+   const [loading, setLoading] = useState(false);
+@@ -95,7 +97,7 @@ function LoginForm() {
+             <span className="text-white text-2xl font-bold">A</span>
+           </div>
+           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
+-          <p className="text-slate-400 mt-1 text-sm">Business OS · TechnoEdge</p>
++          <p className="text-slate-400 mt-1 text-sm">{`Business OS · ${brandName}`}</p>
+         </div>
+ 
+         {/* Card */}
+@@ -110,7 +112,7 @@ function LoginForm() {
+                 value={email}
+                 onChange={(e) => setEmail(e.target.value)}
+                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+-                placeholder="you@technoedge.com"
++                placeholder={`you@${exampleEmailDomain}`}
+                 required
+               />
+             </div>
+@@ -151,7 +153,7 @@ function LoginForm() {
+         </div>
+ 
+         <p className="text-center text-slate-500 text-xs mt-6">
+-          © 2026 TechnoEdge Learning Services.{' '}
++          {`© 2026 ${companyName}.`}{' '}
+           <Link href="/terms" className="hover:text-slate-300 underline">Terms of Service</Link>
+           {' · '}
+           <Link href="/privacy" className="hover:text-slate-300 underline">Privacy Policy</Link>
+diff --git a/frontend/app/(auth)/welcome/page.tsx b/frontend/app/(auth)/welcome/page.tsx
+index 627857f62659032f4340f865f4fba35d220a5055..53095d593560bae5829029d937bdacf9171250ae 100644
+--- a/frontend/app/(auth)/welcome/page.tsx
++++ b/frontend/app/(auth)/welcome/page.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { useEffect, useState } from 'react';
+ import { useRouter } from 'next/navigation';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import { useAuthStore } from '@apex/core-identity';
+ import { takeReturnPath } from '@/lib/return-path';
+ 
+@@ -15,6 +16,7 @@ const roleColors: Record<string, string> = {
+ };
+ 
+ export default function WelcomePage() {
++  const { brandName } = useCompanyBranding();
+   const { user, hasHydrated } = useAuthStore();
+   const router = useRouter();
+   const [now, setNow] = useState(new Date());
+@@ -82,7 +84,7 @@ export default function WelcomePage() {
+             {greeting}, {firstName}! 👋
+           </h1>
+           <p className="text-slate-400 text-lg">
+-            Welcome to Apex OS — TechnoEdge&apos;s command centre
++            {`Welcome to Apex OS — ${brandName}'s command centre`}
+           </p>
+         </div>
+ 
+diff --git a/frontend/app/(dashboard)/layout.tsx b/frontend/app/(dashboard)/layout.tsx
+index dbfef7a85ca09d42cd7a9c6e57a8073ffa4b8c07..f169685ddcf53d96fd831d80467cb318a23be129 100644
+--- a/frontend/app/(dashboard)/layout.tsx
++++ b/frontend/app/(dashboard)/layout.tsx
+@@ -51,7 +51,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
+     if (!hasHydrated || !isAuthenticated) return;
+     applyDisplayPreferences(user?.id);
+     settingsApi.getCompany().then((company: any) => {
+-      const theme = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
++      const theme = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'light';
+       const accent = ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(company?.defaultAccent)
+         ? company.defaultAccent : 'royal-blue';
+       setCompanyDefaults(theme, accent);
+diff --git a/frontend/app/globals.css b/frontend/app/globals.css
+index 4f77f127fa092c37074bf3245f0be3dd250f6b23..59c7f3b01bd0799c01dde67c2daf07b39682ed34 100644
+--- a/frontend/app/globals.css
++++ b/frontend/app/globals.css
+@@ -155,7 +155,7 @@
+   --apex-orange: #FF6A13;
+ }
+ 
+-/* DEFAULT: TechnoEdge Light */
++/* Default light theme */
+ :root {
+   --font-sans: 'Hyperlegible Sans', Arial, sans-serif;
+   --font-navigation: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+diff --git a/frontend/app/home-v2/page.tsx b/frontend/app/home-v2/page.tsx
+index 398e92ee0fe7da2cba901f01fb741799d0b7d9f5..cc2d6852c769a938e32e3f5122069f6b920df226 100644
+--- a/frontend/app/home-v2/page.tsx
++++ b/frontend/app/home-v2/page.tsx
+@@ -1,7 +1,8 @@
++import { getCompanyBranding } from '@/lib/get-company-branding';
+ import { ApexLandingPage } from '@apex/system-public-site/screens/ApexLandingPage';
+ 
+ // Kept as a review/alias route now that this content is promoted to /.
+ // Renders the exact same shared component, with the preview banner enabled.
+-export default function HomeV2Page() {
+-  return <ApexLandingPage showPreviewBanner />;
++export default async function HomeV2Page() {
++  return <ApexLandingPage showPreviewBanner branding={await getCompanyBranding()} />;
+ }
+diff --git a/frontend/app/layout.tsx b/frontend/app/layout.tsx
+index b942e5bfc43c563415e38ae8fe3f1068db766e0a..00ff99fc547cdc3b742fce649992bccea3a566de 100644
+--- a/frontend/app/layout.tsx
++++ b/frontend/app/layout.tsx
+@@ -1,43 +1,51 @@
+ import type { Metadata } from 'next';
+ import './globals.css';
++import { CompanyBrandingProvider } from '@/lib/company-branding';
++import { getCompanyBranding } from '@/lib/get-company-branding';
+ import { Providers } from '@apex/apps-web/components/providers';
+ import { StagingBanner } from '@apex/shared-ui/components/staging-banner';
+ 
+-export const metadata: Metadata = {
+-  title: {
+-    template: '%s — Apex OS',
+-    default: 'Apex OS — Business OS by TechnoEdge',
+-  },
+-  description: 'Apex OS — Business Operating System by TechnoEdge Learning Services',
+-  icons: { icon: '/favicon.svg' },
+-  manifest: '/manifest.webmanifest',
+-  other: {
+-    // Chromium now expects the standard PWA capability declaration. Keep the
+-    // Apple-specific metadata below for older iOS home-screen installations.
+-    'mobile-web-app-capable': 'yes',
+-  },
+-  appleWebApp: {
+-    capable: true,
+-    title: 'Apex OS',
+-    statusBarStyle: 'black-translucent',
+-  },
+-};
++export async function generateMetadata(): Promise<Metadata> {
++  const { brandName, companyName } = await getCompanyBranding();
++  return {
++    title: {
++      template: '%s — Apex OS',
++      default: `Apex OS — Business OS by ${brandName}`,
++    },
++    description: `Apex OS — Business Operating System by ${companyName}`,
++    icons: { icon: '/favicon.svg' },
++    manifest: '/manifest.webmanifest',
++    other: {
++      // Chromium now expects the standard PWA capability declaration. Keep the
++      // Apple-specific metadata below for older iOS home-screen installations.
++      'mobile-web-app-capable': 'yes',
++    },
++    appleWebApp: {
++      capable: true,
++      title: 'Apex OS',
++      statusBarStyle: 'black-translucent',
++    },
++  };
++}
+ 
+-export default function RootLayout({ children }: { children: React.ReactNode }) {
++export default async function RootLayout({ children }: { children: React.ReactNode }) {
++  const branding = await getCompanyBranding();
+   return (
+-    <html lang="en" suppressHydrationWarning data-theme="technoedge-light" data-accent="royal-blue">
++    <html lang="en" suppressHydrationWarning data-theme="light" data-accent="royal-blue">
+       <head>
+         {/* Anti-flash: read stored theme before first paint */}
+         <script
+           dangerouslySetInnerHTML={{
+-            __html: `(function(){try{var auth=JSON.parse(localStorage.getItem('apex-auth')||'null');var state=auth&&auth.state;var id=state&&state.isAuthenticated&&state.user&&state.user.id;var pref=function(key){return id?localStorage.getItem('apex-appearance:'+id+':'+key):null};var t=pref('theme')||localStorage.getItem('apex-company-theme');var a=pref('accent')||localStorage.getItem('apex-company-accent');var f=pref('font-size');document.documentElement.setAttribute('data-theme',t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'john-wick-dark':'technoedge-light'):(t==='john-wick-dark'?t:'technoedge-light'));document.documentElement.setAttribute('data-accent',['royal-blue','emerald','violet','gold','crimson','slate'].includes(a)?a:'royal-blue');document.documentElement.setAttribute('data-font-size',f==='small'||f==='large'?f:'medium');document.documentElement.setAttribute('data-compact',pref('compact')==='true'?'true':'false');document.documentElement.setAttribute('data-contrast',pref('contrast')==='more'?'more':'normal');document.documentElement.setAttribute('data-motion',pref('motion')==='reduce'?'reduce':'normal');document.documentElement.setAttribute('data-sidebar-density',pref('sidebar-density')==='compact'?'compact':'comfortable');}catch(e){}})();`,
++            __html: `(function(){try{var auth=JSON.parse(localStorage.getItem('apex-auth')||'null');var state=auth&&auth.state;var id=state&&state.isAuthenticated&&state.user&&state.user.id;var pref=function(key){return id?localStorage.getItem('apex-appearance:'+id+':'+key):null};var t=pref('theme')||localStorage.getItem('apex-company-theme');var a=pref('accent')||localStorage.getItem('apex-company-accent');var f=pref('font-size');document.documentElement.setAttribute('data-theme',t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'john-wick-dark':'light'):(t==='john-wick-dark'?t:'light'));document.documentElement.setAttribute('data-accent',['royal-blue','emerald','violet','gold','crimson','slate'].includes(a)?a:'royal-blue');document.documentElement.setAttribute('data-font-size',f==='small'||f==='large'?f:'medium');document.documentElement.setAttribute('data-compact',pref('compact')==='true'?'true':'false');document.documentElement.setAttribute('data-contrast',pref('contrast')==='more'?'more':'normal');document.documentElement.setAttribute('data-motion',pref('motion')==='reduce'?'reduce':'normal');document.documentElement.setAttribute('data-sidebar-density',pref('sidebar-density')==='compact'?'compact':'comfortable');}catch(e){}})();`,
+           }}
+         />
+       </head>
+       <body suppressHydrationWarning>
+         {/* Visible staging indicator — renders only when NEXT_PUBLIC_APP_ENV=staging */}
+         <StagingBanner />
+-        <Providers>{children}</Providers>
++        <CompanyBrandingProvider branding={branding}>
++          <Providers>{children}</Providers>
++        </CompanyBrandingProvider>
+       </body>
+     </html>
+   );
+diff --git a/frontend/app/page.tsx b/frontend/app/page.tsx
+index ec333be634405d1633eb0f97ce084bbf5c30676b..96602aa11dda6df351419e659c84bacaa09b2fa0 100644
+--- a/frontend/app/page.tsx
++++ b/frontend/app/page.tsx
+@@ -1,5 +1,7 @@
+ import { ApexLandingPage } from '@apex/system-public-site/screens/ApexLandingPage';
+ 
+-export default function HomePage() {
+-  return <ApexLandingPage />;
++import { getCompanyBranding } from '@/lib/get-company-branding';
++
++export default async function HomePage() {
++  return <ApexLandingPage branding={await getCompanyBranding()} />;
+ }
+diff --git a/frontend/components/layout/topbar.tsx b/frontend/components/layout/topbar.tsx
+index 847b5d974e5f0b7b766b2e0ea61ecd453c2d61fc..28809471aaf35ad4361876c0c0549744937e39f6 100644
+--- a/frontend/components/layout/topbar.tsx
++++ b/frontend/components/layout/topbar.tsx
+@@ -2,6 +2,7 @@
+ 
+ import { useState, useEffect } from 'react';
+ import Image from 'next/image';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import Link from 'next/link';
+ import { useRouter } from 'next/navigation';
+ import { Menu, Bell, CheckCheck, Search, Loader2, Plus } from 'lucide-react';
+@@ -21,6 +22,7 @@ import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/
+ // they no longer render inside the dashboard shell, so TopBar never mounts for them.
+ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => void; menuOpen?: boolean } = {}) {
+   const router = useRouter();
++  const { companyName, brandName, logoUrl } = useCompanyBranding();
+   const { user } = useAuthStore();
+   const qc = useQueryClient();
+   const [showNotifs,      setShowNotifs]      = useState(false);
+@@ -168,14 +170,14 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
+         href="/dashboard"
+         className="flex flex-shrink-0 items-center gap-2.5 rounded-xl transition-opacity hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+         style={{ outlineColor: 'var(--accent)' }}
+-        title="TechnoEdge Learning Services"
++        title={companyName}
+         aria-label="Go to dashboard"
+       >
+         <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl">
+-          <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={56} height={56} className="h-full w-full object-contain" priority />
++          <Image src={logoUrl} alt={brandName} unoptimized={!logoUrl.startsWith('/')} width={56} height={56} className="h-full w-full object-contain" priority />
+         </span>
+         <span className="hidden min-w-0 max-w-[13rem] xl:block">
+-          <span className="block truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>TechnoEdge Learning Services</span>
++          <span className="block truncate text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{companyName}</span>
+         </span>
+       </Link>
+ 
+diff --git a/frontend/components/settings/SettingsCenter.tsx b/frontend/components/settings/SettingsCenter.tsx
+index 3868a02fd9d8adb231a97e47b659752989e42a49..790a7c42706e645c7c3156fb54a32590e22198d0 100644
+--- a/frontend/components/settings/SettingsCenter.tsx
++++ b/frontend/components/settings/SettingsCenter.tsx
+@@ -2,6 +2,8 @@
+ 
+ import { useState, useEffect } from 'react';
+ import NextImage from 'next/image';
++import { useRouter } from 'next/navigation';
++import { useCompanyBranding } from '@/lib/company-branding';
+ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+ import { useAuthStore } from '@apex/core-identity';
+ import { settingsApi, taskTypesApi } from '@/lib/api';
+@@ -694,27 +696,36 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
+ // SECTION: Company (admin only)
+ // ─────────────────────────────────────────────────────────────────────────────
+ function CompanySection() {
++  const router = useRouter();
+   const qc = useQueryClient();
+   const { data: remote, isLoading, isError, refetch } = useQuery({
+     queryKey: ['settings', 'company'],
+     queryFn: () => settingsApi.getCompany() as Promise<any>,
+   });
+   const [form, setForm] = useState({
+-    companyName: 'TechnoEdge Learning Services',
+-    logoUrl: '/brand/technoedge-logo.png',
+-    contactEmail: 'hr@technoedgels.com',
+-    website: 'https://www.technoedgels.com/',
+-    country: 'India',
+-    timezone: 'Asia/Kolkata',
+-    currency: 'INR',
+-    registeredOffice: 'Office No. B-2/201,\nUmang Premiere,\nG.No.677, 687(P), 6 Tal-Haveli,\nDist-Pune, Wagholi-412207,\nMaharashtra, India',
+-    headOffice: 'Baner Biz Bay,\nOffice No. B-704, B-705 & B-706,\n7th Floor, Laxman Nagar,\nBaner, Pune - 411045,\nMaharashtra, India',
++    companyName: '',
++    brandName: '',
++    logoUrl: '',
++    contactEmail: '',
++    publicContactEmail: '',
++    exampleEmailDomain: '',
++    emailSenderName: '',
++    website: '',
++    country: '',
++    timezone: '',
++    currency: '',
++    registeredOffice: '',
++    headOffice: '',
+   });
+ 
+   // Sync from API once loaded
+   useEffect(() => {
+     if (remote) setForm((current) => ({
+       companyName: remote.companyName || current.companyName,
++      brandName: remote.brandName || current.brandName,
++      publicContactEmail: remote.publicContactEmail || current.publicContactEmail,
++      exampleEmailDomain: remote.exampleEmailDomain || current.exampleEmailDomain,
++      emailSenderName: remote.emailSenderName ?? current.emailSenderName,
+       logoUrl: remote.logoUrl || current.logoUrl,
+       contactEmail: remote.contactEmail || current.contactEmail,
+       website: remote.website || current.website,
+@@ -730,6 +741,7 @@ function CompanySection() {
+     mutationFn: (data: any) => settingsApi.updateCompany(data),
+     onSuccess: () => {
+       toast.success('Organization profile saved');
++      router.refresh();
+       qc.invalidateQueries({ queryKey: ['settings', 'company'] });
+     },
+     onError: (err: any) => toast.error(err?.message || 'Failed to save'),
+@@ -761,7 +773,7 @@ function CompanySection() {
+           <div className="h-2" style={{ background: 'linear-gradient(90deg, #01266A, #2666C4, #73C2FB)' }} />
+           <div className="grid gap-5 p-5 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center">
+             <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border bg-white p-3 shadow-sm" style={{ borderColor: '#D8E9FF' }}>
+-              <NextImage src={form.logoUrl} alt="TechnoEdge organization logo" width={96} height={96} className="h-full w-full object-contain" priority />
++              <NextImage src={form.logoUrl} alt={`${form.brandName || form.companyName} organization logo`} unoptimized={!form.logoUrl.startsWith('/')} width={96} height={96} className="h-full w-full object-contain" priority />
+             </div>
+             <div className="min-w-0">
+               <p className="text-xs font-semibold uppercase tracking-[0.14em]" style={{ color: '#2666C4' }}>Organization identity</p>
+@@ -785,6 +797,12 @@ function CompanySection() {
+             <div><label className={labelCls}><Mail size={14} />Contact email</label><input required type="email" autoComplete="email" className={inputCls} value={form.contactEmail} onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))} /></div>
+             <div><label className={labelCls}><Globe2 size={14} />Website</label><input required type="url" autoComplete="url" className={inputCls} value={form.website} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} /></div>
+           </div>
++          <div className="grid gap-4 md:grid-cols-2">
++            <div><label className={labelCls}>Short brand name<input className={inputCls} value={form.brandName} onChange={(e) => setForm((f) => ({ ...f, brandName: e.target.value }))} /></label></div>
++            <div><label className={labelCls}>Public contact email<input type="email" className={inputCls} value={form.publicContactEmail} onChange={(e) => setForm((f) => ({ ...f, publicContactEmail: e.target.value }))} /></label></div>
++            <div><label className={labelCls}>Example sign-in email domain<input className={inputCls} value={form.exampleEmailDomain} onChange={(e) => setForm((f) => ({ ...f, exampleEmailDomain: e.target.value }))} /></label></div>
++            <div><label className={labelCls}>Email sender name<input className={inputCls} value={form.emailSenderName} onChange={(e) => setForm((f) => ({ ...f, emailSenderName: e.target.value }))} /></label></div>
++          </div>
+           <a href={form.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: 'var(--accent)' }}>
+             Visit organization website <ExternalLink size={14} aria-hidden="true" />
+           </a>
+@@ -1538,13 +1556,14 @@ type DisplayDraft = {
+ };
+ 
+ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
++  const { brandName } = useCompanyBranding();
+   const { user } = useAuthStore();
+   const userId = user?.id;
+   const { theme, accent, setTheme, setAccent, setCompanyDefaults } = useTheme(userId);
+   const roleName = (user?.role as any)?.name ?? '';
+   const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(roleName);
+ 
+-  const [companyTheme, setCompanyThemeState] = useState<ThemeId>('technoedge-light');
++  const [companyTheme, setCompanyThemeState] = useState<ThemeId>('light');
+   const [companyAccent, setCompanyAccentState] = useState<AccentId>('royal-blue');
+   const [savingDefaults, setSavingDefaults] = useState(false);
+   const [saved, setSaved] = useState<DisplayDraft | null>(null);
+@@ -1552,7 +1571,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
+ 
+   useEffect(() => {
+     settingsApi.getCompany().then((company: any) => {
+-      const savedTheme: ThemeId = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
++      const savedTheme: ThemeId = company?.defaultTheme === 'john-wick-dark' ? 'john-wick-dark' : 'light';
+       const savedAccent: AccentId = ['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(company?.defaultAccent)
+         ? company.defaultAccent : 'royal-blue';
+       setCompanyThemeState(savedTheme);
+@@ -1609,8 +1628,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
+   };
+ 
+   const THEMES = [
+-    { id: 'technoedge-light', name: 'TechnoEdge Light', desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
+-    { id: 'john-wick-dark', name: 'TechnoEdge Dark', desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
++    { id: 'light', name: `${brandName} Light`, desc: 'Clean Professional', preview: { bg: '#f8fafc', sidebar: '#ffffff', accent: '#2563eb' }, active: true },
++    { id: 'john-wick-dark', name: `${brandName} Dark`, desc: 'Matte Minimal', preview: { bg: '#050505', sidebar: '#0d0d0f', accent: '#fafafa' }, active: true },
+   ] as const;
+ 
+   const ACCENTS = [
+@@ -1714,7 +1733,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
+         <div className="overflow-hidden rounded-xl border" style={{ backgroundColor: 'var(--surface-card)', borderColor: 'var(--border-primary)' }}>
+           <div className="flex items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-sunken)' }}>
+             <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Workspace preview</p>
+-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'technoedge-light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
++            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} · {resolveTheme(draft?.theme ?? 'light') === 'john-wick-dark' ? 'Dark' : 'Light'}</span>
+           </div>
+           <div role="img" aria-label={`Apex OS workspace preview with ${ACCENTS.find((item) => item.id === draft?.accent)?.name ?? 'Royal Blue'} accent`} className="flex min-h-[214px]">
+             <div className="w-20 flex-shrink-0 space-y-2 border-r p-2 sm:w-28" style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--bg-secondary)' }}>
+@@ -1835,7 +1854,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
+           <button type="button" onClick={applyDraft} disabled={!dirty} className="apex-btn apex-btn-primary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Apply changes</button>
+           <button type="button" disabled={!dirty} onClick={() => { setDraft(saved); applyAppearanceForUser(userId); }} className="apex-btn apex-btn-secondary px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60">Cancel</button>
+           <button type="button" onClick={() => updateDraft({
+-            theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light'),
++            theme: (localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'light'),
+             accent: (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'].includes(localStorage.getItem('apex-company-accent') || '') ? localStorage.getItem('apex-company-accent') : 'royal-blue') as AccentId,
+             fontSize: 'medium', compact: false, contrast: false, reduceMotion: false, sidebarDensity: 'comfortable',
+           })} className="px-2 py-2 text-sm underline" style={{ color: 'var(--accent-text)' }}>Reset to defaults</button>
+diff --git a/frontend/lib/company-branding-data.ts b/frontend/lib/company-branding-data.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..107ff80227ba63f8dbad0c2f771f3d3a1149083d
+--- /dev/null
++++ b/frontend/lib/company-branding-data.ts
+@@ -0,0 +1,4 @@
++import { DEFAULT_PUBLIC_COMPANY_BRANDING } from '../../backend/src/shared/config/public-company-branding';
++
++export type CompanyBranding = typeof DEFAULT_PUBLIC_COMPANY_BRANDING;
++export const fallbackBranding = DEFAULT_PUBLIC_COMPANY_BRANDING;
+diff --git a/frontend/lib/company-branding.tsx b/frontend/lib/company-branding.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..247bf49730768129d7ab08453906c8fb06c6f547
+--- /dev/null
++++ b/frontend/lib/company-branding.tsx
+@@ -0,0 +1,15 @@
++'use client';
++
++import { createContext, useContext, type ReactNode } from 'react';
++
++import { fallbackBranding, type CompanyBranding } from './company-branding-data';
++
++const CompanyBrandingContext = createContext(fallbackBranding);
++
++export function CompanyBrandingProvider({ branding, children }: { branding: CompanyBranding; children: ReactNode }) {
++  return <CompanyBrandingContext.Provider value={branding}>{children}</CompanyBrandingContext.Provider>;
++}
++
++export function useCompanyBranding() {
++  return useContext(CompanyBrandingContext);
++}
+diff --git a/frontend/lib/get-company-branding.ts b/frontend/lib/get-company-branding.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..08389754d94c10c192e0cb45f5a2083b921ccdb3
+--- /dev/null
++++ b/frontend/lib/get-company-branding.ts
+@@ -0,0 +1,19 @@
++import { cache } from 'react';
++import { fallbackBranding, type CompanyBranding } from './company-branding-data';
++
++export const getCompanyBranding = cache(async (): Promise<CompanyBranding> => {
++  const host = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').replace(/\/+$/, '').replace(/\/api$/, '');
++  const api = host + '/api';
++  try {
++    const response = await fetch(api + '/settings/branding', {
++      cache: 'no-store',
++      signal: AbortSignal.timeout(2000),
++    });
++    if (!response.ok) return fallbackBranding;
++    const values = await response.json();
++    if (Object.keys(fallbackBranding).some(key => typeof values?.[key] !== 'string')) return fallbackBranding;
++    return values;
++  } catch {
++    return fallbackBranding;
++  }
++});
+diff --git a/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx b/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
+index 3f8bec0d0f568a57b8a80ab8c7704652309975a6..c628012760d988ef34f5d74547dac68898b86b58 100644
+--- a/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
++++ b/platforms/system/public-site/frontend/screens/ApexLandingPage.tsx
+@@ -126,7 +126,10 @@ const PREVIEWS = [
+   { icon: Clock, title: 'Workday', accent: '#06b6d4' },
+ ];
+ 
+-export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBanner?: boolean }) {
++export function ApexLandingPage({ showPreviewBanner = false, branding }: {
++  showPreviewBanner?: boolean;
++  branding: { companyName: string; publicContactEmail: string };
++}) {
+   return (
+     <div style={{ backgroundColor: '#05070c', color: '#e2e8f0' }} className="min-h-screen">
+       {/* eslint-disable-next-line react/no-unknown-property */}
+@@ -420,11 +423,11 @@ export function ApexLandingPage({ showPreviewBanner = false }: { showPreviewBann
+ 
+       {/* ── FOOTER ─────────────────────────────────────────────────────────── */}
+       <footer className="px-6 py-8 text-center text-sm" style={{ borderTop: '1px solid #1E293B', color: '#64748b' }}>
+-        <p>© 2026 TechnoEdge Learning Services · Apex OS</p>
++        <p>© 2026 {branding.companyName} · Apex OS</p>
+         <div className="flex items-center justify-center gap-4 mt-2 text-xs">
+           <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
+           <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
+-          <a href="mailto:admin@technoedgels.com" className="hover:text-white transition-colors">Contact</a>
++          {branding.publicContactEmail && <a href={`mailto:${branding.publicContactEmail}`} className="hover:text-white transition-colors">Contact</a>}
+         </div>
+       </footer>
+     </div>
+diff --git a/shared/utilities/appearance-preferences.ts b/shared/utilities/appearance-preferences.ts
+index 295fb529ef19cab4a86e373c66f1c03d51b6ff74..709f36a84b47e4033bf434fa2610e63e8a82029d 100644
+--- a/shared/utilities/appearance-preferences.ts
++++ b/shared/utilities/appearance-preferences.ts
+@@ -1,10 +1,10 @@
+ export type AppearanceKey = 'theme' | 'accent' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density';
+ 
+-export function resolveTheme(preference: string | null): 'technoedge-light' | 'john-wick-dark' {
++export function resolveTheme(preference: string | null): 'light' | 'john-wick-dark' {
+   if (preference === 'system' && typeof window !== 'undefined') {
+-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'technoedge-light';
++    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'john-wick-dark' : 'light';
+   }
+-  return preference === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
++  return preference === 'john-wick-dark' ? 'john-wick-dark' : 'light';
+ }
+ 
+ export function appearancePreferenceKey(userId: string | null | undefined, key: AppearanceKey): string | null {
+diff --git a/shared/utilities/use-theme.ts b/shared/utilities/use-theme.ts
+index ae99d35a6ec55208d326d7a9ba8cd7c87db181f4..e86b2b5233e4daf5161335e01f24ac1856ebf524 100644
+--- a/shared/utilities/use-theme.ts
++++ b/shared/utilities/use-theme.ts
+@@ -3,7 +3,7 @@
+ import { useEffect, useCallback, useState } from 'react';
+ import { clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
+ 
+-export type ThemeId = 'technoedge-light' | 'john-wick-dark';
++export type ThemeId = 'light' | 'john-wick-dark';
+ export type ThemeChoice = ThemeId | 'system';
+ 
+ export type AccentId = 'royal-blue' | 'emerald' | 'violet' | 'gold' | 'crimson' | 'slate';
+@@ -15,9 +15,9 @@ export function applyTheme(theme: ThemeId, accent: AccentId) {
+ }
+ 
+ function getStoredTheme(userId?: string | null): ThemeChoice {
+-  if (typeof localStorage === 'undefined') return 'technoedge-light';
++  if (typeof localStorage === 'undefined') return 'light';
+   const stored = readAppearancePreference(userId, 'theme') || localStorage.getItem('apex-company-theme');
+-  return stored === 'john-wick-dark' || stored === 'system' ? stored : 'technoedge-light';
++  return stored === 'john-wick-dark' || stored === 'system' ? stored : 'light';
+ }
+ 
+ function getStoredAccent(userId?: string | null): AccentId {
+@@ -28,7 +28,7 @@ function getStoredAccent(userId?: string | null): AccentId {
+ }
+ 
+ export function useTheme(userId?: string | null) {
+-  const [theme, setThemeState] = useState<ThemeChoice>('technoedge-light');
++  const [theme, setThemeState] = useState<ThemeChoice>('light');
+   const [accent, setAccentState] = useState<AccentId>('royal-blue');
+ 
+   useEffect(() => {
+@@ -72,7 +72,7 @@ export function useTheme(userId?: string | null) {
+   const resetToCompanyDefaults = useCallback(() => {
+     clearAppearancePreference(userId, 'theme');
+     clearAppearancePreference(userId, 'accent');
+-    const t = localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'technoedge-light';
++    const t = localStorage.getItem('apex-company-theme') === 'john-wick-dark' ? 'john-wick-dark' : 'light';
+     const storedAccent = localStorage.getItem('apex-company-accent');
+     const a = (['royal-blue', 'emerald', 'violet', 'gold', 'crimson', 'slate'] as (string | null)[]).includes(storedAccent)
+       ? storedAccent as AccentId : 'royal-blue';

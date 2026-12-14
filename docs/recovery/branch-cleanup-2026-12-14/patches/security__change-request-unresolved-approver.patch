@@ -1,0 +1,106 @@
+diff --git a/backend/src/modules/core/users/change-requests.service.ts b/backend/src/modules/core/users/change-requests.service.ts
+index 6196aa5c97a1dd993bcc82b02f6dd71773878d31..b23c38d5544d188c928740e3b61f706a850400ee 100644
+--- a/backend/src/modules/core/users/change-requests.service.ts
++++ b/backend/src/modules/core/users/change-requests.service.ts
+@@ -459,6 +459,8 @@ export class ChangeRequestsService {
+ 
+     if (['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
+       conditions.push({ status: 'PENDING_ADMIN_APPROVAL' });
++      // TL/manager stages whose approver code did not resolve can only be decided by an admin.
++      conditions.push({ currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } });
+     }
+ 
+     if (hasHrAuthority || ['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
+@@ -492,7 +494,8 @@ export class ChangeRequestsService {
+ 
+     const roleName = this.accessPolicy.roleName(requester);
+     
+-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
++    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
++    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+       throw new ForbiddenException('Not authorized to approve this request');
+     }
+ 
+@@ -573,9 +576,14 @@ export class ChangeRequestsService {
+     }
+ 
+     const roleName = this.accessPolicy.roleName(requester);
+-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
++    // No resolved approver (unknown TL/manager code) means admin-only, not open to everyone.
++    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+       throw new ForbiddenException('Not authorized to reject this request');
+     }
++    // An approved request has already changed the user; relabelling it REJECTED would falsify the record.
++    if (!['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL', 'PENDING_ADMIN_APPROVAL'].includes(req.status)) {
++      throw new BadRequestException(`Cannot reject request in status ${req.status}`);
++    }
+ 
+     const updateData: any = {
+       status: 'REJECTED',
+diff --git a/backend/test/unit/users.change-requests.spec.ts b/backend/test/unit/users.change-requests.spec.ts
+index 21b8bf266ba75c9fe969fa682ba3eaea68cece1a..f177f1377fcaf12fcba008a62cde1b2783a08fe6 100644
+--- a/backend/test/unit/users.change-requests.spec.ts
++++ b/backend/test/unit/users.change-requests.spec.ts
+@@ -223,6 +223,43 @@ describe('ChangeRequestsService', () => {
+ 
+       await expect(service.approveChangeRequest('req1', otherUser)).rejects.toThrow(ForbiddenException);
+     });
++
++    describe('stage with an unresolved approver code (currentApproverId null)', () => {
++      const request = { id: 'req1', targetUserId: 'user1', requestedById: 'user1', status: 'PENDING_TL_APPROVAL', currentApproverId: null, changes: [{ field: 'teamLeadName', newValue: 'TE-9' }] };
++
++      beforeEach(() => {
++        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue(request);
++        prisma.employeeProfileChangeRequest.update.mockImplementation((args: any) => Promise.resolve({ ...request, ...args.data }));
++        prisma.user.findUnique.mockResolvedValue({ id: 'user1' });
++      });
++
++      it.each(['EMPLOYEE', 'TEAM_LEAD', 'MANAGER'])('%s (including the employee themself) cannot approve', async (role) => {
++        accessPolicy.roleName.mockReturnValue(role);
++        await expect(service.approveChangeRequest('req1', { id: 'user1' })).rejects.toThrow(ForbiddenException);
++        await expect(service.approveChangeRequest('req1', { id: 'someoneElse' })).rejects.toThrow(ForbiddenException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
++      it('a non-admin cannot reject it either', async () => {
++        accessPolicy.roleName.mockReturnValue('MANAGER');
++        await expect(service.rejectChangeRequest('req1', { id: 'someoneElse' }, 'no')).rejects.toThrow(ForbiddenException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
++      it.each(['APPROVED', 'REJECTED', 'CANCELLED'])('a %s request cannot be rejected, even by an admin', async (status) => {
++        prisma.employeeProfileChangeRequest.findUnique.mockResolvedValue({ ...request, status });
++        accessPolicy.roleName.mockReturnValue('ADMIN');
++        await expect(service.rejectChangeRequest('req1', { id: 'admin1' }, 'no')).rejects.toThrow(BadRequestException);
++        expect(prisma.employeeProfileChangeRequest.update).not.toHaveBeenCalled();
++      });
++
++      it('an admin can still decide it', async () => {
++        accessPolicy.roleName.mockReturnValue('ADMIN');
++        const res = await service.approveChangeRequest('req1', { id: 'admin1' });
++        expect(res.status).toBe('PENDING_ADMIN_APPROVAL');
++        expect(res.tlApproverId).toBe('admin1');
++      });
++    });
+   });
+ 
+   describe('listPendingApprovals', () => {
+@@ -243,6 +280,18 @@ describe('ChangeRequestsService', () => {
+       expect(callArg.where.status.in).not.toContain('REJECTED');
+       expect(callArg.where.status.in).not.toContain('CANCELLED');
+     });
++
++    it('admins, and only admins, see TL/manager stages with no resolved approver', async () => {
++      const orphaned = { currentApproverId: null, status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] } };
++      prisma.employeeProfileChangeRequest.findMany.mockResolvedValue([]);
++      prisma.user.findUnique.mockResolvedValue(null);
++
++      await service.listPendingApprovals('admin1', 'ADMIN');
++      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[0][0].where.OR).toContainEqual(orphaned);
++
++      await service.listPendingApprovals('mgr1', 'MANAGER');
++      expect(prisma.employeeProfileChangeRequest.findMany.mock.calls[1][0].where.OR).not.toContainEqual(orphaned);
++    });
+   });
+ 
+   describe('cancelChangeRequest', () => {
