@@ -2,6 +2,8 @@
 
 import { useState, useEffect, type ReactNode } from 'react';
 import NextImage from 'next/image';
+import { useSearchParams } from 'next/navigation';
+import { SHOW_SWITCH_CONTROLS_IN_SETTINGS } from './settings-switches';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { settingsApi, taskTypesApi } from '@/lib/api';
@@ -1852,22 +1854,26 @@ export function SettingsCenter() {
     { id: 'hierarchy', label: 'Hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
     { id: 'compliance', label: 'Compliance', icon: <Shield size={16} />, keywords: 'retention record legal hold delete rollout switch transfer resignation payroll acknowledgement' },
     activityItem,
-    ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
+    ...(roleName === 'SUPER_ADMIN' && SHOW_SWITCH_CONTROLS_IN_SETTINGS ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
   ] : roleName === 'MANAGER' ? [activityItem] : [];
   const groups: SettingsNavGroup[] = [
     { label: 'My account', items: accountItems },
     ...(teamItems.length ? [{ label: 'Team', items: teamItems }] : []),
     ...(organizationItems.length ? [{ label: 'Organization', items: organizationItems }] : []),
   ];
+  // Follows ?tab= also while Settings is open (the profile menu links to its tabs).
+  const tabParam = useSearchParams()?.get('tab') ?? '';
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('tab') ?? '';
+    const raw = tabParam;
     const mapped = raw === 'task-types' ? 'ticket-classification' : ['leave-policy', 'leave', 'workday', 'sla', 'policies'].includes(raw) ? 'my-policies' : raw;
     const resolved = (mapped === 'preferences' ? 'notifications' : mapped) as SectionId;
-    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : [])];
+    // Not in any menu, but opened by its address: Policy administration (policy editors) and
+    // Feature switches (Super Admin only: /settings?tab=feature-switches, owner, 14 Dec 2026).
+    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : []), ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const }] : [])];
     const allowed = allowedItems.map((item) => item.id);
     setActive(allowed.includes(resolved) ? resolved : 'profile');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleName, isPolicyEditor]);
+  }, [roleName, isPolicyEditor, tabParam]);
 
   const leaveHierarchy = () => {
     setActive('profile');

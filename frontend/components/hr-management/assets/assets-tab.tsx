@@ -255,7 +255,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
 
       <div className={AS_ROOT} aria-busy={!fixture && analytics.isFetching}>
         <nav className={cx('vsw', 'av')} aria-label="Asset views">
-          {VIEW_CARDS.map((v) => {
+          {/* Opened from APEX INTELLIGENCE (#analytics): analytics and the summary; from APEX WORKFORCE: the register, requests and the actions. */}
+          {VIEW_CARDS.filter((v) => (view === 'analytics') === (v.key === 'analytics' || v.key === 'summary')).map((v) => {
             const on = v.key === view;
             const action = v.key === 'summary' || v.key === 'add' || v.key === 'import';
             // The import is Admin / Super Admin only on the server (Inventory's rule).

@@ -18,7 +18,7 @@ jest.mock('../../insights/use-insights-access', () => ({ useInsightsAccess: () =
 jest.mock('../../hr-management/use-hr-access', () => ({ useHrAccess: () => ({ data: state.hr }), useMyAssetsWaitingCount: () => state.waiting }));
 jest.mock('../../../../shared/ui/frontend/components/user-avatar', () => ({ UserAvatar: () => null }));
 jest.mock('next/navigation', () => ({ usePathname: () => state.path, useSearchParams: () => new URLSearchParams(state.search), useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from '../sidebar';
 
@@ -28,15 +28,46 @@ beforeAll(() => {
 beforeEach(() => localStorage.clear());
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}><Sidebar /></QueryClientProvider>);
-const groupHeaders = () => screen.getAllByRole('button', { expanded: true }).concat(screen.queryAllByRole('button', { expanded: false })).map((b) => b.textContent);
+const groupHeaders = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-expanded')).map((b) => b.textContent).filter((t) => t?.startsWith('APEX'));
 
-it('employee, switches off: APEX HOME (with Leave and Settings) and APEX OPERATIONS', () => {
+it('employee, switches off: APEX HOME and APEX OPERATIONS; Settings is in the profile menu, not the sidebar', () => {
   state.user = { id: 'u-emp', name: 'Asha Example', role: { name: 'EMPLOYEE' } };
   state.hr = undefined; state.crm = false; state.path = '/leave'; state.search = '';
   show();
   expect(groupHeaders()).toEqual(['APEX HOME', 'APEX OPERATIONS']);
   expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
+});
+
+it('the profile button opens Profile · General settings · Sign out for an employee; Escape closes it', () => {
+  state.user = { id: 'u-emp', name: 'Asha Example', role: { name: 'EMPLOYEE' } };
+  state.hr = undefined; state.crm = false; state.path = '/dashboard'; state.search = '';
+  show();
+  const button = screen.getByRole('button', { name: 'Profile and settings' });
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+  const panel = screen.getByRole('region', { name: 'Profile and settings' });
+  expect(within(panel).getAllByRole('link').map((a) => a.textContent)).toEqual(['Profile', 'Security', 'Display & theme', 'Notifications', 'My policies']);
+  expect(within(panel).getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/settings?tab=profile');
+  expect(within(panel).queryByText('Team settings')).not.toBeInTheDocument();
+  expect(within(panel).queryByText('Organization settings')).not.toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: 'Profile and settings' })).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+});
+
+it('the profile menu adds Team settings for team leads and Organization settings for admins, never Feature switches', () => {
+  state.user = { id: 'u-adm', name: 'Ravi Example', role: { name: 'SUPER_ADMIN' } };
+  state.hr = undefined; state.crm = false; state.path = '/dashboard'; state.search = '';
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Profile and settings' }));
+  const panel = screen.getByRole('region', { name: 'Profile and settings' });
+  expect(within(panel).getByText('Team settings')).toBeInTheDocument();
+  expect(within(panel).getByText('Organization settings')).toBeInTheDocument();
+  expect(within(panel).getByRole('link', { name: 'Hierarchy' })).toHaveAttribute('href', '/settings?tab=hierarchy');
+  expect(within(panel).queryByRole('link', { name: /Feature switches/ })).not.toBeInTheDocument();
 });
 
 it('no workspace switcher at the top of the sidebar, whoever is signed in', () => {
@@ -57,16 +88,18 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   const business = document.getElementById(screen.getByRole('button', { name: 'APEX BUSINESS' }).getAttribute('aria-controls')!)!;
   expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Leads', 'Clients']);
   expect(within(business).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page');
+  // One section open at a time: only Business (the current page's section).
+  expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['APEX BUSINESS']);
   const intelligence = document.getElementById(screen.getByRole('button', { name: 'APEX INTELLIGENCE' }).getAttribute('aria-controls')!)!;
-  expect(within(intelligence).getByRole('link', { name: 'HR Management' })).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Attendance Console' })).not.toBeInTheDocument();
-  expect(within(screen.getByRole('link', { name: /My assets/ })).getByText('2')).toBeInTheDocument();
+  expect(within(intelligence).getAllByRole('link', { hidden: true }).map((a) => a.textContent)).toEqual(['People', 'Attendance', 'Assets']);
+  expect(screen.queryByRole('link', { name: 'Attendance Console', hidden: true })).not.toBeInTheDocument();
+  // APEX HOME is closed here (one section open at a time); the count is still on My assets.
+  expect(within(screen.getByRole('link', { name: /My assets/, hidden: true })).getByText('2')).toBeInTheDocument();
 });
 
 it('HR on /hrms?section=employees: APEX WORKFORCE open with Employees highlighted', () => {
   state.user = { id: 'u-hr', name: 'Mira Example', role: { name: 'EMPLOYEE' }, isHR: true };
   state.hr = undefined; state.crm = false; state.path = '/hrms'; state.search = 'section=employees';
-  localStorage.setItem('apex.sidebar.groups.u-hr', JSON.stringify(['workforce']));
   show();
   expect(screen.getByRole('button', { name: 'APEX WORKFORCE' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('link', { name: 'Employees' })).toHaveAttribute('aria-current', 'page');

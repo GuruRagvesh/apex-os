@@ -16,6 +16,7 @@ import styles from './hr-management.module.css';
 import { hrFont } from './hr-font';
 import { allowedTabs, hrRedirectTarget, HR_TABS, tabForPath } from './hr-nav';
 import { useHrAccess } from './use-hr-access';
+import { announceHashChange, sectionForHash, useLocationHash, viewFor } from './hr-view-mode';
 
 export function HrNotAvailable() {
   return (
@@ -60,6 +61,8 @@ export function HrHero({ children }: { children: ReactNode }) {
 /** The shell's markup alone (no access check): used by HrShell, and by the dev-only design fixture. */
 export function HrShellView({ tabs, current, children }: { tabs: ReturnType<typeof allowedTabs>; current: ReturnType<typeof tabForPath>; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // The switch keeps you in the sidebar section you came from (APEX WORKFORCE or APEX INTELLIGENCE).
+  const section = sectionForHash(useLocationHash());
   const title = HR_TABS.find((t) => t.key === current)?.label ?? 'HR Management';
   return (
     <div className={cn(styles.root, hrFont.variable, "apex-green-section")} data-hr="root">
@@ -74,7 +77,7 @@ export function HrShellView({ tabs, current, children }: { tabs: ReturnType<type
               {tabs.map((tab) => {
                 const selected = current === tab.key;
                 return (
-                  <Link key={tab.key} href={tab.href} aria-current={selected ? 'page' : undefined} className={cn(selected && styles.on)}>
+                  <Link key={tab.key} href={`${tab.href}#${viewFor(tab.key, section)}`} onClick={announceHashChange} aria-current={selected ? 'page' : undefined} className={cn(selected && styles.on)}>
                     {tab.label}
                   </Link>
                 );

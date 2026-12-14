@@ -3,8 +3,9 @@ jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..'
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 /**
- * The grouped menu: collapse remembered per user, empty groups hidden, the current
- * page's group opens by itself, keyboard-usable headers, badges kept. Synthetic data only.
+ * The grouped menu (sidebar v3): one section open at a time, the current page's section opens by
+ * itself, the open section is remembered per user for pages outside every section, empty groups
+ * hidden, keyboard-usable headers, badges kept. Synthetic data only.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { INSIGHTS_NAV_ITEM } from '@/components/insights/insights-nav';
@@ -19,26 +20,22 @@ const menu = (role: string, hrAccess: HrAccess, extra: { isHR?: boolean } = {}) 
   sidebarGroups({ role, isHR: extra.isHR ?? false, hrAccess, insightsItem: role === 'EMPLOYEE' ? null : INSIGHTS_NAV_ITEM });
 
 const header = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}$`) });
+const expanded = () => ['APEX HOME', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE'].filter((n) => screen.queryByRole('button', { name: new RegExp(`^${n}$`) })?.getAttribute('aria-expanded') === 'true');
+const list = (name: string) => document.getElementById(header(name).getAttribute('aria-controls')!)!;
 
 beforeEach(() => localStorage.clear());
 
 describe('SidebarMenu', () => {
-  const ALL = ['APEX HOME', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE'];
-
-  it('section headers are buttons with aria-expanded and aria-controls pointing at their list; no switcher, no Settings footer', () => {
+  it('section headers are buttons with aria-expanded and aria-controls pointing at their list; no switcher, no Settings', () => {
     const { groups, settings } = menu('ADMIN', OFF);
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
-    for (const name of ALL) {
+    for (const name of ['APEX HOME', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE']) {
       const button = header(name);
-      expect(button).toHaveAttribute('aria-expanded', 'true');
-      const list = document.getElementById(button.getAttribute('aria-controls')!);
-      expect(list).not.toBeNull();
-      expect(list).toHaveAttribute('aria-labelledby', button.id);
+      const panel = document.getElementById(button.getAttribute('aria-controls')!);
+      expect(panel).not.toBeNull();
+      expect(panel).toHaveAttribute('aria-labelledby', button.id);
     }
-    // Settings is inside APEX HOME's Admin block for admins.
-    const home = document.getElementById(header('APEX HOME').getAttribute('aria-controls')!)!;
-    expect(within(home).getByRole('group', { name: 'Admin' })).toBeInTheDocument();
-    expect(within(home).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 
@@ -50,70 +47,74 @@ describe('SidebarMenu', () => {
     expect(header('APEX OPERATIONS')).toBeInTheDocument();
   });
 
-  it('closing a section hides its items and is remembered for that user only; several stay open at once', () => {
-    const { groups, settings } = menu('ADMIN', OFF);
-    const { unmount } = render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
-    fireEvent.click(header('APEX OPERATIONS'));
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'false');
-    expect(header('APEX WORKFORCE')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.queryByRole('link', { name: 'Calendar' })).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(groupsStorageKey('u-1'))!)).toEqual(['operations']);
-    unmount();
-
-    const again = render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'false');
-    again.unmount();
-
-    render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-2" />);
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('clicking a closed section opens it again', () => {
-    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['operations']));
+  it('one section open at a time: the current page\'s section, and opening another closes it', () => {
     const { groups, settings } = menu('ADMIN', OFF);
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX HOME']);
     fireEvent.click(header('APEX OPERATIONS'));
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'true');
+    expect(expanded()).toEqual(['APEX OPERATIONS']);
     expect(screen.getByRole('link', { name: 'Calendar' })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(groupsStorageKey('u-1'))!)).toEqual([]);
+    expect(screen.queryByRole('link', { name: 'Leave' })).not.toBeInTheDocument();
+    // Clicking the open section closes it: none open.
+    fireEvent.click(header('APEX OPERATIONS'));
+    expect(expanded()).toEqual([]);
   });
 
-  it('the current page is highlighted and its section opens by itself; other closed sections stay closed', () => {
-    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['home', 'operations']));
+  it('a page outside every section opens the section this user last had open; other users are not affected', () => {
+    const { groups, settings } = menu('ADMIN', OFF);
+    const first = render(<SidebarMenu groups={groups} settings={settings} pathname="/nowhere" userId="u-1" />);
+    fireEvent.click(header('APEX OPERATIONS'));
+    expect(JSON.parse(localStorage.getItem(groupsStorageKey('u-1'))!)).toEqual({ open: 'operations' });
+    first.unmount();
+    const again = render(<SidebarMenu groups={groups} settings={settings} pathname="/nowhere" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX OPERATIONS']);
+    again.unmount();
+    render(<SidebarMenu groups={groups} settings={settings} pathname="/nowhere" userId="u-2" />);
+    expect(expanded()).toEqual([]);
+  });
+
+  it('the current page wins over the saved section, and an older saved shape is ignored', () => {
+    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify({ open: 'operations' }));
     const { groups, settings } = menu('TEAM_LEAD', OFF);
-    render(<SidebarMenu groups={groups} settings={settings} pathname="/leave" userId="u-1" />);
-    expect(header('APEX HOME')).toHaveAttribute('aria-expanded', 'true');
+    const view = render(<SidebarMenu groups={groups} settings={settings} pathname="/leave" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX HOME']);
     expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'My Attendance' })).not.toHaveAttribute('aria-current');
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'false');
-    expect(JSON.parse(localStorage.getItem(groupsStorageKey('u-1'))!)).toEqual(['operations']);
+    view.unmount();
+    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['home', 'operations']));
+    render(<SidebarMenu groups={groups} settings={settings} pathname="/nowhere" userId="u-1" />);
+    expect(expanded()).toEqual([]);
+  });
+
+  it('moving to a page in another section opens that section and closes the rest', () => {
+    const { groups, settings } = menu('ADMIN', OFF);
+    const { rerender } = render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX HOME']);
+    rerender(<SidebarMenu groups={groups} settings={settings} pathname="/tickets/t-1" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX OPERATIONS']);
+    expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('an HRMS section link is highlighted by its ?section=, and /hrms opens APEX WORKFORCE', () => {
-    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['workforce']));
     const { groups, settings } = menu('ADMIN', OFF);
     render(<SidebarMenu groups={groups} settings={settings} pathname="/hrms" search="section=onboarding" userId="u-1" />);
-    expect(header('APEX WORKFORCE')).toHaveAttribute('aria-expanded', 'true');
+    expect(expanded()).toEqual(['APEX WORKFORCE']);
     expect(screen.getByRole('link', { name: 'Onboarding' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Employees' })).not.toHaveAttribute('aria-current');
   });
 
-  it('a page with no link of its own (a ticket) still opens its section', () => {
-    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['operations']));
-    const { groups, settings } = menu('EMPLOYEE', OFF);
-    render(<SidebarMenu groups={groups} settings={settings} pathname="/tickets/t-1" userId="u-1" />);
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('link', { name: 'Tickets' })).toHaveAttribute('aria-current', 'page');
-  });
-
-  it('HR Management sits under APEX INTELLIGENCE with its tabs; a tab page highlights the tab', () => {
+  it('one HR Management page, two sections: the view hash picks the section and the item', () => {
     const { groups, settings } = menu('ADMIN', ON);
-    render(<SidebarMenu groups={groups} settings={settings} pathname="/analytics/hr/attendance" userId="u-1" />);
-    const intelligence = document.getElementById(header('APEX INTELLIGENCE').getAttribute('aria-controls')!)!;
-    expect(within(intelligence).getByRole('link', { name: 'HR Management' })).toBeInTheDocument();
-    expect(within(intelligence).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/analytics/hr/people');
-    expect(within(intelligence).getByRole('link', { name: 'Attendance' })).toHaveAttribute('aria-current', 'page');
-    expect(within(intelligence).getByRole('link', { name: 'Assets' })).toBeInTheDocument();
+    const { rerender } = render(<SidebarMenu groups={groups} settings={settings} pathname="/analytics/hr/attendance" hash="#requests" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX WORKFORCE']);
+    const attendance = within(list('APEX WORKFORCE')).getByRole('group', { name: 'Attendance' });
+    expect(within(attendance).getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
+    expect(within(attendance).getByRole('link', { name: 'Daily register' })).toHaveAttribute('href', '/analytics/hr/attendance#daily');
+
+    rerender(<SidebarMenu groups={groups} settings={settings} pathname="/analytics/hr/attendance" hash="" userId="u-1" />);
+    expect(expanded()).toEqual(['APEX INTELLIGENCE']);
+    expect(within(list('APEX INTELLIGENCE')).getByRole('link', { name: 'Attendance' })).toHaveAttribute('aria-current', 'page');
+    expect(within(list('APEX INTELLIGENCE')).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/analytics/hr/people#analytics');
   });
 
   it('keeps the My assets waiting count', () => {
@@ -124,7 +125,6 @@ describe('SidebarMenu', () => {
 
   it('the tucked rail shows every link without headers, headings included as their links', () => {
     const { groups, settings } = menu('ADMIN', OFF);
-    localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['operations']));
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" rail />);
     expect(screen.queryByRole('button', { name: 'APEX OPERATIONS' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Calendar' })).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe('SidebarMenu', () => {
     const { groups, settings } = menu('ADMIN', OFF);
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId={null} />);
     fireEvent.click(header('APEX OPERATIONS'));
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'false');
+    expect(expanded()).toEqual(['APEX OPERATIONS']);
     expect(localStorage.length).toBe(0);
   });
 
@@ -146,7 +146,7 @@ describe('SidebarMenu', () => {
     const { groups, settings } = menu('ADMIN', OFF);
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" />);
     fireEvent.click(header('APEX OPERATIONS'));
-    expect(header('APEX OPERATIONS')).toHaveAttribute('aria-expanded', 'false');
+    expect(expanded()).toEqual(['APEX OPERATIONS']);
     get.mockRestore(); set.mockRestore();
   });
 });
