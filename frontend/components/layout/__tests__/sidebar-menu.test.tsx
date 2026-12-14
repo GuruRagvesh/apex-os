@@ -150,3 +150,28 @@ describe('SidebarMenu', () => {
     get.mockRestore(); set.mockRestore();
   });
 });
+
+describe('Pipeline (owner, 14 Dec 2026)', () => {
+  const CRM = { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view', 'clients.view', 'trainers.view', 'deals.work'] };
+  const crmMenu = () => sidebarGroups({ role: 'MANAGER', isHR: false, hrAccess: OFF, insightsItem: INSIGHTS_NAV_ITEM, salesCrm: true, crmEntitlement: CRM });
+
+  it('hides Clients, Trainers and Deals until Pipeline is clicked', () => {
+    const { groups, settings } = crmMenu();
+    render(<SidebarMenu groups={groups} settings={settings} pathname="/sales-crm/leads" userId="u-1" />);
+    const pipeline = screen.getByRole('button', { name: 'Pipeline' });
+    expect(pipeline).toHaveAttribute('aria-expanded', 'false');
+    for (const name of ['Clients', 'Trainers', 'Deals']) expect(screen.queryByRole('link', { name })).toBeNull();
+    fireEvent.click(pipeline);
+    expect(pipeline).toHaveAttribute('aria-expanded', 'true');
+    expect(within(document.getElementById(pipeline.getAttribute('aria-controls')!)!).getAllByRole('link').map((a) => a.textContent)).toEqual(['Clients', 'Trainers', 'Deals']);
+    fireEvent.click(pipeline);
+    expect(screen.queryByRole('link', { name: 'Deals' })).toBeNull();
+  });
+
+  it('is open by itself on one of its pages', () => {
+    const { groups, settings } = crmMenu();
+    render(<SidebarMenu groups={groups} settings={settings} pathname="/sales-crm/deals" userId="u-1" />);
+    expect(screen.getByRole('button', { name: 'Pipeline' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Deals' })).toBeInTheDocument();
+  });
+});

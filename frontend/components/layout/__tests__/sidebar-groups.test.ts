@@ -134,8 +134,9 @@ describe('retired pages: never listed once their switch is on; some never at all
 
 describe('APEX BUSINESS', () => {
   it('only for people with Sales CRM access, and only the pages their entitlement opens', () => {
-    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['APEX BUSINESS']).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Pipeline [Clients]', 'Trainers', 'Deals', 'Analytics and Reports', 'Database', 'CRM Settings']);
-    expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['APEX BUSINESS']).toEqual(['Dashboard', 'Leads']);
+    // Owner 2026-12-14: Sales Dashboard and Sales Reports; Clients, Trainers and Deals under Pipeline; Database is the Database tab of CRM Settings.
+    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['APEX BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
+    expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['APEX BUSINESS']).toEqual(['Sales Dashboard', 'Leads']);
     expect(view(input('EMPLOYEE', OFF))['APEX BUSINESS']).toBeUndefined();
     expect(view({ ...input('EMPLOYEE', OFF), salesCrm: true, crmEntitlement: { hasWorkspaceAccess: false, actions: [] } })['APEX BUSINESS']).toBeUndefined();
   });
@@ -293,6 +294,7 @@ describe('no role loses a link to a page that is not retired under the current s
     if (href === '/hrms?section=employees' && tabs.includes('people')) return '/analytics/hr/people'; // HRMS Employees → People list
     if (href === '/hrms?section=leave-management' && tabs.includes('attendance') && company) return '/analytics/hr/attendance'; // → Attendance, Leave balances
     if (href === '/attendance/import' && tabs.includes('attendance') && company && isAdmin) return '/analytics/hr/attendance'; // → Import sheet
+    if (href === '/sales-crm/database') return '/sales-crm/settings'; // Database → the Database tab of Settings (owner 2026-12-14)
     return null;
   };
   it.each(Object.keys(PEOPLE))('%s, HR Management off and on', (who) => {
