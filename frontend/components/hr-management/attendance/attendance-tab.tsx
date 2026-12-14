@@ -95,6 +95,8 @@ const VIEW_CARDS: Array<{ key: View; title: string; text: string; icon: React.Re
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
+  // #import (the sidebar's Import sheet link) shows the daily register with the import dialog over it.
+  if (h === 'import') return 'daily';
   return (VIEWS as readonly string[]).includes(h) ? (h as View) : 'analytics';
 }
 function onHashChange(cb: () => void) {
@@ -168,10 +170,20 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     window.history.replaceState(null, '', `#${v}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
+  // Opened from APEX INTELLIGENCE (#analytics) the page shows only the analytics; from APEX WORKFORCE, only the other views.
+  const inWorkforce = view !== 'analytics';
 
   const base = { retry: false, staleTime: 60_000, placeholderData: keepPreviousData, meta: { persist: false } } as const;
   const analytics = useQuery({ ...base, queryKey: attendanceKeys.analytics(filters), queryFn: () => attendanceApi.analytics(filters), enabled: !fixture });
   const data = fixture?.analytics ?? analytics.data;
+  // The sidebar's Import sheet link (#import): open the dialog for those allowed, then settle on the daily register.
+  const importScope = data?.scope;
+  useEffect(() => {
+    if (window.location.hash !== '#import' || !importScope) return;
+    if (importScope === 'COMPANY' && canImport && !fixture) setImporting(true); // eslint-disable-line react-hooks/set-state-in-effect
+    window.history.replaceState(null, '', '#daily');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }, [importScope, canImport, fixture, view]);
   const today = data?.range.today ?? '';
   const date = day || today;
   const mon = month || today.slice(0, 7);
@@ -276,8 +288,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         <section className={cx('card')}><p className={p.empty}>No one reports to you yet, so there is nothing to show.</p></section>
       ) : (
         <div aria-busy={analytics.isFetching}>
-          <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
-            {VIEW_CARDS.filter((v) => v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture)).map((v) => (
+          {inWorkforce && <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
+            {VIEW_CARDS.filter((v) => v.key !== 'analytics' && (v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture))).map((v) => (
               <button key={v.key} type="button" data-v={v.key} className={cx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
                 <i>{v.icon}</i>
                 <span><b>{v.title}</b><small>{v.text}</small></span>
@@ -296,7 +308,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 <span><b>Import sheet</b><small>HR's attendance Excel, any layout</small></span>
               </button>
             )}
-          </nav>
+          </nav>}
 
           {view === 'analytics' && <AttendanceAnalytics data={data} />}
 

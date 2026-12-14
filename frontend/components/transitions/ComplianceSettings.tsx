@@ -10,6 +10,7 @@ import { SearchableSelect, Select } from '@apex/shared-ui/components/searchable-
 import { HoldView, messageFor, newKey, transitionsApi } from './transitions-api';
 import { InfoTip, ReasonDialog, btnPrimary, btnOutline, btnDanger, btnSmall } from '@/components/settings/settings-ui';
 import { SHOW_TRANSFERS_AND_EXIT } from './feature';
+import { SHOW_SWITCH_CONTROLS_IN_SETTINGS } from '@/components/settings/settings-switches';
 
 /**
  * Settings → Compliance (Admin / Super Admin). Retention rules change only by
@@ -200,9 +201,9 @@ const SWITCH_LABEL: Record<string, { label: string; help: string }> = {
 
 function SwitchesBlock({ isSuper }: { isSuper: boolean }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['transition-capabilities'], queryFn: transitionsApi.capabilities, retry: false });
+  const q = useQuery({ queryKey: ['transition-capabilities'], queryFn: transitionsApi.capabilities, retry: false, enabled: SHOW_SWITCH_CONTROLS_IN_SETTINGS });
   const set = useMutation({ mutationFn: (v: { c: any; on: boolean }) => transitionsApi.setCapability(v.c, v.on), onSuccess: () => qc.invalidateQueries({ queryKey: ['transition-capabilities'] }), onError: (e: any) => toast.error(messageFor(e)) });
-  if (!q.data) return null;
+  if (!q.data || !SHOW_SWITCH_CONTROLS_IN_SETTINGS) return null;
   return (
     <section className={card} aria-label="Rollout switches">
       <h2 className={title}>Rollout<InfoTip align="left" text="Each feature is off until its database migration is applied and a Super Admin turns it on. Changes are audited." /></h2>

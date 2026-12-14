@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { UserAvatar } from '@apex/shared-ui/components/user-avatar';
+import { ProfileMenu } from './profile-menu';
+import { profileMenuGroups } from './profile-menu-groups';
+import { useLocationHash } from '@/components/hr-management/hr-view-mode';
 import { markDeliberateSignOut } from '@/lib/return-path';
 import { useInsightsAccess } from '@/components/insights/use-insights-access';
 import { insightsNavItem } from '@/components/insights/insights-nav';
@@ -31,10 +34,15 @@ import { SidebarMenu } from './sidebar-groups';
 const SHOW_WORKSPACE_SWITCHER = false;
 
 /** The menu with the page's query string (/hrms?section=…), read under its own Suspense boundary. */
-function MenuWithSearch(props: Omit<React.ComponentProps<typeof SidebarMenu>, 'search'>) {
+function MenuWithSearch(props: Omit<React.ComponentProps<typeof SidebarMenu>, 'search' | 'hash'>) {
   const search = useSearchParams()?.toString() ?? '';
-  return <SidebarMenu {...props} search={search} />;
+  // HR Management pages: the view hash says APEX WORKFORCE or APEX INTELLIGENCE (hr-view-mode.ts).
+  const hash = useLocationHash();
+  return <SidebarMenu {...props} search={search} hash={hash} />;
 }
+
+// Sign out moved into the profile menu (owner, sidebar v3, 14 Dec 2026); the old footer button stays hidden.
+const SHOW_FOOTER_SIGN_OUT = false;
 
 // ── Skeleton shown before Zustand hydrates ────────────────────────────────────
 function SidebarSkeleton() {
@@ -210,6 +218,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   if (!hasHydrated) return <SidebarSkeleton />;
 
   const role        = (user?.role as any)?.name ?? (typeof user?.role === 'string' ? user.role : '');
+  // The profile button opens the profile and settings menu (sidebar v3).
+  const profileGroups = profileMenuGroups(role);
   const { isAdmin } = roleFlags(role);
   // isHR is a separate boolean flag on the user, not a role — same pattern already
   // used on the team/leave/users pages ((user as any)?.isHR).
@@ -376,16 +386,11 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         {/* User profile card */}
         {collapsed ? (
           <div className="flex flex-col items-center gap-2">
-            <button
-              type="button"
-              onClick={() => router.push(profileHref)}
-              title="Open my profile settings"
-              aria-label="Open my profile settings"
-              className="rounded-full transition-opacity hover:opacity-80"
-            >
+            <ProfileMenu groups={profileGroups} onSignOut={handleLogout} buttonLabel="Profile and settings" placement="right"
+              buttonClassName="rounded-full transition-opacity hover:opacity-80">
               <UserAvatar name={user?.name ?? 'U'} avatar={user?.avatar} photoUrl={(user as any)?.photoUrl} size="sm" />
-            </button>
-            <button
+            </ProfileMenu>
+            {SHOW_FOOTER_SIGN_OUT && <button
               type="button"
               onClick={handleLogout}
               className="text-slate-500 hover:text-red-400 transition-colors"
@@ -393,25 +398,25 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
               aria-label="Logout"
             >
               <LogOut size={16} />
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="flex items-center gap-1 rounded-[14px] p-1.5" style={{ background: 'rgba(255,255,255,0.06)' }}>
-            <button type="button" onClick={() => router.push(profileHref)} title="Open my profile settings"
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+            <ProfileMenu groups={profileGroups} onSignOut={handleLogout} buttonLabel="Profile and settings"
+              buttonClassName="flex w-full min-w-0 items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
               <UserAvatar name={user?.name ?? 'U'} avatar={user?.avatar} photoUrl={(user as any)?.photoUrl} size="sm" />
               <div className="flex-1 min-w-0">
                 <p className="text-[14px] font-semibold text-white truncate leading-tight">{user?.name}</p>
                 {role && <p className="text-xs text-white/70 truncate leading-tight">{role.split('_').map((w: string) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ')}</p>}
               </div>
-            </button>
-            <button
+            </ProfileMenu>
+            {SHOW_FOOTER_SIGN_OUT && <button
               onClick={handleLogout}
               className="w-8 h-8 rounded-[12px] flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
               title="Logout"
             >
               <LogOut size={16} />
-            </button>
+            </button>}
           </div>
         )}
       </div>

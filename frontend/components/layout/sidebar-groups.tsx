@@ -4,28 +4,32 @@
 // APEX WORKFORCE · APEX OPERATIONS · APEX INTELLIGENCE). Which items each person sees
 // comes from sidebar-nav.ts.
 //
-// - A group with no items is not shown. Several can be open at once.
+// - A group with no items is not shown. One section is open at a time: opening one closes
+//   the others (owner, sidebar v3, 14 Dec 2026).
 // - The current page is highlighted and its group opens by itself (also for pages with no
 //   link of their own, such as a CRM record or /hrms itself: see sectionForPath).
 // - A heading (Admin, Pipeline, Inventory) is a label over its links, not a link.
-// - Which groups are closed is remembered per user (localStorage, keyed by user id).
+// - Which section is open is remembered per user (localStorage, keyed by user id), for pages
+//   that belong to no section; the current page's section always wins.
 // - Group headers are buttons with aria-expanded / aria-controls.
 // - The tucked icon rail shows every item without headers (groups split by a line).
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
+import { announceHashChange } from '@/components/hr-management/hr-view-mode';
 import { activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
 
 export const groupsStorageKey = (userId: string) => `apex.sidebar.groups.${userId}`;
 
-function readClosed(userId: string | null | undefined): SidebarGroupId[] {
-  if (!userId) return [];
+/** The saved open section, or null (none saved, storage blocked, or an older saved shape). */
+function readOpen(userId: string | null | undefined): SidebarGroupId | null {
+  if (!userId) return null;
   try {
-    const raw = JSON.parse(localStorage.getItem(groupsStorageKey(userId)) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((id): id is SidebarGroupId => typeof id === 'string') : [];
+    const raw = JSON.parse(localStorage.getItem(groupsStorageKey(userId)) ?? 'null');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.open === 'string' ? (raw.open as SidebarGroupId) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -38,7 +42,7 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
 
   if (rail) {
     return (
-      <Link href={href} title={badgeTitle} aria-label={label} aria-current={active ? 'page' : undefined}>
+      <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} title={badgeTitle} aria-label={label} aria-current={active ? 'page' : undefined}>
         <div className={cn('relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer', active ? activeLook : 'text-white/70 hover:bg-white/10 hover:text-white')}>
           <Icon size={18} className="flex-shrink-0" />
           {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', badgeLook)} aria-hidden="true">{badge}</span>}
@@ -48,7 +52,7 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
   }
 
   return (
-    <Link href={href} aria-current={active ? 'page' : undefined}>
+    <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} aria-current={active ? 'page' : undefined}>
       <div
         className={cn(
           'flex items-center gap-3 rounded-[12px] transition-colors cursor-pointer',
@@ -70,12 +74,14 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
 
 const Divider = () => <div role="separator" className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
 
-export function SidebarMenu({ groups, settings, pathname, search = '', userId, rail = false, counts = {} }: {
+export function SidebarMenu({ groups, settings, pathname, search = '', hash = '', userId, rail = false, counts = {} }: {
   groups: SidebarGroup[];
   settings: SidebarItem[];
   pathname: string;
   /** The page's query string (?section=employees), for links that carry one. */
   search?: string;
+  /** The page's hash (#daily): which view of an HR Management page, so which section. */
+  hash?: string;
   /** Closed groups are remembered for this user; nothing is saved without one. */
   userId?: string | null;
   /** The tucked icon rail: no group headers, every item shown. */
@@ -84,30 +90,31 @@ export function SidebarMenu({ groups, settings, pathname, search = '', userId, r
   counts?: Record<string, number | null | undefined>;
 }) {
   const shown = groups.filter((group) => group.items.length > 0);
-  const current = activeHref(pathname, allHrefs(shown, settings), search);
-  const sectionOfPage = sectionForPath(pathname);
+  const current = activeHref(pathname, allHrefs(shown, settings), search, hash);
+  const sectionOfPage = sectionForPath(pathname, hash);
   const currentGroup = activeGroupId(shown, current) ?? (shown.some((group) => group.id === sectionOfPage) ? sectionOfPage : null);
-  const [closed, setClosed] = useState<SidebarGroupId[]>([]);
+  // The one open section. The server render shows the current page's section.
+  const [openId, setOpenId] = useState<SidebarGroupId | null>(currentGroup);
   const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
 
-  // Read this user's closed groups after mount (never during the server render).
+  // After mount: the current page's section, else this user's saved one (never during the server render).
   useEffect(() => {
-    setClosed(readClosed(userId)); // eslint-disable-line react-hooks/set-state-in-effect
+    setOpenId(currentGroup ?? readOpen(userId)); // eslint-disable-line react-hooks/set-state-in-effect
     setLoadedFor(userId ?? null);
-  }, [userId]);
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The current page's group opens by itself (and stays open until closed again).
+  // Moving to a page in another section opens that section and closes the rest.
   useEffect(() => {
-    if (currentGroup) setClosed((prev) => (prev.includes(currentGroup) ? prev.filter((id) => id !== currentGroup) : prev)); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [currentGroup, loadedFor]);
+    if (currentGroup) setOpenId(currentGroup); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [currentGroup]);
 
   // Save after the read above, so the default never overwrites a saved choice.
   useEffect(() => {
     if (loadedFor === undefined || !userId || loadedFor !== userId) return;
-    try { localStorage.setItem(groupsStorageKey(userId), JSON.stringify(closed)); } catch { /* storage full or blocked: keep it for this visit */ }
-  }, [closed, loadedFor, userId]);
+    try { localStorage.setItem(groupsStorageKey(userId), JSON.stringify({ open: openId })); } catch { /* storage full or blocked: keep it for this visit */ }
+  }, [openId, loadedFor, userId]);
 
-  const toggle = (id: SidebarGroupId) => setClosed((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggle = (id: SidebarGroupId) => setOpenId((prev) => (prev === id ? null : id));
 
   const renderItem = (item: SidebarEntry) => item.heading ? (
     rail ? (
@@ -147,7 +154,7 @@ export function SidebarMenu({ groups, settings, pathname, search = '', userId, r
             </div>
           );
         }
-        const open = !closed.includes(group.id);
+        const open = openId === group.id;
         const headerId = `apex-sidebar-group-${group.id}-label`;
         const listId = `apex-sidebar-group-${group.id}`;
         return (

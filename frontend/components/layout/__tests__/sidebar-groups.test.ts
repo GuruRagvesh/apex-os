@@ -1,14 +1,16 @@
 /**
- * One sidebar, five sections (owner, 14 Dec 2026): APEX HOME · APEX BUSINESS · APEX WORKFORCE ·
- * APEX OPERATIONS · APEX INTELLIGENCE. The exact visible items for every role with the
- * HR Management switches off and on. A section with nothing in it is not listed.
+ * Sidebar v3 (owner, 14 Dec 2026): APEX HOME · APEX BUSINESS · APEX WORKFORCE · APEX OPERATIONS ·
+ * APEX INTELLIGENCE. Everything about people is in Workforce; Intelligence holds analytics only;
+ * nothing is listed twice; Settings is in the profile menu. The exact visible items for every role
+ * with the HR Management switches off and on. A section with nothing in it is not listed.
  * Synthetic data only.
  */
 import { INSIGHTS_NAV_ITEM } from '@/components/insights/insights-nav';
 import type { HrAccess } from '@/components/hr-management/hr-api';
 import { CRM_ROUTES, canOpenRoute } from '@apex/sales-crm-shell/crm-routes';
-import { allowedTabs } from '@/components/hr-management/hr-nav';
+import { allowedTabs, retiredRedirectTarget } from '@/components/hr-management/hr-nav';
 import { activeHref, roleFlags, sectionForPath, sidebarGroups, sidebarNav, visibleLinks, type SidebarGroupsInput } from '../sidebar-nav';
+import { profileMenuGroups } from '../profile-menu-groups';
 
 const OFF: HrAccess = { visible: false, scope: 'NONE', tabs: { people: false, attendance: false, assets: false }, selfService: { myAssets: false }, retireOldPages: false, retireInventory: false };
 const ON: HrAccess = { visible: true, scope: 'COMPANY', tabs: { people: true, attendance: true, assets: true }, selfService: { myAssets: true }, retireOldPages: true, retireInventory: true };
@@ -19,7 +21,8 @@ const PEOPLE: Record<string, Case> = {
   SUPER_ADMIN: { role: 'SUPER_ADMIN', isHR: false, insights: true, on: ON },
   ADMIN: { role: 'ADMIN', isHR: false, insights: true, on: ON },
   HR: { role: 'EMPLOYEE', isHR: true, insights: true, on: ON },
-  MANAGER: { role: 'MANAGER', isHR: false, insights: true, on: { ...ON, scope: 'TEAM' } },
+  // A manager sees their team: People and Attendance (Assets is company-wide only, the server's rule).
+  MANAGER: { role: 'MANAGER', isHR: false, insights: true, on: { ...ON, scope: 'TEAM', tabs: { people: true, attendance: true, assets: false } } },
   TEAM_LEAD: { role: 'TEAM_LEAD', isHR: false, insights: true, on: ON_NO_HR },
   EMPLOYEE: { role: 'EMPLOYEE', isHR: false, insights: false, on: ON_NO_HR },
   INTERN: { role: 'INTERN', isHR: false, insights: false, on: ON_NO_HR },
@@ -38,30 +41,28 @@ const input = (who: string, hrAccess: HrAccess | undefined, crm: typeof CRM_ALL 
   const p = PEOPLE[who];
   return { role: p.role, isHR: p.isHR, hrAccess, insightsItem: p.insights ? INSIGHTS_NAV_ITEM : null, salesCrm: crm !== null, crmEntitlement: crm };
 };
-
+const hrefsOf = (i: SidebarGroupsInput) => visibleLinks(sidebarGroups(i).groups).map((l) => l.href);
 const HOME = ['Home', 'My Attendance', 'Leave', 'Workday notes'];
-const ADMIN_OFF = 'Admin [Users & Roles · Departments · Approvals · Activity log · Settings]';
 const OPS = ['Tickets', 'Kanban Board', 'Projects', 'Calendar'];
-const HRMS = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
-// Payroll is not listed for now (owner, 14 Dec 2026: SHOW_PAYROLL_IN_SIDEBAR).
-const WORKFORCE_OFF = [...HRMS, 'Attendance Console', 'Attendance reviews', 'Attendance import'];
-// Switch on: Attendance Console and /attendance/reviews redirect to HR Management, so they are not listed.
-const WORKFORCE_ON = [...HRMS, 'Attendance import'];
-// Team lead and up who are not HR: only the attendance items their role had, while HR Management is off.
-const WORKFORCE_LEAD = ['Attendance Console', 'Attendance reviews'];
+const HRMS_OFF = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
+const ADMIN_TAIL = ['Users & Roles', 'Departments', 'Activity log'];
 const OLD_INTELLIGENCE = ['My Team', 'Insights', 'Analytics'];
-const HRM = 'HR Management [People · Attendance · Assets]';
+// Switches on: the HR Management pages replace the duplicates (HRMS Employees and Leave management, the old Attendance pages, Inventory).
+const ATT_COMPANY = 'Attendance [Daily register · Requests · Monthly register · Leave balances · Import sheet]';
+const ASSETS_ON = 'Assets [Asset register · Requests and movements · Asset forms]';
+const HR_ON = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', ATT_COMPANY, ASSETS_ON];
+const HR_INTEL = ['People', 'Attendance', 'Assets'];
 
-describe('switches off', () => {
+describe('switches off: the old links stay until their switch, now grouped by section', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'APEX HOME': [...HOME, ADMIN_OFF], 'APEX WORKFORCE': WORKFORCE_OFF, 'APEX OPERATIONS': [...OPS, 'Inventory [Assets · Asset forms]'], 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    ADMIN: { 'APEX HOME': [...HOME, ADMIN_OFF], 'APEX WORKFORCE': WORKFORCE_OFF, 'APEX OPERATIONS': [...OPS, 'Inventory [Assets · Asset forms]'], 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    SUPER_ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet · Attendance Console · Attendance reviews]', 'Assets [Asset register · Asset forms]', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet · Attendance Console · Attendance reviews]', 'Assets [Asset register · Asset forms]', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
     // An HR employee never had Attendance Console, so neither it nor Attendance reviews; Insights as before.
-    HR: { 'APEX HOME': [...HOME, 'Departments', 'Settings'], 'APEX WORKFORCE': WORKFORCE_ON, 'APEX OPERATIONS': [...OPS, 'Inventory [Assets · Asset forms]'], 'APEX INTELLIGENCE': ['Insights'] },
-    MANAGER: { 'APEX HOME': [...HOME, 'Departments', 'Settings'], 'APEX WORKFORCE': WORKFORCE_LEAD, 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    TEAM_LEAD: { 'APEX HOME': [...HOME, 'Settings'], 'APEX WORKFORCE': WORKFORCE_LEAD, 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    EMPLOYEE: { 'APEX HOME': [...HOME, 'Settings'], 'APEX OPERATIONS': OPS },
-    INTERN: { 'APEX HOME': [...HOME, 'Settings'], 'APEX OPERATIONS': OPS },
+    HR: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet]', 'Assets [Asset register · Asset forms]', 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['Insights'] },
+    MANAGER: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance [Attendance Console · Attendance reviews]', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    TEAM_LEAD: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance [Attendance Console · Attendance reviews]', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    EMPLOYEE: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
+    INTERN: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
   };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     expect(view(input(who, OFF))).toEqual(expected[who]);
@@ -70,38 +71,60 @@ describe('switches off', () => {
   });
 });
 
-describe('switches on: HR Management under APEX INTELLIGENCE, retired pages gone', () => {
-  const adminHome = [...HOME, 'My assets', ADMIN_OFF];
+describe('switches on: the v3 tree, retired pages gone, nothing listed twice', () => {
+  const home = [...HOME, 'My assets'];
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'APEX HOME': adminHome, 'APEX WORKFORCE': WORKFORCE_ON, 'APEX OPERATIONS': [...OPS, 'Inventory [Asset forms]'], 'APEX INTELLIGENCE': [HRM] },
-    ADMIN: { 'APEX HOME': adminHome, 'APEX WORKFORCE': WORKFORCE_ON, 'APEX OPERATIONS': [...OPS, 'Inventory [Asset forms]'], 'APEX INTELLIGENCE': [HRM] },
-    HR: { 'APEX HOME': [...HOME, 'My assets', 'Departments', 'Settings'], 'APEX WORKFORCE': WORKFORCE_ON, 'APEX OPERATIONS': [...OPS, 'Inventory [Asset forms]'], 'APEX INTELLIGENCE': [HRM] },
-    MANAGER: { 'APEX HOME': [...HOME, 'My assets', 'Departments', 'Settings'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': [HRM] },
-    // No HR Management for this team lead and My Team retired: no APEX INTELLIGENCE at all.
-    TEAM_LEAD: { 'APEX HOME': [...HOME, 'My assets', 'Settings'], 'APEX OPERATIONS': OPS },
-    EMPLOYEE: { 'APEX HOME': [...HOME, 'My assets', 'Settings'], 'APEX OPERATIONS': OPS },
-    INTERN: { 'APEX HOME': [...HOME, 'My assets', 'Settings'], 'APEX OPERATIONS': OPS },
+    SUPER_ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
+    ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
+    // HR who are not admins: the old import page, labelled Import sheet (owner, 14 Dec 2026: they keep it).
+    HR: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
+    MANAGER: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Attendance [Daily register · Requests · Monthly register]', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['People', 'Attendance'] },
+    // No HR Management for this team lead and My Team retired: Workforce holds only Activity log, no APEX INTELLIGENCE.
+    TEAM_LEAD: { 'APEX HOME': home, 'APEX WORKFORCE': ['Activity log'], 'APEX OPERATIONS': OPS },
+    EMPLOYEE: { 'APEX HOME': home, 'APEX OPERATIONS': OPS },
+    INTERN: { 'APEX HOME': home, 'APEX OPERATIONS': OPS },
   };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     expect(view(input(who, PEOPLE[who].on))).toEqual(expected[who]);
   });
 
-  it('Assets stays under Inventory until the Assets switch is on too', () => {
-    expect(view(input('ADMIN', { ...ON, retireInventory: false }))['APEX OPERATIONS']).toEqual([...OPS, 'Inventory [Assets · Asset forms]']);
+  it.each(Object.keys(PEOPLE))('%s: no link is listed twice, with any switches', (who) => {
+    for (const hr of [OFF, PEOPLE[who].on, undefined]) {
+      const hrefs = hrefsOf(input(who, hr, CRM_ALL));
+      expect(hrefs.filter((h, at) => hrefs.indexOf(h) !== at)).toEqual([]);
+    }
   });
 
-  it('HR Management lists only the tabs the person may open', () => {
+  it('the old Asset register stays until the Assets switch retires it', () => {
+    const access = { ...ON, tabs: { people: true, attendance: true, assets: false }, retireInventory: false };
+    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toContain('Assets [Asset register · Asset forms]');
+    expect(hrefsOf(input('ADMIN', access))).toContain('/assets');
+  });
+
+  it('each HR Management page is listed only when the person may open it; its old link stays until then', () => {
     const access = { ...ON, tabs: { people: true, attendance: false, assets: true } };
-    expect(view(input('ADMIN', access))['APEX INTELLIGENCE']).toEqual(['HR Management [People · Assets]']);
+    expect(view(input('ADMIN', access))['APEX INTELLIGENCE']).toEqual(['People', 'Assets']);
+    // No Attendance tab: the old import page and HRMS Leave management stay.
+    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management', 'Attendance [Import sheet]', ASSETS_ON, ...ADMIN_TAIL]);
+  });
+
+  it('Workforce links open the work views, Intelligence links the analytics view, of the same pages', () => {
+    const hrefs = hrefsOf(input('ADMIN', ON));
+    expect(hrefs).toEqual(expect.arrayContaining([
+      '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/analytics/hr/attendance#requests', '/analytics/hr/attendance#monthly',
+      '/analytics/hr/attendance#balances', '/analytics/hr/attendance#import', '/analytics/hr/assets#register', '/analytics/hr/assets#requests', '/asset-forms',
+      '/analytics/hr/people#analytics', '/analytics/hr/attendance#analytics', '/analytics/hr/assets#analytics',
+    ]));
+    expect(hrefs).not.toContain('/attendance/import');
   });
 });
 
 describe('retired pages: never listed once their switch is on; some never at all', () => {
-  const NEVER = ['/attendance-v2', '/home-v2', '/teams', '/hrms'];
+  const NEVER = ['/attendance-v2', '/home-v2', '/teams', '/hrms', '/settings', '/admin/approvals', '/users/clearance'];
   const UNTIL_SWITCH = ['/attendance/admin', '/attendance/reviews', '/insights', '/analytics', '/team'];
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     for (const hr of [OFF, PEOPLE[who].on, undefined]) {
-      const hrefs = visibleLinks(sidebarGroups(input(who, hr, CRM_ALL)).groups).map((l) => l.href);
+      const hrefs = hrefsOf(input(who, hr, CRM_ALL));
       for (const href of NEVER) expect(hrefs).not.toContain(href);
       expect(hrefs.some((h) => h.startsWith('/insights/'))).toBe(false);
       if (hr?.retireOldPages) for (const href of UNTIL_SWITCH) expect(hrefs).not.toContain(href);
@@ -123,41 +146,49 @@ describe('APEX BUSINESS', () => {
 });
 
 describe('APEX WORKFORCE', () => {
-  it('HR items for HR and admins only; team lead and up get only their attendance items; never the Planned HRMS panels', () => {
-    for (const who of ['EMPLOYEE', 'INTERN']) expect(view(input(who, OFF))['APEX WORKFORCE']).toBeUndefined();
-    for (const who of ['MANAGER', 'TEAM_LEAD']) {
-      expect(view(input(who, OFF))['APEX WORKFORCE']).toEqual(WORKFORCE_LEAD);
-      // HR Management on: both redirect, so the section has nothing for them and is not shown.
-      expect(view(input(who, PEOPLE[who].on))['APEX WORKFORCE']).toBeUndefined();
+  it('HR items for HR and admins only; others only what their role opens; never the Planned HRMS panels', () => {
+    for (const who of ['EMPLOYEE', 'INTERN']) for (const hr of [OFF, PEOPLE[who].on]) expect(view(input(who, hr))['APEX WORKFORCE']).toBeUndefined();
+    for (const who of ['MANAGER', 'TEAM_LEAD']) for (const hr of [OFF, PEOPLE[who].on]) {
+      const hrefs = hrefsOf(input(who, hr));
+      for (const hrOnly of ['/hrms?section=onboarding', '/hrms?section=offboarding', '/hrms?section=hr-approvals', '/attendance/import', '/asset-forms', '/analytics/hr/attendance#balances', '/analytics/hr/attendance#import', '/users']) expect(hrefs).not.toContain(hrOnly);
     }
-    const hrefs = visibleLinks(sidebarGroups(input('ADMIN', OFF)).groups).map((l) => l.href);
-    for (const planned of ['attendance-management', 'documents', 'performance', 'reports']) expect(hrefs).not.toContain(`/hrms?section=${planned}`);
-    // Payroll is not listed for now (owner, 14 Dec 2026), for anyone.
+    const hrefs = hrefsOf(input('ADMIN', OFF));
+    for (const planned of ['overview', 'attendance-management', 'documents', 'performance', 'reports']) expect(hrefs).not.toContain(`/hrms?section=${planned}`);
+    // Payroll is not listed for now (owner, 14 Dec 2026), for anyone. Transfers stays off (SHOW_TRANSFERS_AND_EXIT).
     for (const who of Object.keys(PEOPLE)) for (const hr of [OFF, PEOPLE[who].on]) {
-      expect(visibleLinks(sidebarGroups(input(who, hr)).groups).map((l) => l.href)).not.toContain('/attendance/payroll');
+      expect(hrefsOf(input(who, hr))).not.toContain('/attendance/payroll');
+      expect(hrefsOf(input(who, hr))).not.toContain('/users/transfers');
     }
-    // Transfers and Exit clearance are switched off (SHOW_TRANSFERS_AND_EXIT): their pages redirect to /users.
-    expect(hrefs).not.toContain('/users/transfers');
-    expect(hrefs).not.toContain('/users/clearance');
+  });
+
+  it('Import sheet (the dialog) is for admins only; HR who are not admins keep the old import page', () => {
+    expect(hrefsOf(input('ADMIN', ON))).toContain('/analytics/hr/attendance#import');
+    expect(hrefsOf(input('HR', ON))).not.toContain('/analytics/hr/attendance#import');
+    expect(hrefsOf(input('HR', ON))).toContain('/attendance/import');
   });
 });
 
 describe('activeHref: the one item to highlight', () => {
-  const hrefs = ['/dashboard', '/attendance', '/attendance/reviews', '/leave', '/analytics/hr', '/analytics/hr/people', '/settings', '/hrms?section=employees', '/hrms?section=onboarding'];
+  const hrefs = ['/dashboard', '/attendance', '/attendance/reviews', '/leave', '/analytics/hr/people#analytics', '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/analytics/hr/attendance#requests', '/settings?tab=activity-log', '/hrms?section=employees', '/hrms?section=onboarding'];
   it.each([
-    ['/attendance', '', '/attendance'],
-    ['/attendance/reviews', '', '/attendance/reviews'],
-    ['/attendance/import', '', '/attendance'],
-    ['/leave', '', '/leave'],
-    ['/analytics/hr/people', '', '/analytics/hr/people'],
-    ['/analytics/hr', '', '/analytics/hr'],
-    ['/hrms', 'section=employees', '/hrms?section=employees'],
-    ['/hrms', 'section=onboarding&x=1', '/hrms?section=onboarding'],
-    ['/hrms', '', null],
-    ['/hrms', 'section=documents', null],
-    ['/nowhere', '', null],
-  ])('%s?%s -> %s', (pathname, search, expected) => {
-    expect(activeHref(pathname, hrefs, search)).toBe(expected);
+    ['/attendance', '', '', '/attendance'],
+    ['/attendance/reviews', '', '', '/attendance/reviews'],
+    ['/attendance/import', '', '', '/attendance'],
+    ['/leave', '', '', '/leave'],
+    ['/analytics/hr/people', '', '', '/analytics/hr/people#analytics'],
+    ['/analytics/hr/people', '', '#analytics', '/analytics/hr/people#analytics'],
+    ['/analytics/hr/people', '', '#directory', '/analytics/hr/people#directory'],
+    ['/analytics/hr/attendance', '', '#requests', '/analytics/hr/attendance#requests'],
+    ['/analytics/hr/attendance', '', '#monthly', null],
+    ['/settings', 'tab=activity-log', '', '/settings?tab=activity-log'],
+    ['/settings', 'tab=profile', '', null],
+    ['/hrms', 'section=employees', '', '/hrms?section=employees'],
+    ['/hrms', 'section=onboarding&x=1', '', '/hrms?section=onboarding'],
+    ['/hrms', '', '', null],
+    ['/hrms', 'section=documents', '', null],
+    ['/nowhere', '', '', null],
+  ])('%s?%s%s -> %s', (pathname, search, hash, expected) => {
+    expect(activeHref(pathname, hrefs, search, hash)).toBe(expected);
   });
   it('the ticket Analytics item is never active inside HR Management', () => {
     expect(activeHref('/analytics/hr/assets', ['/analytics'])).toBeNull();
@@ -166,18 +197,20 @@ describe('activeHref: the one item to highlight', () => {
 
 describe('sectionForPath: the section that opens for a page', () => {
   it.each([
-    ['/sales-crm', 'business'], ['/sales-crm/clients/abc', 'business'], ['/sales-crm/analytics/reports/x', 'business'],
-    ['/hrms', 'workforce'], ['/attendance/reviews', 'workforce'], ['/attendance/payroll', 'workforce'], ['/profile/resignation', 'workforce'], ['/attendance/mobile-punch/h1', 'workforce'],
-    ['/tickets/new', 'operations'], ['/projects/p1', 'operations'], ['/asset-forms/f1', 'operations'],
-    ['/analytics/hr/people', 'intelligence'], ['/analytics/work/tickets', 'intelligence'], ['/analytics/team', 'intelligence'], ['/team', 'intelligence'], ['/reports', 'intelligence'],
-    ['/dashboard', 'home'], ['/attendance', 'home'], ['/users/u1/profile', 'home'], ['/teams/t1', 'home'], ['/admin/approvals', 'home'], ['/settings/workspace', 'home'], ['/profile', 'home'],
-    ['/nowhere', null],
-  ])('%s -> %s', (pathname, expected) => {
-    expect(sectionForPath(pathname)).toBe(expected);
+    ['/sales-crm', '', 'business'], ['/sales-crm/clients/abc', '', 'business'], ['/sales-crm/analytics/reports/x', '', 'business'],
+    ['/hrms', '', 'workforce'], ['/attendance/reviews', '', 'workforce'], ['/attendance/payroll', '', 'workforce'], ['/profile/resignation', '', 'workforce'], ['/attendance/mobile-punch/h1', '', 'workforce'],
+    ['/asset-forms/f1', '', 'workforce'], ['/assets', '', 'workforce'], ['/users/u1/profile', '', 'workforce'], ['/departments/d1', '', 'workforce'], ['/teams/t1', '', 'workforce'], ['/admin/approvals', '', 'workforce'],
+    ['/analytics/hr/people', '#directory', 'workforce'], ['/analytics/hr/attendance', '#daily', 'workforce'], ['/analytics/hr/assets', '#register', 'workforce'],
+    ['/tickets/new', '', 'operations'], ['/projects/p1', '', 'operations'],
+    ['/analytics/hr/people', '', 'intelligence'], ['/analytics/hr/attendance', '#analytics', 'intelligence'], ['/analytics/work/tickets', '', 'intelligence'], ['/analytics/team', '', 'intelligence'], ['/team', '', 'intelligence'], ['/reports', '', 'intelligence'],
+    ['/dashboard', '', 'home'], ['/attendance', '', 'home'], ['/settings/workspace', '', 'home'], ['/profile', '', 'home'],
+    ['/nowhere', '', null],
+  ])('%s%s -> %s', (pathname, hash, expected) => {
+    expect(sectionForPath(pathname, hash)).toBe(expected);
   });
 });
 
-describe('Work and Productivity and Team (owner, 9 Dec 2026)', () => {
+describe('Work and Productivity and Team in APEX INTELLIGENCE (analytics only)', () => {
   const WORK_ON = {
     workProductivity: { visible: true, scope: 'COMPANY' as const, tabs: { tickets: true, workday: true, productivity: false } },
     team: { visible: true, scope: 'COMPANY' as const },
@@ -192,79 +225,111 @@ describe('Work and Productivity and Team (owner, 9 Dec 2026)', () => {
     expect(view({ ...input(who, ON), workAccess: null })).toEqual(view(input(who, ON)));
   });
 
-  it('switches on: right under HR Management, with the allowed tabs, then Team', () => {
-    expect(view({ ...input('ADMIN', ON), workAccess: WORK_ON })['APEX INTELLIGENCE']).toEqual([HRM, 'Work and Productivity [Tickets · Workday]', 'Team']);
+  it('switches on: People, Attendance, Assets, then the allowed Work tabs, then Team', () => {
+    expect(view({ ...input('ADMIN', ON), workAccess: WORK_ON })['APEX INTELLIGENCE']).toEqual([...HR_INTEL, 'Tickets', 'Workday', 'Team']);
   });
 
   it('the server decides per person: an HR employee may get Team alone', () => {
     const hrOnly = { ...WORK_OFF, team: { visible: true, scope: 'COMPANY' as const } };
-    expect(view({ ...input('HR', ON), workAccess: hrOnly })['APEX INTELLIGENCE']).toEqual([HRM, 'Team']);
+    expect(view({ ...input('HR', ON), workAccess: hrOnly })['APEX INTELLIGENCE']).toEqual([...HR_INTEL, 'Team']);
   });
 });
 
-describe('nobody gets a link to a page they could not open before (owner, 14 Dec 2026)', () => {
-  // Before: the main sidebar, the HRMS sidebar (HR and admins) and the Sales CRM sidebar (its entitlement).
-  const HRMS_BEFORE = ['overview', 'employees', 'attendance-management', 'leave-management', 'documents', 'hr-approvals', 'onboarding', 'offboarding', 'performance', 'reports'].map((s) => `/hrms?section=${s}`);
-  const before = (i: SidebarGroupsInput) => {
-    const nav = sidebarNav(i);
-    const { isAdmin } = roleFlags(i.role);
-    return new Set([
-      ...Object.values(nav).flat().map((item) => item.href),
-      ...allowedTabs(i.hrAccess).map((tab) => tab.href), // HR Management's tabs, listed under it before too
-      ...(i.isHR || isAdmin ? ['/hrms', ...HRMS_BEFORE] : []),
-      ...(i.salesCrm ? CRM_ROUTES.filter((r) => canOpenRoute(r, i.crmEntitlement)).map((r) => r.href) : []),
-    ]);
-  };
+// The menus before v3 (PR #355 on staging): the old sidebarNav links, HR Management and its tabs, the HRMS
+// sections then listed, the Sales CRM pages, and the entries #355 added. Retired links are left out by the
+// same rules the pages use (sidebarNav's withoutRetired, and retiredRedirectTarget for the #355 additions).
+const HRMS_V2 = ['employees', 'leave-management', 'hr-approvals', 'onboarding', 'offboarding'].map((s) => `/hrms?section=${s}`);
+const v2Links = (i: SidebarGroupsInput) => {
+  const { isAdmin, isTeamLead } = roleFlags(i.role);
+  const hrOrAdmin = i.isHR || isAdmin;
+  const added = [
+    '/workday-notes', '/calendar',
+    ...(isAdmin ? ['/admin/approvals', '/admin/activity'] : []),
+    ...(hrOrAdmin ? ['/asset-forms', '/attendance/import'] : []),
+    ...(isTeamLead ? ['/attendance/reviews'] : []),
+  ].filter((href) => retiredRedirectTarget(href, '', i.hrAccess) === null);
+  return [
+    ...Object.values(sidebarNav(i)).flat().map((item) => item.href),
+    ...allowedTabs(i.hrAccess).map((tab) => tab.href),
+    ...(hrOrAdmin ? HRMS_V2 : []),
+    ...(i.salesCrm ? CRM_ROUTES.filter((r) => canOpenRoute(r, i.crmEntitlement)).map((r) => r.href) : []),
+    ...added,
+  ];
+};
+/** The page a link opens, without the view hash: #directory and #analytics are views of the same page. */
+const page = (href: string) => href.split('#')[0];
+const CRM_SOME = { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view', 'clients.view'] };
+
+describe('nobody gets a link to a page they could not open before (v3)', () => {
   // New sidebar entries, each for a page the person could already open (page guard in brackets).
   const newFor = (i: SidebarGroupsInput) => {
-    const { isAdmin, isTeamLead } = roleFlags(i.role);
-    return new Set([
-      '/workday-notes', // [signed in; your own notes]
-      '/calendar', // [signed in; server-scoped tickets and leave]
-      ...(isAdmin ? ['/admin/approvals', '/admin/activity'] : []), // [approvals: server-filtered queue] [activity: Settings tab, team lead and up]
-      ...(i.isHR || isAdmin ? ['/asset-forms', '/attendance/import', '/attendance/payroll'] : []), // [asset forms: everyone] [import and payroll: HR or admin]
-      ...(isTeamLead ? ['/attendance/reviews'] : []), // [the Attendance Console reviews tab they already had]
-    ]);
+    const { isTeamLead } = roleFlags(i.role);
+    return [
+      ...(isTeamLead ? ['/settings?tab=activity-log'] : []), // [the Settings Activity log tab: team lead and up, as SettingsCenter shows it]
+    ];
   };
-
-  const CRM_SOME = { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view', 'clients.view'] };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     for (const hr of [OFF, PEOPLE[who].on, undefined]) {
       for (const crm of [null, CRM_SOME, CRM_ALL]) {
         const i = input(who, hr, crm);
-        const allowed = before(i);
-        newFor(i).forEach((href) => allowed.add(href));
-        const extra = visibleLinks(sidebarGroups(i).groups).map((l) => l.href).filter((href) => !allowed.has(href));
-        expect(extra).toEqual([]);
+        const allowed = new Set([...v2Links(i), ...newFor(i)].map(page));
+        const extra = hrefsOf(i).filter((href) => !allowed.has(page(href)));
+        expect({ who, extra }).toEqual({ who, extra: [] });
       }
     }
   });
 });
 
-describe('no role loses a link to a page that is not retired under the current switches (owner review, 14 Dec 2026)', () => {
-  // The old menus' links, as the old code gave them (sidebarNav already drops what is retired under these switches).
-  const oldLinks = (i: SidebarGroupsInput) => {
+describe('no role loses a link to a page that is not retired under the current switches (v3)', () => {
+  // Owner's v3 removals (14 Dec 2026): each old link is replaced by another that must then be listed.
+  const replacement = (href: string, i: SidebarGroupsInput): string | null => {
+    const tabs = allowedTabs(i.hrAccess).map((t) => t.key);
+    const company = i.hrAccess?.scope === 'COMPANY';
     const { isAdmin } = roleFlags(i.role);
-    return [
-      ...Object.values(sidebarNav(i)).flat().map((item) => item.href),
-      ...allowedTabs(i.hrAccess).map((tab) => tab.href),
-      ...(i.isHR || isAdmin ? HRMS_KEPT : []),
-      ...(i.salesCrm ? CRM_ROUTES.filter((r) => canOpenRoute(r, i.crmEntitlement)).map((r) => r.href) : []),
-    ];
+    if (href === '/settings') return 'profile-menu:/settings?tab=profile'; // Settings → the profile menu
+    if (href === '/admin/approvals') return '/hrms?section=hr-approvals'; // Approvals → HR approvals
+    if (href === '/admin/activity') return '/settings?tab=activity-log'; // the same page (it redirects there)
+    if (href === '/analytics/hr') return `/analytics/hr/${tabs[0]}`; // the HR Management item → its pages
+    if (href === '/hrms?section=employees' && tabs.includes('people')) return '/analytics/hr/people'; // HRMS Employees → People list
+    if (href === '/hrms?section=leave-management' && tabs.includes('attendance') && company) return '/analytics/hr/attendance'; // → Attendance, Leave balances
+    if (href === '/attendance/import' && tabs.includes('attendance') && company && isAdmin) return '/analytics/hr/attendance'; // → Import sheet
+    return null;
   };
-  // HRMS sections still listed. Overview and the Planned panels (Attendance management, Documents, Performance, HR reports) are
-  // left out by the contract; /hrms itself still opens.
-  const HRMS_KEPT = ['employees', 'leave-management', 'hr-approvals', 'onboarding', 'offboarding'].map((s) => `/hrms?section=${s}`);
-
-  const CRM_SOME = { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view', 'clients.view'] };
   it.each(Object.keys(PEOPLE))('%s, HR Management off and on', (who) => {
     for (const hr of [OFF, PEOPLE[who].on, undefined]) {
       for (const crm of [null, CRM_SOME, CRM_ALL]) {
         const i = input(who, hr, crm);
-        const now = new Set(visibleLinks(sidebarGroups(i).groups).map((l) => l.href));
-        const lost = oldLinks(i).filter((href) => !now.has(href));
+        const now = new Set([
+          ...hrefsOf(i).map(page),
+          ...profileMenuGroups(i.role).flatMap((g) => g.items.map((item) => `profile-menu:${item.href}`)),
+        ]);
+        const lost = v2Links(i).filter((href) => {
+          if (now.has(page(href))) return false;
+          const instead = replacement(href, i);
+          return !(instead && now.has(page(instead)));
+        });
         expect({ who, retireOldPages: hr?.retireOldPages ?? null, crm: crm?.actions.length ?? 0, lost }).toEqual({ who, retireOldPages: hr?.retireOldPages ?? null, crm: crm?.actions.length ?? 0, lost: [] });
       }
     }
+  });
+});
+
+describe('profile menu (sidebar v3)', () => {
+  const labels = (role: string) => profileMenuGroups(role).map((g) => `${g.label} [${g.items.map((i) => i.label).join(' · ')}]`);
+  it.each([
+    ['SUPER_ADMIN', 'admin'], ['ADMIN', 'admin'], ['MANAGER', 'lead'], ['TEAM_LEAD', 'lead'], ['EMPLOYEE', 'everyone'], ['INTERN', 'everyone'],
+  ])('%s', (role, level) => {
+    const expected = [
+      'Profile [Profile]',
+      'General settings [Security · Display & theme · Notifications · My policies]',
+      ...(level !== 'everyone' ? ['Team settings [Operations]'] : []),
+      ...(level === 'admin' ? ['Organization settings [Company profile · Policies · Compliance · Hierarchy · Ticket classification]'] : []),
+    ];
+    expect(labels(role)).toEqual(expected);
+  });
+  it('lists no Feature switches and no Activity log (it is in APEX WORKFORCE)', () => {
+    const hrefs = profileMenuGroups('SUPER_ADMIN').flatMap((g) => g.items.map((i) => i.href));
+    expect(hrefs).not.toContain('/settings?tab=feature-switches');
+    expect(hrefs).not.toContain('/settings?tab=activity-log');
   });
 });
