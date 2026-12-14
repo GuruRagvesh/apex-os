@@ -1867,7 +1867,9 @@ export function SettingsCenter() {
     const raw = tabParam;
     const mapped = raw === 'task-types' ? 'ticket-classification' : ['leave-policy', 'leave', 'workday', 'sla', 'policies'].includes(raw) ? 'my-policies' : raw;
     const resolved = (mapped === 'preferences' ? 'notifications' : mapped) as SectionId;
-    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : [])];
+    // Not in any menu, but opened by its address: Policy administration (policy editors) and
+    // Feature switches (Super Admin only: /settings?tab=feature-switches, owner, 14 Dec 2026).
+    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : []), ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const }] : [])];
     const allowed = allowedItems.map((item) => item.id);
     setActive(allowed.includes(resolved) ? resolved : 'profile');
   // eslint-disable-next-line react-hooks/exhaustive-deps
