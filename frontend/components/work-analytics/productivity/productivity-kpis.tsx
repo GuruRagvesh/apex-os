@@ -11,12 +11,13 @@ import { IN } from '../tickets/tickets-query';
 import { Count, KpiGroup } from '../tickets/tickets-ui';
 import { wx } from '../workday/workday-ui';
 import type { ProductivityKpis as Kpis } from './productivity-types';
+import { px } from './productivity-ui';
 import { pct } from './productivity-query';
 
 const NO_DATES = 'No data for these dates';
 const H = (minutes: number | null | undefined) => (minutes == null ? null : Math.round(minutes / 60));
 
-/** Copy of Workday's local KpiCard (workday-kpis.tsx), which is not exported: Tickets' card with the Workday classes (wx). */
+/** Copy of Workday's local KpiCard (workday-kpis.tsx), which is not exported: Tickets' card with the Workday classes (wx); the sub-line also takes px('ks'). */
 function KpiCard({ label, tip, value, viz, sub }: { label: ReactNode; tip: ReactNode; value: ReactNode; viz?: ReactNode; sub: ReactNode }) {
   const tipProps = useTip();
   return (
@@ -26,7 +27,7 @@ function KpiCard({ label, tip, value, viz, sub }: { label: ReactNode; tip: React
         <div className={wx('kv', 'num')}>{value}</div>
         <div className={wx('kvz')}>{viz}</div>
       </div>
-      <div className={wx('ks')}>{sub}</div>
+      <div className={px('ks')}>{sub}</div>
     </div>
   );
 }
@@ -66,7 +67,7 @@ export function ProductivityKpis({ kpis }: { kpis: Kpis | undefined }) {
   const lo = k?.daysLeftOut;
 
   return (
-    <section className={`${wx('kpis', 'kg')} ${wx('tkg', 'wdk')}`} aria-label="Key numbers">
+    <section className={`${wx('kpis', 'kg')} ${wx('tkg', 'wdk')} ${px('pdk')}`} aria-label="Key numbers">
       <KpiGroup title="Work record coverage" d={0}>
         <KpiCard
           label="Comparable work hours"

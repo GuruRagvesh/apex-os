@@ -200,6 +200,9 @@ Each row is a copy and its original. Only `tickets-types.ts` is marked as a copy
 | `rateOf`: `work-analytics.definitions.ts:246` | `percentOf`: `insights/insights-shared.definitions.ts:81` | returns `{ value, num, den }`, not rounded |
 | `ENDED_SESSION_STATUSES`, `MEETING_BREAK_TYPE`: `work-analytics.definitions.ts:198`, `:195` | `CLOSED_STATUSES`, `MEETING`: `insights/workday/workday.definitions.ts:27`, `:25` | renamed |
 | `isAutoClosed`: `work-analytics.definitions.ts:207` | `isSystemClosed`: `insights/workday/workday.definitions.ts:58` | adds AUTO_LOGOUT_INACTIVE |
+| `KpiCard`: `frontend/components/work-analytics/productivity/productivity-kpis.tsx:20` | `KpiCard` (not exported): `frontend/components/work-analytics/workday/workday-kpis.tsx:18` | identical; issue #344 |
+| `ProductivityTab`: `frontend/components/work-analytics/productivity/productivity-tab.tsx:55` | `WorkdayTab`: `frontend/components/work-analytics/workday/workday-tab.tsx:53` | views, gaps paging, wording; issue #344 |
+| `productivity-types.ts`: `frontend/components/work-analytics/productivity/productivity-types.ts` | `backend/src/modules/platform/work-analytics/productivity/productivity-analytics.types.ts` | frontend mirror of the API types, as for Tickets and Workday |
 
 **Team build.**
 - `frontend/app/(dashboard)/analytics/team/page.tsx` is a `TeamShell` + `BeingBuilt` placeholder and copies nothing.

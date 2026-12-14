@@ -84,3 +84,10 @@
   color: var(--faint);
   cursor: default;
 }
+
+/* The design pins each KPI sub-line to the card bottom (.kc>.ks:last-child
+   {margin-top:auto}); the Workday KPI rules (.wdk) set it to 4px, so put it back. */
+.pdk.pdk .ks.ks {
+  margin-top: auto;
+  padding-top: 4px;
+}
