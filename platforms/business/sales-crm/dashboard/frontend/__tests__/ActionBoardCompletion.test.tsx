@@ -68,7 +68,7 @@ const completeWith = async (note: string) => {
 };
 
 describe("Dashboard quick completion", () => {
-  it("preview: opens the shared dialog, posts to the follow-up endpoint, removes the item and refreshes counts and the lead", async () => {
+  it("preview: opens the shared dialog, posts to the follow-up endpoint, marks the Planned Call done and refreshes counts and the lead", async () => {
     mockComplete.mockResolvedValue({});
     const { invalidate } = renderBoard();
     await userEvent.click(screen.getByRole("button", { name: "Mark done: Callback for Person a" }));
@@ -77,8 +77,11 @@ describe("Dashboard quick completion", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /completed/i })).toBeNull());
     expect(mockComplete).toHaveBeenCalledTimes(1);
     expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
-    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due");
-    expect(within(screen.getByRole("tabpanel")).queryByRole("link", { name: "Person a" })).toBeNull();
+    // Owner 2026-12-11: a done Planned Call stays on the list with "✓ Done" and no Mark done; the count is unchanged.
+    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("7Planned Calls");
+    const done = within(screen.getByRole("tabpanel")).getByRole("link", { name: "Person a" }).closest("li")!;
+    expect(within(done).getByText("✓ Done")).toBeInTheDocument();
+    expect(within(done).queryByRole("button", { name: /Mark done/ })).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "followups", "u1", "lead-a"] });
     expect(mockSyncLead).toHaveBeenCalledWith(expect.any(QueryClient), "u1", "lead-a");
@@ -116,7 +119,7 @@ describe("Dashboard quick completion", () => {
     const { dialog, save } = await completeWith("x");
     await userEvent.click(save);
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("7Calls Due");
+    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("7Planned Calls");
     expect(within(screen.getByRole("tabpanel")).getByRole("link", { name: "Person a" })).toBeInTheDocument();
   });
 
@@ -127,20 +130,20 @@ describe("Dashboard quick completion", () => {
     await userEvent.click((await completeWith("x")).save);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /completed/i })).toBeNull());
     expect(screen.getByText(/already completed or removed elsewhere/)).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due");
+    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Planned Calls");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
   });
 
-  it("View all: the same dialog and endpoint; the completed row leaves the list", async () => {
+  it("View all: the same dialog and endpoint; the completed Planned Call shows ✓ Done", async () => {
     mockPage.mockResolvedValue({ category: "calls", total: 7, items: ["a", "b", "c", "d", "e", "f", "g"].map((id) => row(id)), nextCursor: null, hasMore: false, snapshotAt: "x" });
     mockComplete.mockResolvedValue({});
     renderBoard();
     await userEvent.click(screen.getByRole("button", { name: "View all 7" }));
-    const list = await screen.findByRole("dialog", { name: /Calls Due/ });
+    const list = await screen.findByRole("dialog", { name: /Planned Calls/ });
     await userEvent.click(await within(list).findByRole("button", { name: "Mark done: Callback for Person g" }));
     await userEvent.click((await completeWith("Done from the list")).save);
     expect(mockComplete).toHaveBeenCalledWith("lead-g", "g", "Done from the list");
-    await waitFor(() => expect(within(screen.getByRole("dialog", { name: /Calls Due/ })).queryByRole("link", { name: "Person g" })).toBeNull());
-    expect(within(screen.getByRole("dialog", { name: /Calls Due/ })).getByRole("link", { name: "Person f" })).toBeInTheDocument();
+    await waitFor(() => expect(within(within(screen.getByRole("dialog", { name: /Planned Calls/ })).getByRole("link", { name: "Person g" }).closest("li")!).getByText("✓ Done")).toBeInTheDocument());
+    expect(within(screen.getByRole("dialog", { name: /Planned Calls/ })).getByRole("button", { name: "Mark done: Callback for Person f" })).toBeInTheDocument();
   });
 });

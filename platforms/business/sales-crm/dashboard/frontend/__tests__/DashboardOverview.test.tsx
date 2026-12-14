@@ -133,10 +133,10 @@ describe("layout and removed blocks", () => {
 });
 
 describe("Today's Action Board", () => {
-  it("four tabs with server counts; Calls Due selected first; five-row preview; arrow keys move between tabs", async () => {
+  it("four tabs with server counts; Planned Calls selected first; five-row preview; arrow keys move between tabs", async () => {
     renderOverview();
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["7Calls Due", "1Follow-ups Due", "0Meetings Scheduled", "1Requirements Pending"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["7Planned Calls", "1Follow-ups Due", "0Meetings Scheduled", "1Requirements Pending"]);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
@@ -161,7 +161,7 @@ describe("Today's Action Board", () => {
     renderOverview();
     const viewAll = screen.getByRole("button", { name: "View all 7" });
     await userEvent.click(viewAll);
-    const dialog = await screen.findByRole("dialog", { name: /Calls Due/ });
+    const dialog = await screen.findByRole("dialog", { name: /Planned Calls/ });
     await within(dialog).findByRole("link", { name: "Person d" });
     expect(mockPage).toHaveBeenCalledWith("calls", { personId: undefined, companyKey: "acme", cursor: undefined, limit: 20 }, expect.anything());
     expect(document.body.style.overflow).toBe("hidden");
@@ -181,22 +181,21 @@ describe("Today's Action Board", () => {
     mockPage.mockRejectedValueOnce({ status: 500, message: "Boom" }).mockResolvedValueOnce({ category: "calls", total: 0, items: [], nextCursor: null, hasMore: false, snapshotAt: "x" });
     renderOverview();
     await userEvent.click(screen.getByRole("button", { name: "View all 7" }));
-    const dialog = await screen.findByRole("dialog", { name: /Calls Due/ });
+    const dialog = await screen.findByRole("dialog", { name: /Planned Calls/ });
     await userEvent.click(await within(dialog).findByRole("button", { name: "Retry" }));
     expect(await within(dialog).findByText("Nothing in this category.")).toBeInTheDocument();
   });
 
-  it("completing an item removes it at once, lowers the count, moves the next item up and refreshes in the background", async () => {
+  it("completing a Planned Call marks it done at once (it stays, count unchanged) and refreshes in the background", async () => {
     mockComplete.mockResolvedValue({});
     const { client } = renderOverview();
     const invalidate = jest.spyOn(client, "invalidateQueries");
     await userEvent.click(screen.getByRole("button", { name: "Mark done: Callback for Person a" }));
     await userEvent.click(await screen.findByRole("button", { name: "Complete" }));
-    await waitFor(() => expect(screen.getAllByRole("tab")[0]).toHaveTextContent("6Calls Due"));
-    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
     const panel = screen.getByRole("tabpanel");
-    expect(within(panel).queryByRole("link", { name: "Person a" })).toBeNull();
-    expect(within(panel).getByRole("link", { name: "Person f" })).toBeInTheDocument();
+    await waitFor(() => expect(within(within(panel).getByRole("link", { name: "Person a" }).closest("li")!).getByText("✓ Done")).toBeInTheDocument());
+    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("7Planned Calls");
+    expect(mockComplete).toHaveBeenCalledWith("lead-a", "a", "Spoke to them");
     expect(within(panel).getAllByRole("listitem")).toHaveLength(5);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sales-crm", "dashboard", "u1"] });
   });

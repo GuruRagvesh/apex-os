@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ADD_LEAD_SOURCE_CHOICES, LINKEDIN_LEAD_SOURCE } from "../../shared/types/lead-sources";
+import { LEAD_SOURCE_CHOICES, LINKEDIN_LEAD_SOURCE } from "../../shared/types/lead-sources";
 import { BackButton, Select } from "@apex/shared-ui";
 import { Lead, LeadStage, useAuth, getDefaultCountryCode, classifyCrmError } from "@apex/sales-crm-shared";
 import DuplicatePhoneWarning, { useDuplicatePhoneCheck } from "./DuplicatePhoneWarning";
@@ -24,7 +24,8 @@ interface LeadCreateProps {
 
 // The fixed Lead Source list (2026-12-11). "Not specified" is a Leads filter choice only and is never offered here; "LinkedIn Lead" is
 // set for every lead added through Add LinkedIn Lead.
-const LEAD_SOURCE_OPTIONS = ADD_LEAD_SOURCE_CHOICES;
+// 2026-12-11: the whole fixed list on both forms; Add LinkedIn Lead opens with "LinkedIn Lead" ticked, and it can still be changed.
+const LEAD_SOURCE_OPTIONS: readonly string[] = LEAD_SOURCE_CHOICES;
 const SERVICE_INTEREST_OPTIONS = [
   "Corporate training",
   "Content Development",
@@ -78,7 +79,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
   const [groupOwner, setGroupOwner] = useState("");
   const [serviceInterest, setServiceInterest] = useState("");
   const [otherServiceInterest, setOtherServiceInterest] = useState("");
-  const [leadSources, setLeadSources] = useState<string[]>([]);
+  const [leadSources, setLeadSources] = useState<string[]>(() => (linkedinMode ? [LINKEDIN_LEAD_SOURCE] : []));
   const [isSourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [gender, setGender] = useState("");
   const [age, setAge] = useState("");
@@ -184,7 +185,7 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
       technologies: technologies.split(",").map((technology) => technology.trim()).filter(Boolean),
       groupOwner: groupOwner || undefined,
       serviceInterest: finalServiceInterest?.trim() || undefined,
-      leadSource: linkedinMode ? LINKEDIN_LEAD_SOURCE : leadSources.join(", "),
+      leadSource: LEAD_SOURCE_OPTIONS.filter((option) => leadSources.includes(option)).join(", "),
       priority: "Medium",
       initialNotes: initialNotes.trim() || undefined,
       gender: gender.trim() || undefined,
@@ -322,7 +323,6 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           )}
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Lead Source</label>
-            {linkedinMode ? <input className={ui["ui-input"]} disabled value={LINKEDIN_LEAD_SOURCE} aria-label="Lead Source" /> : (
             <div className={styles["lead-multiselect"]}>
               <button
                 type="button"
@@ -350,7 +350,6 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
                 </div>
               )}
             </div>
-            )}
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Lead Stage</label>

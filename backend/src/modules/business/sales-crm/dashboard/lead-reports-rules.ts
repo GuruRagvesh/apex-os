@@ -500,3 +500,50 @@ export function uniquePhoneKey(values: ReadonlyArray<string | null | undefined>)
   }
   return '';
 }
+
+// ── activity names (owner 2026-12-11) ───────────────────────────────────────────
+
+const STAGE_CHANGE_ACTIVITY_TYPES: ReadonlySet<string> = new Set(['Status Changed', 'Stage Change']);
+
+/** Whether an activity-log type records a stage change. */
+export function isStageChangeType(type: string | null | undefined): boolean {
+  return STAGE_CHANGE_ACTIVITY_TYPES.has((type ?? '').trim());
+}
+
+/**
+ * How a report names an activity (owner 2026-12-11): a stage change names both stages, "Stage Change (Level 1) → Closed"; an entry with
+ * no previous stage recorded reads "Stage Change → Closed". Every other activity keeps its own name.
+ */
+export function activityName(type: string | null | undefined, previousStage?: string | null, newStage?: string | null): string {
+  const name = (type ?? '').trim();
+  if (!isStageChangeType(name)) return name;
+  const before = (previousStage ?? '').trim();
+  const after = (newStage ?? '').trim();
+  if (!after) return 'Stage Change';
+  return before ? `Stage Change (${before}) → ${after}` : `Stage Change → ${after}`;
+}
+
+/**
+ * The first contact on a lead (owner 2026-12-10): the first real work after it was created, by anyone. A genuine stage change to any
+ * stage counts, and so does an activity added while the lead stays at Created. The creation, owner changes, lead edits, merges and
+ * other entries the system writes for itself do not.
+ */
+export function isFirstContactEntry(row: { activityType: string; previousStage?: string | null; newStage?: string | null }, isManual: (type: string) => boolean): boolean {
+  if (isStageChangeType(row.activityType)) {
+    const before = (row.previousStage ?? '').trim();
+    const after = (row.newStage ?? '').trim();
+    return Boolean(before && after && before !== after);
+  }
+  return isManual(row.activityType);
+}
+
+/** A duration as "2d 3h", "5h 20m" or "45m" (under a minute: "0m"). */
+export function formatDuration(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}

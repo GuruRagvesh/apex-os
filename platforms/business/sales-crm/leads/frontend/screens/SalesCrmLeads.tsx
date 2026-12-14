@@ -406,9 +406,6 @@ function LeadsPageContent() {
           onOpenSettings={() => setShowColumnManager(true)}
         />
 
-        {loadingMore && (
-          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {leads.length} of {leadsQuery.data?.pages[0]?.total ?? leads.length}</div>
-        )}
         {loadError && loadError.kind !== "cancelled" && leads.length > 0 && (
           <div role="alert" className={styles["lead-field-error-text"]}>
             Some leads could not be loaded ({loadError.message}).{" "}
@@ -467,6 +464,10 @@ function LeadsPageContent() {
           onReorderColumns={handleSetColumns}
           onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
         />
+        {/* Owner 2026-12-11: the progress line sits below the table, so rows never jump down while more leads load. */}
+        {loadingMore && (
+          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {leads.length} of {leadsQuery.data?.pages[0]?.total ?? leads.length}</div>
+        )}
         <div ref={loadMoreRef} aria-hidden="true" className={styles["lead-load-sentinel"]} />
         {leadsQuery.hasNextPage && !loadingMore && (
           <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-load-more-button"]}`} onClick={() => void leadsQuery.fetchNextPage({ cancelRefetch: false })}>Load more leads</button>

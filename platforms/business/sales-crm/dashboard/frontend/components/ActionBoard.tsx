@@ -15,7 +15,7 @@ import styles from "../styles/sales-analytics.module.css";
 // The Leads screen's own completion dialog (note required), loaded only when someone completes an item from the board.
 const FollowupCompleteDialog = lazy(() => import("@apex/sales-crm-leads").then((module) => ({ default: module.FollowupCompleteDialog })));
 
-export const ACTION_TABS: Array<[ActionCategory, string]> = [["calls", "Calls Due"], ["followups", "Follow-ups Due"], ["meetings", "Meetings Scheduled"], ["requirements", "Requirements Pending"]];
+export const ACTION_TABS: Array<[ActionCategory, string]> = [["calls", "Planned Calls"], ["followups", "Follow-ups Due"], ["meetings", "Meetings Scheduled"], ["requirements", "Requirements Pending"]];
 const PREVIEW = 5;
 const PAGE = 20;
 
@@ -32,7 +32,12 @@ export function actionHref(row: ActionBoardRow): string | null {
 
 interface RowActions { canComplete: boolean; onComplete: (row: ActionBoardRow) => void; onOpenRequirement?: (row: ActionBoardRow) => void }
 
-function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowActions & { row: ActionBoardRow }) {
+/**
+ * Owner 2026-12-11. Planned Calls: today's follow-ups on the person's leads (meetings excluded); a done one stays with a green "✓ Done" and
+ * no Mark done. Follow-ups Due: open follow-ups of the last 7 days whose time has passed, each with a red border and its date and time.
+ */
+function ActionRowView({ row, category, canComplete, onComplete, onOpenRequirement }: RowActions & { row: ActionBoardRow; category: ActionCategory }) {
+  const overdue = category === "followups";
   const href = actionHref(row);
   const phone = (row.phone ?? "").trim();
   const email = (row.email ?? "").trim();
@@ -40,8 +45,8 @@ function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowA
     ? <button type="button" className={styles.link} aria-haspopup="dialog" onClick={() => onOpenRequirement(row)}>{leadName(row.poc)}</button>
     : href ? <Link className={styles.link} href={href}>{leadName(row.poc)}</Link> : <strong>{leadName(row.poc)}</strong>;
   return (
-    <li className={styles.actionRow}>
-      <span className={styles.actionWhen}>{row.kind === "requirement" ? day(row.createdAt) : time(row.dueAt)}</span>
+    <li className={`${styles.actionRow} ${overdue ? styles.actionRowOverdue : ""}`}>
+      <span className={styles.actionWhen}>{row.kind === "requirement" || overdue ? day(row.kind === "requirement" ? row.createdAt : row.dueAt) : time(row.dueAt)}</span>
       <span className={styles.actionMain}>
         {name}
         {/* Owner 2026-12-11: the POC first, then the company, phone and email, so a call can start without opening the lead. */}
@@ -55,7 +60,8 @@ function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowA
         )}
         <small>{row.title}{row.detail ? ` · ${row.detail}` : ""}{row.kind === "requirement" ? ` · ${row.status}` : ""}</small>
       </span>
-      {row.kind === "followup" && canComplete && (
+      {row.done && <span className={styles.actionDone} aria-label="Done">✓ Done</span>}
+      {row.kind === "followup" && !row.done && canComplete && (
         <button type="button" className={styles.segmentButton} onClick={() => onComplete(row)} aria-label={`Mark done: ${row.title} for ${leadName(row.poc)}`}>Mark done</button>
       )}
     </li>
@@ -63,7 +69,7 @@ function ActionRowView({ row, canComplete, onComplete, onOpenRequirement }: RowA
 }
 
 /**
- * Today's Action Board (Asia/Kolkata day) for the one person the Dashboard shows. Four cards act as tabs (Calls Due first); the list shows
+ * Today's Action Board (Asia/Kolkata day) for the one person the Dashboard shows. Four cards act as tabs (Planned Calls first); the list shows
  * the first five, and "View all" opens the whole category in a dialog that loads further pages from the server as you scroll. Completing
  * a follow-up removes it and lowers its count at once, then the server's figures are fetched again. A requirement (in the preview or in
  * "View all") opens the existing requirement view in a drawer over the Dashboard, for people whose access includes requirements; closing
@@ -87,7 +93,9 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
 
   // A fresh server payload replaces the optimistic removals (completed items are no longer in it).
   const [seen, setSeen] = useState(data);
-  if (seen !== data) { setSeen(data); setRemoved(new Map()); }
+  // Planned Calls completed here: shown "✓ Done" at once, until the next server payload marks them done itself.
+  const [doneHere, setDoneHere] = useState<ReadonlySet<string>>(() => new Set());
+  if (seen !== data) { setSeen(data); setRemoved(new Map()); setDoneHere(new Set()); }
 
   const removedIn = (category: ActionCategory) => [...removed.values()].filter((value) => value === category).length;
   const count = (category: ActionCategory) => Math.max(0, data.counts[category] - removedIn(category));
@@ -139,7 +147,9 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
       }
       throw err; // the dialog stays open and shows the server's reason
     }
-    setRemoved((current) => new Map(current).set(row.id, category));
+    // A Planned Call stays on the board once done (the refreshed payload marks it "✓ Done"); elsewhere the item leaves the list.
+    if (category !== "calls") setRemoved((current) => new Map(current).set(row.id, category));
+    else setDoneHere((current) => new Set(current).add(row.id));
     setCompleting(null);
     setNotice("");
     refreshAfterCompletion(row);
@@ -178,10 +188,10 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
       <div id="action-board-panel" role="tabpanel" aria-labelledby={`action-tab-${active}`}>
         {notice && <p role="status" className={styles.state}>{notice}</p>}
         {preview.length === 0 ? (
-          <p className={styles.state} role="status">{active === "requirements" ? "No pending requirements from the last 7 days." : "Nothing in this category for today."}</p>
+          <p className={styles.state} role="status">{active === "requirements" ? "No pending requirements from the last 7 days." : active === "followups" ? "No missed follow-ups from the last 7 days." : "Nothing in this category for today."}</p>
         ) : (
           <ul className={styles.actionList} aria-label={`${ACTION_TABS.find(([key]) => key === active)?.[1]}, first ${preview.length}`}>
-            {preview.map((row) => <ActionRowView key={row.id} row={row} canComplete={canComplete} onComplete={openCompletion} onOpenRequirement={onOpenRequirement} />)}
+            {preview.map((row) => <ActionRowView key={row.id} row={doneHere.has(row.id) ? { ...row, done: true } : row} category={active} canComplete={canComplete} onComplete={openCompletion} onOpenRequirement={onOpenRequirement} />)}
           </ul>
         )}
         {count(active) > PREVIEW && (
@@ -194,6 +204,7 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
           filters={filters}
           userId={userId}
           removed={removed}
+          doneHere={doneHere}
           count={count(active)}
           canComplete={canComplete}
           onComplete={openCompletion}
@@ -214,8 +225,8 @@ export default function ActionBoard({ data, filters, userId, canComplete, canOpe
 }
 
 /** The whole category, page by page from the server (cursor), while the dialog keeps its title and category in view. */
-export function ActionListDialog({ category, filters, userId, removed, count, canComplete, onComplete, onOpenRequirement, onClose }: {
-  category: ActionCategory; filters: BoardFilters; userId: string; removed: ReadonlyMap<string, ActionCategory>; count: number; onClose: () => void;
+export function ActionListDialog({ category, filters, userId, removed, doneHere, count, canComplete, onComplete, onOpenRequirement, onClose }: {
+  category: ActionCategory; filters: BoardFilters; userId: string; removed: ReadonlyMap<string, ActionCategory>; doneHere?: ReadonlySet<string>; count: number; onClose: () => void;
 } & RowActions) {
   const label = ACTION_TABS.find(([key]) => key === category)?.[1] ?? "";
   const query = useInfiniteQuery({
@@ -278,7 +289,7 @@ export function ActionListDialog({ category, filters, userId, removed, count, ca
       {query.data && rows.length === 0 && <p role="status" className={styles.state}>Nothing in this category.</p>}
       {rows.length > 0 && (
         <ul className={`${styles.actionList} ${styles.actionListScroll}`} aria-label={label} aria-busy={isFetchingNextPage || undefined}>
-          {rows.map((row) => <ActionRowView key={row.id} row={row} canComplete={canComplete} onComplete={onComplete} onOpenRequirement={onOpenRequirement} />)}
+          {rows.map((row) => <ActionRowView key={row.id} row={doneHere?.has(row.id) ? { ...row, done: true } : row} category={category} canComplete={canComplete} onComplete={onComplete} onOpenRequirement={onOpenRequirement} />)}
           <li ref={sentinel} className={styles.actionEnd} aria-live="polite">
             {isFetchingNextPage ? "Loading more…" : hasNextPage
               ? <button type="button" className={styles.link} onClick={loadMore}>Load more</button>
