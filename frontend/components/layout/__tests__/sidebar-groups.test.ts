@@ -43,9 +43,10 @@ const HOME = ['Home', 'My Attendance', 'Leave', 'Workday notes'];
 const ADMIN_OFF = 'Admin [Users & Roles · Departments · Approvals · Activity log · Settings]';
 const OPS = ['Tickets', 'Kanban Board', 'Projects', 'Calendar'];
 const HRMS = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
-const WORKFORCE_OFF = [...HRMS, 'Attendance Console', 'Attendance reviews', 'Attendance import', 'Payroll'];
+// Payroll is not listed for now (owner, 14 Dec 2026: SHOW_PAYROLL_IN_SIDEBAR).
+const WORKFORCE_OFF = [...HRMS, 'Attendance Console', 'Attendance reviews', 'Attendance import'];
 // Switch on: Attendance Console and /attendance/reviews redirect to HR Management, so they are not listed.
-const WORKFORCE_ON = [...HRMS, 'Attendance import', 'Payroll'];
+const WORKFORCE_ON = [...HRMS, 'Attendance import'];
 // Team lead and up who are not HR: only the attendance items their role had, while HR Management is off.
 const WORKFORCE_LEAD = ['Attendance Console', 'Attendance reviews'];
 const OLD_INTELLIGENCE = ['My Team', 'Insights', 'Analytics'];
@@ -131,6 +132,10 @@ describe('APEX WORKFORCE', () => {
     }
     const hrefs = visibleLinks(sidebarGroups(input('ADMIN', OFF)).groups).map((l) => l.href);
     for (const planned of ['attendance-management', 'documents', 'performance', 'reports']) expect(hrefs).not.toContain(`/hrms?section=${planned}`);
+    // Payroll is not listed for now (owner, 14 Dec 2026), for anyone.
+    for (const who of Object.keys(PEOPLE)) for (const hr of [OFF, PEOPLE[who].on]) {
+      expect(visibleLinks(sidebarGroups(input(who, hr)).groups).map((l) => l.href)).not.toContain('/attendance/payroll');
+    }
     // Transfers and Exit clearance are switched off (SHOW_TRANSFERS_AND_EXIT): their pages redirect to /users.
     expect(hrefs).not.toContain('/users/transfers');
     expect(hrefs).not.toContain('/users/clearance');

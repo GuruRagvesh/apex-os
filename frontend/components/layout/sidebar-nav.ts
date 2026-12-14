@@ -177,6 +177,9 @@ export function businessItems(salesCrm: boolean | undefined, entitlement: CrmEnt
   return items;
 }
 
+/** Payroll is not listed for now (owner, 14 Dec 2026: no payroll for now). The page stays; true lists it again. */
+export const SHOW_PAYROLL_IN_SIDEBAR = false;
+
 /** HRMS sections listed in the sidebar. The Planned panels (Attendance management, Documents, Performance, HR reports) are not. */
 export const HRMS_SECTIONS: SidebarItem[] = [
   { href: '/hrms?section=employees', label: 'Employees', icon: Users },
@@ -231,7 +234,7 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...(isTeamLead ? [{ href: '/attendance/reviews', label: 'Attendance reviews', icon: ClipboardCheck }] : []),
     ...(hrOrAdmin ? [
       { href: '/attendance/import', label: 'Attendance import', icon: Upload },
-      { href: '/attendance/payroll', label: 'Payroll', icon: Wallet },
+      ...(SHOW_PAYROLL_IN_SIDEBAR ? [{ href: '/attendance/payroll', label: 'Payroll', icon: Wallet }] : []),
     ] : []),
     // Hidden with the feature (SHOW_TRANSFERS_AND_EXIT): while it is off both pages redirect to /users.
     ...(hrOrAdmin && SHOW_TRANSFERS_AND_EXIT ? [
