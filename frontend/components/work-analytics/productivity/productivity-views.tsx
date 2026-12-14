@@ -26,6 +26,7 @@ const TILES: Array<[GapKind | 'all', string]> = [
   ['overlappingTimers', GAP_LABEL.overlappingTimers],
   ['outsideWorkday', GAP_LABEL.outsideWorkday],
   ['autoClosed', GAP_LABEL.autoClosed],
+  ['longTimer', GAP_LABEL.longTimer],
 ];
 
 export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGapsData; pick: GapsPick; onPick: (p: GapsPick) => void }) {
@@ -39,7 +40,7 @@ export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGap
       info="Days in the dates picked where the workday and the ticket timers do not agree. Tap a tile to show only those rows. Newest first."
       right={<span className={px('sub')}>In the dates picked · newest first</span>}
     >
-      <div className={px('tiles', 't6')}>
+      <div className={px('tiles', 't7')}>
         {TILES.map(([k, label]) => (
           <button
             key={k}

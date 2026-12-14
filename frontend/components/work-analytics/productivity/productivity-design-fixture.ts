@@ -78,7 +78,7 @@ const gapRows: GapRow[] = [
   { kind: 'noTicketWork', userId: 'u-03', person: 'Chetan R.', department: 'QC Team', isTeamLead: false, day: '2026-11-18', minutes: 475 },
 ];
 
-const gapCounts = { all: 59, noTicketWork: 28, noWorkday: 2, overlappingTimers: 2, outsideWorkday: 13, autoClosed: 14 };
+const gapCounts = { all: 59, noTicketWork: 28, noWorkday: 2, overlappingTimers: 2, outsideWorkday: 13, autoClosed: 14, longTimer: 0 };
 const GAP_TOTAL = 59;
 
 const personRows: ProductivityPersonRow[] = [

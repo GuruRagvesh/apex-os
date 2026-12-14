@@ -11,9 +11,9 @@ import type { KpiState, Rate } from '../work-analytics.definitions';
 /** Months are 'YYYY-MM' in the company time zone. */
 export type MonthKey = string;
 
-/** The five kinds of recording gap (design tiles, in order). */
-export type GapKind = 'noTicketWork' | 'noWorkday' | 'overlappingTimers' | 'outsideWorkday' | 'autoClosed';
-export const GAP_KINDS: GapKind[] = ['noTicketWork', 'noWorkday', 'overlappingTimers', 'outsideWorkday', 'autoClosed'];
+/** The kinds of recording gap (design tiles, in order; longTimer added by the owner, 14 Dec 2026). */
+export type GapKind = 'noTicketWork' | 'noWorkday' | 'overlappingTimers' | 'outsideWorkday' | 'autoClosed' | 'longTimer';
+export const GAP_KINDS: GapKind[] = ['noTicketWork', 'noWorkday', 'overlappingTimers', 'outsideWorkday', 'autoClosed', 'longTimer'];
 
 export interface ProductivityQuery {
   /** First month, 'YYYY-MM'. Default: first month of this financial year. */

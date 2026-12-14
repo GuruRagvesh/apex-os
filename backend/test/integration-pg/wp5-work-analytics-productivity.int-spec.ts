@@ -14,7 +14,8 @@
  *  - Coverage = matched ÷ comparable, added up first. No denominator: null ("—").
  *  - Meeting tickets and tickets waiting for creation approval are left out.
  *  - A timer entry over 10 hours is left out of timer overlap only; it still
- *    counts for matching inside the workday (owner, 14 Dec 2026).
+ *    counts for matching inside the workday, and each one is listed in
+ *    Recording gaps as "Timer ran over 10 h" (owner, 14 Dec 2026).
  *
  *   COMPANY = ADM P1..P11 (Testing and system accounts left out)
  */
@@ -284,11 +285,13 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
       // 19 Nov: no workday, timer all day -> "no workday" 1440. 20 Nov: no workday, timer 00:00-11:30 -> "no workday" 690.
       expect(row(rows, P(10))).toMatchObject({ daysCompared: 2, comparableMinutes: 960, matchedMinutes: 900, unmatchedMinutes: 60, overlapMinutes: 0, daysNoTicketWork: 0, daysLeftOut: 0 });
       const gaps = (await get<ProductivityGapsData>(ADM, 'gaps')).data.rows.filter((g) => g.userId === P(10));
+      // The timer itself ran 17 Nov 10:00 to now (20 Nov 11:30) = 3 days 1 h 30 m = 4410 minutes: one "over 10 h" row on the day it started.
       expect(gaps.map((g) => [g.kind, g.day, g.minutes])).toEqual([
         ['noWorkday', '2026-11-20', 690],
         ['noWorkday', '2026-11-19', 1440],
         ['outsideWorkday', '2026-11-18', 960],
         ['outsideWorkday', '2026-11-17', 420],
+        ['longTimer', '2026-11-17', 4410],
       ]);
     });
 
@@ -297,7 +300,10 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
       // Overlap without the 11 h timer: only 10:00-11:00 is left, nothing runs together -> 0.
       expect(row(rows, P(11))).toMatchObject({ daysCompared: 1, comparableMinutes: 540, matchedMinutes: 540, overlapMinutes: 0 });
       const gaps = (await get<ProductivityGapsData>(ADM, 'gaps')).data.rows.filter((g) => g.userId === P(11));
-      expect(gaps.map((g) => [g.kind, g.day, g.minutes])).toEqual([['outsideWorkday', '2026-11-16', 120]]);
+      expect(gaps.map((g) => [g.kind, g.day, g.minutes])).toEqual([
+        ['outsideWorkday', '2026-11-16', 120],
+        ['longTimer', '2026-11-16', 660],
+      ]);
     });
   });
 
@@ -345,9 +351,11 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
 
   it('gaps: counts per kind, newest first, paged', async () => {
     const { data } = await get<ProductivityGapsData>(ADM, 'gaps');
-    expect(data.counts).toEqual({ all: 10, noTicketWork: 1, noWorkday: 3, overlappingTimers: 1, outsideWorkday: 4, autoClosed: 1 });
-    expect(data.rows.map((r) => r.day)).toEqual(['2026-11-20', '2026-11-19', '2026-11-18', '2026-11-17', '2026-11-16', '2026-11-11', '2026-11-10', '2026-11-09', '2026-11-04', '2026-11-03']);
-    expect(data).toMatchObject({ page: 1, total: 10 });
+    expect(data.counts).toEqual({ all: 12, noTicketWork: 1, noWorkday: 3, overlappingTimers: 1, outsideWorkday: 4, autoClosed: 1, longTimer: 2 });
+    expect(data.rows.map((r) => r.day)).toEqual(['2026-11-20', '2026-11-19', '2026-11-18', '2026-11-17', '2026-11-17', '2026-11-16', '2026-11-16', '2026-11-11', '2026-11-10', '2026-11-09', '2026-11-04', '2026-11-03']);
+    expect(data).toMatchObject({ page: 1, total: 12 });
+    const long = (await get<ProductivityGapsData>(ADM, 'gaps', { ...QUERY, kind: 'longTimer' })).data;
+    expect(long.rows.map((r) => [r.userId, r.day])).toEqual([[P(10), '2026-11-17'], [P(11), '2026-11-16']]);
     await expect(get(ADM, 'gaps', { ...QUERY, kind: 'nope' })).rejects.toThrow();
   });
 

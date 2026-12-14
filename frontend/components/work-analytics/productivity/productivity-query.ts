@@ -62,12 +62,13 @@ export const GAP_LABEL: Record<GapKind, string> = {
   overlappingTimers: 'Overlapping timers',
   outsideWorkday: 'Ticket time outside the workday',
   autoClosed: 'Auto-closed workday',
+  longTimer: 'Timer ran over 10 h',
 };
 
 /** The design's pill colour of each kind: grey for auto-closed, dark for overlap and no workday. */
 export function gapTone(kind: GapKind): 'g' | 'd' | null {
   if (kind === 'autoClosed') return 'g';
-  if (kind === 'overlappingTimers' || kind === 'noWorkday') return 'd';
+  if (kind === 'overlappingTimers' || kind === 'noWorkday' || kind === 'longTimer') return 'd';
   return null;
 }
 
@@ -84,6 +85,8 @@ export function gapDetail(g: Pick<GapRow, 'kind' | 'minutes'>): string {
       return `${hm(g.minutes)} of ticket time outside the workday`;
     case 'autoClosed':
       return 'Closed by the system · left out of coverage';
+    case 'longTimer':
+      return `One timer ran ${hm(g.minutes)} · over 10 hours`;
   }
 }
 

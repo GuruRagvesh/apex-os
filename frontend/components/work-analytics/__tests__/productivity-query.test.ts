@@ -26,5 +26,6 @@ describe('Productivity page rules', () => {
     expect(gapDetail({ kind: 'noTicketWork', minutes: 480 })).toBe('Workday 8h 00m · no ticket timer');
     expect(gapDetail({ kind: 'overlappingTimers', minutes: 60 })).toBe('Two timers ran together for 1h 00m');
     expect(gapDetail({ kind: 'autoClosed', minutes: null })).toBe('Closed by the system · left out of coverage');
+    expect(gapDetail({ kind: 'longTimer', minutes: 660 })).toBe('One timer ran 11h 00m · over 10 hours');
   });
 });

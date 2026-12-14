@@ -12,7 +12,8 @@
  *    so two timers running together count once. A running timer counts to now.
  *  - Timer overlap: total timer time minus the union: the extra minutes. A
  *    timer entry over 10 hours (LONG_TIMER_HOURS) is left out of overlap only;
- *    it still counts for matching inside the workday (owner, 14 Dec 2026).
+ *    it still counts for matching inside the workday, and each one is listed
+ *    in Recording gaps on the day it started (owner, 14 Dec 2026).
  *  - Every interval is split at company midnight; minutes are exact (ms / 60000).
  *  - Days (compared, left out, no ticket work) belong to the workday's company
  *    date; minutes belong to the company day they fall on.
@@ -160,6 +161,8 @@ export class ProductivityNumbers {
   /** userId|month -> totals. */
   private readonly totals = new Map<string, PersonTotals>();
   private readonly gapRows: GapRow[] = [];
+  /** Timer entries over 10 hours: one gap row each, on the company day they started. */
+  private readonly longTimers: Array<{ userId: string; day: string; minutes: number }> = [];
   private readonly dayOfQuarter = new Map<number, string>();
   private readonly startOfDay = new Map<string, number>();
   private readonly comparableByDay = new Map<Workday, Iv[]>();
@@ -254,6 +257,7 @@ export class ProductivityNumbers {
       if (!this.personById.has(t.userId)) continue;
       const iv: Iv = [t.startedAt.getTime(), t.endedAt?.getTime() ?? now];
       const long = iv[1] - iv[0] > LONG_TIMER_HOURS * 3_600_000;
+      if (long) this.longTimers.push({ userId: t.userId, day: this.input.dayOf(t.startedAt), minutes: (iv[1] - iv[0]) / MIN });
       for (const piece of this.split(iv)) {
         const f = this.facts(t.userId, piece.day);
         f.timers.push(piece.iv);
@@ -281,6 +285,9 @@ export class ProductivityNumbers {
 
   private add(): void {
     const timerMinutesOn = (userId: string, day: string) => length(this.days.get(userId)?.get(day)?.timers ?? []);
+    for (const l of this.longTimers) {
+      if (this.monthSet.has(l.day.slice(0, 7))) this.gapRows.push({ ...this.who(l.userId), kind: 'longTimer', day: l.day, minutes: l.minutes });
+    }
     // Days, by the workday's company date.
     for (const d of this.workdays) {
       const t = this.bucket(d.userId, d.month);

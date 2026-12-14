@@ -14,8 +14,8 @@ import type { KpiState } from '../workday/workday-types';
 export type MonthKey = string;
 
 /** The five kinds of recording gap (design tiles, in order). */
-export type GapKind = 'noTicketWork' | 'noWorkday' | 'overlappingTimers' | 'outsideWorkday' | 'autoClosed';
-export const GAP_KINDS: GapKind[] = ['noTicketWork', 'noWorkday', 'overlappingTimers', 'outsideWorkday', 'autoClosed'];
+export type GapKind = 'noTicketWork' | 'noWorkday' | 'overlappingTimers' | 'outsideWorkday' | 'autoClosed' | 'longTimer';
+export const GAP_KINDS: GapKind[] = ['noTicketWork', 'noWorkday', 'overlappingTimers', 'outsideWorkday', 'autoClosed', 'longTimer'];
 
 export interface ProductivityQuery {
   /** First month, 'YYYY-MM'. Default: first month of this financial year. */

@@ -66,13 +66,14 @@ describe('Productivity page (design fixture)', () => {
     expect(document.body.textContent).toContain('A timer entry longer than 10 hours is left out of timer overlap; it still counts for matched hours inside the workday.');
   });
 
-  it('Recording gaps: six tiles with the server counts, newest first, links shown as coming soon', () => {
+  it('Recording gaps: seven tiles with the server counts, newest first, links shown as coming soon', () => {
     render(<FixturePage tab="productivity" />);
     open(/recording gaps/i);
     expect(window.location.hash).toBe('#gaps');
     const g = FX.gaps.data as ProductivityGapsData;
     expect(screen.getByRole('button', { name: new RegExp(`^All\\s*${g.counts.all}$`) })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: new RegExp(`^Auto-closed workday\\s*${g.counts.autoClosed}$`) })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(`^Timer ran over 10 h\\s*${g.counts.longTimer}$`) })).toBeInTheDocument();
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(g.rows.length);
     const links = screen.getAllByRole('button', { name: /open (workday|timers)/i });
