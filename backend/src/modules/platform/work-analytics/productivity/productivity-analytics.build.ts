@@ -10,12 +10,14 @@
  *    WorkdayNumbers (the Workday page's own rule, imported, not repeated).
  *  - Matched: comparable work that overlaps the UNION of the person's timers,
  *    so two timers running together count once. A running timer counts to now.
- *  - Timer overlap: total timer time minus the union: the extra minutes.
+ *  - Timer overlap: total timer time minus the union: the extra minutes. A
+ *    timer entry over 10 hours (LONG_TIMER_HOURS) is left out of overlap only;
+ *    it still counts for matching inside the workday (owner, 14 Dec 2026).
  *  - Every interval is split at company midnight; minutes are exact (ms / 60000).
  *  - Days (compared, left out, no ticket work) belong to the workday's company
  *    date; minutes belong to the company day they fall on.
  */
-import { MIN_GROUP_SIZE, isComparableDay, isCountedBreak, isCountedMeeting, rateOf } from '../work-analytics.definitions';
+import { LONG_TIMER_HOURS, MIN_GROUP_SIZE, isComparableDay, isCountedBreak, isCountedMeeting, rateOf } from '../work-analytics.definitions';
 import { NO_DEPARTMENT, OTHER_DEPARTMENTS, WorkdayNumbers, type BuildPerson, type BuildSession, type Workday } from '../workday/workday-analytics.build';
 import type {
   CoverageDepartment,
@@ -127,8 +129,10 @@ interface DayFacts {
   spans: Iv[];
   /** Timers, merged. */
   timers: Iv[];
-  /** Total of every timer piece (before merging). */
-  timerTotal: number;
+  /** Timers of 10 hours or less, merged: what timer overlap is worked out from. */
+  shortTimers: Iv[];
+  /** Total of every piece of those timers (before merging). */
+  shortTotal: number;
   /** A workday dated this day exists. */
   hasWorkday: boolean;
   /** A left-out workday is dated this day. */
@@ -181,7 +185,7 @@ export class ProductivityNumbers {
     let byDay = this.days.get(userId);
     if (!byDay) this.days.set(userId, (byDay = new Map()));
     let f = byDay.get(day);
-    if (!f) byDay.set(day, (f = { comparable: [], spans: [], timers: [], timerTotal: 0, hasWorkday: false, hasLeftOut: false }));
+    if (!f) byDay.set(day, (f = { comparable: [], spans: [], timers: [], shortTimers: [], shortTotal: 0, hasWorkday: false, hasLeftOut: false }));
     return f;
   }
 
@@ -249,10 +253,13 @@ export class ProductivityNumbers {
     for (const t of this.input.timers) {
       if (!this.personById.has(t.userId)) continue;
       const iv: Iv = [t.startedAt.getTime(), t.endedAt?.getTime() ?? now];
+      const long = iv[1] - iv[0] > LONG_TIMER_HOURS * 3_600_000;
       for (const piece of this.split(iv)) {
         const f = this.facts(t.userId, piece.day);
         f.timers.push(piece.iv);
-        f.timerTotal += piece.iv[1] - piece.iv[0];
+        if (long) continue;
+        f.shortTimers.push(piece.iv);
+        f.shortTotal += piece.iv[1] - piece.iv[0];
       }
     }
     for (const byDay of this.days.values()) {
@@ -260,6 +267,7 @@ export class ProductivityNumbers {
         f.comparable = union(f.comparable);
         f.spans = union(f.spans);
         f.timers = union(f.timers);
+        f.shortTimers = union(f.shortTimers);
       }
     }
   }
@@ -297,7 +305,7 @@ export class ProductivityNumbers {
         const t = this.bucket(userId, month);
         const matched = overlapLength(f.comparable, f.timers);
         const timerUnion = length(f.timers);
-        const overlap = f.timerTotal - timerUnion;
+        const overlap = f.shortTotal - length(f.shortTimers);
         t.comparable += length(f.comparable) / MIN;
         t.matched += matched / MIN;
         t.overlap += overlap / MIN;

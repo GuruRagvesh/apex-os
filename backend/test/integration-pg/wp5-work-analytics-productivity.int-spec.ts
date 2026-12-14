@@ -13,8 +13,10 @@
  *  - Intervals split at midnight India time; minutes, rounded only for display.
  *  - Coverage = matched ÷ comparable, added up first. No denominator: null ("—").
  *  - Meeting tickets and tickets waiting for creation approval are left out.
+ *  - A timer entry over 10 hours is left out of timer overlap only; it still
+ *    counts for matching inside the workday (owner, 14 Dec 2026).
  *
- *   COMPANY = ADM P1..P9 (Testing and system accounts left out)
+ *   COMPANY = ADM P1..P11 (Testing and system accounts left out)
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -46,7 +48,7 @@ const P = (n: number) => `u-wp5-p${n}`;
 const TST = 'u-wp5-tst';
 const SYS = 'u-wp5-sys';
 const EMP = 'u-wp5-emp';
-const PEOPLE = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(P);
+const PEOPLE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(P);
 const ROLE_OF: Record<string, string> = Object.fromEntries([[ADM, 'ADMIN'], [TST, 'EMPLOYEE'], [SYS, 'EMPLOYEE'], [EMP, 'EMPLOYEE'], ...PEOPLE.map((p) => [p, 'EMPLOYEE'])]);
 const DEPT_OF: Record<string, string | null> = Object.fromEntries([[ADM, null], [TST, DT], [SYS, DA], [EMP, DA], ...PEOPLE.map((p) => [p, DA])]);
 const viewer = (id: string) => ({ id, role: { name: ROLE_OF[id] }, departmentId: DEPT_OF[id], isHR: false });
@@ -144,6 +146,7 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
       data: [
         ...tickets,
         ticket('t-wp5-3b', P(3)),
+        ticket('t-wp5-11b', P(11)),
         ticket('t-wp5-meet', P(1)),
         ticket('t-wp5-pend', P(1), { status: 'PENDING_APPROVAL' }),
         ticket('t-wp5-tst', TST),
@@ -175,10 +178,16 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
     const s8c = ws(P(8), '2026-11-13', '09:00', '10:00', { totalWorkMinutes: 60 });
     // 9. Today, Fri 20 Nov: workday open since 09:00; timer running since 10:00. Now = 11:30.
     const s9 = ws(P(9), '2026-11-20', '09:00', null);
+    // 10. Next-day case: Tue 17 Nov workday 09:00-17:00, timer started 10:00 and never stopped;
+    //     Wed 18 Nov a normal workday 09:00-17:00 and no other timer. The timer still runs now (20 Nov 11:30).
+    const s10a = ws(P(10), '2026-11-17', '09:00', '17:00', { totalWorkMinutes: 480 });
+    const s10b = ws(P(10), '2026-11-18', '09:00', '17:00', { totalWorkMinutes: 480 });
+    // 11. Long timer: Mon 16 Nov workday 09:00-18:00; timer 08:00-19:00 (11 h, over 10 h) and timer 10:00-11:00.
+    const s11 = ws(P(11), '2026-11-16', '09:00', '18:00', { totalWorkMinutes: 540 });
     // Never counted: the Testing department and a system account.
     const st = ws(TST, '2026-11-02', '09:00', '17:00', { totalWorkMinutes: 480 });
     const ss = ws(SYS, '2026-11-02', '09:00', '17:00', { totalWorkMinutes: 480 });
-    await prisma.workSession.createMany({ data: [s1, s2, s3, s4, s5, s7, s8a, s8b, s8c, s9, st, ss] as any });
+    await prisma.workSession.createMany({ data: [s1, s2, s3, s4, s5, s7, s8a, s8b, s8c, s9, s10a, s10b, s11, st, ss] as any });
     await prisma.breakLog.createMany({ data: [bl(s4, 'MEETING', '11:00', '12:00', 60), bl(s4, 'LUNCH', '13:00', '13:30', 30)] as any });
 
     await prisma.ticketTimeLog.createMany({
@@ -197,6 +206,9 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
         timer('t-wp5-8', P(8), '2026-11-12', '10:00', '2026-11-12', '11:00'),
         timer('t-wp5-8', P(8), '2026-11-13', '09:00', '2026-11-13', '09:30'),
         timer('t-wp5-9', P(9), '2026-11-20', '10:00', null, null),
+        timer('t-wp5-10', P(10), '2026-11-17', '10:00', null, null),
+        timer('t-wp5-11', P(11), '2026-11-16', '08:00', '2026-11-16', '19:00'),
+        timer('t-wp5-11b', P(11), '2026-11-16', '10:00', '2026-11-16', '11:00'),
         timer('t-wp5-tst', TST, '2026-11-02', '10:00', '2026-11-02', '12:00'),
         timer('t-wp5-sys', SYS, '2026-11-02', '10:00', '2026-11-02', '12:00'),
       ] as any,
@@ -265,20 +277,42 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
     it('9. a timer still running now: workday 09:00-11:30 = 150 comparable, timer 10:00-11:30 = 90 matched', () => {
       expect(row(rows, P(9))).toMatchObject({ daysCompared: 1, comparableMinutes: 150, matchedMinutes: 90 });
     });
+
+    it('10. next-day case, rule as it is today: the day-1 timer never stopped, so all of day 2 counts as matched (17 Nov 420 of 480, 18 Nov 480 of 480)', async () => {
+      // 17 Nov: timer 10:00-24:00 against workday 09:00-17:00 -> 420 matched, 420 outside (17:00-24:00).
+      // 18 Nov: timer 00:00-24:00 against workday 09:00-17:00 -> 480 matched, 960 outside.
+      // 19 Nov: no workday, timer all day -> "no workday" 1440. 20 Nov: no workday, timer 00:00-11:30 -> "no workday" 690.
+      expect(row(rows, P(10))).toMatchObject({ daysCompared: 2, comparableMinutes: 960, matchedMinutes: 900, unmatchedMinutes: 60, overlapMinutes: 0, daysNoTicketWork: 0, daysLeftOut: 0 });
+      const gaps = (await get<ProductivityGapsData>(ADM, 'gaps')).data.rows.filter((g) => g.userId === P(10));
+      expect(gaps.map((g) => [g.kind, g.day, g.minutes])).toEqual([
+        ['noWorkday', '2026-11-20', 690],
+        ['noWorkday', '2026-11-19', 1440],
+        ['outsideWorkday', '2026-11-18', 960],
+        ['outsideWorkday', '2026-11-17', 420],
+      ]);
+    });
+
+    it('11. a timer over 10 hours is left out of timer overlap only: matched 540 of 540, overlap 0 (would be 60), 120 outside the workday', async () => {
+      // Union of 08:00-19:00 and 10:00-11:00 = 08:00-19:00; matched = workday 09:00-18:00 = 540; outside 08-09 and 18-19 = 120.
+      // Overlap without the 11 h timer: only 10:00-11:00 is left, nothing runs together -> 0.
+      expect(row(rows, P(11))).toMatchObject({ daysCompared: 1, comparableMinutes: 540, matchedMinutes: 540, overlapMinutes: 0 });
+      const gaps = (await get<ProductivityGapsData>(ADM, 'gaps')).data.rows.filter((g) => g.userId === P(11));
+      expect(gaps.map((g) => [g.kind, g.day, g.minutes])).toEqual([['outsideWorkday', '2026-11-16', 120]]);
+    });
   });
 
   it('KPIs add minutes up first; Testing and system accounts are never counted', async () => {
     const { data } = await get<ProductivityCoverageData>(ADM, 'coverage');
-    // comparable 540+480+480+390+360+0+480+60+150 = 2940; matched 120+60+180+120+120+0+0+30+90 = 720
-    expect(data.kpis.comparableHours).toMatchObject({ minutes: 2940, days: 8, people: 8 });
-    expect(data.kpis.matchedHours.minutes).toBe(720);
-    expect(data.kpis.coverage.rate).toMatchObject({ numerator: 720, denominator: 2940 });
-    expect(data.kpis.unmatchedHours.minutes).toBe(2220);
-    expect(data.kpis.daysNoTicketWork).toMatchObject({ count: 1, share: { numerator: 1, denominator: 8 } });
+    // comparable 540+480+480+390+360+0+480+60+150+960+540 = 4440; matched 120+60+180+120+120+0+0+30+90+900+540 = 2160
+    expect(data.kpis.comparableHours).toMatchObject({ minutes: 4440, days: 11, people: 10 });
+    expect(data.kpis.matchedHours.minutes).toBe(2160);
+    expect(data.kpis.coverage.rate).toMatchObject({ numerator: 2160, denominator: 4440 });
+    expect(data.kpis.unmatchedHours.minutes).toBe(2280);
+    expect(data.kpis.daysNoTicketWork).toMatchObject({ count: 1, share: { numerator: 1, denominator: 11 } });
     expect(data.kpis.timerOverlap.minutes).toBe(60);
-    expect(data.kpis.daysLeftOut).toMatchObject({ count: 2, share: { numerator: 2, denominator: 10 } });
+    expect(data.kpis.daysLeftOut).toMatchObject({ count: 2, share: { numerator: 2, denominator: 13 } });
     const nov = data.charts.months.find((m) => m.month === '2026-11')!;
-    expect(nov).toMatchObject({ partial: true, comparableMinutes: 2940, matchedMinutes: 720, daysCompared: 8, daysLeftOut: 2, overlapMinutes: 60, daysNoTicketWork: 1 });
+    expect(nov).toMatchObject({ partial: true, comparableMinutes: 4440, matchedMinutes: 2160, daysCompared: 11, daysLeftOut: 2, overlapMinutes: 60, daysNoTicketWork: 1 });
   });
 
   it('comparable minutes reconcile with SQL over the source rows: (end - start) - meeting and break minutes, kept-apart days out', async () => {
@@ -311,17 +345,18 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
 
   it('gaps: counts per kind, newest first, paged', async () => {
     const { data } = await get<ProductivityGapsData>(ADM, 'gaps');
-    expect(data.counts).toEqual({ all: 5, noTicketWork: 1, noWorkday: 1, overlappingTimers: 1, outsideWorkday: 1, autoClosed: 1 });
-    expect(data.rows.map((r) => r.day)).toEqual(['2026-11-11', '2026-11-10', '2026-11-09', '2026-11-04', '2026-11-03']);
-    expect(data).toMatchObject({ page: 1, total: 5 });
+    expect(data.counts).toEqual({ all: 10, noTicketWork: 1, noWorkday: 3, overlappingTimers: 1, outsideWorkday: 4, autoClosed: 1 });
+    expect(data.rows.map((r) => r.day)).toEqual(['2026-11-20', '2026-11-19', '2026-11-18', '2026-11-17', '2026-11-16', '2026-11-11', '2026-11-10', '2026-11-09', '2026-11-04', '2026-11-03']);
+    expect(data).toMatchObject({ page: 1, total: 10 });
     await expect(get(ADM, 'gaps', { ...QUERY, kind: 'nope' })).rejects.toThrow();
   });
 
   it('people view: A to Z, totals added up, needs-attention totals over only those people', async () => {
     const { data } = await get<ProductivityPeopleData>(ADM, 'people');
-    // Everyone in the company scope: P1..P9, the admin and the employee (no workdays), never Testing or system accounts.
-    expect(data.rows.map((r) => r.userId)).toEqual([ADM, EMP, ...PEOPLE]);
-    expect(data.totals.everyone).toMatchObject({ people: 11, comparableMinutes: 2940, matchedMinutes: 720, daysLeftOut: 2 });
+    // Everyone in the company scope: P1..P11, the admin and the employee (no workdays), never Testing or system accounts.
+    // A to Z by name: "Person p1" < "Person p10" < "Person p11" < "Person p2".
+    expect(data.rows.map((r) => r.userId)).toEqual([ADM, EMP, P(1), P(10), P(11), P(2), P(3), P(4), P(5), P(6), P(7), P(8), P(9)]);
+    expect(data.totals.everyone).toMatchObject({ people: 13, comparableMinutes: 4440, matchedMinutes: 2160, daysLeftOut: 2 });
     expect(data.totals.needsAttention.people).toBe(data.rows.filter((r) => r.reasons.length).length);
   });
 
