@@ -113,9 +113,10 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
 //
 // Rule: nobody gets a link to a page they could not open before. Every item carries the same
 // rule as its page (role, the HR flag, a switch or the Sales CRM entitlement), and a section
-// shows only when the person can open something in it. Retired pages are never listed
-// (/attendance-v2, /home-v2, /teams, /attendance/admin, /insights/*, the old /analytics), and
-// neither is any link the retired-page redirect would send elsewhere.
+// shows only when the person can open something in it. /attendance-v2, /home-v2 and /teams are
+// never listed. Attendance Console, Insights, the old Analytics and My Team leave the menu only
+// when their retirement switch is on (owner review of 14 Dec 2026): the same withoutRetired /
+// retiredRedirectTarget rules decide, so each disappears exactly when its address redirects.
 
 export type SidebarGroupId = 'home' | 'business' | 'workforce' | 'operations' | 'intelligence';
 
@@ -200,6 +201,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   const mine = [...nav.main, ...nav.selfService];
   const find = (href: string) => mine.find((item) => item.href === href);
   const keep = (items: SidebarItem[]) => items.filter((item) => !redirectsAway(item.href, hrAccess));
+  // Items sidebarNav already gives this person (role and retirement rules applied there), or nothing.
+  const fromNav = (list: SidebarItem[], href: string) => list.filter((item) => item.href === href);
 
   // APEX HOME: everyone. Admins get the Admin block (Settings in it); everyone else keeps Settings as a plain item.
   // Managers and HR who are not admins keep their own Departments link (they had it in MAIN).
@@ -218,19 +221,24 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
       : nav.settings),
   ];
 
-  // APEX WORKFORCE: HR and admins (the people HRMS, attendance import and payroll already admit).
-  const workforce: SidebarEntry[] = hrOrAdmin ? keep([
-    ...HRMS_SECTIONS,
+  // APEX WORKFORCE: HR and admins get the HR items (HRMS sections, import, payroll: the people those pages admit).
+  // Team lead and up get the attendance items their role already had (Attendance Console and its reviews tab).
+  const workforce: SidebarEntry[] = keep([
+    ...(hrOrAdmin ? HRMS_SECTIONS : []),
+    // Attendance Console, team lead and up, until HR Management retires it (rule from sidebarNav).
+    ...fromNav(nav.analytics, '/attendance/admin').map((item) => ({ ...item, icon: CalendarCheck })),
     // Attendance reviews opens the Attendance Console's reviews tab: only for people who had Attendance Console (team lead and up).
-    ...(isTeamLead ? [{ href: '/attendance/reviews', label: 'Attendance reviews', icon: CalendarCheck }] : []),
-    { href: '/attendance/import', label: 'Attendance import', icon: Upload },
-    { href: '/attendance/payroll', label: 'Payroll', icon: Wallet },
+    ...(isTeamLead ? [{ href: '/attendance/reviews', label: 'Attendance reviews', icon: ClipboardCheck }] : []),
+    ...(hrOrAdmin ? [
+      { href: '/attendance/import', label: 'Attendance import', icon: Upload },
+      { href: '/attendance/payroll', label: 'Payroll', icon: Wallet },
+    ] : []),
     // Hidden with the feature (SHOW_TRANSFERS_AND_EXIT): while it is off both pages redirect to /users.
-    ...(SHOW_TRANSFERS_AND_EXIT ? [
+    ...(hrOrAdmin && SHOW_TRANSFERS_AND_EXIT ? [
       { href: '/users/transfers', label: 'Transfers', icon: ArrowLeftRight },
       { href: '/users/clearance', label: 'Exit clearance', icon: DoorOpen },
     ] : []),
-  ]) : [];
+  ]);
 
   // APEX OPERATIONS: everyone; Inventory (Assets, Asset forms) for HR and admins, Assets until it retires.
   const operations: SidebarEntry[] = [
@@ -251,6 +259,9 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...workNavItems(workAccess).map((item) => (item.href === WP_BASE ? { ...item, children: allowedWpTabs(workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: item.icon })) } : item)),
     // My Team (/team) stays for team leads and above until HR Management retires it.
     ...(isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : []),
+    // Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
+    ...fromNav(nav.main, '/insights'),
+    ...fromNav(nav.analytics, '/analytics'),
   ];
 
   const groups: SidebarGroup[] = [
@@ -304,6 +315,7 @@ const SECTION_PATHS: Array<[string, SidebarGroupId]> = [
   ['/sales-crm', 'business'],
   ['/hrms', 'workforce'], ['/attendance/reviews', 'workforce'], ['/attendance/import', 'workforce'], ['/attendance/payroll', 'workforce'],
   ['/users/transfers', 'workforce'], ['/users/clearance', 'workforce'], ['/profile/resignation', 'workforce'], ['/attendance/mobile-punch', 'workforce'],
+  ['/attendance/admin', 'workforce'], ['/insights', 'intelligence'], ['/analytics', 'intelligence'],
   ['/tickets', 'operations'], ['/kanban', 'operations'], ['/projects', 'operations'], ['/calendar', 'operations'], ['/assets', 'operations'], ['/asset-forms', 'operations'],
   ['/analytics/hr', 'intelligence'], ['/analytics/work', 'intelligence'], ['/analytics/team', 'intelligence'], ['/team', 'intelligence'], ['/reports', 'intelligence'],
   ['/dashboard', 'home'], ['/attendance', 'home'], ['/leave', 'home'], ['/workday-notes', 'home'], ['/my-assets', 'home'], ['/users', 'home'],
