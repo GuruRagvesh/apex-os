@@ -1,5 +1,7 @@
 /**
  * WP-20 S7: the shell's mobile navigation drawer and its accessibility semantics.
+ * Since 14 Dec 2026 the CRM opens inside the main Apex screen (layout "embedded", the default); these drawer tests now
+ * mount the kept, switched-off "standalone" layout explicitly. The embedded layout has its own tests at the end.
  *   - the menu button has state (aria-expanded) and controls the sidebar (aria-controls = its id)
  *   - opening moves focus to the first navigation link, Tab stays inside the drawer, Escape closes it and returns focus
  *   - the overlay is aria-hidden and closes the drawer; the sidebar and nav are labelled; the current page is marked
@@ -24,7 +26,8 @@ jest.mock("@apex/sales-crm-shared/api", () => ({
 jest.mock("../../../shared/frontend/components/ImportWorkflowDialog", () => ({ __esModule: true, default: () => null }));
 
 const ENTITLEMENT = { hasWorkspaceAccess: true, actions: ["crm.workspace.open", "leads.view", "deals.work", "clients.view"] };
-const mount = (entitlement = ENTITLEMENT) => render(<SalesCrmShell entitlement={entitlement}><div>page</div></SalesCrmShell>);
+const mount = (entitlement = ENTITLEMENT) => render(<SalesCrmShell layout="standalone" entitlement={entitlement}><div>page</div></SalesCrmShell>);
+const mountEmbedded = () => render(<SalesCrmShell entitlement={ENTITLEMENT} notificationBell={<button type="button">Bell</button>}><div>page</div></SalesCrmShell>);
 const hamburger = () => screen.getByRole("button", { name: "Toggle menu" });
 const sidebar = () => document.getElementById("sales-crm-sidebar") as HTMLElement;
 const sidebarFocusables = () => Array.from(sidebar().querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
@@ -221,5 +224,32 @@ describe("focus trap while the drawer is open", () => {
     nodes[1].focus();
     const notPrevented = fireEvent.keyDown(document.activeElement as Element, { key: "Tab" });
     expect(notPrevented).toBe(true);
+  });
+});
+
+describe("embedded in the main Apex screen (the default, owner 14 Dec 2026)", () => {
+  it("has no CRM sidebar, no Back to Apex, no menu button, no second bell and no account menu", () => {
+    mountEmbedded();
+    expect(document.getElementById("sales-crm-sidebar")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to Apex" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Toggle menu" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Bell" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the page header: title, search and Quick Add (off the Leads page), and the page itself", () => {
+    mockPath = "/sales-crm/deals";
+    mountEmbedded();
+    expect(screen.getByRole("banner", { name: "Sales CRM page header" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Deals" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search deals, companies" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quick Add" })).toBeInTheDocument();
+    expect(screen.getByText("page")).toBeInTheDocument();
+  });
+
+  it("adds no second main landmark (the Apex screen has one) and keeps the CRM theme tokens", () => {
+    const { container } = mountEmbedded();
+    expect(container.querySelector("main")).toBeNull();
+    expect(container.querySelector('[data-salescrm-layout="embedded"]')).toHaveAttribute("data-salescrm-theme");
   });
 });

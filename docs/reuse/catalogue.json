@@ -2822,6 +2822,7 @@
       "platforms/business/sales-crm/shared/shared/constants/constants.ts#ROLE_LABELS",
       "platforms/business/sales-crm/shared/shared/constants/country-codes.ts#getDefaultCountryCode",
       "platforms/business/sales-crm/shared/shared/types/index.ts#Role",
+      "platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts#CRM_ROUTES",
       "platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts#canOpenRoute",
       "platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts#firstOpenRoute",
       "platforms/business/sales-crm/shell/frontend/lib/crm-routes.ts#isRouteLive",
