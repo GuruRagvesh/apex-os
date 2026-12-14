@@ -6,6 +6,8 @@ import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 import type { WorkdayNow, WorkdayPeopleData, WorkdayQuery } from './workday/workday-analytics.types';
 import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
 import { TeamTodayService } from './team/team-today.service';
+import { ProductivityAnalyticsService } from './productivity/productivity-analytics.service';
+import type { ProductivityQuery } from './productivity/productivity-analytics.types';
 import type { TicketsPeopleData, TicketsQuery } from './tickets/tickets-analytics.types';
 import { toCsv } from '../../../common/analytics/safe-csv';
 
@@ -21,7 +23,7 @@ const WORKDAY_NOW_LABEL: Record<WorkdayNow, string> = {
 };
 
 /** One query for every Work and Productivity view (WorkQueryDto); each page reads the fields it uses. */
-export type WorkQuery = TicketsQuery & WorkdayQuery;
+export type WorkQuery = TicketsQuery & WorkdayQuery & ProductivityQuery;
 
 /**
  * The response every Work and Productivity and Team view returns. PR 1 sends
@@ -64,6 +66,7 @@ export class WorkAnalyticsService {
     private readonly tickets: TicketsAnalyticsService,
     private readonly workday: WorkdayAnalyticsService,
     private readonly team: TeamTodayService,
+    private readonly productivity: ProductivityAnalyticsService,
   ) {}
 
   async wpView(viewer: any, tab: string, view: string, query: WorkQuery = {}): Promise<WorkViewResponse> {
@@ -71,6 +74,7 @@ export class WorkAnalyticsService {
     const frame = await this.frame(`workProductivity.${tab}`, view, scope);
     if (tab === 'tickets') return { ...frame, state: 'ready', ...(await this.tickets.view(scope, view, query)) };
     if (tab === 'workday') return { ...frame, state: 'ready', ...(await this.workday.view(scope, view, query)) };
+    if (tab === 'productivity') return { ...frame, state: 'ready', ...(await this.productivity.view(scope, view, query)) };
     return frame;
   }
 

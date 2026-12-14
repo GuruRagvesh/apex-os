@@ -29,6 +29,7 @@ import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/fe
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
 import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { ProductivityAnalyticsService } from '../../src/modules/platform/work-analytics/productivity/productivity-analytics.service';
 import type { WorkdayAttentionData, WorkdayOverviewData, WorkdayPeopleData } from '../../src/modules/platform/work-analytics/workday/workday-analytics.types';
 import { teamTodayOf } from './team-today-of';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -100,7 +101,7 @@ describe('WP3 Work and Productivity -> Workday (real PostgreSQL)', () => {
     const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
     const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService));
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService));
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

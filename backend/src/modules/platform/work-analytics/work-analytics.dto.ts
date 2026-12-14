@@ -1,4 +1,5 @@
-import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { GAP_KINDS } from './productivity/productivity-analytics.types';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -31,7 +32,12 @@ export class WorkQueryDto {
   @MaxLength(80)
   q?: string;
 
-  /** Workday attention view: page of the auto-closed list, from 1. */
+  /** Productivity gaps view: one kind of recording gap ('all' or none = every kind). */
+  @IsOptional()
+  @IsIn(['all', ...GAP_KINDS])
+  kind?: string;
+
+  /** Workday attention view (auto-closed list) and Productivity gaps view: page, from 1. */
   @IsOptional()
   @Matches(/^[1-9]\d{0,3}$/, { message: 'page must be a whole number from 1' })
   page?: string;

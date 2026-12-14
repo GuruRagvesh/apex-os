@@ -306,6 +306,91 @@ export class TicketsAnalyticsService {
     return { filters: f, options, data };
   }
 
+  /**
+   * Approvals in the dates and how many were self-approved: the same rows and
+   * rule as kpis.selfApproved of view() (scope, Department and Search filters,
+   * counted tickets open, raised or finished in the window, decided rounds,
+   * TicketsNumbers), without the rest of the page. Read-only. Productivity's
+   * "Approved by another person" reads it (approvals - selfApproved).
+   */
+  async approvalCounts(scope: WorkScope, query: TicketsQuery): Promise<{ approvals: number; selfApproved: number }> {
+    const options = await this.options(scope);
+    const f = this.filters(query, options);
+    const now = this.tva.now();
+    const months = monthsBetween(f.from, f.to);
+    const lastSix = monthsBetween(addMonths(f.to, -5), f.to);
+    const windowStart = this.monthStart(months[0] < lastSix[0] ? months[0] : lastSix[0]);
+    const windowEnd = this.monthStart(addMonths(f.to, 1));
+    const reviewSince = new Date(Math.min(this.monthStart(f.from).getTime(), now.getTime() - 30 * 86_400_000));
+
+    const scopePeople = await this.prisma.user.findMany({
+      where: { AND: [this.access.userWhere(scope), ...(f.departmentId ? [{ departmentId: f.departmentId }] : [])] },
+      select: { id: true, name: true },
+    });
+    const needle = f.q?.toLowerCase() ?? null;
+    const named = needle ? scopePeople.filter((p) => p.name.toLowerCase().includes(needle)) : scopePeople;
+    const scopeIds = scopePeople.map((p) => p.id);
+    const namedIds = named.map((p) => p.id);
+    const ticketNumber: Prisma.TicketWhereInput | null = f.q ? { ticketId: { contains: f.q, mode: 'insensitive' } } : null;
+    const owners: Prisma.TicketWhereInput[] = [{ assignedToId: { in: namedIds } }];
+    if (ticketNumber) owners.push({ AND: [{ assignedToId: { in: scopeIds } }, ticketNumber] });
+    if (scope.kind === 'COMPANY' && !f.q) {
+      const unowned: Prisma.TicketWhereInput[] = [{ assignedToId: null }, this.excludedTicketDepartment()];
+      if (scope.departmentId) unowned.push({ departmentId: scope.departmentId });
+      if (f.departmentId) unowned.push({ departmentId: f.departmentId });
+      owners.push({ AND: unowned });
+    }
+    const workType: Prisma.TicketWhereInput[] = f.workType ? [{ taskType: { is: { name: f.workType } } }] : [];
+    const ticketScope: Prisma.TicketWhereInput = { AND: [this.counted(), { OR: owners }, ...workType] };
+    const inWindow = { gte: windowStart, lt: windowEnd };
+    const doneRows = await this.prisma.ticketHistory.findMany({
+      where: { field: 'status', newValue: 'DONE', changedAt: inWindow, ticket: ticketScope },
+      select: { ticketId: true },
+    });
+    const [ticketRows, decided] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where: {
+          AND: [
+            ticketScope,
+            {
+              OR: [
+                { status: { in: ['OPEN', 'IN_PROGRESS', 'REVIEW'] } },
+                { createdAt: inWindow },
+                { actualCompletedAt: inWindow },
+                { resolvedAt: inWindow },
+                { closedAt: inWindow },
+                { id: { in: [...new Set(doneRows.map((r) => r.ticketId))] } },
+              ],
+            },
+          ],
+        },
+        select: { id: true, status: true, assignedToId: true },
+      }),
+      this.prisma.reviewCycleLog.findMany({ where: { decision: 'APPROVED', reviewEndedAt: { gte: reviewSince, lt: windowEnd }, ticket: ticketScope }, select: ROUND_SELECT }),
+    ]);
+    // Only what the approval rule reads: id, status and owner of each ticket.
+    const tickets = ticketRows.map((t) => ({ id: t.id, status: t.status, ownerId: t.assignedToId, createdAt: null, finishedOn: null, overdue: false })) as unknown as BuildTicket[];
+    const ticketIds = new Set(ticketRows.map((t) => t.id));
+    const numbers = new TicketsNumbers({
+      now,
+      months,
+      lastSix,
+      monthsWithData: 0,
+      currentMonth: options.currentMonth,
+      monthOf: this.monthOf,
+      people: [],
+      names: new Map(),
+      tickets,
+      logs: [],
+      ticketSeconds: new Map(),
+      pendingRounds: [],
+      decidedRounds: (decided as any[]).filter((r) => r.reviewStartedAt && ticketIds.has(r.ticketId)) as BuildRound[],
+      noTicketWorkToday: null,
+    });
+    const self = numbers.kpis().selfApproved;
+    return { approvals: self.denominator, selfApproved: self.numerator };
+  }
+
   /** People who started a workday today (company day) and have no tracked ticket timer started today. */
   private async noTicketWorkToday(userIds: string[], now: Date): Promise<string[]> {
     if (!userIds.length) return [];

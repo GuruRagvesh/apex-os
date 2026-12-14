@@ -50,8 +50,9 @@ function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a'
   const tickets = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
   const workday = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
   const team = { today: jest.fn(async (_scope?: unknown, _viewer?: unknown) => ({ view: 'today' })) };
-  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any, team as any);
-  return { access, views, prisma, h, tickets, workday, team };
+  const productivity = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
+  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any, team as any, productivity as any);
+  return { access, views, prisma, h, tickets, workday, team, productivity };
 }
 
 describe('W&P and Team: switches off (the default)', () => {
@@ -177,9 +178,16 @@ describe('scope filter and response frame', () => {
 
   it('returns the time zone, rules version and an empty frame for views not built yet', async () => {
     const { views } = build(ALL_ON);
-    const res = await views.wpView(ADMIN, 'productivity', 'coverage');
+    const res = await views.teamView(ADMIN, 'weekly');
     expect(res).toMatchObject({ timeZone: 'Asia/Kolkata', definitionsVersion: DEFINITIONS_VERSION, state: 'not_built', kpis: [], charts: [], rows: [] });
     expect(Number.isNaN(Date.parse(res.snapshotAt))).toBe(false);
+  });
+
+  it('Productivity views are built, with the resolved scope (a manager: their team only)', async () => {
+    const { views, productivity } = build(ALL_ON);
+    const res = await views.wpView(MANAGER, 'productivity', 'gaps', { kind: 'noWorkday' });
+    expect(res).toMatchObject({ state: 'ready', data: { view: 'gaps' } });
+    expect(productivity.view).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, 'gaps', { kind: 'noWorkday' });
   });
 
   it('Tickets views are built, with the resolved scope (a manager: their team only)', async () => {
