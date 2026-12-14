@@ -18,12 +18,15 @@ import { WorkdayTab } from './workday/workday-tab';
 import { WORKDAY_DESIGN_FIXTURE } from './workday/workday-design-fixture';
 import { TeamTab } from './team/team-tab';
 import { TEAM_DESIGN_FIXTURE } from './team/team-design-fixture';
+import { ProductivityTab } from './productivity/productivity-tab';
+import { PRODUCTIVITY_DESIGN_FIXTURE } from './productivity/productivity-design-fixture';
 
 /** Filled in by each tab's PR (PR 2 Tickets, PR 3 Workday, PR 4 Team, PR 5 Productivity). */
 export const FIXTURES: Partial<Record<FixtureKey, ComponentType>> = {
   tickets: () => <TicketsTab fixture={TICKETS_DESIGN_FIXTURE} />,
   workday: () => <WorkdayTab fixture={WORKDAY_DESIGN_FIXTURE} />,
   team: () => <TeamTab fixture={TEAM_DESIGN_FIXTURE} />,
+  productivity: () => <ProductivityTab fixture={PRODUCTIVITY_DESIGN_FIXTURE} />,
 };
 
 const FRAME = `

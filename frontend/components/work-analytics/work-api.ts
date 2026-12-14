@@ -7,6 +7,8 @@ import { ticketsParams, type TicketsServerView, type TicketsUiQuery } from './ti
 import type { WorkdayFilters, WorkdayOptions, WorkdayViewData } from './workday/workday-types';
 import { workdayParams, type WorkdayServerView, type WorkdayUiQuery } from './workday/workday-query';
 import type { TeamTodayData } from './team/team-types';
+import type { ProductivityFilters, ProductivityOptions, ProductivityViewData } from './productivity/productivity-types';
+import { productivityParams, type GapsPick, type ProductivityServerView, type ProductivityUiQuery } from './productivity/productivity-query';
 
 export type WpTab = 'tickets' | 'workday' | 'productivity';
 
@@ -39,6 +41,7 @@ export interface WorkView<T = unknown, F = unknown, O = unknown> {
 export type TicketsView = WorkView<TicketsViewData, TicketsFilters, TicketsOptions>;
 export type WorkdayView = WorkView<WorkdayViewData, WorkdayFilters, WorkdayOptions>;
 export type TeamTodayView = WorkView<TeamTodayData>;
+export type ProductivityView = WorkView<ProductivityViewData, ProductivityFilters, ProductivityOptions>;
 
 export const workApi = {
   getAccess: () => r<WorkAccess>(api.get('/work-analytics/access')),
@@ -55,6 +58,9 @@ export const workApi = {
   /** One Workday view (overview | attention | people). The auto-closed list is the server's first page: the latest 25. */
   getWorkdayView: (view: WorkdayServerView, query: WorkdayUiQuery) =>
     r<WorkdayView>(api.get(`/work-analytics/workday/${view}`, { params: workdayParams(query) })),
+  /** One Productivity view (coverage | gaps | people). gaps: the tile picked and the page (25 rows a page). */
+  getProductivityView: (view: ProductivityServerView, query: ProductivityUiQuery, gaps?: GapsPick) =>
+    r<ProductivityView>(api.get(`/work-analytics/productivity/${view}`, { params: productivityParams(query, view === 'gaps' ? gaps : undefined) })),
 };
 
 export const workKeys = {
@@ -63,4 +69,6 @@ export const workKeys = {
   teamView: (view: string) => ['team-analytics', view] as const,
   ticketsView: (view: TicketsServerView, query: TicketsUiQuery) => ['work-analytics', 'tickets', view, ticketsParams(query)] as const,
   workdayView: (view: WorkdayServerView, query: WorkdayUiQuery) => ['work-analytics', 'workday', view, workdayParams(query)] as const,
+  productivityView: (view: ProductivityServerView, query: ProductivityUiQuery, gaps?: GapsPick) =>
+    ['work-analytics', 'productivity', view, productivityParams(query, view === 'gaps' ? gaps : undefined)] as const,
 };
