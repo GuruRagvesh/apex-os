@@ -5,7 +5,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 // Admin / Super Admin; and HR's balance sheet, read first then saved at once.
 
 export type BalanceKind = 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
-export type BalanceField = 'employeeId' | 'employeeName' | 'allowed' | 'left' | 'used' | 'ignore';
+export type BalanceField = 'employeeId' | 'employeeName' | 'month' | 'allowed' | 'left' | 'used' | 'ignore';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -47,6 +47,8 @@ export interface BalanceSetup {
   columns?: Record<string, BalanceField>;
   year?: number;
   asOfDate?: string;
+  /** A month-by-month sheet: the month to save (yyyy-MM). */
+  month?: string;
   picks?: Record<string, string | null>;
 }
 
@@ -62,6 +64,8 @@ export interface BalanceSheetLine {
   employeeId: string | null;
   how: 'id' | 'name' | 'picked' | 'ambiguous' | 'none';
   candidates: Array<{ id: string; name: string; employeeId: string | null }>;
+  /** How Apex read the row, e.g. "OWN0049_A read as OWN0049." */
+  note?: string | null;
   before: string;
   after: string | null;
   status: 'CHANGE' | 'SAME' | 'PROBLEM';
@@ -73,6 +77,11 @@ export interface BalanceSheetReading {
   sheets: Array<{ name: string; rows: number }>;
   sheet: string;
   headerRow: number;
+  /** False when no row looked like headings: HR picks the row. */
+  headerFound: boolean;
+  topRows: Array<{ index: number; text: string }>;
+  /** A month-by-month sheet: the month used and every month in it, newest first. */
+  ledger: { month: string; label: string; months: Array<{ month: string; label: string; rows: number }>; otherRows: number } | null;
   columns: Array<{ index: number; heading: string; field: BalanceField; samples: string[] }>;
   year: number;
   yearLabel: string;
@@ -171,7 +180,8 @@ export const leaveBalancesApi = {
 export function setupOf(reading: BalanceSheetReading, picks: Record<string, string | null>, change: Partial<BalanceSetup> = {}): BalanceSetup {
   return {
     sheet: reading.sheet,
-    headerRow: reading.headerRow,
+    headerRow: reading.headerFound ? reading.headerRow : undefined,
+    month: reading.ledger?.month,
     columns: Object.fromEntries(reading.columns.map((c) => [String(c.index), c.field])),
     year: reading.year,
     asOfDate: reading.asOfDate,
@@ -185,6 +195,10 @@ export function failText(error: unknown, fallback: string): string {
   const m = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
   if (typeof m === 'string') return m;
   if (Array.isArray(m) && typeof m[0] === 'string') return m[0];
+  // Some clients hand back the server's body, or an Error carrying its message.
+  const body = (error as { data?: { message?: unknown }; message?: unknown } | null) ?? null;
+  if (typeof body?.data?.message === 'string') return body.data.message;
+  if (typeof body?.message === 'string' && body.message && !/^(Request failed|Network Error|timeout)/i.test(body.message)) return body.message;
   return fallback;
 }
 

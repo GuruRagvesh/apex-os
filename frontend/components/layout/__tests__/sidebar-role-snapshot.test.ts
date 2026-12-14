@@ -1,7 +1,7 @@
 /**
  * Owner, 9 Dec 2026: a snapshot of the whole sidebar for every role, with the
  * HR Management switches off and on, so any change to who sees what shows up
- * in review. My Team (/team) is visible only while HR Management is off.
+ * in review. My Team (/team) stays out of the menu for every role (owner, 7 Dec 2026).
  */
 import { INSIGHTS_NAV_ITEM } from '@/components/insights/insights-nav';
 import type { HrAccess } from '@/components/hr-management/hr-api';
@@ -49,8 +49,8 @@ describe('sidebar snapshot per role', () => {
       expect(menu({ role, isHR, hrAccess: on, insightsItem })).toMatchSnapshot();
     });
 
-    it('My Team only while HR Management is off, and only for team leads and above', () => {
-      expect(hrefs({ role, isHR, hrAccess: OFF, insightsItem }).includes('/team')).toBe(lead);
+    it('My Team is never in the menu', () => {
+      expect(hrefs({ role, isHR, hrAccess: OFF, insightsItem })).not.toContain('/team');
       expect(hrefs({ role, isHR, hrAccess: on, insightsItem })).not.toContain('/team');
     });
   });

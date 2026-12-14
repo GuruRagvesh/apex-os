@@ -1,12 +1,15 @@
 'use client';
 
 // The pop-up behind the profile button at the bottom of the sidebar (owner, sidebar v3, 14 Dec 2026):
-// Profile · General settings · Team settings (team lead and up) · Organization settings (admins) · Sign out.
+// Profile · General settings · Team settings (team lead and up) · Organization settings (admins) · Sign out:
+// one button each. A button opens the group's first setting; the settings page lists the rest of the group.
 // Which settings sit in each group comes from profile-menu-groups.ts; a group with no links is not shown.
 //
 // - The button carries aria-haspopup / aria-expanded; the pop-up is a labelled region of links.
 // - Escape or a click outside closes it and returns focus to the button.
 // - It opens upwards from the sidebar footer and never wider than the viewport.
+// - Colours follow the chosen theme, as the sidebar does (owner, 14 Dec 2026): Green (default) is black,
+//   white and green; Blue keeps its navy. The page you are on is marked, as in the sidebar.
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LogOut } from 'lucide-react';
@@ -49,6 +52,11 @@ export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, c
   }, [open]);
 
   const shown = groups.filter((group) => group.items.length > 0);
+  // The settings page open now (read when the pop-up opens), to mark its link.
+  const [here, setHere] = useState('');
+  useEffect(() => {
+    if (open) setHere(window.location.pathname + window.location.search); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [open]);
 
   return (
     <div className="relative min-w-0 flex-1">
@@ -72,27 +80,21 @@ export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, c
           role="region"
           aria-label="Profile and settings"
           className={cn(
-            'absolute z-50 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/10 bg-[#0B1220] p-1.5 text-white shadow-2xl',
+            'absolute z-50 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/15 bg-[var(--apex-sidebar,#0A1B42)] p-1.5 text-white shadow-2xl',
             placement === 'above' ? 'bottom-full left-0 mb-2' : 'bottom-0 left-full ml-3',
           )}
         >
+          {/* One button per group (owner, 14 Dec 2026); its settings page lists the group's own settings in a side box. */}
           {shown.map((group, index) => (
             <div key={group.id} className={cn(index > 0 && 'mt-1 border-t border-white/10 pt-1')}>
-              {group.items.length === 1 && group.items[0].label === group.label ? (
-                <MenuLink href={group.items[0].href} label={group.label} hint={group.hint} onPick={() => setOpen(false)} />
-              ) : (
-                <>
-                  <p className="px-3 pb-0.5 pt-1.5 text-[12px] font-bold uppercase tracking-[0.06em] text-white/60">{group.label}</p>
-                  {group.items.map((item) => <MenuLink key={item.href} href={item.href} label={item.label} onPick={() => setOpen(false)} nested />)}
-                </>
-              )}
+              <MenuLink href={group.items[0].href} label={group.label} hint={group.hint} current={group.items.some((item) => item.href === here)} onPick={() => setOpen(false)} />
             </div>
           ))}
           <div className={cn(shown.length > 0 && 'mt-1 border-t border-white/10 pt-1')}>
             <button
               type="button"
               onClick={() => { setOpen(false); onSignOut(); }}
-              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[14px] font-medium text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[14px] font-medium text-white/85 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
             >
               <LogOut size={16} aria-hidden="true" />
               Sign out
@@ -104,13 +106,15 @@ export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, c
   );
 }
 
-function MenuLink({ href, label, hint, onPick, nested = false }: { href: string; label: string; hint?: string; onPick: () => void; nested?: boolean }) {
+function MenuLink({ href, label, hint, onPick, nested = false, current = false }: { href: string; label: string; hint?: string; onPick: () => void; nested?: boolean; current?: boolean }) {
   return (
     <Link
       href={href}
       onClick={onPick}
+      aria-current={current ? 'page' : undefined}
       className={cn(
-        'block rounded-[10px] py-2 text-[14px] text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white',
+        'block rounded-[10px] py-2 text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white',
+        current ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] font-bold text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/85 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
         nested ? 'pl-5 pr-3' : 'px-3 font-medium',
       )}
     >

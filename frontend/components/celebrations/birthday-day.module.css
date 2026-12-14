@@ -33,13 +33,19 @@
   pointer-events: none;
 }
 .balloons { top: 4px; width: 24px; height: 28px; }
-.gift { bottom: 5px; width: 26px; height: 26px; }
+.gift { bottom: 6px; width: 16px; height: 16px; } /* smaller (10 Dec) so it no longer clashes with the punch times */
 
 /* Keep the status dot clear of the balloons; labels and punch times are short enough to stay clear on their own. */
 .ring > div:first-of-type { padding-right: 26px; }
 
+/* A birthday day with punch times (10 Dec): the small gift moves up beside the balloons so it never sits on "07:35 PM out". */
+.ring:has([aria-label^="Punch in"]) .gift { top: 9px; bottom: auto; right: 33px; }
+.ring:has([aria-label^="Punch in"]) > div:first-of-type { padding-right: 50px; }
+
 @media (max-width: 640px) {
   .balloons { width: 16px; height: 19px; right: 3px; top: 3px; }
-  .gift { width: 17px; height: 17px; right: 3px; bottom: 3px; }
+  .gift { width: 13px; height: 13px; right: 3px; bottom: 3px; }
   .ring > div:first-of-type { padding-right: 16px; }
+  .ring:has([aria-label^="Punch in"]) .gift { top: 5px; right: 21px; }
+  .ring:has([aria-label^="Punch in"]) > div:first-of-type { padding-right: 34px; }
 }

@@ -403,7 +403,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
         ) : (
           <div className="flex items-center gap-1 rounded-[14px] p-1.5" style={{ background: 'rgba(255,255,255,0.06)' }}>
             <ProfileMenu groups={profileGroups} onSignOut={handleLogout} buttonLabel="Profile and settings"
-              buttonClassName="flex w-full min-w-0 items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+              buttonClassName="flex w-full min-w-0 items-center gap-2.5 rounded-[12px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
               <UserAvatar name={user?.name ?? 'U'} avatar={user?.avatar} photoUrl={(user as any)?.photoUrl} size="sm" />
               <div className="flex-1 min-w-0">
                 <p className="text-[14px] font-semibold text-white truncate leading-tight">{user?.name}</p>

@@ -2,7 +2,7 @@
  * Leave balance sheet: column guesses, reading days, rows that cannot be saved
  * (listed, never dropped), what is saved, and the pro rata check. Synthetic data.
  */
-import { balanceRows, balanceToSave, dayIn, daysOf, guessBalanceField, niceDay, proRata, readBalanceShape, sheetCountedOn } from '../../src/modules/operations/leave/balances/leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, dayIn, daysOf, findBalanceHeaderRow, guessBalanceField, monthEnd, monthOf, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, withoutTail } from '../../src/modules/operations/leave/balances/leave-balance-sheet';
 
 describe('column guesses', () => {
   it.each([
@@ -59,7 +59,7 @@ describe('reading days', () => {
     expect(rows.map((r) => [r.row, r.sheetName, r.left, r.problem])).toEqual([
       [2, 'Test One', 6.5, null],
       [3, 'Test Two', Number.NaN, 'A days cell is not a number.'],
-      [4, 'Test Three', 400, 'Days must be between 0 and 366.'],
+      [4, 'Test Three', 400, 'Days left must be between -366 and 366.'],
       [5, 'Test Four', 2.3, 'Days must be whole or half days.'],
       [6, 'Test Five', null, 'No days written for this person.'],
       [7, '', 40, 'No name or Employee ID on this row (a total or a note).'],
@@ -68,7 +68,7 @@ describe('reading days', () => {
   });
 
   it('a "left" column saves the days left on the counted-on day; otherwise the days allowed for the year', () => {
-    const row = { row: 2, sheetName: 'Test One', sheetId: '', allowed: 14, left: 6.5, used: 7.5, problem: null };
+    const row = { row: 2, sheetName: 'Test One', sheetId: '', allowed: 14, left: 6.5, used: 7.5, month: null, problem: null };
     expect(balanceToSave(row, true, '2026-12-01')).toEqual({ kind: 'LEFT_ON_DATE', days: 6.5, asOfDate: '2026-12-01' });
     expect(balanceToSave(row, false, '2026-12-01')).toEqual({ kind: 'ALLOWED', days: 14, asOfDate: null });
     expect(balanceToSave({ ...row, problem: 'x' }, true, '2026-12-01')).toBeNull();
@@ -107,5 +107,54 @@ describe('the day the sheet was counted on', () => {
     expect(sheetCountedOn(grid, 1)).toBe('2026-11-30');
     expect(sheetCountedOn([['Name', 'Balance'], ['Joined 01/12/2026', 4]], 0)).toBeNull();
     expect(niceDay('2026-11-30')).toBe('30 Nov 2026');
+  });
+});
+
+describe('month-by-month sheets (ledger)', () => {
+  const HEAD = ['Month', 'Employee ID', 'Employee Name', 'Employee Type', 'Opening Leave Balance', 'Leave Credited', 'Leaves Taken', 'Closing Leave Balance', 'Previous Payroll Month'];
+  const grid = [
+    HEAD,
+    [new Date(Date.UTC(2026, 3, 1)), 'E1', 'Test One', 'Employee', 0, 14, 1, 13, new Date(Date.UTC(2026, 2, 1))],
+    [new Date(Date.UTC(2026, 4, 1)), 'E1', 'Test One', 'Employee', 13, 0, 15, -2, new Date(Date.UTC(2026, 3, 1))],
+    ['', 'E2', 'Test Two', 'Employee', 0, 14, 0, 14, ''],
+  ];
+
+  it('guesses Month, Opening, Taken and Closing; "Previous Payroll Month" and "Employee Type" are not used', () => {
+    expect(HEAD.map(guessBalanceField)).toEqual(['month', 'employeeId', 'employeeName', 'ignore', 'allowed', 'allowed', 'used', 'left', 'ignore']);
+  });
+
+  it('reads each row with its month; days left may be below 0; a row without a month is flagged', () => {
+    const shape = readBalanceShape(grid as any);
+    expect(shape.headerFound).toBe(true);
+    const rows = balanceRows(grid as any, shape.headerRow, shape.columns);
+    expect(rows.map((r) => [r.sheetId, r.month, r.left, r.problem])).toEqual([
+      ['E1', '2026-04', 13, null],
+      ['E1', '2026-05', -2, null],
+      ['E2', null, 14, 'No month on this row.'],
+    ]);
+  });
+
+  it('months written many ways', () => {
+    expect(['2026-11-01', '2026-11', 'Nov 2026', 'November-26', "Nov'26", '11/2026', '01/11/2026'].map(monthOf)).toEqual(Array(7).fill('2026-11'));
+    expect([monthOf('Total'), monthOf(''), monthOf(null)]).toEqual([null, null, null]);
+    expect([monthEnd('2026-11'), monthEnd('2027-02'), monthEnd('2028-02')]).toEqual(['2026-11-30', '2027-02-28', '2028-02-29']);
+    expect(niceMonth('2026-11')).toBe('Nov 2026');
+  });
+});
+
+describe('the heading row', () => {
+  it('a person\'s row is never taken for the headings', () => {
+    const grid = [['Leave register'], ['Emp Code', 'Name', 'Balance'], ['E1', 'Employee', 5]];
+    expect(findBalanceHeaderRow(grid as any)).toBe(1);
+    expect(findBalanceHeaderRow([['E1', 'Test One', 5], ['E2', 'Employee', 6]] as any)).toBe(-1);
+    expect(readBalanceShape([['E1', 'Test One', 5]] as any).headerFound).toBe(false);
+  });
+});
+
+describe('IDs with a tail for a second line of the same person', () => {
+  it('OWN0049_A is OWN0049; names lose the same tail', () => {
+    expect(['OWN0049_A', 'OWN0049-B', 'E12_ab', 'OWN0049', 'ABC_A', 'OWN0049_ABC'].map(baseEmployeeId)).toEqual(['OWN0049', 'OWN0049', 'E12', null, null, null]);
+    expect(withoutTail('TEST ONE_A')).toBe('TEST ONE');
+    expect(withoutTail('Test One')).toBe('Test One');
   });
 });

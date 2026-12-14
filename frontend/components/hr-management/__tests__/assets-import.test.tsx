@@ -11,7 +11,7 @@ import { AssetsImportDialog, importFailure } from '../assets/assets-import-dialo
 const post = api.post as jest.Mock;
 const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 const file = () => new File(['x'], 'assets.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-const pick = () => fireEvent.change(screen.getByLabelText('Asset workbook'), { target: { files: [file()] } });
+const pick = () => fireEvent.change(screen.getByLabelText('Asset file'), { target: { files: [file()] } });
 const importButton = () => screen.getByRole('button', { name: 'Import data' }) as HTMLButtonElement;
 
 // Synthetic sheet names and people only.
@@ -101,5 +101,50 @@ describe('HR Assets: Import sheet', () => {
   it('reads the server refusal shape', () => {
     expect(importFailure({ response: { data: { message: 'Nothing was imported.', errors: ['a', 'b'] } } })).toEqual({ message: 'Nothing was imported.', errors: ['a', 'b'] });
     expect(importFailure({ response: { data: { message: { message: 'Bad file', errors: ['c'] } } } })).toEqual({ message: 'Bad file', errors: ['c'] });
+  });
+});
+
+describe('HR Assets: Import sheet in three formats', () => {
+  const PROMPTS = { xlsx: 'EXCEL PROMPT TEXT', csv: 'CSV PROMPT TEXT', json: 'JSON PROMPT TEXT' };
+  const get = api.get as jest.Mock;
+
+  it('shows Excel, CSV and JSON, each with Download template and Copy prompt; the prompts are never shown', async () => {
+    get.mockResolvedValue(PROMPTS);
+    withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    for (const f of ['Excel', 'CSV', 'JSON']) {
+      expect(screen.getByRole('button', { name: `Download ${f} template` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Copy ${f} prompt` })).toBeInTheDocument();
+    }
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/assets/import/prompts'));
+    expect(screen.queryByText(/PROMPT TEXT/)).toBeNull();
+    expect((screen.getByLabelText('Asset file') as HTMLInputElement).accept).toBe('.xlsx,.csv,.json');
+  });
+
+  it('Copy prompt copies that format\'s prompt and says Copied', async () => {
+    get.mockResolvedValue(PROMPTS);
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Copy CSV prompt' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('CSV PROMPT TEXT'));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('Download template asks for that format\'s file', async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('prompts') ? PROMPTS : new Blob(['x'])));
+    Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
+    withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download JSON template' }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/assets/import/template.json', { responseType: 'blob' }));
+  });
+
+  it('after a check, lists the doubts the AI wrote down (they are not imported)', async () => {
+    get.mockResolvedValue(PROMPTS);
+    post.mockResolvedValue({ ...READY, issueCount: 1, issues: [{ sheet: 'Master', row: '12', problem: 'Date could be read two ways' }] });
+    withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    expect(await screen.findByText(/Doubts the AI listed/)).toBeInTheDocument();
+    expect(screen.getByText('Master row 12: Date could be read two ways')).toBeInTheDocument();
   });
 });

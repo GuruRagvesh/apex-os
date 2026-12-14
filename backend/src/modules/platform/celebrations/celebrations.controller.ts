@@ -29,4 +29,14 @@ export class CelebrationsController {
   sendWish(@Request() req: any, @Param('celebrantId') celebrantId: string) {
     return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId);
   }
+
+  @Post('anniversaries/acknowledge')
+  acknowledgeAnniversaries(@Request() req: any, @Body() body: { celebrantIds?: string[] }) {
+    return this.celebrations.acknowledge(req.user.id ?? req.user.sub, body?.celebrantIds ?? [], 'WORK_ANNIVERSARY');
+  }
+
+  @Post('anniversaries/:celebrantId/wish')
+  sendAnniversaryWish(@Request() req: any, @Param('celebrantId') celebrantId: string) {
+    return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId, 'WORK_ANNIVERSARY');
+  }
 }

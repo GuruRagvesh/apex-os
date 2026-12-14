@@ -42,25 +42,27 @@ const input = (who: string, hrAccess: HrAccess | undefined, crm: typeof CRM_ALL 
   return { role: p.role, isHR: p.isHR, hrAccess, insightsItem: p.insights ? INSIGHTS_NAV_ITEM : null, salesCrm: crm !== null, crmEntitlement: crm };
 };
 const hrefsOf = (i: SidebarGroupsInput) => visibleLinks(sidebarGroups(i).groups).map((l) => l.href);
-const HOME = ['Home', 'My Attendance', 'Leave', 'Workday notes'];
+// Leave is opened from My Attendance, not the menu (owner, 14 Dec 2026).
+const HOME = ['Home', 'My Attendance', 'Workday notes'];
 const OPS = ['Tickets', 'Kanban Board', 'Projects', 'Calendar'];
 const HRMS_OFF = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
 const ADMIN_TAIL = ['Users & Roles', 'Departments', 'Activity log'];
-const OLD_INTELLIGENCE = ['My Team', 'Insights', 'Analytics'];
+// My Team stays out of the menu (owner, 7 Dec 2026).
+const OLD_INTELLIGENCE = ['Insights', 'Analytics'];
 // Switches on: the HR Management pages replace the duplicates (HRMS Employees and Leave management, the old Attendance pages, Inventory).
-const ATT_COMPANY = 'Attendance [Daily register · Requests · Monthly register · Leave balances · Import sheet]';
-const ASSETS_ON = 'Assets [Asset register · Requests and movements · Asset forms]';
-const HR_ON = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', ATT_COMPANY, ASSETS_ON];
+// Attendance and Assets are one link each (owner, 14 Dec 2026); their views (Asset forms too) are tabs on the page.
+const ASSETS_ON = ['Assets'];
+const HR_ON = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Attendance', ...ASSETS_ON];
 const HR_INTEL = ['People', 'Attendance', 'Assets'];
 
 describe('switches off: the old links stay until their switch, now grouped by section', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet · Attendance Console · Attendance reviews]', 'Assets [Asset register · Asset forms]', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet · Attendance Console · Attendance reviews]', 'Assets [Asset register · Asset forms]', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    SUPER_ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
     // An HR employee never had Attendance Console, so neither it nor Attendance reviews; Insights as before.
-    HR: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Attendance [Import sheet]', 'Assets [Asset register · Asset forms]', 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['Insights'] },
-    MANAGER: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance [Attendance Console · Attendance reviews]', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    TEAM_LEAD: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance [Attendance Console · Attendance reviews]', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    HR: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Asset register', 'Asset forms', 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['Insights'] },
+    MANAGER: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    TEAM_LEAD: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
     EMPLOYEE: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
     INTERN: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
   };
@@ -77,8 +79,8 @@ describe('switches on: the v3 tree, retired pages gone, nothing listed twice', (
     SUPER_ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
     ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
     // HR who are not admins: the old import page, labelled Import sheet (owner, 14 Dec 2026: they keep it).
-    HR: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
-    MANAGER: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Attendance [Daily register · Requests · Monthly register]', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['People', 'Attendance'] },
+    HR: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Attendance', 'Import sheet', ...ASSETS_ON, 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
+    MANAGER: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Attendance', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['People', 'Attendance'] },
     // No HR Management for this team lead and My Team retired: Workforce holds only Activity log, no APEX INTELLIGENCE.
     TEAM_LEAD: { 'APEX HOME': home, 'APEX WORKFORCE': ['Activity log'], 'APEX OPERATIONS': OPS },
     EMPLOYEE: { 'APEX HOME': home, 'APEX OPERATIONS': OPS },
@@ -97,7 +99,7 @@ describe('switches on: the v3 tree, retired pages gone, nothing listed twice', (
 
   it('the old Asset register stays until the Assets switch retires it', () => {
     const access = { ...ON, tabs: { people: true, attendance: true, assets: false }, retireInventory: false };
-    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toContain('Assets [Asset register · Asset forms]');
+    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(expect.arrayContaining(['Asset register', 'Asset forms']));
     expect(hrefsOf(input('ADMIN', access))).toContain('/assets');
   });
 
@@ -105,17 +107,18 @@ describe('switches on: the v3 tree, retired pages gone, nothing listed twice', (
     const access = { ...ON, tabs: { people: true, attendance: false, assets: true } };
     expect(view(input('ADMIN', access))['APEX INTELLIGENCE']).toEqual(['People', 'Assets']);
     // No Attendance tab: the old import page and HRMS Leave management stay.
-    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management', 'Attendance [Import sheet]', ASSETS_ON, ...ADMIN_TAIL]);
+    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management', 'Import sheet', ...ASSETS_ON, ...ADMIN_TAIL]);
   });
 
   it('Workforce links open the work views, Intelligence links the analytics view, of the same pages', () => {
     const hrefs = hrefsOf(input('ADMIN', ON));
     expect(hrefs).toEqual(expect.arrayContaining([
-      '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/analytics/hr/attendance#requests', '/analytics/hr/attendance#monthly',
-      '/analytics/hr/attendance#balances', '/analytics/hr/attendance#import', '/analytics/hr/assets#register', '/analytics/hr/assets#requests', '/asset-forms',
+      '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/analytics/hr/assets#register',
       '/analytics/hr/people#analytics', '/analytics/hr/attendance#analytics', '/analytics/hr/assets#analytics',
     ]));
     expect(hrefs).not.toContain('/attendance/import');
+    // The page views are tabs on the page, not menu items.
+    for (const view of ['attendance#requests', 'attendance#monthly', 'attendance#balances', 'attendance#import', 'assets#requests']) expect(hrefs).not.toContain(`/analytics/hr/${view}`);
   });
 });
 
@@ -161,15 +164,15 @@ describe('APEX WORKFORCE', () => {
     }
   });
 
-  it('Import sheet (the dialog) is for admins only; HR who are not admins keep the old import page', () => {
-    expect(hrefsOf(input('ADMIN', ON))).toContain('/analytics/hr/attendance#import');
-    expect(hrefsOf(input('HR', ON))).not.toContain('/analytics/hr/attendance#import');
+  it('Import sheet (the dialog) is a tab on Attendance for admins; HR who are not admins keep the old import page', () => {
+    expect(hrefsOf(input('ADMIN', ON))).toContain('/analytics/hr/attendance#daily');
+    expect(hrefsOf(input('ADMIN', ON))).not.toContain('/attendance/import');
     expect(hrefsOf(input('HR', ON))).toContain('/attendance/import');
   });
 });
 
 describe('activeHref: the one item to highlight', () => {
-  const hrefs = ['/dashboard', '/attendance', '/attendance/reviews', '/leave', '/analytics/hr/people#analytics', '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/analytics/hr/attendance#requests', '/settings?tab=activity-log', '/hrms?section=employees', '/hrms?section=onboarding'];
+  const hrefs = ['/dashboard', '/attendance', '/attendance/reviews', '/leave', '/analytics/hr/people#analytics', '/analytics/hr/people#directory', '/analytics/hr/attendance#daily', '/settings?tab=activity-log', '/hrms?section=employees', '/hrms?section=onboarding'];
   it.each([
     ['/attendance', '', '', '/attendance'],
     ['/attendance/reviews', '', '', '/attendance/reviews'],
@@ -178,8 +181,9 @@ describe('activeHref: the one item to highlight', () => {
     ['/analytics/hr/people', '', '', '/analytics/hr/people#analytics'],
     ['/analytics/hr/people', '', '#analytics', '/analytics/hr/people#analytics'],
     ['/analytics/hr/people', '', '#directory', '/analytics/hr/people#directory'],
-    ['/analytics/hr/attendance', '', '#requests', '/analytics/hr/attendance#requests'],
-    ['/analytics/hr/attendance', '', '#monthly', null],
+    ['/analytics/hr/attendance', '', '#requests', '/analytics/hr/attendance#daily'],
+    // Any Workforce view of a page lights its one link (#monthly is a tab on Attendance).
+    ['/analytics/hr/attendance', '', '#monthly', '/analytics/hr/attendance#daily'],
     ['/settings', 'tab=activity-log', '', '/settings?tab=activity-log'],
     ['/settings', 'tab=profile', '', null],
     ['/hrms', 'section=employees', '', '/hrms?section=employees'],
@@ -265,7 +269,7 @@ describe('nobody gets a link to a page they could not open before (v3)', () => {
   const newFor = (i: SidebarGroupsInput) => {
     const { isTeamLead } = roleFlags(i.role);
     return [
-      ...(isTeamLead ? ['/settings?tab=activity-log'] : []), // [the Settings Activity log tab: team lead and up, as SettingsCenter shows it]
+      ...(isTeamLead ? ['/settings?tab=activity-log', '/admin/activity'] : []), // [the Activity log: team lead and up, as SettingsCenter shows it]
     ];
   };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
@@ -288,7 +292,8 @@ describe('no role loses a link to a page that is not retired under the current s
     const { isAdmin } = roleFlags(i.role);
     if (href === '/settings') return 'profile-menu:/settings?tab=profile'; // Settings → the profile menu
     if (href === '/admin/approvals') return '/hrms?section=hr-approvals'; // Approvals → HR approvals
-    if (href === '/admin/activity') return '/settings?tab=activity-log'; // the same page (it redirects there)
+    if (href === '/leave') return '/attendance'; // Leave → opened from My Attendance (owner, 14 Dec 2026)
+    if (href === '/asset-forms' && tabs.includes('assets')) return '/analytics/hr/assets'; // → the Asset forms tab on Assets
     if (href === '/analytics/hr') return `/analytics/hr/${tabs[0]}`; // the HR Management item → its pages
     if (href === '/hrms?section=employees' && tabs.includes('people')) return '/analytics/hr/people'; // HRMS Employees → People list
     if (href === '/hrms?section=leave-management' && tabs.includes('attendance') && company) return '/analytics/hr/attendance'; // → Attendance, Leave balances

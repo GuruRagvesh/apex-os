@@ -18,7 +18,7 @@ jest.mock('@apex/shared-auth', () => ({ api: mockApi(), unwrap: (p: unknown) => 
 jest.mock('@/components/hr-management/FeatureSwitchesSettings', () => ({ FeatureSwitchesSettings: () => <p>FEATURE SWITCHES PAGE</p> }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { SettingsCenter } from '../SettingsCenter';
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SettingsCenter /></QueryClientProvider>);
@@ -27,12 +27,13 @@ it('Super Admin: the page opens by its address, and no menu lists it', () => {
   mockState.role = 'SUPER_ADMIN'; mockState.tab = 'feature-switches';
   show();
   expect(screen.getByText('FEATURE SWITCHES PAGE')).toBeInTheDocument();
-  expect(within(screen.getByRole('navigation', { name: 'Settings' })).queryByText('Feature switches')).not.toBeInTheDocument();
+  // Settings shows one section per page, with no list of sections beside it (owner, 14 Dec 2026).
+  expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument();
 });
 
 it.each(['ADMIN', 'MANAGER', 'EMPLOYEE'])('%s: the address opens Profile instead', (role) => {
   mockState.role = role; mockState.tab = 'feature-switches';
   show();
   expect(screen.queryByText('FEATURE SWITCHES PAGE')).not.toBeInTheDocument();
-  expect(within(screen.getByRole('navigation', { name: 'Settings' })).getAllByRole('button', { current: 'page' })[0]).toHaveTextContent('Profile');
+  expect(document.getElementById('settings-content')).toBeInTheDocument();
 });

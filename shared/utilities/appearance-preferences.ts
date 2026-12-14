@@ -100,10 +100,15 @@ export function applyDisplayPreferences(userId: string | null | undefined): void
     readAppearancePreference(userId, 'sidebar-density') === 'compact' ? 'compact' : 'comfortable');
 }
 
+/** Accent colour picker hidden (owner, 10 Dec 2026): it only showed on pages not yet redesigned.
+ *  Everyone gets the default accent; saved choices are kept and come back if this is turned on. */
+export const ACCENT_PICKER_ENABLED = false;
+export const DEFAULT_ACCENT = 'royal-blue';
+
 export function applyAppearanceForUser(userId: string | null | undefined): void {
   if (typeof document === 'undefined' || typeof localStorage === 'undefined') return;
   const theme = normalizeThemeChoice(readAppearancePreference(userId, THEME_CHOICE_KEY));
-  const accent = readAppearancePreference(userId, 'accent') || localStorage.getItem('apex-company-accent');
+  const accent = ACCENT_PICKER_ENABLED ? (readAppearancePreference(userId, 'accent') || localStorage.getItem('apex-company-accent')) : DEFAULT_ACCENT;
   document.documentElement.setAttribute('data-theme', resolveTheme(theme));
   applyPalette(theme);
   document.documentElement.setAttribute('data-accent',

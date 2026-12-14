@@ -35,7 +35,8 @@ it('employee, switches off: APEX HOME and APEX OPERATIONS; Settings is in the pr
   state.hr = undefined; state.crm = false; state.path = '/leave'; state.search = '';
   show();
   expect(groupHeaders()).toEqual(['APEX HOME', 'APEX OPERATIONS']);
-  expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
+  // Leave is opened from My Attendance, which stays lit (owner, 14 Dec 2026).
+  expect(screen.getByRole('link', { name: 'My Attendance' })).toHaveAttribute('aria-current', 'page');
   expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
 });
 
@@ -48,7 +49,9 @@ it('the profile button opens Profile · General settings · Sign out for an empl
   fireEvent.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
   const panel = screen.getByRole('region', { name: 'Profile and settings' });
-  expect(within(panel).getAllByRole('link').map((a) => a.textContent)).toEqual(['Profile', 'Security', 'Display & theme', 'Notifications', 'My policies']);
+  expect(within(panel).getAllByRole('link').map((a) => a.textContent)).toEqual(['Profile', 'General settings']);
+  // One button per group (owner, 14 Dec 2026): General settings opens its first setting; the page lists the rest.
+  expect(within(panel).getByRole('link', { name: 'General settings' })).toHaveAttribute('href', '/settings?tab=security');
   expect(within(panel).getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/settings?tab=profile');
   expect(within(panel).queryByText('Team settings')).not.toBeInTheDocument();
   expect(within(panel).queryByText('Organization settings')).not.toBeInTheDocument();
@@ -64,9 +67,10 @@ it('the profile menu adds Team settings for team leads and Organization settings
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Profile and settings' }));
   const panel = screen.getByRole('region', { name: 'Profile and settings' });
-  expect(within(panel).getByText('Team settings')).toBeInTheDocument();
-  expect(within(panel).getByText('Organization settings')).toBeInTheDocument();
-  expect(within(panel).getByRole('link', { name: 'Hierarchy' })).toHaveAttribute('href', '/settings?tab=hierarchy');
+  expect(within(panel).getAllByRole('link').map((a) => a.textContent)).toEqual(['Profile', 'General settings', 'Team settings', 'Organization settings']);
+  expect(within(panel).getByRole('link', { name: 'Team settings' })).toHaveAttribute('href', '/settings?tab=team');
+  expect(within(panel).getByRole('link', { name: 'Organization settings' })).toHaveAttribute('href', '/settings?tab=company');
+  expect(within(panel).queryByRole('link', { name: 'Hierarchy' })).not.toBeInTheDocument();
   expect(within(panel).queryByRole('link', { name: /Feature switches/ })).not.toBeInTheDocument();
 });
 

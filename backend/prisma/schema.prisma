@@ -5972,3 +5972,31 @@ model LeaveBalanceImport {
   @@index([fileSha256, financialYear])
   @@map("leave_balance_imports")
 }
+
+enum AbsentDayDecision {
+  LEAVE
+  ABSENT
+}
+
+/// HR's answer for one absent working day after the last imported data:
+/// LEAVE (an approved leave request was added for that day) or ABSENT (the day
+/// stays unpaid). One answer per person per day; who and when are kept.
+model AbsentDayCheck {
+  id             String            @id @default(cuid())
+  userId         String
+  businessDate   DateTime          @db.Date
+  decision       AbsentDayDecision
+  /// The leave request HR's LEAVE answer created.
+  leaveRequestId String?
+  leaveType      LeaveType?
+  paidDays       Float?
+  unpaidDays     Float?
+  note           String?
+  actorId        String
+  actorName      String
+  decidedAt      DateTime          @default(now())
+
+  @@unique([userId, businessDate])
+  @@index([businessDate])
+  @@map("absent_day_checks")
+}

@@ -275,17 +275,17 @@ button.day:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10); }
 .plannedLabel[data-holiday] { color: var(--att-holiday-text); }
 .punchTimes {
   display: flex; flex-direction: column; gap: 2px;
-  padding-left: 8px;
-  border-left: 2px solid var(--day-color, var(--att-line));
   color: var(--text-primary);
   font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .punchOut { color: var(--att-mid); }
 .punchWorking { color: var(--att-blue-text); }
+/* Option L (10 Dec): a faint in / out tag after each time instead of the coloured line. */
+.punchTag { margin-left: 4px; font-size: 9px; font-weight: 600; letter-spacing: .02em; color: var(--text-tertiary, #A3ADA8); }
 @container attdays (max-width: 649px) {
   .weekdays, .calendarGrid { gap: 6px; }
   .day { padding: 6px; gap: 3px; }
-  .punchTimes { padding-left: 6px; overflow: hidden; }
+  .punchTimes { overflow: hidden; }
 }
 /* Compact (phones): date + dot only; times and names are in the day's details. */
 @container attdays (max-width: 539px) {

@@ -43,6 +43,8 @@ export interface LeaveRoute {
 
 const FALLBACK_TIERS: readonly LeaveRoutingTier[] = ['COMPANY_MANAGER', 'HR', 'ADMIN'];
 const TL_TIERS: readonly LeaveRoutingTier[] = ['EMPLOYEE_TL', 'DEPT_TL'];
+/** How a Manager-step snapshot (after the Team Lead approved) begins. */
+const TEAM_LEAD_APPROVED = 'Approved by Team Lead';
 
 type Candidate = { id: string; name: string; isActive: boolean; role?: { name: string; level: number } | null; isHR?: boolean };
 
@@ -254,7 +256,9 @@ export class LeaveRoutingService {
    * current approver is not a Team Lead is at the Manager step, so a reroute
    * must not send it back to a Team Lead.
    */
-  atManagerStep(leaveType: string | null | undefined, snapshot: { tier?: string | null } | null | undefined): boolean {
+  atManagerStep(leaveType: string | null | undefined, snapshot: { tier?: string | null; fallbackReason?: string | null } | null | undefined): boolean {
+    // Any type in the Team Lead → Manager → HR order (owner, 14 Dec 2026): advanceToManager wrote this snapshot.
+    if (snapshot?.fallbackReason?.startsWith(TEAM_LEAD_APPROVED)) return true;
     return leaveType === 'COMP_OFF' && !!snapshot && !TL_TIERS.includes(snapshot.tier as LeaveRoutingTier);
   }
 
@@ -290,7 +294,7 @@ export class LeaveRoutingService {
           originalDepartmentId: current?.originalDepartmentId ?? leave.user?.departmentId ?? null,
           resolvedApproverId: route.approverId,
           tier: route.tier,
-          fallbackReason: `Approved by Team Lead ${teamLead?.name ?? ''}`.trim() + '; now with the Manager.',
+          fallbackReason: `${TEAM_LEAD_APPROVED} ${teamLead?.name ?? ''}`.trim() + '; now with the Manager.',
           supersedesId: current?.id ?? null,
           createdById: teamLeadId,
         },
@@ -327,9 +331,11 @@ export class LeaveRoutingService {
       await tx.$queryRaw`SELECT id FROM "leave_requests" WHERE id = ${leaveId} FOR UPDATE`;
       const leave = await tx.leaveRequest.findUnique({
         where: { id: leaveId },
-        select: { id: true, userId: true, type: true, status: true, routingSnapshotId: true, user: { select: { departmentId: true, name: true } } },
+        select: { id: true, userId: true, type: true, status: true, approvalStage: true, routingSnapshotId: true, user: { select: { departmentId: true, name: true } } },
       });
       if (!leave || leave.status !== LeaveStatus.PENDING || !leave.routingSnapshotId) return null;
+      // Waiting for HR: any HR person decides, so there is nobody to reroute.
+      if (leave.approvalStage === 'HR_REVIEW') return null;
       const current = await (tx as any).routingSnapshot.findUnique({ where: { id: leave.routingSnapshotId } });
       const approver = current?.resolvedApproverId
         ? await tx.user.findUnique({ where: { id: current.resolvedApproverId }, select: { isActive: true } })

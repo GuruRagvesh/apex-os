@@ -104,7 +104,20 @@ const LEAVE_SELECT = {
   approvedBy: true,
   rejectedAt: true,
   rejectedBy: true,
+  // Who the waiting request is with now (owner, 14 Dec 2026: Team Lead → Manager → HR).
+  approvalStage: true,
+  routingSnapshot: { select: { resolvedApproverId: true, tier: true } },
 } as const;
+
+/** Who a waiting leave request is with: 'HR', or the step and the person ("Team Lead · Asha"). Null for older requests without a route. */
+export function waitingFor(l: { approvalStage?: string | null; routingSnapshot?: { resolvedApproverId: string | null; tier: string } | null }, names: Map<string, string>): string | null {
+  if (l.approvalStage === 'HR_REVIEW') return 'HR';
+  const snap = l.routingSnapshot;
+  if (!snap) return null;
+  const step = snap.tier === 'EMPLOYEE_TL' || snap.tier === 'DEPT_TL' ? 'Team Lead' : snap.tier === 'HR' ? 'HR' : snap.tier === 'ADMIN' ? 'Admin' : 'Manager';
+  const who = snap.resolvedApproverId ? names.get(snap.resolvedApproverId) : null;
+  return who ? `${step} · ${who}` : step;
+}
 
 /** Requests older than this many days are only listed while still waiting. */
 const REQUEST_HISTORY_DAYS = 365;
@@ -327,7 +340,7 @@ export class HrAttendanceService {
       }),
       query.people === 'team' ? this.teamOf(viewer, scope) : Promise.resolve(null),
     ]);
-    const names = await this.names([...corrections.map((c: any) => c.decidedById), ...leaves.map((l: any) => l.approvedBy ?? l.rejectedBy)]);
+    const names = await this.names([...corrections.map((c: any) => c.decidedById), ...leaves.map((l: any) => l.approvedBy ?? l.rejectedBy), ...leaves.map((l: any) => l.routingSnapshot?.resolvedApproverId)]);
     return computeRequests({
       scope: scope.kind,
       today,
@@ -504,6 +517,7 @@ export class HrAttendanceService {
       raisedAt: l.createdAt,
       decidedAt: l.status === 'APPROVED' ? l.approvedAt ?? null : l.status === 'REJECTED' ? l.rejectedAt ?? null : null,
       decidedBy: by ? names.get(by) ?? null : null,
+      waitingFor: l.status === 'PENDING' ? waitingFor(l, names) : null,
     };
   }
 

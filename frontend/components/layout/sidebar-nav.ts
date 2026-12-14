@@ -37,10 +37,7 @@ export const BASE_NAV: SidebarItem[] = [
   { href: '/leave', label: 'Leave', icon: CalendarOff },
 ];
 
-// My Team is back for team leads and above while HR Management is off; it retires with the other
-// old pages when the switch is on (owner, 9 Dec 2026; it had been removed on 7 Dec).
-export const TEAMLEAD_NAV: SidebarItem[] = [{ href: '/team', label: 'My Team', icon: Users }];
-
+// My Team is removed from the menu (owner, 7 Dec 2026).
 // Analytics, Attendance Console (monthly report download) and Insights stay in the menu until
 // the HR Management switch retires them; never hard-removed (staging's switch rule).
 export const MANAGER_NAV: SidebarItem[] = [
@@ -57,7 +54,7 @@ export const ADMIN_NAV: SidebarItem[] = [
 
 export const HR_INVENTORY_ITEM: SidebarItem = { href: '/assets', label: 'Inventory Management', icon: Package };
 export const SETTINGS_NAV: SidebarItem[] = [{ href: '/settings', label: 'Settings', icon: Settings }];
-// Activity Log lives in Settings (owner, 2026-11-26); /admin/activity redirects there. Not a menu item.
+// Activity log: APEX WORKFORCE opens /admin/activity, the page alone (owner, 14 Dec 2026).
 
 export interface SidebarNavInput {
   role: string;
@@ -97,9 +94,8 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
   const mainExtra = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
   const hrItem = hrManagementNavItem(hrAccess);
   const reports = isTeamLead ? withoutRetired(MANAGER_NAV, hrAccess) : [];
-  const team = isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : [];
   return {
-    main: [...main, ...team, ...mainExtra],
+    main: [...main, ...mainExtra],
     analytics: [...(hrItem ? [hrItem] : []), ...reports],
     selfService: selfService as SidebarItem[],
     admin: isAdmin ? withoutRetired(ADMIN_NAV, hrAccess) : [],
@@ -218,21 +214,17 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   const hrms = (section: string) => HRMS_SECTIONS.find((item) => item.href === `/hrms?section=${section}`)!;
 
   // APEX HOME: your own pages. Settings is in the profile menu; Departments, Users & Roles and Activity log are in APEX WORKFORCE.
-  const home: SidebarEntry[] = present([find('/dashboard'), find(MY_ATTENDANCE_HREF), find('/leave')]);
+  // Leave is opened from My Attendance, so it is not a menu item (owner, 14 Dec 2026).
+  const home: SidebarEntry[] = present([find('/dashboard'), find(MY_ATTENDANCE_HREF)]);
   home.push({ href: '/workday-notes', label: 'Workday notes', icon: NotebookPen }, ...present([find(MY_ASSETS_HREF)]));
 
   // APEX WORKFORCE: everything about people. HR and admins see all of it; others only what their role opens.
   // An HR Management page replaces the old link it duplicates only once it is switched on for this person;
   // until then the old link stays, so nobody loses a page before its switch.
+  // Attendance and Assets are one menu link each (owner, 14 Dec 2026): their views (Daily register, Requests,
+  // Monthly register, Leave balances, Import sheet; Asset register, Requests and movements) are tabs on the page.
   const attendance: SidebarItem[] = keep([
-    ...(has('attendance') ? [
-      { href: hrView('attendance', 'daily'), label: 'Daily register', icon: CalendarCheck },
-      { href: hrView('attendance', 'requests'), label: 'Requests', icon: ClipboardCheck },
-      { href: hrView('attendance', 'monthly'), label: 'Monthly register', icon: CalendarDays },
-      // Leave balances and Import sheet are company-wide views (HR and admins); Import sheet is Admin / Super Admin only (the page's rule).
-      ...(company ? [{ href: hrView('attendance', 'balances'), label: 'Leave balances', icon: CalendarOff }] : []),
-      ...(company && isAdmin ? [{ href: hrView('attendance', 'import'), label: 'Import sheet', icon: Upload }] : []),
-    ] : []),
+    ...(has('attendance') ? [{ href: hrView('attendance', 'daily'), label: 'Attendance', icon: CalendarCheck }] : []),
     // The old import page: for HR and admins until Import sheet is theirs (HR who are not admins keep it: owner, 14 Dec 2026).
     ...(hrOrAdmin && !(has('attendance') && company && isAdmin) ? [{ href: '/attendance/import', label: 'Import sheet', icon: Upload }] : []),
     // Attendance Console and its reviews tab, team lead and up, until HR Management retires them (rules from sidebarNav).
@@ -240,10 +232,9 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...(isTeamLead ? [{ href: '/attendance/reviews', label: 'Attendance reviews', icon: ClipboardCheck }] : []),
     ...(hrOrAdmin && SHOW_PAYROLL_IN_SIDEBAR ? [{ href: '/attendance/payroll', label: 'Payroll', icon: Wallet }] : []),
   ]);
+  // Asset forms is a tab on the Assets page (owner, 14 Dec 2026); asset requests are on HR approvals.
   const assets: SidebarItem[] = has('assets') ? [
-    { href: hrView('assets', 'register'), label: 'Asset register', icon: Package },
-    { href: hrView('assets', 'requests'), label: 'Requests and movements', icon: ArrowLeftRight },
-    ...(hrOrAdmin ? [{ href: '/asset-forms', label: 'Asset forms', icon: FileText }] : []),
+    { href: hrView('assets', 'register'), label: 'Assets', icon: Package },
   ] : hrOrAdmin ? [
     ...(retiringInventory(hrAccess) ? [] : [{ href: '/assets', label: 'Asset register', icon: Package }]),
     { href: '/asset-forms', label: 'Asset forms', icon: FileText },
@@ -254,15 +245,15 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...(hrOrAdmin ? [hrms('onboarding'), hrms('offboarding'), hrms('hr-approvals')] : []),
     // HRMS Leave management until Attendance (Leave balances) covers it.
     ...(hrOrAdmin && !(has('attendance') && company) ? [hrms('leave-management')] : []),
-    ...heading('attendance', 'Attendance', CalendarCheck, attendance),
-    ...heading('assets', 'Assets', Package, assets),
+    ...attendance,
+    ...assets,
     // Transfers: hidden with the feature (SHOW_TRANSFERS_AND_EXIT); exit clearance belongs to Offboarding.
     ...(hrOrAdmin && SHOW_TRANSFERS_AND_EXIT ? [{ href: '/users/transfers', label: 'Transfers', icon: ArrowLeftRight }] : []),
     ...(isAdmin ? [{ href: '/users', label: 'Users & Roles', icon: Users }] : []),
     // Departments: admins, and the managers and HR who had their own Departments link.
     ...(isAdmin || isManager || isHR ? [{ href: '/departments', label: 'Departments', icon: Building2 }] : []),
-    // Activity log: the Settings tab the same people open today (team lead and up).
-    ...(isTeamLead ? [{ href: '/settings?tab=activity-log', label: 'Activity log', icon: History }] : []),
+    // Activity log: its own page, without the Settings tabs (owner, 14 Dec 2026); team lead and up, as the Settings tab.
+    ...(isTeamLead ? [{ href: '/admin/activity', label: 'Activity log', icon: History }] : []),
   ];
 
   // APEX OPERATIONS: everyone.
@@ -278,8 +269,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...tabs.map((tab) => ({ href: hrView(tab.key, ANALYTICS_VIEW), label: tab.label, icon: tab.key === 'people' ? Users : tab.key === 'attendance' ? CalendarCheck : Package })),
     ...allowedWpTabs(workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: BarChart3 })),
     ...workNavItems(workAccess).filter((item) => item.href !== WP_BASE),
-    // My Team, Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
-    ...(isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : []),
+    // Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
+    // My Team stays out of the menu (owner, 7 Dec 2026), so staging's team-lead My Team link is not added here.
     ...fromNav(nav.main, '/insights'),
     ...fromNav(nav.analytics, '/analytics'),
   ];
@@ -310,7 +301,8 @@ function matches(pathname: string, search: string, href: string, hash = ''): boo
   const [withoutHash, view] = href.split('#');
   if (view !== undefined) {
     const current = hash.replace(/^#/, '');
-    if (current !== view && !(view === ANALYTICS_VIEW && current === '')) return false;
+    const sameSection = view !== ANALYTICS_VIEW && current !== '' && current !== ANALYTICS_VIEW; // one Workforce link per HR page covers all its views
+    if (current !== view && !(view === ANALYTICS_VIEW && current === '') && !sameSection) return false;
   }
   const [path, query] = withoutHash.split('?');
   if (!query) return view !== undefined ? pathname === path : under(pathname, path);
@@ -325,6 +317,8 @@ function matches(pathname: string, search: string, href: string, hash = ''): boo
  * current page inside HR Management, Work and Productivity or Team.
  */
 export function activeHref(pathname: string, hrefs: string[], search = '', hash = ''): string | null {
+  // Leave has no menu link (owner, 14 Dec 2026): it is opened from My Attendance, which stays lit.
+  if (under(pathname, '/leave') && !hrefs.includes('/leave') && hrefs.includes(MY_ATTENDANCE_HREF)) return MY_ATTENDANCE_HREF;
   let best: string | null = null;
   for (const href of hrefs) {
     if (!matches(pathname, search, href, hash)) continue;

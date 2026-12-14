@@ -78,3 +78,4 @@ export function readCsvGrid(buffer: Buffer): Cell[][] {
 
   return grid;
 }
+

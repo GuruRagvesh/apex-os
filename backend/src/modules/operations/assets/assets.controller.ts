@@ -103,15 +103,33 @@ export class AssetsController {
     res.send(buffer);
   }
 
+  @Get('import/template.csv')
+  csvTemplate(@Res() res: Response) {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="apex-asset-import-template.csv"');
+    res.send(this.workbooks.csvTemplate());
+  }
+
+  @Get('import/template.json')
+  jsonTemplate(@Res() res: Response) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="apex-asset-import-template.json"');
+    res.send(this.workbooks.jsonTemplate());
+  }
+
+  /** The three AI prompts (copied in the import pop-up, never shown). No employee data. */
+  @Get('import/prompts')
+  importPrompts() { return this.workbooks.prompts(); }
+
   @Post('import')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (_req, file, cb) => file.originalname.toLowerCase().endsWith('.xlsx') ? cb(null, true) : cb(new BadRequestException('Upload an .xlsx workbook.'), false) }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (_req, file, cb) => /\.(xlsx|csv|json)$/i.test(file.originalname) ? cb(null, true) : cb(new BadRequestException('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.'), false) }))
   importWorkbook(@CurrentUser() user: any, @UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('No workbook was uploaded.');
     return this.workbooks.import(file, user);
   }
 
   @Post('import/analyze')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (_req, file, cb) => file.originalname.toLowerCase().endsWith('.xlsx') ? cb(null, true) : cb(new BadRequestException('Upload an .xlsx workbook.'), false) }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (_req, file, cb) => /\.(xlsx|csv|json)$/i.test(file.originalname) ? cb(null, true) : cb(new BadRequestException('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.'), false) }))
   analyzeWorkbook(@UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('No workbook was uploaded.');
     return this.workbooks.analyze(file);
