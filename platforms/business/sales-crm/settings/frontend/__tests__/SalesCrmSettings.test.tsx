@@ -17,6 +17,8 @@ const communicationsApi = { status: jest.fn() };
 let mockEntitlement: any = null;
 let mockUserId = "u1";
 
+// The Database tab hosts the master database screen; its own tests cover it.
+jest.mock("@apex/sales-crm-database", () => ({ SalesCrmDatabase: ({ embedded }: { embedded?: boolean }) => <div data-testid="settings-database">{embedded ? "embedded database" : "database page"}</div> }));
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmSettingsApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (settingsApi as any)[name](...args) }),
   salesCrmAuditApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (auditApi as any)[name](...args) }),
@@ -103,17 +105,17 @@ describe("Sales CRM settings workspace (WP-18)", () => {
   it("shows tabs by action only: audit-only people see the activity log, not configuration", async () => {
     mockEntitlement = entitlement(AUDIT);
     renderSettings();
-    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Profile", "Activity Logs"]);
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Profile", "Activity Logs"]); // no database.view
     await userEvent.click(within(nav()).getByRole("button", { name: "Activity Logs" }));
     expect(await screen.findByText("Lead created 1")).toBeInTheDocument();
     expect(settingsApi.configuration).not.toHaveBeenCalled();
   });
 
-  it('approved Managers and the Team Lead (no Admin-only action) see Profile and Activity Logs only, and nothing loads from the configuration endpoints', async () => {
+  it('approved Managers and the Team Lead (no Admin-only action) see Profile, Activity Logs and Database only, and nothing loads from the configuration endpoints', async () => {
     const MANAGER_ACTIONS = ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage', 'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view'];
     mockEntitlement = entitlement(MANAGER_ACTIONS);
     renderSettings();
-    expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Profile', 'Activity Logs']);
+    expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Profile', 'Activity Logs', 'Database']); // database.view
     for (const hidden of ['Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates', 'User Management', 'Role Permissions']) {
       expect(within(nav()).queryByRole('button', { name: hidden })).not.toBeInTheDocument();
     }
@@ -342,15 +344,17 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(settingsApi.configuration).toHaveBeenCalledTimes(2);
   });
 
-  it("uses familiar profile and import labels but links to their canonical Apex owners", async () => {
+  it("links profile and password to their Apex owners; the Database tab shows the master database on the page (owner 2026-12-14)", async () => {
     const user = userEvent.setup();
-    mockEntitlement = entitlement([...AUDIT, "database.import"]);
+    mockEntitlement = entitlement([...AUDIT, "database.view", "database.import"]);
     renderSettings();
     expect(screen.getByRole("link", { name: "Open My Profile" })).toHaveAttribute("href", "/profile");
     expect(screen.getByRole("link", { name: "Open Password Settings" })).toHaveAttribute("href", "/settings?tab=security");
     expect(within(nav()).queryByRole("button", { name: "User Management" })).toBeNull();
-    await user.click(within(nav()).getByRole("button", { name: "Import Data" }));
-    expect(screen.getByRole("link", { name: "Open Import Data" })).toHaveAttribute("href", "/sales-crm/database");
+    expect(within(nav()).queryByRole("button", { name: "Import Data" })).toBeNull();
+    await user.click(within(nav()).getByRole("button", { name: "Database" }));
+    expect(screen.getByTestId("settings-database")).toHaveTextContent("embedded database");
+    expect(screen.queryByRole("link", { name: "Open Import Data" })).toBeNull(); // no link out to another page
   });
 
   it("shows familiar user and permission labels only with evaluated access administration", async () => {

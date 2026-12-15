@@ -81,7 +81,7 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
   });
 
   if (!access.filters) return <main className={styles.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need the team reports." /></main>;
-  if (!known) return <main className={styles.workspace}><NotFoundPanel title="Report not found" message="This report does not exist. Open Analytics and Reports to choose one." /></main>;
+  if (!known) return <main className={styles.workspace}><NotFoundPanel title="Report not found" message="This report does not exist. Open Sales Reports to choose one." /></main>;
 
   const entry = REPORT_CATALOGUE.find((report) => report.slug === slug)!;
   const data = reportQuery.data && reportQuery.data.report.slug === slug ? reportQuery.data : null;

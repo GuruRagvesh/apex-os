@@ -58,7 +58,7 @@ function DashboardRoute({ userId, userName }: { userId: string; userName: string
   useEffect(() => {
     if (legacyTarget) router.replace(legacyTarget);
   }, [legacyTarget, router]);
-  if (legacyTarget) return <div role="status" aria-live="polite" className="p-6 text-sm">This report has moved to Analytics and Reports. Opening it…</div>;
+  if (legacyTarget) return <div role="status" aria-live="polite" className="p-6 text-sm">This report has moved to Sales Reports. Opening it…</div>;
   if (access.filters) return <TeamDashboard userId={userId} userName={userName} />;
   return <DashboardWorkspace userId={userId} userName={userName} />;
 }
@@ -221,7 +221,7 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
       <header className={styles.hero}>
         <div className={styles.heroTop}>
           <div className={styles.heroTitle}>
-            <p className={styles.eyebrow}>{routeSection !== undefined ? "Analytics and Reports" : "Sales CRM"}</p>
+            <p className={styles.eyebrow}>{routeSection !== undefined ? "Sales Reports" : "Sales CRM"}</p>
             <h1 className={styles.title}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
             <p className={styles.shareStatus} role={shareMessage && !shareMessage.ok ? "alert" : "status"}>{shareMessage?.text ?? ""}</p>
             <p className={styles.asOf} aria-live="polite">

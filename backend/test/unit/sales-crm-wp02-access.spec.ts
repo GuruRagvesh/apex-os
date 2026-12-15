@@ -235,9 +235,9 @@ describe('WP-02 menu-to-action alignment', () => {
     for (const action of actions) expect(isSalesCrmAction(action)).toBe(true);
   });
 
-  it('every page except Dashboard has an action gate and planned pages are not linked yet', () => {
-    expect(CRM_ROUTES.find((route) => route.label === 'Dashboard')?.anyOf).toEqual([]);
-    for (const route of allRoutes.filter((route) => route.label !== 'Dashboard')) expect(route.anyOf.length).toBeGreaterThan(0);
+  it('every page except Sales Dashboard has an action gate and planned pages are not linked yet', () => {
+    expect(CRM_ROUTES.find((route) => route.label === 'Sales Dashboard')?.anyOf).toEqual([]);
+    for (const route of allRoutes.filter((route) => route.label !== 'Sales Dashboard')) expect(route.anyOf.length).toBeGreaterThan(0);
     for (const route of CRM_PLANNED_ROUTES) expect(CRM_ROUTES).not.toContainEqual(route);
   });
 

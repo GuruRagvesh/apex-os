@@ -28,16 +28,17 @@ export interface CrmRoute {
 }
 
 export const CRM_ROUTES: CrmRoute[] = [
-  { href: '/sales-crm/dashboard', label: 'Dashboard', anyOf: [], migrated: true },
+  // Owner 2026-12-14: "Sales Dashboard" and "Sales Reports"; Database lives inside Settings (its Database tab) and is not a menu entry.
+  { href: '/sales-crm/dashboard', label: 'Sales Dashboard', anyOf: [], migrated: true },
   { href: '/sales-crm/leads', label: 'Leads', anyOf: ['leads.view'], migrated: true },
   { href: '/sales-crm/requirements-sourcing', label: 'Requirements & Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: true },
   { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: true },
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },
   { href: '/sales-crm/deals', label: 'Deals', anyOf: ['deals.work'], migrated: true },
   // Team reports live directly below Deals; access remains entitlement-controlled.
-  { href: '/sales-crm/analytics', label: 'Analytics and Reports', anyOf: ['dashboard.reports.view'], migrated: true },
+  { href: '/sales-crm/analytics', label: 'Sales Reports', anyOf: ['dashboard.reports.view'], migrated: true },
   { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: true },
-  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view'], migrated: true },
+  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view', 'database.view'], migrated: true },
 ];
 
 /**

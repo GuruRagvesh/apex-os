@@ -68,8 +68,8 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
 };
 
 const PAGE_LABELS: Record<string, string> = {
-  '/sales-crm/dashboard': 'Dashboard',
-  '/sales-crm/analytics': 'Analytics and Reports',
+  '/sales-crm/dashboard': 'Sales Dashboard',
+  '/sales-crm/analytics': 'Sales Reports',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
