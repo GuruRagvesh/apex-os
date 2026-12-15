@@ -22,6 +22,6 @@ import { TicketsModule } from '../tickets/tickets.module';
   imports: [ConfigModule, EmailModule, NotificationsModule, TicketsModule],
   controllers: [AssetsController, AssetRegistryController, AssetFormsController, AssetTicketsController],
   providers: [AssetsService, AssetWorkbookService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService, AssetRequestPhotosService, AssetRequestPhotoStorage, AssetFormFilesService, AssetFormFileStorage],
-  exports: [AssetsService],
+  exports: [AssetsService, AssetTicketsService],
 })
 export class AssetsModule {}

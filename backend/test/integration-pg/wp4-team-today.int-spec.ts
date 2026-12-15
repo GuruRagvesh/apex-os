@@ -106,7 +106,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     const access = new WorkAccessService(flags, hierarchy, new HrScopeService(hierarchy));
     const tickets = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workday = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, tickets, workday, teamTodayOf(prisma, tva, access, hierarchy, tickets, workday), new ProductivityAnalyticsService(prisma, tva, access, tickets));
+    views = new WorkAnalyticsService(access, prisma, tickets, workday, teamTodayOf(prisma, tva, access, hierarchy, tickets, workday), new ProductivityAnalyticsService(prisma, tva, access, tickets), null as any);
     hrAttendance = hrAttendanceOf(prisma, tva, hierarchy);
 
     await prisma.$executeRawUnsafe(`

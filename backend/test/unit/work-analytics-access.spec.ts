@@ -51,8 +51,9 @@ function build(map: Flags, teams: Record<string, string[]> = { 'u-manager': ['a'
   const workday = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
   const team = { today: jest.fn(async (_scope?: unknown, _viewer?: unknown) => ({ view: 'today' })) };
   const productivity = { view: jest.fn(async (_scope?: unknown, view?: string, _query?: unknown) => ({ filters: {}, options: {}, data: { view } })) };
-  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any, team as any, productivity as any);
-  return { access, views, prisma, h, tickets, workday, team, productivity };
+  const approvals = { approvals: jest.fn(async (_viewer?: unknown) => ({ view: 'approvals' })) };
+  const views = new WorkAnalyticsService(access, prisma as any, tickets as any, workday as any, team as any, productivity as any, approvals as any);
+  return { access, views, prisma, h, tickets, workday, team, productivity, approvals };
 }
 
 describe('W&P and Team: switches off (the default)', () => {
@@ -151,12 +152,20 @@ describe('Team: who may open it (switch on)', () => {
     for (const view of TEAM_VIEWS) await expect(views.teamView(ADMIN, view)).resolves.toMatchObject({ page: 'team', view });
   });
 
-  it('Today is built from the Team Today service with the gate scope; Weekly overview and Approvals are not built yet', async () => {
+  it('Today is built from the Team Today service with the gate scope; Weekly overview is not built yet', async () => {
     const { views, team } = build(ALL_ON);
     await expect(views.teamView(MANAGER, 'today')).resolves.toMatchObject({ state: 'ready', data: { view: 'today' } });
     expect(team.today).toHaveBeenCalledWith({ kind: 'TEAM', viewerId: MANAGER.id, userIds: ['a', 'b'] }, MANAGER);
-    for (const view of ['weekly', 'approvals']) await expect(views.teamView(ADMIN, view)).resolves.toMatchObject({ state: 'not_built' });
+    await expect(views.teamView(ADMIN, 'weekly')).resolves.toMatchObject({ state: 'not_built' });
     expect(team.today).toHaveBeenCalledTimes(1);
+  });
+
+  it('Approvals is built from the Team Approvals service for the viewer, after the same gate', async () => {
+    const { views, approvals } = build(ALL_ON);
+    await expect(views.teamView(TEAM_LEAD, 'approvals')).resolves.toMatchObject({ state: 'ready', data: { view: 'approvals' } });
+    expect(approvals.approvals).toHaveBeenCalledWith(TEAM_LEAD);
+    for (const viewer of [EMPLOYEE, INTERN]) await expect(views.teamView(viewer, 'approvals')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(approvals.approvals).toHaveBeenCalledTimes(1);
   });
 
   it('a signed-out or malformed viewer is refused', async () => {

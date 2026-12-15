@@ -1,19 +1,23 @@
 'use client';
 
-// Analytics -> Team (docs/design/team/team.html). Today only for now: Weekly
-// overview and Approvals are shown disabled with "Coming soon". Today is read
-// from GET /team-analytics/today; every number is worked out on the server by
-// the service that owns it (HR Management -> Attendance, Workday, Tickets).
-// The KPI cards sit in the green header, as on Tickets and Workday.
-import { useSyncExternalStore } from 'react';
+// Analytics -> Team (docs/design/team/team.html). Today and Approvals; Weekly
+// overview is shown disabled with "Coming soon". Today is read from
+// GET /team-analytics/today, Approvals and the two "Waiting for me" cards from
+// GET /team-analytics/approvals; every number is worked out on the server by
+// the service that owns it. The KPI cards sit in the green header, as on
+// Tickets and Workday. The view follows the address hash (#approvals), as in the design.
+import { useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { httpStatus } from '@/components/hr-management/http-error';
 import { HrNotAvailable } from '@/components/hr-management/hr-shell';
+import type { HrAccess } from '@/components/hr-management/hr-api';
+import { useHrAccess } from '@/components/hr-management/use-hr-access';
 import { TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
 import { noDataNote } from '../no-data-note';
 import { useWorkAccess } from '../use-work-access';
-import { workApi, workKeys, type TeamTodayView } from '../work-api';
+import { workApi, workKeys, type TeamApprovalsView, type TeamTodayView } from '../work-api';
+import { TeamApprovals } from './team-approvals';
 import { TeamKpis } from './team-kpis';
 import { TeamToday } from './team-today';
 import { tm } from './team-ui';
@@ -29,8 +33,18 @@ const ICON_TICK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const VIEW_CARDS = [
   { key: 'today', title: 'Today', text: 'Who is in and what needs you', icon: ICON_TODAY, ready: true },
   { key: 'week', title: 'Weekly overview', text: 'Coming soon', icon: ICON_WEEK, ready: false },
-  { key: 'approvals', title: 'Approvals', text: 'Coming soon', icon: ICON_TICK, ready: false },
-];
+  { key: 'approvals', title: 'Approvals', text: 'What is waiting for your decision', icon: ICON_TICK, ready: true },
+] as const;
+type ViewKey = 'today' | 'approvals';
+
+/** DEV ONLY (the fixture route): the responses and the HR access to render instead of calling the server. */
+export interface TeamFixture {
+  today: TeamTodayView;
+  approvals: TeamApprovalsView;
+  hrAccess: HrAccess;
+}
+
+const viewFromHash = (): ViewKey => (typeof window !== 'undefined' && window.location.hash.slice(1) === 'approvals' ? 'approvals' : 'today');
 
 function Note({ text }: { text: string }) {
   return <section className={tm('card', 'mt')}><p className={tm('sub')} style={{ padding: '16px 0 0' }}>{text}</p></section>;
@@ -45,13 +59,32 @@ const noSubscribe = () => () => {};
  *
  * `fixture` (dev only): render this response instead of calling the server, to compare the page with the design.
  */
-export function TeamTab(props: { fixture?: TeamTodayView } = {}) {
+export function TeamTab(props: { fixture?: TeamFixture } = {}) {
   const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
   return inBrowser ? <TeamTabView {...props} /> : <Note text="Loading…" />;
 }
 
-function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
+function TeamTabView({ fixture }: { fixture?: TeamFixture }) {
   const access = useWorkAccess();
+  const hr = useHrAccess();
+  const [view, setView] = useState<ViewKey>(viewFromHash);
+  const open = (v: ViewKey) => {
+    setView(v);
+    try {
+      window.history.replaceState(null, '', `#${v}`);
+    } catch {
+      /* the view still changes */
+    }
+  };
+  const approvalsQuery = useQuery({
+    queryKey: workKeys.teamView('approvals'),
+    queryFn: () => workApi.getTeamApprovals(),
+    enabled: !fixture,
+    retry: false,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    meta: { persist: false },
+  });
   const query = useQuery({
     queryKey: workKeys.teamView('today'),
     queryFn: () => workApi.getTeamToday(),
@@ -62,7 +95,10 @@ function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
     // Person-level data: never kept in the browser's saved cache.
     meta: { persist: false },
   });
-  const res = fixture ?? query.data;
+  const res = fixture?.today ?? query.data;
+  const apRes = fixture?.approvals ?? approvalsQuery.data;
+  const approvals = apRes?.state === 'ready' ? apRes.data : undefined;
+  const hrAccess = fixture ? fixture.hrAccess : hr.data;
 
   if (query.isError && !res) {
     const status = httpStatus(query.error);
@@ -75,20 +111,21 @@ function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
   return (
     <TipProvider>
       <WpHero>
-        <TeamKpis kpis={data?.kpis} scope={res?.scope.kind} attendanceOn={data?.attendanceOn ?? true} />
+        <TeamKpis kpis={data?.kpis} scope={res?.scope.kind} attendanceOn={data?.attendanceOn ?? true} approvals={approvals} />
       </WpHero>
 
-      <div className={tm('calm')} aria-busy={query.isFetching}>
+      <div className={tm('calm')} aria-busy={view === 'today' ? query.isFetching : approvalsQuery.isFetching}>
         <nav className={tm('vsw', 'v3')} aria-label="Team views">
           {VIEW_CARDS.map((v) => (
             <button
               key={v.key}
               type="button"
               data-v={v.key}
-              className={tm(v.ready && 'on', !v.ready && 'soon')}
-              aria-pressed={v.ready}
+              className={tm(v.key === view && 'on', !v.ready && 'soon')}
+              aria-pressed={v.key === view}
               disabled={!v.ready}
               title={v.ready ? undefined : 'Coming soon'}
+              onClick={v.ready ? () => open(v.key as ViewKey) : undefined}
             >
               <i>{v.icon}</i>
               <span><b>{v.title}</b><small>{v.text}</small></span>
@@ -96,14 +133,17 @@ function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
           ))}
         </nav>
 
-        {data && res ? (
-          <TeamToday data={data} snapshotAt={res.snapshotAt} timeZone={res.timeZone} peopleInScope={res.scope.peopleInScope} canOpenWork={canOpenWork} />
-        ) : (
-          <Note text={noDataNote('Team', query)} />
-        )}
+        {view === 'today' &&
+          (data && res ? (
+            <TeamToday data={data} snapshotAt={res.snapshotAt} timeZone={res.timeZone} peopleInScope={res.scope.peopleInScope} canOpenWork={canOpenWork} />
+          ) : (
+            <Note text={noDataNote('Team', query)} />
+          ))}
+        {view === 'approvals' &&
+          (approvals ? <TeamApprovals data={approvals} hrAccess={hrAccess} /> : <Note text={noDataNote('Approvals', approvalsQuery)} />)}
 
         <div className={tm('foot')}>
-          Team counts nothing itself: attendance and leave come from HR Management → Attendance, workday state from Workday, tickets and reviews from Tickets. A manager sees only the people below them; an admin sees the company or the department picked in the top bar. A manager with no team sees “No team is assigned to you”. Attendance today shows the stored attendance status; the late rule is the attendance policy’s. Every number on this page is live for today. Approving, rejecting and reassigning stay in the linked screens.
+          Team counts nothing itself: attendance and leave come from HR Management → Attendance, workday state from Workday, tickets and reviews from Tickets. A manager sees only the people below them; an admin sees the company or the department picked in the top bar. A manager with no team sees “No team is assigned to you”. Attendance today shows the stored attendance status; the late rule is the attendance policy’s. Every number on this page is live for today. Waiting for me and Approvals show what you can decide now, as the screen where you decide it lists it. Approving, rejecting and reassigning stay in the linked screens.
         </div>
       </div>
     </TipProvider>

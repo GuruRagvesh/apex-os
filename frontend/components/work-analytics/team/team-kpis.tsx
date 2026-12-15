@@ -4,14 +4,14 @@
 // Waiting for me), as in the owner's design. Every number comes from the
 // server, which copies it from the service that owns it. While loading, or
 // when a number cannot be read, the card shows "—", never 0. The two
-// "Waiting for me" cards are not built yet: "—" with "Coming soon".
+// "Waiting for me" cards come from Team -> Approvals (GET /team-analytics/approvals):
+// the same counts as its tiles, each the number the deciding screen lists.
 import { tipText } from '@/components/hr-management/people/people-ui';
 import { IN } from '../tickets/tickets-query';
 import { Count, KpiGroup } from '../tickets/tickets-ui';
 import type { TeamTodayKpis } from './team-types';
+import type { ApprovalKind, TeamApprovalsData } from './team-approvals-types';
 import { KpiCard, Now, tm } from './team-ui';
-
-const SOON = 'Coming soon';
 
 function Bar({ parts }: { parts: Array<[number, string]> }) {
   const total = parts.reduce((s, [v]) => s + v, 0) || 1;
@@ -26,8 +26,22 @@ const Clock = () => (
   </svg>
 );
 
-export function TeamKpis({ kpis, scope, attendanceOn = true }: { kpis: TeamTodayKpis | undefined; scope: 'COMPANY' | 'TEAM' | undefined; attendanceOn?: boolean }) {
+/** "2 leave · 1 corrections": the kinds that are on, with their counts in bold. */
+function Parts({ counts, kinds }: { counts: TeamApprovalsData['counts']; kinds: Array<[ApprovalKind, string]> }) {
+  const on = kinds.filter(([k]) => counts[k] !== null);
+  return <>{on.map(([k, w], i) => <span key={k}>{i > 0 && ' · '}<b>{counts[k]}</b> {w}</span>)}</>;
+}
+
+/** The card's number: the kinds that are on, added; undefined ("—") while loading or when all are off. */
+const sumOf = (counts: TeamApprovalsData['counts'] | undefined, kinds: ApprovalKind[]) => {
+  if (!counts) return undefined;
+  const on = kinds.filter((k) => counts[k] !== null);
+  return on.length ? on.reduce((s, k) => s + (counts[k] ?? 0), 0) : undefined;
+};
+
+export function TeamKpis({ kpis, scope, attendanceOn = true, approvals }: { kpis: TeamTodayKpis | undefined; scope: 'COMPANY' | 'TEAM' | undefined; attendanceOn?: boolean; approvals?: TeamApprovalsData }) {
   const k = kpis;
+  const ac = approvals?.counts;
   const sub = (node: React.ReactNode) => (k ? node : '');
   const m = k?.members;
   const it = k?.inToday;
@@ -89,15 +103,15 @@ export function TeamKpis({ kpis, scope, attendanceOn = true }: { kpis: TeamToday
       <KpiGroup title="Waiting for me" d={2}>
         <KpiCard
           label={<Now label="My ticket decisions" />}
-          tip={tipText('My ticket decisions', 'Tickets waiting for you: reviews of finished work, and sign-offs on newly raised tickets where you are the named approver. Coming soon.')}
-          value="—"
-          sub={SOON}
+          tip={tipText('My ticket decisions', 'Tickets waiting for you: reviews of finished work, and sign-offs on newly raised tickets where you are the named approver. The same tickets Tickets lists for you to decide; a review other reviewers can also decide is counted for each of you.')}
+          value={<Count value={sumOf(ac, ['review', 'signoff'])} format={IN} />}
+          sub={ac ? <Parts counts={ac} kinds={[['review', 'reviews'], ['signoff', 'sign-offs']]} /> : ''}
         />
         <KpiCard
           label={<Now label="My other approvals" />}
-          tip={tipText('My other approvals', 'Leave requests, attendance corrections and asset requests (manager step) waiting for your decision. Coming soon.')}
-          value="—"
-          sub={SOON}
+          tip={tipText('My other approvals', 'Leave requests, attendance corrections and asset requests (manager step) waiting for your decision, as Leave, Attendance reviews and My assets list them for you. Leave at the HR step and corrections can be decided by others too: each of you sees them.')}
+          value={<Count value={sumOf(ac, ['leave', 'correction', 'asset'])} format={IN} />}
+          sub={ac ? <Parts counts={ac} kinds={[['leave', 'leave'], ['correction', 'corrections'], ['asset', 'asset']]} /> : ''}
         />
       </KpiGroup>
     </section>

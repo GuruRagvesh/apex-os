@@ -10,6 +10,11 @@ import { WorkAnalyticsService } from './work-analytics.service';
 import { WorkdayAnalyticsService } from './workday/workday-analytics.service';
 import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
 import { TeamTodayService } from './team/team-today.service';
+import { TeamApprovalsService } from './team/team-approvals.service';
+import { TicketsModule } from '../../operations/tickets/tickets.module';
+import { LeaveModule } from '../../operations/leave/leave.module';
+import { AssetsModule } from '../../operations/assets/assets.module';
+import { RegularizationModule } from '../attendance/regularization/regularization.module';
 import { ProductivityAnalyticsService } from './productivity/productivity-analytics.service';
 
 /**
@@ -21,10 +26,13 @@ import { ProductivityAnalyticsService } from './productivity/productivity-analyt
  * Team -> Today reads attendance through HrAttendanceService, registered here
  * unchanged (HrAnalyticsModule does not export it); its HrAccessService and
  * MonthlyAttendanceReportService (AttendanceConsoleModule) come with it.
+ * Team -> Approvals reads what the viewer can decide through the owning
+ * modules' exported services: Tickets, Leave, Regularization (corrections)
+ * and Assets (AssetTicketsService, exported for this).
  */
 @Module({
-  imports: [FeatureFlagsModule, HrAnalyticsModule, AttendanceConsoleModule],
+  imports: [FeatureFlagsModule, HrAnalyticsModule, AttendanceConsoleModule, TicketsModule, LeaveModule, RegularizationModule, AssetsModule],
   controllers: [WorkAnalyticsController, TeamAnalyticsController],
-  providers: [WorkAccessService, WorkAnalyticsService, TicketsAnalyticsService, WorkdayAnalyticsService, HrAccessService, HrAttendanceService, TeamTodayService, ProductivityAnalyticsService],
+  providers: [WorkAccessService, WorkAnalyticsService, TicketsAnalyticsService, WorkdayAnalyticsService, HrAccessService, HrAttendanceService, TeamTodayService, TeamApprovalsService, ProductivityAnalyticsService],
 })
 export class WorkAnalyticsModule {}

@@ -7,6 +7,7 @@ import { ticketsParams, type TicketsServerView, type TicketsUiQuery } from './ti
 import type { WorkdayFilters, WorkdayOptions, WorkdayViewData } from './workday/workday-types';
 import { workdayParams, type WorkdayServerView, type WorkdayUiQuery } from './workday/workday-query';
 import type { TeamTodayData } from './team/team-types';
+import type { TeamApprovalsData } from './team/team-approvals-types';
 import type { ProductivityFilters, ProductivityOptions, ProductivityViewData } from './productivity/productivity-types';
 import { productivityParams, type GapsPick, type ProductivityServerView, type ProductivityUiQuery } from './productivity/productivity-query';
 
@@ -41,6 +42,7 @@ export interface WorkView<T = unknown, F = unknown, O = unknown> {
 export type TicketsView = WorkView<TicketsViewData, TicketsFilters, TicketsOptions>;
 export type WorkdayView = WorkView<WorkdayViewData, WorkdayFilters, WorkdayOptions>;
 export type TeamTodayView = WorkView<TeamTodayData>;
+export type TeamApprovalsView = WorkView<TeamApprovalsData>;
 export type ProductivityView = WorkView<ProductivityViewData, ProductivityFilters, ProductivityOptions>;
 
 export const workApi = {
@@ -49,6 +51,8 @@ export const workApi = {
   getTeamView: (view: string) => r<WorkView>(api.get(`/team-analytics/${view}`)),
   /** Team -> Today: attendance, workday and tickets for the viewer's team, from their own services. */
   getTeamToday: () => r<TeamTodayView>(api.get('/team-analytics/today')),
+  /** Team -> Approvals and the "Waiting for me" cards: what the viewer can decide, from each deciding screen's own list. */
+  getTeamApprovals: () => r<TeamApprovalsView>(api.get('/team-analytics/approvals')),
   /** One Tickets view (analytics | attention | people | reviews), worked out on the server for these filters. */
   getTicketsView: (view: TicketsServerView, query: TicketsUiQuery) =>
     r<TicketsView>(api.get(`/work-analytics/tickets/${view}`, { params: ticketsParams(query) })),
