@@ -103,7 +103,7 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
     access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
     ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService));
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService), null as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE

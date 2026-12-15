@@ -101,7 +101,7 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     const tva = new TVAService({ get: () => undefined } as any);
     const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService));
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService), null as any);
   });
 
   afterAll(async () => {
@@ -122,7 +122,7 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
 
   it('Team: the HR flag sees the company, a team lead their team, employees are refused', async () => {
     expect((await views.teamView(viewer(P('hr')), 'today')).scope).toMatchObject({ kind: 'COMPANY', peopleInScope: 8 });
-    expect((await views.teamView(viewer(P('mgr')), 'approvals')).scope).toMatchObject({ kind: 'TEAM', peopleInScope: 1 });
+    expect((await views.teamView(viewer(P('mgr')), 'weekly')).scope).toMatchObject({ kind: 'TEAM', peopleInScope: 1 });
     await expect(views.teamView(viewer(P('e1')), 'today')).rejects.toBeInstanceOf(ForbiddenException);
   });
 

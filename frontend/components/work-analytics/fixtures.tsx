@@ -18,6 +18,7 @@ import { WorkdayTab } from './workday/workday-tab';
 import { WORKDAY_DESIGN_FIXTURE } from './workday/workday-design-fixture';
 import { TeamTab } from './team/team-tab';
 import { TEAM_DESIGN_FIXTURE } from './team/team-design-fixture';
+import { TEAM_APPROVALS_DESIGN_FIXTURE, TEAM_FIXTURE_HR_ACCESS } from './team/team-approvals-design-fixture';
 import { ProductivityTab } from './productivity/productivity-tab';
 import { PRODUCTIVITY_DESIGN_FIXTURE } from './productivity/productivity-design-fixture';
 
@@ -25,7 +26,7 @@ import { PRODUCTIVITY_DESIGN_FIXTURE } from './productivity/productivity-design-
 export const FIXTURES: Partial<Record<FixtureKey, ComponentType>> = {
   tickets: () => <TicketsTab fixture={TICKETS_DESIGN_FIXTURE} />,
   workday: () => <WorkdayTab fixture={WORKDAY_DESIGN_FIXTURE} />,
-  team: () => <TeamTab fixture={TEAM_DESIGN_FIXTURE} />,
+  team: () => <TeamTab fixture={{ today: TEAM_DESIGN_FIXTURE, approvals: TEAM_APPROVALS_DESIGN_FIXTURE, hrAccess: TEAM_FIXTURE_HR_ACCESS }} />,
   productivity: () => <ProductivityTab fixture={PRODUCTIVITY_DESIGN_FIXTURE} />,
 };
 

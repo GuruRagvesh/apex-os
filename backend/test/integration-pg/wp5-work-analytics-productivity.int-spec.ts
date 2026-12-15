@@ -123,7 +123,7 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
     const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
     const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
     const productivity = new ProductivityAnalyticsService(prisma, tva, access, ticketsService);
-    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), productivity);
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), productivity, null as any);
 
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
