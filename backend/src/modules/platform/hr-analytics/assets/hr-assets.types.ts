@@ -282,6 +282,11 @@ export interface RegisterAssetRow {
   since: string | null;
   /** The open allocation (for Return and Resolve). */
   allocationId: string | null;
+  /**
+   * How sure the holder is, for the open allocation (null when nobody holds it):
+   * CONFIRMED, ID_MATCH, NAME_SUGGESTED (HR may Confirm) or NOT_CONFIRMED (HR sets the holder).
+   */
+  holderState?: 'CONFIRMED' | 'ID_MATCH' | 'NAME_SUGGESTED' | 'NOT_CONFIRMED' | null;
   /** The open repair (for Back from repair). */
   openRepairId: string | null;
   unclear: boolean;

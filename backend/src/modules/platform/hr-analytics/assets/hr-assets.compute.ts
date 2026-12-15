@@ -17,6 +17,7 @@
  * attention and are not healthy (Block 7 item 2).
  */
 import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
+import type { HolderState } from '../../../operations/assets/asset-holder-state';
 import { computeAssetsHealth } from './hr-assets-health.compute';
 import type {
   AssetCondition,
@@ -93,6 +94,8 @@ export interface AllocIn {
   assetId: string;
   /** The matched user id, or null when the plain-text employee could not be matched. */
   holderId: string | null;
+  /** How sure the holder is (asset-holder-state.ts); absent in older fixtures, read as an ID match. */
+  holderState?: HolderState;
   employeeName: string;
   fromDate: string;
   toDate: string | null;
@@ -316,6 +319,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       holder,
       since: o?.fromDate ?? null,
       allocationId: o?.id ?? null,
+      holderState: o ? o.holderState ?? 'ID_MATCH' : null,
       openRepairId: world.openRepairs?.get(a.id) ?? null,
       unclear,
       attention: unclear || state === 'IN_REPAIR' || state === 'WITH_LEAVER' || flagged,

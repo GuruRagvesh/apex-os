@@ -6,7 +6,7 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
-import { ADMIN_ONLY, AssetsRegister, rowActions } from '../assets/assets-register';
+import { ADMIN_ONLY, AssetsRegister, holderTag, rowActions } from '../assets/assets-register';
 import { AssetsRequests, FORM_STATUS, WAITING_FORM_STATUSES, decideLock } from '../assets/assets-requests';
 import type { AssetRequestRow, AssetsCan, AssetsRegisterData, AssetsRequestsData, RegisterAssetRow } from '../assets/assets-types';
 
@@ -43,6 +43,23 @@ describe('register row actions', () => {
   });
 });
 
+describe('holder confirmation (owner, 14 Dec 2026)', () => {
+  const held = (holderState: RegisterAssetRow['holderState'], id: string | null = 'u-1') =>
+    row({ state: 'IN_USE', allocationId: 'al-1', holder: { id, name: 'Asha Test', department: null }, holderState });
+  it('a name suggestion offers Confirm and Set holder; not confirmed offers Set holder only', () => {
+    expect(kinds(held('NAME_SUGGESTED'), HR)).toEqual(['story', 'edit', 'confirm', 'holder', 'return', 'repair', 'missing', 'retire!']);
+    expect(kinds(held('NOT_CONFIRMED', null), HR)).toEqual(['story', 'edit', 'holder', 'return', 'repair', 'missing', 'retire!']);
+    expect(kinds(held('ID_MATCH'), HR)).not.toContain('confirm');
+    expect(kinds(held('CONFIRMED'), HR)).not.toContain('holder');
+  });
+  it('tags the holder: suggested, or Holder not confirmed', () => {
+    expect(holderTag(held('NAME_SUGGESTED'))).toBe('suggested');
+    expect(holderTag(held('NOT_CONFIRMED', null))).toBe('Holder not confirmed');
+    expect(holderTag(held('ID_MATCH'))).toBeNull();
+    expect(holderTag(row())).toBeNull();
+  });
+});
+
 const REG: AssetsRegisterData = {
   view: 'asset', assets: [row(), row({ id: 'a-2', code: 'L002', state: 'IN_USE', allocationId: 'al-2', holder: { id: 'u-2', name: 'Ravi Test', department: 'Ops' }, since: '2026-11-02' })],
   people: [], attentionCount: 0, total: 2, can: LOCKED, types: [{ id: 't-1', label: 'LAPTOP', codePrefix: 'L', hasSpecs: false }],
@@ -51,7 +68,7 @@ const noop = () => undefined;
 
 describe('asset register', () => {
   it('shows greyed actions with the reason instead of hiding them, and "—" for no value', () => {
-    render(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     const issue = screen.getByRole('button', { name: 'Issue (HR or admins only)' });
     expect(issue).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Edit L001' })).toBeEnabled();
@@ -61,7 +78,7 @@ describe('asset register', () => {
     expect(screen.queryByText(/₹0/)).not.toBeInTheDocument();
   });
   it('admins get live buttons', () => {
-    render(<AssetsRegister data={{ ...REG, can: ADMIN }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={{ ...REG, can: ADMIN }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(screen.getByRole('button', { name: 'Issue L001' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Return L002' })).toBeEnabled();
   });

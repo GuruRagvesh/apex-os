@@ -133,6 +133,45 @@ export function ResolveRecordDialog({ row, onClose, onDone }: { row: RecordRow; 
   </Shell>;
 }
 
+/**
+ * Set who holds an open assignment (owner, 14 Dec 2026), for a holder Apex could not confirm.
+ * Links the assignment to the person, so it shows in their My assets. The assignment itself
+ * (dates, the name on the sheet) does not change; the reason goes to the audit trail.
+ */
+export function SetHolderDialog({ allocationId, code, sheetName, suggestedId, onClose, onDone }: {
+  allocationId: string; code: string; sheetName: string | null; suggestedId?: string | null; onClose: () => void; onDone: (message: string) => void;
+}) {
+  const [userId, setUserId] = useState(suggestedId ?? '');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const people = useQuery({ queryKey: ['asset-form-recipients'], queryFn: () => r<Person[]>(api.get('/asset-forms/recipients')), staleTime: 60_000 });
+  const save = useMutation({
+    mutationFn: () => r<{ message: string }>(api.post(`/asset-registry/allocations/${allocationId}/holder`, { userId, reason })),
+    onSuccess: (out) => onDone(out?.message ?? 'Holder set'),
+    onError: (e) => setError(errorText(e)),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault(); setError('');
+    if (!userId) return setError('Choose who holds it.');
+    if (reason.trim().length < 5) return setError('Add the reason: who confirmed it, and how.');
+    save.mutate();
+  };
+  return <Shell title={`Set holder for ${code}`} subtitle={sheetName ? `The sheet says “${sheetName}”. Pick the person in Apex who has it.` : 'Pick the person in Apex who has it.'} onClose={onClose} onSubmit={submit} busy={save.isPending} submitLabel="Set holder">
+    {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+    <div className="grid gap-1.5">
+      <label htmlFor="set-holder-person" className="apex-label">Who has it<span className="text-[var(--danger-text)]"> *</span></label>
+      <SearchableSelect id="set-holder-person" value={userId} onChange={(e) => setUserId(e.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={people.isLoading}>
+        <option value="">{people.isLoading ? 'Loading…' : 'Choose a person'}</option>
+        {(people.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.departmentName ? ` · ${p.departmentName}` : ''}</option>)}
+      </SearchableSelect>
+    </div>
+    <Field label="Reason" required hint="Saved in the audit trail, so anyone can see who confirmed it.">
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} placeholder="Checked with the team lead; the laptop is at their desk" className="apex-input rounded-control px-3 py-2 text-sm" />
+    </Field>
+    {error && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>}
+  </Shell>;
+}
+
 /** Correct an assignment's details. Who holds it, and returning it, go through Return or Resolve. */
 export function EditRecordDialog({ row, onClose, onDone }: { row: RecordRow; onClose: () => void; onDone: () => void }) {
   const start = useMemo(() => ({

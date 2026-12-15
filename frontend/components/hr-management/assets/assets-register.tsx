@@ -6,7 +6,10 @@
 // the existing Inventory action through the Assets dialogs. Actions the
 // viewer's role would be refused are greyed out with the reason, never hidden.
 import { Fragment, useState } from 'react';
-import { ResolveRecordDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
+import { useMutation } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
+import { api, unwrap } from '@apex/shared-auth';
+import { ResolveRecordDialog, SetHolderDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
 import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, FoundDialog, IssueDialog, MissingDialog, RepairDialog, RetireDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
@@ -33,7 +36,15 @@ export function personForm(p: { person: { id: string | null; name: string }; lef
   return { label, preset: { recipientId: p.person.id, recipientName: p.person.name, purposes: [p.left ? 'HANDOVER' : 'ASSIGN'], scope: 'MULTIPLE' } };
 }
 
-type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'story' | 'missing' | 'found' | 'retire'; row: RegisterAssetRow };
+type Act = { kind: 'edit' | 'issue' | 'return' | 'repair' | 'back' | 'resolve' | 'confirm' | 'holder' | 'story' | 'missing' | 'found' | 'retire'; row: RegisterAssetRow };
+
+/** The holder tag beside the name (owner, 14 Dec 2026): a name-only match is a suggestion; no match is not confirmed. */
+export function holderTag(r: RegisterAssetRow): string | null {
+  if (!r.allocationId) return null;
+  if (r.holderState === 'NAME_SUGGESTED') return 'suggested';
+  if (r.holderState === 'NOT_CONFIRMED') return 'Holder not confirmed';
+  return null;
+}
 
 /** The actions one row offers, in the order shown. Exported for the tests. */
 export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']): Array<{ kind: Act['kind']; label: string; locked?: string }> {
@@ -41,6 +52,8 @@ export function rowActions(row: RegisterAssetRow, can: AssetsRegisterData['can']
   if (row.state === 'LEFT') return out;
   out.push({ kind: 'edit', label: 'Edit', locked: can.register ? undefined : REGISTER_ONLY });
   if (row.unclear && row.allocationId) out.push({ kind: 'resolve', label: 'Resolve', locked: can.register ? undefined : REGISTER_ONLY });
+  if (row.allocationId && row.holderState === 'NAME_SUGGESTED' && row.holder?.id) out.push({ kind: 'confirm', label: 'Confirm', locked: can.register ? undefined : REGISTER_ONLY });
+  if (row.allocationId && (row.holderState === 'NAME_SUGGESTED' || row.holderState === 'NOT_CONFIRMED')) out.push({ kind: 'holder', label: 'Set holder', locked: can.register ? undefined : REGISTER_ONLY });
   if (row.state === 'SPARE') out.push({ kind: 'issue', label: 'Issue', locked: can.stockActions ? undefined : STOCK_ONLY });
   if ((row.state === 'IN_USE' || row.state === 'WITH_LEAVER') && row.allocationId && !row.unclear) out.push({ kind: 'return', label: 'Return', locked: can.stockActions ? undefined : STOCK_ONLY });
   if (row.state === 'SPARE' || row.state === 'IN_USE') out.push({ kind: 'repair', label: 'Repair', locked: can.stockActions ? undefined : STOCK_ONLY });
@@ -68,6 +81,7 @@ function whyTags(r: RegisterAssetRow): Array<[string, boolean]> {
   if (r.condition === 'DAMAGED') w.push(['Damaged', true]);
   if (r.state === 'IN_REPAIR') w.push(['In repair', false]);
   if (r.unclear) w.push(['Holder not linked', false]);
+  if (r.allocationId && r.holderState === 'NOT_CONFIRMED') w.push(['Holder not confirmed', false]);
   if (!r.acquiredOn) w.push(['No purchase date', false]);
   return w;
 }
@@ -120,6 +134,12 @@ export function AssetsRegister({
   const [sending, setSending] = useState<SendFormPreset | null>(null);
   const close = () => setAct(null);
   const done = (msg: string) => { setAct(null); onDone(msg); };
+  // Confirm is one click: it links the suggested person (the server re-checks the suggestion).
+  const confirm = useMutation({
+    mutationFn: (row: RegisterAssetRow) => unwrap<{ message: string }>(api.post(`/asset-registry/allocations/${row.allocationId}/holder`, { userId: row.holder?.id, confirm: true })),
+    onSuccess: (out) => onDone(out?.message ?? 'Holder confirmed'),
+    onError: (e: any) => toast.error(e?.response?.data?.message ?? e?.message ?? 'Could not confirm. Try again.'),
+  });
   const byId = new Map(data.assets.map((a) => [a.id, a]));
   const [today] = useState(todayIso);
   const cols = data.types.map((t) => t.label);
@@ -211,7 +231,7 @@ export function AssetsRegister({
                       <td>{r.type}</td>
                       <td>{r.brandModel || DASH}{r.serial ? sub(`S/N ${r.serial}`) : null}</td>
                       <td>{specsLine(r.specs) ?? r.specification ?? DASH}</td>
-                      <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}</> : DASH}</td>
+                      <td>{r.holder ? <>{r.holder.name}{r.unclear ? <> <span className={cx('tc')}>unclear</span></> : null}{holderTag(r) ? <> <span className={cx('tc')}>{holderTag(r)}</span></> : null}</> : DASH}</td>
                       <td>{r.holder?.department ?? DASH}</td>
                       <td className={cx('num')}>{day(r.since)}</td>
                       <td><StatePill state={r.state} status={r.status} />{statusTags(r).map((t) => <Fragment key={t}> <span className={cx('why', 'r')}>{t}</span></Fragment>)}</td>
@@ -227,7 +247,7 @@ export function AssetsRegister({
                           <span key={a.kind}>
                             {k > 0 && ' '}
                             {a.locked ? <Locked label={a.label} why={a.locked} /> : (
-                              <button type="button" className={cx('afb')} onClick={() => setAct({ kind: a.kind, row: r })} aria-label={`${a.label} ${r.code}`}>{a.label}</button>
+                              <button type="button" className={cx('afb')} disabled={a.kind === 'confirm' && confirm.isPending} onClick={() => (a.kind === 'confirm' ? confirm.mutate(r) : setAct({ kind: a.kind, row: r }))} aria-label={a.kind === 'confirm' ? `Confirm ${r.holder?.name ?? 'holder'} for ${r.code}` : `${a.label} ${r.code}`}>{a.label}</button>
                             )}
                           </span>
                         ))}
@@ -251,6 +271,16 @@ export function AssetsRegister({
       {act?.kind === 'missing' && <MissingDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'found' && <FoundDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'retire' && <RetireDialog row={act.row} onClose={close} onDone={done} />}
+      {act?.kind === 'holder' && act.row.allocationId && (
+        <SetHolderDialog
+          allocationId={act.row.allocationId}
+          code={act.row.code}
+          sheetName={act.row.holder?.name ?? null}
+          suggestedId={act.row.holderState === 'NAME_SUGGESTED' ? act.row.holder?.id ?? null : null}
+          onClose={close}
+          onDone={done}
+        />
+      )}
       {act?.kind === 'resolve' && act.row.allocationId && (
         <ResolveRecordDialog
           row={{
