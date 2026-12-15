@@ -15,8 +15,12 @@ export const TEAM_OVERDUE_LEVEL = 3;
 
 /** Attendance statuses that mean the person is in today (HR "Present": in, late, missing punch-out). */
 const PRESENT: readonly DailyStatus[] = ['in', 'lt', 'mp'];
-/** Not in yet and no leave: no record yet, a no-show, or a record still to be checked. */
-const NOT_IN: ReadonlyArray<DailyStatus | null> = [null, 'ab', 'chk'];
+/**
+ * Not in yet and no leave: a recorded no-show only. No record (day records are not
+ * written while attendance mode is off) or a day still being checked is "Attendance
+ * not recorded", never "Not in yet" (owner, 15 Dec: no unfair red).
+ */
+const NOT_IN: ReadonlyArray<DailyStatus | null> = ['ab'];
 
 export interface TeamMember {
   id: string;

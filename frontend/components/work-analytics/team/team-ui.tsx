@@ -54,11 +54,11 @@ export const ATTENDANCE: Record<DailyStatus | 'none', { label: string; shade: ''
   in: { label: 'In', shade: '' },
   lt: { label: 'Late', shade: 'd' },
   lv: { label: 'On leave', shade: 'g' },
-  ab: { label: 'No-show', shade: 'r' },
+  ab: { label: 'No-show', shade: 'd' },
   mp: { label: 'Missing punch-out', shade: 'd' },
   off: { label: 'Off', shade: 'g' },
   chk: { label: 'Checking', shade: 'g' },
-  none: { label: 'Not recorded', shade: 'g' },
+  none: { label: 'Attendance not recorded', shade: 'g' },
 };
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

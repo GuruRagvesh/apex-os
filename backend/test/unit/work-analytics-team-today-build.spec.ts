@@ -74,7 +74,9 @@ describe('Team -> Today line-up', () => {
 
   it('reasons: not in yet, no workday, Tickets’ own overdue level, review over two days', () => {
     const base = { userId: 'x', name: 'X', department: null, isTeamLead: false, firstIn: null, open: 0, waitingForReview: 0, nextLeave: null };
-    expect(reasonsOf({ ...base, attendance: null, workdayNow: null, overdue: 0, reviewOverTwoDays: 0 })).toEqual(['notInYet']);
+    // Owner, 15 Dec: no record (attendance mode off) or a day still being checked is "Attendance not recorded", never "Not in yet".
+    expect(reasonsOf({ ...base, attendance: null, workdayNow: null, overdue: 0, reviewOverTwoDays: 0 })).toEqual([]);
+    expect(reasonsOf({ ...base, attendance: 'chk', workdayNow: null, overdue: 0, reviewOverTwoDays: 0 })).toEqual([]);
     expect(reasonsOf({ ...base, attendance: 'ab', workdayNow: null, overdue: 0, reviewOverTwoDays: 0 })).toEqual(['notInYet']);
     expect(reasonsOf({ ...base, attendance: 'lt', workdayNow: 'NO_WORKDAY_TODAY', overdue: TEAM_OVERDUE_LEVEL, reviewOverTwoDays: 1 })).toEqual(['noWorkday', 'overdue', 'reviewOverTwoDays']);
     expect(reasonsOf({ ...base, attendance: 'in', workdayNow: 'WORKING', overdue: TEAM_OVERDUE_LEVEL - 1, reviewOverTwoDays: 0 })).toEqual([]);
