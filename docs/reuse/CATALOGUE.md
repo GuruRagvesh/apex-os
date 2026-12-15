@@ -595,7 +595,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Used by:** 1 file, e.g. `frontend/components/work-analytics/tickets/tickets-tab.tsx`
 - **Reuse level:** COPY
 - **Tests:** No direct tests; TicketsTab renders it and frontend/components/work-analytics/__tests__/tickets-page.test.tsx renders TicketsTab through FixturePage. Not verified that the test opens this view.
-- **Limits and duplicates:** There is no shared sortable or paged table (see DUPLICATES-AND-GAPS.md). The CSV download block is at tickets-tab.tsx:109.
+- **Limits and duplicates:** There is no shared sortable or paged table (see DUPLICATES-AND-GAPS.md). The CSV download (busy and error state) is the `useCsvDownload` hook in `frontend/components/work-analytics/use-csv-download.ts`, used by Tickets, Workday and Productivity.
 
 <a id="wp-ticket-format"></a>
 #### wp-ticket-format: axisMonth, ticketsParams, dash, STATUS_LABEL

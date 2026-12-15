@@ -370,6 +370,57 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
     expect(data.totals.needsAttention.people).toBe(data.rows.filter((r) => r.reasons.length).length);
   });
 
+  it('by-person CSV: the people view\'s rows, columns and filters, formula-safe, in the viewer\'s scope', async () => {
+    const HEADER = 'Person,Department,Team lead,Comparable days,Comparable hours,Matched hours,Work coverage,Unmatched hours,Days no ticket work,Timer overlap (h),Days left out,Needs a look';
+    const lines = (body: string) => body.replace(/^﻿/, '').trimEnd().split('\r\n');
+    const people = (who: ReturnType<typeof viewer>, query: Record<string, unknown> = QUERY) =>
+      views.wpView(who, 'productivity', 'people', query) as unknown as Promise<{ data: ProductivityPeopleData }>;
+
+    // Company scope: everyone the people view lists, A to Z, Testing and system accounts left out.
+    const csv = await views.productivityPeopleCsv(viewer(ADM), QUERY);
+    expect(csv.filename).toBe('productivity-by-person-2026-11-to-2026-11.csv');
+    expect(csv.body.startsWith('﻿')).toBe(true);
+    const all = lines(csv.body);
+    expect(all[0]).toBe(HEADER);
+    const { data } = await people(viewer(ADM));
+    expect(all.slice(1).map((l) => l.split(',')[0])).toEqual(data.rows.map((r) => r.name));
+    // Person p1 (worked example 1) as the page shows it: hours rounded, coverage in %, reasons joined.
+    const p1 = data.rows.find((r) => r.userId === P(1))!;
+    expect(all.find((l) => l.startsWith('Person p1,'))).toBe(
+      ['Person p1', 'WP5 Alpha', '', p1.daysCompared, Math.round(p1.comparableMinutes / 60), Math.round(p1.matchedMinutes / 60), `${Math.round(p1.coverage.value!)}%`,
+        Math.round(p1.unmatchedMinutes / 60), p1.daysNoTicketWork, Math.round(p1.overlapMinutes / 60), p1.daysLeftOut, p1.reasons.join('; ') || '—'].join(','),
+    );
+    // No comparable days: "—" for every figure, never 0.
+    expect(all.find((l) => l.startsWith('Person emp,'))).toBe('Person emp,WP5 Alpha,,—,—,—,—,—,—,—,—,—');
+
+    // The table's filters: search and department give the same rows as the people view.
+    for (const q of [{ ...QUERY, q: 'p1' }, { ...QUERY, departmentId: DA }]) {
+      const rows = lines((await views.productivityPeopleCsv(viewer(ADM), q)).body).slice(1).map((l) => l.split(',')[0]);
+      expect(rows).toEqual((await people(viewer(ADM), q)).data.rows.map((r) => r.name));
+    }
+
+    // Team scope: a manager gets only the people below them, as in the people view.
+    const MGR = { id: P(1), role: { name: 'MANAGER' }, departmentId: DA, isHR: false };
+    const since = ist('2026-01-01', '00:00');
+    await prisma.hierarchyAssignment.createMany({
+      data: [
+        { id: 'ha-wp5-csv-2', scope: 'EMPLOYEE', role: 'MANAGER', subjectUserId: P(2), assigneeUserId: P(1), effectiveFrom: since },
+        { id: 'ha-wp5-csv-3', scope: 'EMPLOYEE', role: 'MANAGER', subjectUserId: P(3), assigneeUserId: P(1), effectiveFrom: since },
+      ] as any,
+    });
+    try {
+      const team = lines((await views.productivityPeopleCsv(MGR, QUERY)).body).slice(1).map((l) => l.split(',')[0]);
+      expect(team).toEqual((await people(MGR)).data.rows.map((r) => r.name));
+      expect(team).not.toContain('Person p4');
+      expect(team).toEqual(expect.arrayContaining(['Person p2', 'Person p3']));
+    } finally {
+      await prisma.hierarchyAssignment.deleteMany({ where: { id: { in: ['ha-wp5-csv-2', 'ha-wp5-csv-3'] } } });
+    }
+
+    // Employees are refused.
+    await expect(views.productivityPeopleCsv(viewer(EMP), QUERY)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('switch off: 404; employees: 403; no view writes anything', async () => {
     await expect(get(EMP, 'coverage')).rejects.toBeInstanceOf(ForbiddenException);
     const fingerprint = () =>
@@ -382,8 +433,10 @@ describe('WP5 Work and Productivity -> Productivity (real PostgreSQL)', () => {
         (SELECT count(*)::int FROM operational_events) AS ev`);
     const before = await fingerprint();
     for (const v of ['coverage', 'gaps', 'people']) await get(ADM, v);
+    await views.productivityPeopleCsv(viewer(ADM), QUERY);
     expect(await fingerprint()).toEqual(before);
     await prisma.appSetting.update({ where: { key: 'feature_flags' }, data: { value: { 'analytics.workProductivity': true, 'analytics.workProductivity.productivity': false } } as any });
     await expect(get(ADM, 'coverage')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(views.productivityPeopleCsv(viewer(ADM), QUERY)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

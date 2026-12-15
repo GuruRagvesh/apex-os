@@ -8,7 +8,7 @@ import { TicketsAnalyticsService } from './tickets/tickets-analytics.service';
 import { TeamTodayService } from './team/team-today.service';
 import { TeamApprovalsService } from './team/team-approvals.service';
 import { ProductivityAnalyticsService } from './productivity/productivity-analytics.service';
-import type { ProductivityQuery } from './productivity/productivity-analytics.types';
+import type { ProductivityPeopleData, ProductivityQuery } from './productivity/productivity-analytics.types';
 import type { TicketsPeopleData, TicketsQuery } from './tickets/tickets-analytics.types';
 import { toCsv } from '../../../common/analytics/safe-csv';
 
@@ -117,6 +117,30 @@ export class WorkAnalyticsService {
       ]),
     );
     return { filename: `workday-by-person-${filters.from}-to-${filters.to}.csv`, body };
+  }
+
+  /**
+   * Productivity by person as CSV: the people view's rows (A to Z), scope and
+   * filters, and its columns as the page writes them (hours rounded, coverage in
+   * %). A person with no comparable days gets "—" in every figure, never 0.
+   * Formula-safe (toCsv).
+   */
+  async productivityPeopleCsv(viewer: any, query: ProductivityQuery): Promise<{ filename: string; body: string }> {
+    const scope = await this.access.assertTab(viewer, 'productivity', 'people');
+    const { filters, data } = await this.productivity.view(scope, 'people', query);
+    const rows = (data as ProductivityPeopleData).rows;
+    const hours = (m: number) => Math.round(m / 60);
+    const body = toCsv(
+      ['Person', 'Department', 'Team lead', 'Comparable days', 'Comparable hours', 'Matched hours', 'Work coverage', 'Unmatched hours', 'Days no ticket work', 'Timer overlap (h)', 'Days left out', 'Needs a look'],
+      rows.map((r) => {
+        const figures =
+          r.comparableMinutes > 0
+            ? [r.daysCompared, hours(r.comparableMinutes), hours(r.matchedMinutes), r.coverage.value === null ? '—' : `${Math.round(r.coverage.value)}%`, hours(r.unmatchedMinutes), r.daysNoTicketWork, hours(r.overlapMinutes), r.daysLeftOut]
+            : Array(8).fill('—');
+        return [r.name, r.department ?? '—', r.isTeamLead ? 'Yes' : '', ...figures, r.reasons.length ? r.reasons.join('; ') : '—'];
+      }),
+    );
+    return { filename: `productivity-by-person-${filters.from}-to-${filters.to}.csv`, body };
   }
 
   async teamView(viewer: any, view: string): Promise<WorkViewResponse> {

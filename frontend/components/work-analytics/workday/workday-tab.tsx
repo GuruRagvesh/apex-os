@@ -15,6 +15,7 @@ import { pickOf, rangeLabel } from '@/components/hr-management/people/people-ran
 import { IconCalendar, IconChevron, IconSearch, TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
 import { noDataNote } from '../no-data-note';
+import { useCsvDownload } from '../use-csv-download';
 import { workApi, workKeys, type WorkdayView } from '../work-api';
 import { fyStartMonthOf } from '../tickets/tickets-query';
 import { IconBars, IconPeople, IconWarn } from '../tickets/tickets-ui';
@@ -60,6 +61,8 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
   const [filters, setFilters] = useState<WorkdayUiQuery>(EMPTY_WORKDAY_QUERY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
+  const [page, setPage] = useState(1);
+  const csv = useCsvDownload();
 
   // The shown view lives in the URL hash (#overview, #attention, #people), as in the design.
   const view = useSyncExternalStore(onHashChange, readView, () => 'overview' as WorkdayServerView);
@@ -68,18 +71,24 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
     window.history.replaceState(null, '', `#${v}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
-  const filter = setFilters;
+  // New filters start the auto-closed list from its first page.
+  const filter = (next: WorkdayUiQuery) => {
+    setFilters(next);
+    setPage(1);
+  };
 
   useEffect(() => {
     const t = setTimeout(() => {
       setFilters((f) => (f.q === searchText.trim() ? f : { ...f, q: searchText.trim() }));
+      setPage(1);
     }, 300);
     return () => clearTimeout(t);
   }, [searchText]);
 
+  const listPage = view === 'attention' ? page : 1;
   const query = useQuery({
-    queryKey: workKeys.workdayView(view, filters),
-    queryFn: () => workApi.getWorkdayView(view, filters),
+    queryKey: workKeys.workdayView(view, filters, listPage),
+    queryFn: () => workApi.getWorkdayView(view, filters, listPage),
     enabled: !fixture,
     placeholderData: keepPreviousData,
     retry: false,
@@ -107,15 +116,20 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
     setPreset(null);
     setSearchText('');
   };
+  const downloadCsv = () => {
+    if (fixture || !range) return;
+    void csv.download(() => workApi.workdayCsv({ ...filters, from: range.from, to: range.to }), `workday-by-person-${range.from}-to-${range.to}.csv`);
+  };
+
   const body = () => {
     if (!vd || vd.view !== view || !used) return <Note text={noDataNote('Workday', query, 'Could not load this view. Try again later.')} />;
     switch (vd.view) {
       case 'overview':
         return <WorkdayOverview data={vd} filters={used} />;
       case 'attention':
-        return <WorkdayAttention data={vd} timeZone={res?.timeZone} />;
+        return <WorkdayAttention data={vd} timeZone={res?.timeZone} onPage={setPage} />;
       case 'people':
-        return <WorkdayPeople data={vd} />;
+        return <WorkdayPeople data={vd} onCsv={downloadCsv} csvBusy={csv.busy} csvError={csv.error} />;
     }
   };
 
