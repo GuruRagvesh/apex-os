@@ -9,6 +9,7 @@ import { TeamKpis } from '../team/team-kpis';
 import { TEAM_DESIGN_FIXTURE as FX } from '../team/team-design-fixture';
 import { TEAM_APPROVALS_DESIGN_FIXTURE as AFX, TEAM_FIXTURE_HR_ACCESS } from '../team/team-approvals-design-fixture';
 import { TeamApprovals } from '../team/team-approvals';
+import { TipProvider } from '@/components/hr-management/people/people-ui';
 import { approvalLink } from '../team/team-approvals-links';
 import type { TeamApprovalRow, TeamApprovalsData } from '../team/team-approvals-types';
 import { leaveWords } from '../team/team-ui';
@@ -127,6 +128,29 @@ describe('Team page, Approvals (design fixture)', () => {
     });
     expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3);
     expect(within(table).getAllByText('Thu 3 – Fri 4 Dec · 2 days')).toHaveLength(2);
+  });
+
+  it('with HR Management on, the corrections tile says the Requests screen may list more; off, it says nothing', () => {
+    openApprovals();
+    const tile = screen.getByRole('button', { name: /^attendance corrections/i });
+    act(() => {
+      fireEvent.focus(tile);
+    });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Counts what you can decide. The Requests screen may list more.');
+    act(() => {
+      fireEvent.blur(tile);
+      fireEvent.focus(screen.getByRole('button', { name: /^leave requests/i }));
+    });
+    expect(screen.queryByText('Counts what you can decide. The Requests screen may list more.')).not.toBeInTheDocument();
+  });
+
+  it('with HR Management off, the corrections tile has no such note', () => {
+    const off = { ...TEAM_FIXTURE_HR_ACCESS, retireOldPages: false };
+    render(<TipProvider><TeamApprovals data={AP} hrAccess={off} /></TipProvider>);
+    act(() => {
+      fireEvent.focus(screen.getByRole('button', { name: /^attendance corrections/i }));
+    });
+    expect(screen.queryByText('Counts what you can decide. The Requests screen may list more.')).not.toBeInTheDocument();
   });
 
   it('a shared item says who else can decide it', () => {
