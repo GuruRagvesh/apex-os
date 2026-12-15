@@ -251,3 +251,27 @@ describe('Needs attention, people, reviews', () => {
     expect(r.rows[0]).toMatchObject({ doneBy: 'Bina D.', reviewer: 'Outside Reviewer', samePerson: false, waitingDays: 4, hoursTracked: 12 });
   });
 });
+
+describe('Waiting for review: one number, one meaning (owner, 15 Dec)', () => {
+  it('card = Reviews waiting tiles = list rows = "Under review" = Work by person column, even for a REVIEW ticket with no open round', () => {
+    const tickets = [
+      ticket('r1', { status: 'REVIEW', ownerId: 'a' }),
+      ticket('r2', { status: 'REVIEW', ownerId: 'b' }),
+      ticket('r3', { status: 'REVIEW', ownerId: 'a', reviewSince: ago(3 * D) }), // no open round: still waiting, 3 days
+      ticket('o1', { status: 'IN_PROGRESS', ownerId: 'a' }),
+    ];
+    const pendingRounds = [round('r1', { reviewStartedAt: ago(1 * D) }), round('r2', { reviewerId: null, reviewStartedAt: ago(5 * D) })];
+    const nb = new TicketsNumbers(input({ tickets, pendingRounds }));
+    const k = nb.kpis();
+    const rv = nb.reviews(() => null);
+    const column = nb.people().reduce((s, r) => s + r.waitingForReview, 0);
+    expect(k.waitingForReview.total).toBe(3);
+    expect(rv.tiles.waiting).toBe(3);
+    expect(rv.rows).toHaveLength(3);
+    expect(k.openNow.byStatus.REVIEW).toBe(3);
+    expect(column).toBe(3);
+    const r3 = rv.rows.find((r) => r.ticket.number === 'TK-r3')!;
+    expect(r3).toMatchObject({ reviewer: null, waitingDays: 3 });
+    expect(k.waitingForReview.overTwoDays).toBe(2);
+  });
+});

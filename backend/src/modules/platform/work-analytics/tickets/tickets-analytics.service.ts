@@ -229,6 +229,7 @@ export class TicketsAnalyticsService {
         finishedOn: finishedOn(row, firstDoneOf.get(t.id)),
         overdue: !!timing?.isOverdue,
         dueAt: timing?.dueAt ?? null,
+        reviewSince: t.reviewStartedAt ?? t.submittedAt ?? t.updatedAt,
       };
     });
     const ticketIds = new Set(tickets.map((t) => t.id));

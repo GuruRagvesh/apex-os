@@ -86,7 +86,7 @@ export function TicketsKpis({ kpis }: { kpis: TicketsKpis | undefined }) {
         <KpiCard
           label="Waiting for review"
           bad={!!wr && wr.overTwoDays > 0}
-          tip={tipText('Waiting for review', <>Tickets sent for review and not yet approved, right now.<br />Red when any has waited more than 2 days.</>)}
+          tip={tipText('Waiting for review', <>Tickets of the people in these filters that are in review right now (the Kanban Review column), whoever reviews them. The same number as Under review, the Reviews waiting list and the Work by person column.<br />Red when any has waited more than 2 days.</>)}
           value={<Count value={wr?.total} format={IN} />}
           viz={<svg className={tx('clk')} viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path className={tx('hand')} d="M12 12V7" /><path d="M12 12h3.5" /></svg>}
           sub={sub(wr && (wr.total ? <>oldest <b>{dash(wr.oldestDays)} days</b> · <b>{wr.overTwoDays}</b> over 2 days</> : 'Nothing waiting'))}

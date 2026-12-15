@@ -102,8 +102,8 @@ export function TeamKpis({ kpis, scope, attendanceOn = true, approvals }: { kpis
 
       <KpiGroup title="Waiting for me" d={2}>
         <KpiCard
-          label={<Now label="My ticket decisions" />}
-          tip={tipText('My ticket decisions', 'Tickets waiting for you: reviews of finished work, and sign-offs on newly raised tickets where you are the named approver. The same tickets Tickets lists for you to decide; a review other reviewers can also decide is counted for each of you.')}
+          label={<Now label="Tickets you can decide" />}
+          tip={tipText('Tickets you can decide', 'Tickets you are allowed to approve right now: reviews of finished work, and sign-offs on newly raised tickets where you are the named approver. It can include tickets of people outside your team, so it can differ from Waiting for review on Tickets, which counts your team\'s tickets in review whoever reviews them. A review other reviewers can also decide is counted for each of you.')}
           value={<Count value={sumOf(ac, ['review', 'signoff'])} format={IN} />}
           sub={ac ? <Parts counts={ac} kinds={[['review', 'reviews'], ['signoff', 'sign-offs']]} /> : ''}
         />
