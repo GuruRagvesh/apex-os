@@ -2636,6 +2636,7 @@
       "frontend/components/transitions/transitions-api.ts#messageFor",
       "frontend/components/transitions/transitions-api.ts#newKey",
       "frontend/components/transitions/transitions-api.ts#transitionsApi",
+      "frontend/components/work-analytics/no-data-note.ts#noDataNote",
       "frontend/components/work-analytics/productivity/productivity-query.ts#pct",
       "frontend/components/work-analytics/productivity/productivity-tab.tsx#ProductivityTab",
       "frontend/components/work-analytics/productivity/productivity-ui.tsx#px",
