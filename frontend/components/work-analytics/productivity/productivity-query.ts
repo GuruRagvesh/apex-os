@@ -90,5 +90,3 @@ export function gapDetail(g: Pick<GapRow, 'kind' | 'minutes'>): string {
   }
 }
 
-/** What the row's link would open (the design's "Open workday" / "Open timers"). */
-export const opensWorkday = (kind: GapKind) => kind === 'autoClosed' || kind === 'noTicketWork';

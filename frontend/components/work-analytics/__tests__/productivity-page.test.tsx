@@ -76,7 +76,7 @@ describe('Productivity page (design fixture)', () => {
     expect(document.body.textContent).toContain('A timer entry longer than 10 hours is left out of timer overlap; it counts for matched hours only in the workday it started in.');
   });
 
-  it('Recording gaps: seven tiles with the server counts, newest first, links greyed out with Coming soon on hover', () => {
+  it('Recording gaps: seven tiles with the server counts, newest first, five columns, no link and nothing "Coming soon"', () => {
     render(<FixturePage tab="productivity" />);
     open(/recording gaps/i);
     expect(window.location.hash).toBe('#gaps');
@@ -86,12 +86,11 @@ describe('Productivity page (design fixture)', () => {
     expect(screen.getByRole('button', { name: new RegExp(`^Timer ran over 10 h\\s*${g.counts.longTimer}$`) })).toBeInTheDocument();
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(g.rows.length);
-    // Greyed out, not clickable: no button or link, "Coming soon" as hover text and in the accessible name.
-    expect(screen.queryAllByRole('button', { name: /open (workday|timers)/i })).toHaveLength(0);
-    expect(screen.queryAllByRole('link', { name: /open (workday|timers)/i })).toHaveLength(0);
-    const soon = screen.getAllByTitle('Coming soon').filter((e) => /^Open (workday|timers) ›$/.test(e.textContent ?? ''));
-    expect(soon).toHaveLength(g.rows.length);
-    expect(soon.every((e) => /^Open (workday|timers), coming soon$/.test(e.getAttribute('aria-label') ?? ''))).toBe(true);
+    // Owner, 15 Dec: no screen opens one person's workday for a day, or their ticket timers, so the link and its column are gone.
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Kind', 'Person', 'Department', 'Day', 'Detail']);
+    expect(rows.every((r) => within(r).getAllByRole('cell').length === 5)).toBe(true);
+    expect(screen.queryByText(/open (workday|timers)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
   });
 
   it('Recording gaps: a tile asks for that kind from page 1; the pager asks for the next page', () => {

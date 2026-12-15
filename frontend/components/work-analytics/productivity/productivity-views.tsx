@@ -11,7 +11,7 @@ import { DASH, IN } from '../tickets/tickets-query';
 import { Who } from '../workday/workday-ui';
 import { dayLabel } from '../workday/workday-query';
 import type { GapKind, ProductivityGapsData, ProductivityPeopleData, ProductivityPeopleTotals } from './productivity-types';
-import { GAP_LABEL, gapDetail, gapTone, hoursOf, opensWorkday, pct, type GapsPick } from './productivity-query';
+import { GAP_LABEL, gapDetail, gapTone, hoursOf, pct, type GapsPick } from './productivity-query';
 import { px } from './productivity-ui';
 
 const emptyRow = (cols: number, text: string) => (
@@ -56,22 +56,17 @@ export function ProductivityGaps({ data, pick, onPick }: { data: ProductivityGap
       </div>
       <div className={px('tw')}>
         <table className={px('wd', 'gt')} style={{ minWidth: 900 }}>
-          <thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th><th /></tr></thead>
+          <thead><tr><th>Kind</th><th>Person</th><th>Department</th><th>Day</th><th>Detail</th></tr></thead>
           <tbody>
-            {data.rows.length === 0 && emptyRow(6, 'No recording gaps for these filters')}
+            {data.rows.length === 0 && emptyRow(5, 'No recording gaps for these filters')}
             {data.rows.map((g, i) => (
               <tr key={`${g.kind}-${g.userId}-${g.day}-${i}`}>
                 <td><span className={px('kd', gapTone(g.kind))}>{GAP_LABEL[g.kind]}</span></td>
                 <td><Who name={g.person} lead={g.isTeamLead} /></td>
                 <td>{g.department ?? DASH}</td>
                 <td>{dayLabel(g.day)}</td>
+                {/* No link column (owner, 15 Dec): no screen opens one person's workday for a day, or their ticket timers. */}
                 <td style={{ whiteSpace: 'normal', minWidth: 240 }}>{gapDetail(g)}</td>
-                <td>
-                  {/* No screen opens one person's workday or timers for a day yet: greyed out, not clickable (design v3.2). */}
-                  <span className={px('olk', 'soon')} title="Coming soon" aria-label={`${opensWorkday(g.kind) ? 'Open workday' : 'Open timers'}, coming soon`}>
-                    {opensWorkday(g.kind) ? 'Open workday' : 'Open timers'} ›
-                  </span>
-                </td>
               </tr>
             ))}
           </tbody>
