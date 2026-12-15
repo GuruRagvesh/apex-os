@@ -138,6 +138,20 @@ describe('Workday numbers: auto-closed workdays are kept apart', () => {
 });
 
 describe('Workday numbers: needs review (live, any date)', () => {
+  it('the card equals the list and its parts add up, even when one day has two problems (owner, 15 Dec)', () => {
+    // One person-day both over 16 hours and holding a session that ends before it starts: two list rows.
+    const long = session('a', '2026-11-04', '05:00', '22:30', { totalWorkMinutes: 1000 });
+    const backwards = session('a', '2026-11-04', '23:10', '23:05', { totalWorkMinutes: 0 });
+    const open = session('a', '2026-11-17', '09:00', null);
+    const nb = numbers({ sessions: [long, backwards, open] });
+    const k = nb.kpis().needsReviewNow;
+    const rows = nb.needsReview();
+    expect(rows).toHaveLength(3);
+    expect(k.total).toBe(rows.length);
+    expect(k.openFromEarlierDay + k.over16Hours + k.endBeforeStart).toBe(k.total);
+    expect(k).toEqual({ state: 'available', total: 3, openFromEarlierDay: 1, over16Hours: 1, endBeforeStart: 1 });
+  });
+
   it('open from an earlier day, over 16 hours, end before start; an open earlier day is listed once', () => {
     const long = session('a', '2025-03-05', '06:00', '23:00', { totalWorkMinutes: 961 }); // outside the dates: still listed
     const backwards = session('a', '2026-11-06', '09:32', '08:55', { totalWorkMinutes: 0 });
