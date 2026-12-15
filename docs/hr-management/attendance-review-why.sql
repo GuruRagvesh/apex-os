@@ -1,6 +1,6 @@
--- HR Attendance: why days are not final or need review (STAGING, read only, counts only).
+-- HR Attendance: why days are not final or need review (read only, counts only).
 --
--- Run in the staging Render shell, for example:
+-- Run in the staging Render shell, and the same file on production after release 1, for example:
 --   psql "$DATABASE_URL" -f docs/hr-management/attendance-review-why.sql
 -- Everything runs inside one READ ONLY transaction and is rolled back.
 -- It prints counts and setting switches only: no names, emails, IDs or amounts.
