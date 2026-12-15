@@ -24,6 +24,11 @@
 // off and edges then round to different rows. The hidden copy is written next
 // to the design (so relative links still work) and removed afterwards.
 //
+// --app-font loads the app font (Hyperlegible Sans, from frontend/app/globals.css
+// and frontend/public/fonts) into a copy of the design and sets every element to
+// it, so a design drawn in another font compares with the page's own font. The
+// design file itself is not changed.
+//
 // Exit code 1 when any width is at or over --max (default 2, in percent).
 // CHROME_PATH overrides the Chrome binary. Fixture routes need no sign-in.
 import { spawnSync } from 'node:child_process';
@@ -180,26 +185,47 @@ function compare(a, b) {
   return { percent: (changed / (width * height)) * 100, diff };
 }
 
+/**
+ * The app font, for --app-font: the Hyperlegible Sans @font-face rules of
+ * frontend/app/globals.css, with their /fonts/... URLs pointed at the files in
+ * frontend/public, then every element of the design set to it. The app sets every
+ * element to var(--font-sans) the same way (owner, 15 Dec 2026: one font
+ * everywhere; the design files are not edited, the font is swapped at compare time).
+ */
+function appFontStyle() {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', 'frontend');
+  const css = fs.readFileSync(path.join(root, 'app', 'globals.css'), 'utf8');
+  const faces = (css.match(/@font-face\s*\{[^}]*\}/g) ?? []).filter((r) => /Hyperlegible Sans/.test(r));
+  if (!faces.length) throw new Error('No Hyperlegible Sans @font-face in frontend/app/globals.css');
+  const local = faces.map((r) => r.replace(/url\('(\/fonts\/[^']+)'\)/g, (_, p) => `url('${pathToFileURL(path.join(root, 'public', p)).href}')`));
+  return `${local.join('')}*{font-family:'Hyperlegible Sans',Arial,sans-serif!important}`;
+}
+
 fs.mkdirSync(OUT, { recursive: true });
+const APP_FONT = process.argv.includes('--app-font');
 let designTarget = DESIGN;
+let designHash = '';
 let hiddenCopy;
-if (DESIGN_HIDE) {
+if (DESIGN_HIDE || APP_FONT) {
   if (/^https?:|^file:/.test(DESIGN)) {
-    console.error('--design-hide needs the design as a local file path.');
+    console.error('--design-hide and --app-font need the design as a local file path.');
     process.exit(2);
   }
-  hiddenCopy = path.join(path.dirname(path.resolve(DESIGN)), `.pixel-diff-${process.pid}.html`);
-  const style = `<style>${DESIGN_HIDE}{display:none!important}</style>`;
-  const html = fs.readFileSync(DESIGN, 'utf8');
+  // A fragment (e.g. docs/x.html#gaps) is kept: the copy is opened with the same hash.
+  const [file, hash] = DESIGN.split('#');
+  designHash = hash ? `#${hash}` : '';
+  hiddenCopy = path.join(path.dirname(path.resolve(file)), `.pixel-diff-${process.pid}.html`);
+  const style = `<style>${DESIGN_HIDE ? `${DESIGN_HIDE}{display:none!important}` : ''}${APP_FONT ? appFontStyle() : ''}</style>`;
+  const html = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(hiddenCopy, html.includes('</head>') ? html.replace('</head>', `${style}</head>`) : style + html);
   designTarget = hiddenCopy;
   process.on('exit', () => fs.rmSync(hiddenCopy, { force: true }));
 }
 let failed = false;
-console.log(`design: ${DESIGN}${DESIGN_HIDE ? ` (hidden: ${DESIGN_HIDE})` : ''}\npage:   ${PAGE}\nout:    ${OUT}\n`);
+console.log(`design: ${DESIGN}${DESIGN_HIDE ? ` (hidden: ${DESIGN_HIDE})` : ''}${APP_FONT ? ' (app font)' : ''}\npage:   ${PAGE}\nout:    ${OUT}\n`);
 console.log('width   changed   files');
 for (const width of WIDTHS) {
-  const d = cropTop(cropLeft(shoot(toUrl(designTarget), width, path.join(OUT, `${width}-design-raw.png`)), DESIGN_CROP), DESIGN_CROP_TOP);
+  const d = cropTop(cropLeft(shoot(toUrl(designTarget) + designHash, width, path.join(OUT, `${width}-design-raw.png`)), DESIGN_CROP), DESIGN_CROP_TOP);
   const p = cropBottom(cropLeft(shoot(PAGE, width, path.join(OUT, `${width}-page-raw.png`)), PAGE_CROP), DESIGN_CROP_TOP);
   fs.writeFileSync(path.join(OUT, `${width}-design.png`), PNG.sync.write(d));
   fs.writeFileSync(path.join(OUT, `${width}-page.png`), PNG.sync.write(p));
