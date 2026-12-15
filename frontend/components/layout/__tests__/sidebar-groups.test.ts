@@ -47,8 +47,8 @@ const HOME = ['Home', 'My Attendance', 'Workday notes'];
 const OPS = ['Tickets', 'Kanban Board', 'Projects', 'Calendar'];
 const HRMS_OFF = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
 const ADMIN_TAIL = ['Users & Roles', 'Departments', 'Activity log'];
-// My Team stays out of the menu (owner, 7 Dec 2026).
-const OLD_INTELLIGENCE = ['Insights', 'Analytics'];
+// My Team is back while HR Management is off (owner, 9 Dec 2026).
+const OLD_INTELLIGENCE = ['My Team', 'Insights', 'Analytics'];
 // Switches on: the HR Management pages replace the duplicates (HRMS Employees and Leave management, the old Attendance pages, Inventory).
 // Attendance and Assets are one link each (owner, 14 Dec 2026); their views (Asset forms too) are tabs on the page.
 const ASSETS_ON = ['Assets'];

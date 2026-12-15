@@ -37,7 +37,10 @@ export const BASE_NAV: SidebarItem[] = [
   { href: '/leave', label: 'Leave', icon: CalendarOff },
 ];
 
-// My Team is removed from the menu (owner, 7 Dec 2026).
+// My Team is back for team leads and above while HR Management is off; it retires with the other
+// old pages when the switch is on (owner, 9 Dec 2026; it had been removed on 7 Dec).
+export const TEAMLEAD_NAV: SidebarItem[] = [{ href: '/team', label: 'My Team', icon: Users }];
+
 // Analytics, Attendance Console (monthly report download) and Insights stay in the menu until
 // the HR Management switch retires them; never hard-removed (staging's switch rule).
 export const MANAGER_NAV: SidebarItem[] = [
@@ -94,8 +97,9 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
   const mainExtra = insightsItem ? withoutRetired([insightsItem], hrAccess) : [];
   const hrItem = hrManagementNavItem(hrAccess);
   const reports = isTeamLead ? withoutRetired(MANAGER_NAV, hrAccess) : [];
+  const team = isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : [];
   return {
-    main: [...main, ...mainExtra],
+    main: [...main, ...team, ...mainExtra],
     analytics: [...(hrItem ? [hrItem] : []), ...reports],
     selfService: selfService as SidebarItem[],
     admin: isAdmin ? withoutRetired(ADMIN_NAV, hrAccess) : [],
@@ -277,8 +281,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
     ...tabs.map((tab) => ({ href: hrView(tab.key, ANALYTICS_VIEW), label: tab.label, icon: tab.key === 'people' ? Users : tab.key === 'attendance' ? CalendarCheck : Package })),
     ...allowedWpTabs(workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: BarChart3 })),
     ...workNavItems(workAccess).filter((item) => item.href !== WP_BASE),
-    // Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
-    // My Team stays out of the menu (owner, 7 Dec 2026), so staging's team-lead My Team link is not added here.
+    // My Team, Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
+    ...(isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : []),
     ...fromNav(nav.main, '/insights'),
     ...fromNav(nav.analytics, '/analytics'),
   ];
