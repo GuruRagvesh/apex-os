@@ -56,6 +56,22 @@ export class TicketsAnalyticsService {
 
   monthOf = (instant: Date): MonthKey => this.tva.companyBusinessDate(instant).slice(0, 7);
 
+  /**
+   * monthOf for one request, remembered per 15-minute UTC slot (#356): every
+   * time-zone offset is a whole number of quarter hours, so a company day (and
+   * month) never starts inside a slot and all instants in one slot share their
+   * month. Same answers as monthOf, without formatting each timer row's date.
+   */
+  private monthOfCached(): (instant: Date) => MonthKey {
+    const slots = new Map<number, MonthKey>();
+    return (instant: Date) => {
+      const slot = Math.floor(instant.getTime() / 900_000);
+      let m = slots.get(slot);
+      if (m === undefined) slots.set(slot, (m = this.monthOf(instant)));
+      return m;
+    };
+  }
+
   private monthStart(month: MonthKey): Date {
     return this.tva.companyInstantAt(`${month}-01`, '00:00') as Date;
   }
@@ -279,7 +295,7 @@ export class TicketsAnalyticsService {
       lastSix,
       monthsWithData: firstMonth ? months.filter((m) => m >= firstMonth && m <= options.currentMonth).length : 0,
       currentMonth: options.currentMonth,
-      monthOf: this.monthOf,
+      monthOf: this.monthOfCached(),
       people,
       names,
       tickets,

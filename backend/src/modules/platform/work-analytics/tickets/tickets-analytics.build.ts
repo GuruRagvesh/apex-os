@@ -122,6 +122,11 @@ export class TicketsNumbers {
   private readonly monthSet: Set<MonthKey>;
   private readonly ticketById: Map<string, BuildTicket>;
   private readonly peopleIds: Set<string>;
+  /** Each timer row's company month, worked out once (#356: monthOf formats a date in the company time zone, the costly step). */
+  private readonly logMonth: Map<BuildLog, MonthKey>;
+  /** Timer rows in the dates, and owned tickets, by person: read once for Work by person (#356). */
+  private readonly logsInDatesBy = new Map<string, BuildLog[]>();
+  private readonly ownedBy = new Map<string, { finished: BuildTicket[]; open: BuildTicket[]; raised: BuildTicket[] }>();
   readonly logsInDates: BuildLog[];
   readonly raisedInDates: BuildTicket[];
   readonly finishedInDates: BuildTicket[];
@@ -134,7 +139,8 @@ export class TicketsNumbers {
     this.ticketById = new Map(input.tickets.map((t) => [t.id, t]));
     this.peopleIds = new Set(input.people.map((p) => p.id));
     const inDates = (d: Date | null) => !!d && this.monthSet.has(input.monthOf(d));
-    this.logsInDates = input.logs.filter((l) => inDates(l.startedAt));
+    this.logMonth = new Map(input.logs.map((l) => [l, input.monthOf(l.startedAt)]));
+    this.logsInDates = input.logs.filter((l) => this.monthSet.has(this.logMonth.get(l)!));
     this.raisedInDates = input.tickets.filter((t) => inDates(t.createdAt));
     this.finishedInDates = input.tickets.filter((t) => inDates(t.finishedOn));
     this.open = input.tickets.filter((t) => (OPEN_STATUSES as string[]).includes(t.status));
@@ -157,7 +163,7 @@ export class TicketsNumbers {
     const hours = hasAny ? hoursOf(seconds) : null;
     const people = input.people.length;
     const perPersonMonth = hours !== null && people > 0 && input.monthsWithData > 0 ? round1(hours / people / input.monthsWithData) : null;
-    const byMonthSeconds = (m: MonthKey) => input.logs.filter((l) => input.monthOf(l.startedAt) === m).reduce((s, l) => s + trackedSeconds(l), 0);
+    const byMonthSeconds = (m: MonthKey) => input.logs.filter((l) => this.logMonth.get(l) === m).reduce((s, l) => s + trackedSeconds(l), 0);
 
     const byStatus = { OPEN: 0, IN_PROGRESS: 0, REVIEW: 0 } as Record<OpenStatus, number>;
     for (const t of this.open) byStatus[t.status as OpenStatus] += 1;
@@ -193,7 +199,7 @@ export class TicketsNumbers {
         hours: hoursOf(long.reduce((s, l) => s + (l.endedAt ? trackedSeconds(l) : (input.now.getTime() - l.startedAt.getTime()) / 1000), 0)),
         lastSix: input.lastSix.map((m) => ({
           month: m,
-          count: input.logs.filter((l) => input.monthOf(l.startedAt) === m && isLongTimer(l, input.now)).length,
+          count: input.logs.filter((l) => this.logMonth.get(l) === m && isLongTimer(l, input.now)).length,
         })),
       },
       general: rateOf(general.length, this.raisedInDates.length),
@@ -345,26 +351,47 @@ export class TicketsNumbers {
       .map(({ sort: _sort, ...row }) => row);
   }
 
+  /** The same rows, in the same order, as filtering each list by person. */
+  private groupByPerson(): void {
+    if (this.ownedBy.size || this.logsInDatesBy.size) return;
+    for (const l of this.logsInDates) {
+      const list = this.logsInDatesBy.get(l.userId);
+      if (list) list.push(l);
+      else this.logsInDatesBy.set(l.userId, [l]);
+    }
+    const slot = (id: string) => {
+      let o = this.ownedBy.get(id);
+      if (!o) this.ownedBy.set(id, (o = { finished: [], open: [], raised: [] }));
+      return o;
+    };
+    for (const t of this.finishedInDates) if (t.ownerId) slot(t.ownerId).finished.push(t);
+    for (const t of this.open) if (t.ownerId) slot(t.ownerId).open.push(t);
+    for (const t of this.raisedInDates) if (t.ownerId) slot(t.ownerId).raised.push(t);
+  }
+
   people(): PersonRow[] {
     const { input } = this;
+    this.groupByPerson();
+    const none = { finished: [] as BuildTicket[], open: [] as BuildTicket[], raised: [] as BuildTicket[] };
     return input.people
       .map((p) => {
-        const logs = this.logsInDates.filter((l) => l.userId === p.id);
+        const logs = this.logsInDatesBy.get(p.id) ?? [];
         const seconds = logs.reduce((s, l) => s + trackedSeconds(l), 0);
-        const owned = (list: BuildTicket[]) => list.filter((t) => t.ownerId === p.id);
+        const mine = this.ownedBy.get(p.id) ?? none;
+        const owned = (list: 'finished' | 'open' | 'raised') => mine[list];
         const approvals = this.approvalsInDates.filter((r) => this.ownerOf(r) === p.id);
         const self = approvals.filter((r) => isSelfApproved({ ...r, assigneeId: p.id })).length;
-        const raised = owned(this.raisedInDates);
+        const raised = owned('raised');
         const row: PersonRow = {
           userId: p.id,
           name: p.name,
           department: p.department,
           isTeamLead: p.isTeamLead,
           hours: seconds > 0 ? hoursOf(seconds) : null,
-          finished: owned(this.finishedInDates).length,
-          openNow: owned(this.open).length,
-          waitingForReview: owned(this.open).filter((t) => t.status === 'REVIEW').length,
-          overdue: owned(this.open).filter((t) => t.overdue).length,
+          finished: owned('finished').length,
+          openNow: owned('open').length,
+          waitingForReview: owned('open').filter((t) => t.status === 'REVIEW').length,
+          overdue: owned('open').filter((t) => t.overdue).length,
           longTimers: logs.filter((l) => isLongTimer(l, input.now)).length,
           selfApproved: self,
           generalShare: raised.length ? round1((raised.filter((t) => t.isGeneral).length / raised.length) * 100) : null,
