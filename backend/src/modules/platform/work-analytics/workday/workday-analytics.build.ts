@@ -172,7 +172,7 @@ export class WorkdayNumbers {
 
   private who(userId: string) {
     const p = this.personById.get(userId)!;
-    return { userId, person: p.name, department: p.department };
+    return { userId, person: p.name, department: p.department, isTeamLead: p.isTeamLead };
   }
 
   /**

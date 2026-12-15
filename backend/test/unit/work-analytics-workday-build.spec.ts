@@ -156,6 +156,20 @@ describe('Workday numbers: needs review (live, any date)', () => {
     expect(nb.people()[0].reasons).toEqual(['workday still open', 'over 16 hours', 'end before start']);
   });
 
+  it('needs-review and auto-closed rows say whether the person is a team lead (the design labels every person cell)', () => {
+    const lead = person('l', 'Alpha', { isTeamLead: true });
+    const nb = numbers({
+      people: [person('a'), lead],
+      sessions: [
+        session('l', '2026-11-05', '06:00', '23:00', { totalWorkMinutes: 961 }),
+        session('a', '2026-11-06', '06:00', '23:00', { totalWorkMinutes: 961 }),
+        session('l', '2026-11-10', '09:00', '18:00', { autoClosed: true, closureReason: 'MIDNIGHT_AUTO_CLOSE', totalWorkMinutes: 480 }),
+      ],
+    });
+    expect(nb.needsReview().map((r) => [r.userId, r.isTeamLead])).toEqual([['a', false], ['l', true]]);
+    expect(nb.autoClosedRows().map((r) => [r.userId, r.isTeamLead])).toEqual([['l', true]]);
+  });
+
   it('exactly 960 minutes is not over 16 hours', () => {
     const k = numbers({ sessions: [session('a', '2026-11-05', '06:00', '22:00', { totalWorkMinutes: 960 })] }).kpis();
     expect(k.needsReviewNow.total).toBe(0);

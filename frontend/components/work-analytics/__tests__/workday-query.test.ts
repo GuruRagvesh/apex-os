@@ -55,7 +55,7 @@ describe('numbers as the design writes them', () => {
 });
 
 describe('Needs review: the Detail column', () => {
-  const base: NeedsReviewRow = { kind: 'openFromEarlierDay', userId: 'u', person: 'Test Person', department: null, day: '2026-11-28', startedAt: '2026-11-28T04:11:00.000Z', endedAt: null, minutes: 0 };
+  const base: NeedsReviewRow = { kind: 'openFromEarlierDay', userId: 'u', person: 'Test Person', department: null, isTeamLead: false, day: '2026-11-28', startedAt: '2026-11-28T04:11:00.000Z', endedAt: null, minutes: 0 };
   it('still open: the start in the company time zone, and 0 hours until closed', () => {
     expect(reviewDetail(base, 'Asia/Kolkata')).toBe('Started 09:41, never ended · counts 0 hours until closed');
   });

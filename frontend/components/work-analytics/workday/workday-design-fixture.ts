@@ -78,26 +78,26 @@ const charts: WorkdayOverviewCharts = {
 };
 
 const needsReview: NeedsReviewRow[] = [
-  { kind: 'over16Hours', userId: 'u-04', person: 'Divya P.', department: 'QC Team', day: '2026-11-27', startedAt: '2026-11-27T03:30:00.000Z', endedAt: null, minutes: 1000 },
-  { kind: 'openFromEarlierDay', userId: 'u-07', person: 'Imran Q.', department: 'QC Team', day: '2026-11-28', startedAt: '2026-11-28T04:11:00.000Z', endedAt: null, minutes: 0 },
-  { kind: 'openFromEarlierDay', userId: 'u-14', person: 'Harish J.', department: 'Retail Business', day: '2026-11-27', startedAt: '2026-11-27T04:32:00.000Z', endedAt: null, minutes: 0 },
-  { kind: 'over16Hours', userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', day: '2026-11-26', startedAt: '2026-11-26T03:30:00.000Z', endedAt: null, minutes: 1025 },
+  { kind: 'over16Hours', userId: 'u-04', person: 'Divya P.', department: 'QC Team', isTeamLead: false, day: '2026-11-27', startedAt: '2026-11-27T03:30:00.000Z', endedAt: null, minutes: 1000 },
+  { kind: 'openFromEarlierDay', userId: 'u-07', person: 'Imran Q.', department: 'QC Team', isTeamLead: false, day: '2026-11-28', startedAt: '2026-11-28T04:11:00.000Z', endedAt: null, minutes: 0 },
+  { kind: 'openFromEarlierDay', userId: 'u-14', person: 'Harish J.', department: 'Retail Business', isTeamLead: false, day: '2026-11-27', startedAt: '2026-11-27T04:32:00.000Z', endedAt: null, minutes: 0 },
+  { kind: 'over16Hours', userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', isTeamLead: true, day: '2026-11-26', startedAt: '2026-11-26T03:30:00.000Z', endedAt: null, minutes: 1025 },
 ];
 
 const autoClosed: AutoClosedPage = {
   rows: [
-    { userId: 'u-02', person: 'Amit B.', department: 'QC Team', day: '2026-11-27', how: 'midnightClose', closedAt: null, minutes: 859 },
-    { userId: 'u-12', person: 'Faisal K.', department: 'Retail Business', day: '2026-11-27', how: 'midnightClose', closedAt: null, minutes: 834 },
-    { userId: 'u-13', person: 'Geeta N.', department: 'Retail Business', day: '2026-11-26', how: 'inactivityLogout', closedAt: null, minutes: 560 },
-    { userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', day: '2026-11-26', how: 'midnightClose', closedAt: null, minutes: 860 },
-    { userId: 'u-19', person: 'Anjali R.', department: 'Social Media Marketing', day: '2026-11-25', how: 'inactivityLogout', closedAt: null, minutes: 467 },
-    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', day: '2026-11-25', how: 'inactivityLogout', closedAt: null, minutes: 566 },
-    { userId: 'u-24', person: 'Pallavi H.', department: 'Social Media Marketing', day: '2026-11-25', how: 'midnightClose', closedAt: null, minutes: 854 },
-    { userId: 'u-10', person: 'Aakash T.', department: 'Retail Business', day: '2026-11-24', how: 'inactivityLogout', closedAt: null, minutes: 552 },
-    { userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', day: '2026-11-20', how: 'inactivityLogout', closedAt: null, minutes: 482 },
-    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', day: '2026-11-19', how: 'midnightClose', closedAt: null, minutes: 893 },
-    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', day: '2026-11-13', how: 'midnightClose', closedAt: null, minutes: 886 },
-    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', day: '2026-11-07', how: 'inactivityLogout', closedAt: null, minutes: 485 },
+    { userId: 'u-02', person: 'Amit B.', department: 'QC Team', isTeamLead: false, day: '2026-11-27', how: 'midnightClose', closedAt: null, minutes: 859 },
+    { userId: 'u-12', person: 'Faisal K.', department: 'Retail Business', isTeamLead: false, day: '2026-11-27', how: 'midnightClose', closedAt: null, minutes: 834 },
+    { userId: 'u-13', person: 'Geeta N.', department: 'Retail Business', isTeamLead: false, day: '2026-11-26', how: 'inactivityLogout', closedAt: null, minutes: 560 },
+    { userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', isTeamLead: true, day: '2026-11-26', how: 'midnightClose', closedAt: null, minutes: 860 },
+    { userId: 'u-19', person: 'Anjali R.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-25', how: 'inactivityLogout', closedAt: null, minutes: 467 },
+    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', isTeamLead: false, day: '2026-11-25', how: 'inactivityLogout', closedAt: null, minutes: 566 },
+    { userId: 'u-24', person: 'Pallavi H.', department: 'Social Media Marketing', isTeamLead: false, day: '2026-11-25', how: 'midnightClose', closedAt: null, minutes: 854 },
+    { userId: 'u-10', person: 'Aakash T.', department: 'Retail Business', isTeamLead: false, day: '2026-11-24', how: 'inactivityLogout', closedAt: null, minutes: 552 },
+    { userId: 'u-18', person: 'Tara S.', department: 'Social Media Marketing', isTeamLead: true, day: '2026-11-20', how: 'inactivityLogout', closedAt: null, minutes: 482 },
+    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', isTeamLead: false, day: '2026-11-19', how: 'midnightClose', closedAt: null, minutes: 893 },
+    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', isTeamLead: false, day: '2026-11-13', how: 'midnightClose', closedAt: null, minutes: 886 },
+    { userId: 'u-04', person: 'Divya P.', department: 'QC Team', isTeamLead: false, day: '2026-11-07', how: 'inactivityLogout', closedAt: null, minutes: 485 },
   ],
   page: 1,
   pageSize: 25,

@@ -124,6 +124,8 @@ export interface NeedsReviewRow {
   userId: string;
   person: string;
   department: string | null;
+  /** The design labels a team lead under the name in every person cell. */
+  isTeamLead: boolean;
   /** The company date, yyyy-MM-dd. */
   day: string;
   /** First start of work that day (endBeforeStart: the start of the bad session), ISO. */
@@ -151,6 +153,8 @@ export interface AutoClosedRow {
   userId: string;
   person: string;
   department: string | null;
+  /** The design labels a team lead under the name in every person cell. */
+  isTeamLead: boolean;
   day: string;
   how: AutoCloseHow;
   /** When the system ended it (the last auto-closed session's end), ISO. */
