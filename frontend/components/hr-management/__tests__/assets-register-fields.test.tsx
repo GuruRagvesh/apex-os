@@ -42,7 +42,7 @@ beforeEach(() => {
 
 describe('register columns for the register fields', () => {
   it('shows serial, specs, condition, entity and warranty, and "—" (never 0 or blank) when not recorded', () => {
-    render(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     const head = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(head).toEqual(expect.arrayContaining(['Brand / model', 'Spec', 'Condition', 'Entity', 'Warranty']));
     expect(head).not.toContain('Serial no.');
@@ -68,7 +68,7 @@ describe('register status and warranty flags', () => {
   const tr = (code: string) => screen.getByText(code).closest('tr')!;
   it('a damaged item gets a red "Damaged" tag next to its status; others do not', () => {
     const data = { ...REG, assets: [row({ condition: 'DAMAGED' }), row({ id: 'a-3', code: 'TST-3', condition: 'FAIR' }), legacy] };
-    render(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     const tag = within(tr('TST-1')).getByText('Damaged', { selector: 'span' });
     expect(tag.tagName).toBe('SPAN');
     expect(tag.className).toMatch(/\br\b/);
@@ -77,7 +77,7 @@ describe('register status and warranty flags', () => {
   });
   it('a warranty in the past reads "ended"; a future one and a missing one do not', () => {
     const data = { ...REG, assets: [row({ warrantyEndsOn: '2020-01-31' }), row({ id: 'a-3', code: 'TST-3', warrantyEndsOn: '2999-12-31' }), legacy] };
-    render(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(within(tr('TST-1')).getByText('31 Jan 2020')).toBeInTheDocument();
     expect(within(tr('TST-1')).getByText('ended')).toBeInTheDocument();
     expect(within(tr('TST-3')).getByText('31 Dec 2999')).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('item story details', () => {
     const { unmount } = render(<ItemDetails row={odd} />);
     expect(within(screen.getByLabelText('Item details')).getAllByText('Not recorded')).toHaveLength(1);
     unmount();
-    render(<AssetsRegister data={{ ...REG, assets: [odd] }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={{ ...REG, assets: [odd] }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(screen.queryByText('Some Other Co')).not.toBeInTheDocument();
   });
 

@@ -164,9 +164,14 @@
   padding: 0 6px;
 }
 
-.reset:hover {
+.reset:hover:not(:disabled) {
   color: #fff;
   text-decoration: underline;
+}
+
+.reset:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ctl:focus-visible,

@@ -231,6 +231,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     setDay('');
     setMonth('');
   };
+  // Reset is off while it would change nothing; the hover says why.
+  const resettable = Object.values(filters).some((v) => v !== '') || preset !== null || searchText !== '' || day !== '' || month !== '';
   const dailyData = fixture?.daily ?? daily.data;
   const monthlyData = fixture?.monthly ?? monthly.data;
   const loading = (what: string) => <section className={cx('card', 'mt')}><p className={p.sub}>Loading {what}…</p></section>;
@@ -257,7 +259,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
             <IconSearch />
             <input placeholder="Search by name" aria-label="Search employee by name" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
           </div>
-          <button type="button" className={p.reset} onClick={reset}>Reset</button>
+          <button type="button" className={p.reset} onClick={reset} disabled={!resettable} title={resettable ? undefined : 'Nothing to reset: no filter is set'}>Reset</button>
         </div>
         {!teamEmpty && <AttendanceKpis data={data} />}
       </HrHero>

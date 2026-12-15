@@ -254,6 +254,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
             </>}
             <button type="button" onClick={() => { setSelectedCritical(null); setSelectedKey(null); setDetailsOpen(true); }}
               aria-label="Browse all updates" disabled={!items.length}
+              title={items.length ? 'Browse all updates' : 'No updates to browse yet'}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--apex-line,#E3E7EE)] bg-white text-[var(--apex-brand,#18468B)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800 disabled:opacity-40">
               <List size={18} aria-hidden="true" />
             </button>

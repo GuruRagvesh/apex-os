@@ -8,6 +8,10 @@ import { render, screen, within } from '@testing-library/react';
 import { AssetsRegister } from '../assets/assets-register';
 import { AssetsRequests } from '../assets/assets-requests';
 import type { AssetsCan, AssetsRegisterData, AssetsRequestsData } from '../assets/assets-types';
+import type { ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const withQuery = (ui: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 const HR: AssetsCan = { register: true, stockActions: true, adminActions: false };
 const noop = () => undefined;
@@ -22,7 +26,7 @@ describe('Assets: job title and department (owner run 3, decision 1)', () => {
         { person: { id: 'u-2', name: 'Ravi Test', department: null, designation: null }, left: false, items: [item('L002')] },
       ],
     };
-    render(<AssetsRegister data={data} view="person" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={data} view="person" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(screen.getByText('Trainer · Ops')).toBeTruthy();
     expect(screen.getByText('— · —')).toBeTruthy();
   });
