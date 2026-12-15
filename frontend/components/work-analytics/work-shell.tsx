@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { cn } from '@apex/shared-utilities';
 import styles from '@/components/hr-management/hr-management.module.css';
 import { hrFont } from '@/components/hr-management/hr-font';
+import shell from './work-shell.module.css';
 import { HrNotAvailable } from '@/components/hr-management/hr-shell';
 import { allowedWpTabs, WP_TABS, wpRedirectTarget, wpTabForPath } from './work-nav';
 import { useWorkAccess } from './use-work-access';
@@ -32,7 +33,7 @@ export function WpHero({ children }: { children: ReactNode }) {
 export function WorkShellView({ crumb, title, tabs, current, label, children }: { crumb: string; title: string; tabs: ShellTab[]; current: string | null; label: string; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
-    <div className={cn(styles.root, hrFont.variable, 'apex-green-section')} data-wp="root">
+    <div className={cn(styles.root, shell.digits, hrFont.variable, 'apex-green-section')} data-wp="root">
       <section className={styles.hero}>
         <div className={styles.top}>
           <div>

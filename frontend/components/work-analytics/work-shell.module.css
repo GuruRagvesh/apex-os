@@ -1,0 +1,15 @@
+/*
+ * Work and Productivity and Team: every number uses tabular digits (owner, 15 Dec 2026).
+ * The app font (Hyperlegible Sans) draws a slashed zero in its default digits and a
+ * plain zero in its tabular ones. font-variant-numeric is inherited, so the page root
+ * covers the header, KPI cards, tiles, tables, charts and pagers. Tooltips are drawn
+ * outside the root (a portal on <body>): they get the same rule while one of these
+ * pages is shown. The shared font and the HR Management styles are not changed.
+ */
+.digits {
+  font-variant-numeric: tabular-nums;
+}
+
+:global(body):has(.digits) :global([role='tooltip']) {
+  font-variant-numeric: tabular-nums;
+}
