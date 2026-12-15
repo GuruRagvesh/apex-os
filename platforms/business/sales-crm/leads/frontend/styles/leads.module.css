@@ -2412,16 +2412,21 @@
 
 /* POCs pop-up (owner 2026-12-11): floats over the page under the contact block, at most 480px wide, with a green title bar, a green
    border and a footer bar, so it reads as a pop-up. */
-.lead-poc-more { margin-left: auto; padding: 2px 8px; font: inherit; font-size: 12px; font-weight: 600; color: var(--nb-brand, var(--color-primary)); background: transparent; border: 1px solid currentColor; border-radius: 999px; cursor: pointer; white-space: nowrap; }
-.lead-poc-more:hover { background: var(--nb-brand-soft, var(--color-surface-hover)); }
-.lead-poc-popup { position: fixed; z-index: 1200; display: flex; flex-direction: column; max-height: min(70vh, 520px); background: var(--color-surface, #fff); border: 2px solid var(--nb-brand, var(--color-primary)); border-radius: 10px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28); overflow: hidden; }
-.lead-poc-popup-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; font-weight: 700; color: #fff; background: var(--nb-brand, var(--color-primary)); }
-.lead-poc-popup-head .lead-poc-icon { color: #fff; }
-.lead-poc-popup-body { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; }
-.lead-poc-popup-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--color-border); background: var(--color-surface-hover); }
-.lead-poc-line { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 13px; }
-.lead-poc-key { flex: 0 0 52px; font-weight: 600; color: var(--color-text-muted); }
-.lead-poc-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lead-poc-actions { display: inline-flex; gap: 4px; }
-.lead-poc-icon { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; color: var(--color-text-muted); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
-.lead-poc-icon:hover { background: var(--color-surface-hover); color: var(--color-text); }
+/* POC "+ Add More" link and the POCs pop-up (layout 2026-12-14). The pop-up is drawn on document.body, outside the CRM theme, so every colour has a literal fallback. */
+.lead-poc-more { margin-left: 10px; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--nb-brand, #0B7A58); background: none; border: 0; cursor: pointer; white-space: nowrap; }
+.lead-poc-more:hover { text-decoration: underline; }
+.lead-poc-popup { position: fixed; z-index: 1200; display: flex; flex-direction: column; max-height: min(75vh, 560px); padding: 18px 20px 16px; color: #0f172a; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18); overflow: hidden; }
+.lead-poc-popup-title { margin: 0 0 6px; font-size: 17px; font-weight: 700; color: #0f172a; }
+.lead-poc-popup-body { display: flex; flex-direction: column; overflow-y: auto; }
+.lead-poc-line { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; font-size: 15px; }
+.lead-poc-key { flex: 0 0 82px; color: #64748b; }
+.lead-poc-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; }
+.lead-poc-input { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 14px; font: inherit; font-size: 15px; color: #0f172a; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; outline: none; }
+.lead-poc-input:focus { border-color: var(--nb-brand, #0B7A58); box-shadow: 0 0 0 3px rgba(11, 122, 88, 0.15); }
+.lead-poc-error { margin: 8px 0 0; font-size: 13px; color: #b91c1c; }
+.lead-poc-popup-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding-top: 14px; }
+.lead-poc-cancel { padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 600; color: #475569; background: none; border: 0; border-radius: 999px; cursor: pointer; }
+.lead-poc-cancel:hover { background: #f1f5f9; }
+.lead-poc-save { padding: 9px 22px; font: inherit; font-size: 14px; font-weight: 700; color: #fff; background: var(--nb-brand, #0B7A58); border: 0; border-radius: 999px; cursor: pointer; }
+.lead-poc-save:disabled { opacity: 0.5; cursor: default; }
+.lead-poc-value { display: inline-flex; align-items: baseline; flex-wrap: wrap; min-width: 0; }

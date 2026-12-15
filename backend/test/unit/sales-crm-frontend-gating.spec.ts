@@ -27,10 +27,10 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(open(null)).toEqual([]);
   });
   it('workspace without functions opens only the dashboard', () => {
-    expect(open(withFunctions([]))).toEqual(['Dashboard']);
+    expect(open(withFunctions([]))).toEqual(['Sales Dashboard']);
   });
-  it('Pre-Sales sees Leads, Requirements, Clients and Database, but not Deals, Analytics or Settings', () => {
-    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Database']);
+  it('Pre-Sales sees Leads, Requirements, Clients, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals or Sales Reports', () => {
+    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Database', 'Settings']);
   });
   it('Sourcing alone does not see Leads', () => {
     const labels = open(withFunctions(['SOURCING']));
@@ -39,7 +39,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
   });
   it('System Administration opens CRM Settings only, never Apex access administration', () => {
     const e = withFunctions(['SYSTEM_ADMINISTRATION']);
-    expect(open(e)).toEqual(['Dashboard', 'Settings']);
+    expect(open(e)).toEqual(['Sales Dashboard', 'Settings']);
     expect(e.actions).not.toContain('crm.access.admin');
   });
   it('Admin opens everything and keeps the labelled preview of unmigrated pages', () => {
@@ -60,9 +60,9 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Analytics and Reports', 'Database', 'Settings']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Sales Reports', 'Database', 'Settings']);
   });
-  it('Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Analytics and Reports, Database and Settings are live without any flag (Analytics and Reports since #274); the other pages are still unmigrated', () => {
+  it('Sales Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Sales Reports, Database and Settings are live without any flag (Sales Reports, then Analytics and Reports, since #274); the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
@@ -72,10 +72,10 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Trainers')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Requirements & Sourcing')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Deals')!)).toBe(true);
-      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Dashboard')!)).toBe(true);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Dashboard')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
-      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Analytics and Reports')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Analytics and Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Reports')!)).toBe(true);
+      expect(CRM_ROUTES.filter((r) => !['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Sales Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }

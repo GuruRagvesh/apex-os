@@ -8,7 +8,8 @@
 //   the others (owner, sidebar v3, 14 Dec 2026).
 // - The current page is highlighted and its group opens by itself (also for pages with no
 //   link of their own, such as a CRM record or /hrms itself: see sectionForPath).
-// - A heading (Admin, Pipeline, Inventory) is a label over its links, not a link.
+// - A heading (Admin, Pipeline, Inventory) is a label over its links, not a link. A collapsible heading (Pipeline) is a
+//   button: its links stay hidden until it is clicked, and it opens by itself on one of its pages (owner, 14 Dec 2026).
 // - Which section is open is remembered per user (localStorage, keyed by user id), for pages
 //   that belong to no section; the current page's section always wins.
 // - Group headers are buttons with aria-expanded / aria-controls.
@@ -115,13 +116,37 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
   }, [openId, loadedFor, userId]);
 
   const toggle = (id: SidebarGroupId) => setOpenId((prev) => (prev === id ? null : id));
+  // Collapsible headings opened by a click, for this visit. One holding the current page is always open.
+  const [openHeadings, setOpenHeadings] = useState<Record<string, boolean>>({});
 
   const renderItem = (item: SidebarEntry) => item.heading ? (
     rail ? (
       <div key={item.href} role="group" aria-label={item.label} className="space-y-0.5">
         {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail count={counts[child.href]} />)}
       </div>
-    ) : (
+    ) : item.collapsible ? (() => {
+      const holdsCurrent = (item.children ?? []).some((child) => child.href === current);
+      const expanded = holdsCurrent || Boolean(openHeadings[item.href]);
+      const listId = `apex-sidebar-heading-${item.href.slice(1)}-list`;
+      return (
+        <div key={item.href}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => { if (!holdsCurrent) setOpenHeadings((prev) => ({ ...prev, [item.href]: !prev[item.href] })); }}
+            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+          >
+            <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+            <span className="flex-1 leading-none">{item.label}</span>
+            <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', expanded ? 'rotate-180' : '')} />
+          </button>
+          <div id={listId} hidden={!expanded} className="space-y-0.5">
+            {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+          </div>
+        </div>
+      );
+    })() : (
       <div key={item.href} role="group" aria-labelledby={`apex-sidebar-heading-${item.href.slice(1)}`}>
         <div id={`apex-sidebar-heading-${item.href.slice(1)}`} className="flex h-9 items-center gap-3 px-3 text-[13px] font-semibold text-white/60">
           <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />

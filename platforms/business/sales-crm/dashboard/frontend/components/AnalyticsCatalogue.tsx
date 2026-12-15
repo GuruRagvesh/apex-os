@@ -35,7 +35,7 @@ export default function AnalyticsCatalogue() {
   useEffect(() => { if (legacy) router.replace(legacy); }, [legacy, router]);
 
   if (!access.filters) {
-    return <main className={styles.workspace}><ForbiddenPanel title="Analytics and Reports is not part of your Sales CRM access" message="Your Dashboard shows your own work. Ask an administrator if you need the team reports." /></main>;
+    return <main className={styles.workspace}><ForbiddenPanel title="Sales Reports is not part of your Sales CRM access" message="Your Dashboard shows your own work. Ask an administrator if you need the team reports." /></main>;
   }
   if (legacy) return <div role="status" aria-live="polite" className="p-6 text-sm">Opening the report…</div>;
   return <ReportDirectory key={userId} userId={userId} />;
@@ -118,7 +118,7 @@ function ReportDirectory({ userId }: { userId: string }) {
   return (
     <main className={`${styles.workspace} ${dir.page}`}>
       <header className={dir.header}>
-        <h1 className={dir.title}>Analytics and Reports</h1>
+        <h1 className={dir.title}>Sales Reports</h1>
         <div className={dir.search} role="search">
           <Search size={16} aria-hidden="true" className={dir.searchIcon} />
           <label htmlFor={searchId} className={dir.srOnly}>Search reports</label>

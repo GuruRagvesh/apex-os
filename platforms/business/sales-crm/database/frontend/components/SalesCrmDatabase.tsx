@@ -41,7 +41,11 @@ function messageFrom(error: unknown): string {
   return Array.isArray(message) ? message.join(", ") : message || "The master database request failed.";
 }
 
-function DatabasePageContent() {
+/**
+ * `embedded` (owner 2026-12-14): the master database as the Database tab of Settings, the same screen and the same server calls,
+ * with a section heading instead of a page title and its own Import button (the top bar's Import only appears on the Database page).
+ */
+function DatabasePageContent({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -155,10 +159,15 @@ function DatabasePageContent() {
   const selectedRecords = records[selectedDataset] ?? [];
   const exportSelected = async () => { if (!canExport) return setNotice("You do not have permission to export master data."); setMutationBusy(true); try { const result = await salesCrmImportExportApi.exportMaster(PATHS[selectedDataset]); const url = URL.createObjectURL(result.blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = result.fileName; anchor.click(); URL.revokeObjectURL(url); } catch (failure) { setError(messageFrom(failure)); } finally { setMutationBusy(false); } };
   return (
-    <div className={styles["db-page-container"]} aria-busy={loading || mutationBusy}>
+    <div className={`${styles["db-page-container"]} ${embedded ? styles["db-embedded"] : ""}`} aria-busy={loading || mutationBusy}>
       <div className={styles["db-page-header"]}>
-        <div><span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Data Hub</span><h1 className={styles["db-page-title"]}>Master Database</h1></div>
-        <div className={styles["db-header-actions"]}>{canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}</div>
+        {embedded
+          ? <div><h2 className={styles["db-page-title"]}>Database</h2><p className={styles["db-embedded-subtitle"]}>Master lists: clients, leads master, vendors, trainers and services. Import, export and edit them here.</p></div>
+          : <div><span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Data Hub</span><h1 className={styles["db-page-title"]}>Master Database</h1></div>}
+        <div className={styles["db-header-actions"]}>
+          {embedded && canImport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setImportOpen(true)} disabled={mutationBusy}>Import</button>}
+          {canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}
+        </div>
       </div>
       <div className={styles["db-switcher-container"]}><div className={styles["db-switcher"]}>{DATASETS.map((item) => (
         <button key={item.name} className={`${styles["db-switch-button"]} ${selectedDataset === item.name ? styles["db-switch-button-active"] : ""}`} onClick={() => setSelectedDataset(item.name)}>
@@ -174,4 +183,4 @@ function DatabasePageContent() {
   );
 }
 
-export default function SalesCrmDatabase() { return <Suspense fallback={<div>Loading Database…</div>}><DatabasePageContent /></Suspense>; }
+export default function SalesCrmDatabase({ embedded = false }: { embedded?: boolean } = {}) { return <Suspense fallback={<div>Loading Database…</div>}><DatabasePageContent embedded={embedded} /></Suspense>; }

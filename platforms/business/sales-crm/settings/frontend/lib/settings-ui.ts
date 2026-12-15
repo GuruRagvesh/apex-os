@@ -8,6 +8,7 @@ export const SETTINGS_ACTIONS = {
   audit: "crm.audit.view",
   accessAdmin: "crm.access.admin",
   databaseImport: "database.import",
+  databaseView: "database.view",
 } as const;
 
 export interface SettingsFailure {

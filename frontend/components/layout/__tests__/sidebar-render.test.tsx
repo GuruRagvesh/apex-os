@@ -90,10 +90,10 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   show();
   expect(groupHeaders()).toEqual(['APEX HOME', 'APEX BUSINESS', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE']);
   const business = document.getElementById(screen.getByRole('button', { name: 'APEX BUSINESS' }).getAttribute('aria-controls')!)!;
-  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Leads', 'Clients']);
+  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Clients']);
   expect(within(business).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page');
   // One section open at a time: only Business (the current page's section).
-  expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['APEX BUSINESS']);
+  expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['APEX BUSINESS', 'Pipeline']); // Pipeline holds the current page
   const intelligence = document.getElementById(screen.getByRole('button', { name: 'APEX INTELLIGENCE' }).getAttribute('aria-controls')!)!;
   expect(within(intelligence).getAllByRole('link', { hidden: true }).map((a) => a.textContent)).toEqual(['People', 'Attendance', 'Assets']);
   expect(screen.queryByRole('link', { name: 'Attendance Console', hidden: true })).not.toBeInTheDocument();

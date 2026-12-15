@@ -14,7 +14,7 @@ export default function ReportHero({ title, aside, children }: { title: string; 
     <header className={styles.hero} data-testid="report-hero">
       <div className={styles.heroTop}>
         <div className={styles.heroTitle}>
-          <p className={styles.eyebrow}><Link href="/sales-crm/analytics" className={styles.link}>Analytics and Reports</Link></p>
+          <p className={styles.eyebrow}><Link href="/sales-crm/analytics" className={styles.link}>Sales Reports</Link></p>
           <h1 className={styles.title}>{title}</h1>
         </div>
         {aside}

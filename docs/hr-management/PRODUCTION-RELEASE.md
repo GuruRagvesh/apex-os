@@ -93,7 +93,7 @@ staging fail.
 
 | Release | Contains | Production Render Shell |
 |---|---|---|
-| **1. Migration folders only** | A PR to main that adds only `backend/prisma/migrations/20261211090000_people_probation_contract_end/` (two nullable columns on `users`: `probationEndsOn`, `contractEndsOn`). No `schema.prisma`, no `user-row-select.ts`, no code. Build it from main (`git checkout github/staging -- <folder>`), not as a merge of staging. | After deploy: `migrate status` must list exactly `20261211090000_people_probation_contract_end` as pending. Back up (section 3, step 1), then `migrate deploy`, then `migrate status`: up to date. The running code ignores the new columns. |
+| **1. Migration folders only** (+ one read-only SQL doc) | A PR to main that adds only `backend/prisma/migrations/20261211090000_people_probation_contract_end/` (two nullable columns on `users`: `probationEndsOn`, `contractEndsOn`) and `docs/hr-management/attendance-month-coverage.sql` (exception below). No `schema.prisma`, no `user-row-select.ts`, no code. Build it from main (`git checkout github/staging -- <folder> docs/hr-management/attendance-month-coverage.sql`), not as a merge of staging. | After deploy: `migrate status` must list exactly `20261211090000_people_probation_contract_end` as pending. Back up (section 3, step 1), then `migrate deploy`, then `migrate status`: up to date. The running code ignores the new columns. |
 | **2. Everything else** | The usual `staging → main` PR: the `schema.prisma` fields, `user-row-select.ts`, #328 (HR enters the dates) and the other staging work. | No migration step: `migrate status` is already up to date. |
 
 **Release 1 migration list (checked 11 Dec 2026, staging dd9c8dac against main 3c5dc761):**
@@ -102,12 +102,20 @@ lists exactly one folder, `20261211090000_people_probation_contract_end/`. No mi
 was removed or changed. Run the same command again on the day of the release; any new
 folder joins release 1.
 
+**One exception: `docs/hr-management/attendance-month-coverage.sql` (owner, 14 Dec 2026).**
+Release 1 may also carry this one file, so the owner can run it read-only on production
+before the code release: `psql "$DATABASE_URL" -f docs/hr-management/attendance-month-coverage.sql`
+in the production Render Shell, after the release 1 deploy. It is documentation only:
+no build, start command, migration or code reads or runs it. It runs inside
+`BEGIN TRANSACTION READ ONLY … ROLLBACK` and prints counts only. Nothing else outside
+`backend/prisma/migrations/` goes into release 1.
+
 Order on production: **1. migration folders only → 2. code (staging → main) → 3. switches**
 (section 3), each step only after the previous one is checked.
 
 Checks before opening release 1:
 - `git diff --name-only github/main <release-1 branch>` lists only files under
-  `backend/prisma/migrations/`.
+  `backend/prisma/migrations/`, plus `docs/hr-management/attendance-month-coverage.sql`.
 - The folder name sorts after every migration on main (main's newest is
   `20261210090000_employee_leave_balances`).
 - Any later column follows the same two steps. The new column must exist in

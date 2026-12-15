@@ -122,6 +122,8 @@ export interface SidebarEntry extends SidebarItem {
   children?: SidebarItem[];
   /** A label over its children (Admin, Pipeline, Inventory), not a link. Its href is only a key. */
   heading?: boolean;
+  /** A heading whose children stay hidden until it is clicked (Pipeline); it opens by itself on one of its pages. */
+  collapsible?: boolean;
 }
 
 export interface SidebarGroup {
@@ -159,17 +161,23 @@ const CRM_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/database': Database,
   '/sales-crm/settings': Settings,
 };
-const CRM_LABELS: Record<string, string> = { '/sales-crm/settings': 'CRM Settings' };
+/** Database is never listed: it is the Database tab of Settings (owner, 14 Dec 2026). */
+const HIDDEN_CRM_PAGES = new Set(['/sales-crm/database']);
+/** Clients, Trainers and Deals sit under Pipeline, hidden until Pipeline is clicked (owner, 14 Dec 2026). */
+const PIPELINE_PAGES = new Set(['/sales-crm/clients', '/sales-crm/trainers', '/sales-crm/deals']);
+const CRM_MENU_LABELS: Record<string, string> = { '/sales-crm/settings': 'CRM Settings' };
 
-/** The CRM pages the entitlement opens, in the CRM's own order; Clients sits under Pipeline, as in the CRM sidebar. */
+/** The CRM pages the entitlement opens, in the CRM's own order, with Clients, Trainers and Deals under Pipeline. */
 export function businessItems(salesCrm: boolean | undefined, entitlement: CrmEntitlementLike | null | undefined): SidebarEntry[] {
   if (!salesCrm || !entitlement?.hasWorkspaceAccess) return [];
   const items: SidebarEntry[] = [];
+  const pipeline: SidebarItem[] = [];
   for (const route of CRM_ROUTES) {
-    if (!canOpenRoute(route, entitlement)) continue;
-    const item = { href: route.href, label: CRM_LABELS[route.href] ?? route.label, icon: CRM_ICONS[route.href] ?? LayoutDashboard };
-    if (route.href === '/sales-crm/clients') items.push(...heading('pipeline', 'Pipeline', GitBranch, [item]));
-    else items.push(item);
+    if (!canOpenRoute(route, entitlement) || HIDDEN_CRM_PAGES.has(route.href)) continue;
+    const item = { href: route.href, label: CRM_MENU_LABELS[route.href] ?? route.label, icon: CRM_ICONS[route.href] ?? LayoutDashboard };
+    if (!PIPELINE_PAGES.has(route.href)) { items.push(item); continue; }
+    if (!pipeline.length) items.push({ href: '#pipeline', label: 'Pipeline', icon: GitBranch, heading: true, collapsible: true, children: pipeline }); // where its first page is
+    pipeline.push(item);
   }
   return items;
 }

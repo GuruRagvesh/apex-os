@@ -336,14 +336,17 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 {isEditingPrimary ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.poc} onChange={e => setEditLead({...editLead, poc: e.target.value})} />
                 ) : (
-                  fieldValue(editLead.poc)
-                )}
-                {/* "+ Add More" opens the POCs pop-up; once the lead has extra POCs it reads "Show All". Read-only viewers only get Show All. */}
-                {canViewContacts && (hasExtraPocs || canEdit) && (
-                  <button type="button" className={styles["lead-poc-more"]} aria-haspopup="dialog" aria-expanded={showPocs}
-                    onClick={(event) => { event.stopPropagation(); setShowPocs((open) => !open); }} onDoubleClick={(event) => event.stopPropagation()}>
-                    {hasExtraPocs ? "Show All" : "+ Add More"}
-                  </button>
+                  // The name with "+ Add More" right after it, on the same line (layout 2026-12-14). It reads "Show All" once the lead has
+                  // extra POCs; read-only viewers only get Show All.
+                  <span className={styles["lead-poc-value"]}>
+                    {fieldValue(editLead.poc)}
+                    {canViewContacts && (hasExtraPocs || canEdit) && (
+                      <button type="button" className={styles["lead-poc-more"]} aria-haspopup="dialog" aria-expanded={showPocs} aria-label={hasExtraPocs ? "Show all POCs" : "Add more POCs"}
+                        onClick={(event) => { event.stopPropagation(); setShowPocs((open) => !open); }} onDoubleClick={(event) => event.stopPropagation()}>
+                        {hasExtraPocs ? "Show All" : "+ Add More"}
+                      </button>
+                    )}
+                  </span>
                 )}
               </div>
               {showPocs && (
