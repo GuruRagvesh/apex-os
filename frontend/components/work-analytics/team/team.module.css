@@ -19,6 +19,12 @@
   .tiles.t6 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* "Oldest first · read-only" stays on the title's line at 390 px: tabular digits
+     (#372) make the hyphen a digit wide, so the 12 px heading gap is 8 px here. */
+  .oneLine > div:first-child {
+    column-gap: 8px;
+  }
 }
 
 /* "Updated 3:40 pm" under the card title. */
