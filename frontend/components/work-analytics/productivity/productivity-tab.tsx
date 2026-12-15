@@ -16,6 +16,7 @@ import { pickOf, rangeLabel } from '@/components/hr-management/people/people-ran
 import { IconCalendar, IconChevron, IconSearch, TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
 import { noDataNote } from '../no-data-note';
+import { useCsvDownload } from '../use-csv-download';
 import { workApi, workKeys, type ProductivityView } from '../work-api';
 import { fyStartMonthOf } from '../tickets/tickets-query';
 import { IconBars, IconPeople, IconWarn } from '../tickets/tickets-ui';
@@ -60,6 +61,7 @@ export function ProductivityTab(props: { fixture?: ProductivityFixture } = {}) {
 
 function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}) {
   const [filters, setFilters] = useState<ProductivityUiQuery>(EMPTY_PRODUCTIVITY_QUERY);
+  const csv = useCsvDownload();
   const [gaps, setGaps] = useState<GapsPick>(FIRST_PAGE);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
@@ -109,6 +111,10 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
   const used = res?.filters;
   const vd = res?.state === 'ready' ? res.data : undefined;
   const range = opts && used ? { from: filters.from || used.from, to: filters.to || used.to } : null;
+  const downloadCsv = () => {
+    if (fixture || !range) return;
+    void csv.download(() => workApi.productivityCsv({ ...filters, from: range.from, to: range.to }), `productivity-by-person-${range.from}-to-${range.to}.csv`);
+  };
   const fy = opts ? fyStartMonthOf(opts) : 4;
   const shownPreset: Preset = preset ?? (range && opts ? pickOf(range.from, range.to, opts.currentMonth, fy) : 'thisFy');
   const showDepartments = res?.scope.kind === 'COMPANY' && (opts?.departments.length ?? 0) > 1;
@@ -125,7 +131,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
       case 'gaps':
         return <ProductivityGaps data={vd} pick={gaps} onPick={setGaps} />;
       case 'people':
-        return <ProductivityPeople data={vd} />;
+        return <ProductivityPeople data={vd} onCsv={downloadCsv} csvBusy={csv.busy} csvError={csv.error} />;
     }
   };
 

@@ -106,12 +106,11 @@ describe('Productivity page (design fixture)', () => {
     expect(onPick).toHaveBeenLastCalledWith({ kind: 'all', page: 2 });
   });
 
-  it('Coverage by person: needs attention first, everyone A to Z, the CSV disabled with "Coming soon"', () => {
+  it('Coverage by person: needs attention first, everyone A to Z, the CSV is a working button', () => {
     render(<FixturePage tab="productivity" />);
     open(/coverage by person/i);
     expect(window.location.hash).toBe('#people');
-    const csv = screen.getByRole('button', { name: 'CSV, coming soon' });
-    expect(csv).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download the list as CSV' })).toBeEnabled();
     act(() => {
       fireEvent.click(screen.getByRole('tab', { name: /everyone/i }));
     });

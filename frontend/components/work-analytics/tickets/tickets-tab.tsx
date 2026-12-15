@@ -15,6 +15,7 @@ import { pickOf, rangeLabel } from '@/components/hr-management/people/people-ran
 import { IconCalendar, IconChevron, IconSearch, TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
 import { noDataNote } from '../no-data-note';
+import { useCsvDownload } from '../use-csv-download';
 import { workApi, workKeys, type TicketsView } from '../work-api';
 import { EMPTY_QUERY, fyStartMonthOf, hashForView, viewFromHash, type TicketsServerView, type TicketsUiQuery } from './tickets-query';
 import { TicketsKpis } from './tickets-kpis';
@@ -61,7 +62,7 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
   const [filters, setFilters] = useState<TicketsUiQuery>(EMPTY_QUERY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
-  const [csv, setCsv] = useState<{ busy: boolean; error: boolean }>({ busy: false, error: false });
+  const csv = useCsvDownload();
 
   // The shown view lives in the URL hash (the design's names: #analytics, #today, #people, #reviews).
   const view = useSyncExternalStore(onHashChange, readView, () => 'analytics' as TicketsServerView);
@@ -107,26 +108,9 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
     setPreset(null);
     setSearchText('');
   };
-  const downloadCsv = async () => {
+  const downloadCsv = () => {
     if (fixture || !range) return;
-    setCsv({ busy: true, error: false });
-    try {
-      const blob = await workApi.ticketsCsv({ ...filters, from: range.from, to: range.to });
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `tickets-work-by-person-${range.from}-to-${range.to}.csv`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-      setCsv({ busy: false, error: false });
-    } catch {
-      setCsv({ busy: false, error: true });
-    }
+    void csv.download(() => workApi.ticketsCsv({ ...filters, from: range.from, to: range.to }), `tickets-work-by-person-${range.from}-to-${range.to}.csv`);
   };
 
   const body = () => {

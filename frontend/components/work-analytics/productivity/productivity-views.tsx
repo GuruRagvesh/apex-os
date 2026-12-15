@@ -110,7 +110,7 @@ function TotalRow({ t, of }: { t: ProductivityPeopleTotals; of: number }) {
   );
 }
 
-export function ProductivityPeople({ data }: { data: ProductivityPeopleData }) {
+export function ProductivityPeople({ data, onCsv, csvBusy, csvError }: { data: ProductivityPeopleData; onCsv?: () => void; csvBusy?: boolean; csvError?: boolean }) {
   const [mode, setMode] = useState<'att' | 'all'>('att');
   const all = data.rows;
   const att = all.filter((r) => r.reasons.length > 0);
@@ -130,14 +130,14 @@ export function ProductivityPeople({ data }: { data: ProductivityPeopleData }) {
               Everyone <span className={px('num')}>{all.length}</span>
             </button>
           </div>
-          {/* The by-person CSV is deferred: shown, not usable yet. */}
-          <button type="button" className={px('dl')} disabled aria-label="CSV, coming soon" title="Coming soon">
+          <button type="button" className={px('dl')} onClick={onCsv} disabled={csvBusy} aria-label="Download the list as CSV">
             <IconDownload />
-            CSV · Coming soon
+            {csvBusy ? 'Preparing…' : 'CSV'}
           </button>
         </div>
       }
     >
+      {csvError && <p className={px('err')} role="alert">The file could not be prepared. Try again.</p>}
       <div className={px('tw')}>
         <table className={px('wd')} style={{ minWidth: 1040 }}>
           <thead>
