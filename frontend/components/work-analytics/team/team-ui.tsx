@@ -12,6 +12,12 @@ import type { DailyStatus } from './team-types';
 const T = t as Record<string, string>;
 
 /** wx() plus the Team module's class of each name. Falsy names are skipped. */
+/** The Team search box: part of a person's name, any case. An empty search matches everyone. */
+export function nameMatches(name: string | null | undefined, q: string): boolean {
+  const t = q.trim().toLocaleLowerCase();
+  return !t || (name ?? '').toLocaleLowerCase().includes(t);
+}
+
 export function tm(...names: Array<string | false | null | undefined>): string {
   return names
     .filter((n): n is string => !!n)
