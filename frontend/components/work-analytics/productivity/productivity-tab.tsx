@@ -15,6 +15,7 @@ import { DatePicker, type Preset } from '@/components/hr-management/people/peopl
 import { pickOf, rangeLabel } from '@/components/hr-management/people/people-range';
 import { IconCalendar, IconChevron, IconSearch, TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
+import { noDataNote } from '../no-data-note';
 import { workApi, workKeys, type ProductivityView } from '../work-api';
 import { fyStartMonthOf } from '../tickets/tickets-query';
 import { IconBars, IconPeople, IconWarn } from '../tickets/tickets-ui';
@@ -117,8 +118,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
     setSearchText('');
   };
   const body = () => {
-    if (res?.state === 'not_built') return <Note text="This view is being built." />;
-    if (!vd || vd.view !== view || !used) return <Note text={query.isError ? 'Could not load this view. Try again later.' : 'Loading…'} />;
+    if (!vd || vd.view !== view || !used) return <Note text={noDataNote('Productivity', query, 'Could not load this view. Try again later.')} />;
     switch (vd.view) {
       case 'coverage':
         return <ProductivityCoverage data={vd} filters={used} />;

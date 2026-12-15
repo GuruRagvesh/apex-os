@@ -11,6 +11,7 @@ import { httpStatus } from '@/components/hr-management/http-error';
 import { HrNotAvailable } from '@/components/hr-management/hr-shell';
 import { TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
+import { noDataNote } from '../no-data-note';
 import { useWorkAccess } from '../use-work-access';
 import { workApi, workKeys, type TeamTodayView } from '../work-api';
 import { TeamKpis } from './team-kpis';
@@ -98,7 +99,7 @@ function TeamTabView({ fixture }: { fixture?: TeamTodayView }) {
         {data && res ? (
           <TeamToday data={data} snapshotAt={res.snapshotAt} timeZone={res.timeZone} peopleInScope={res.scope.peopleInScope} canOpenWork={canOpenWork} />
         ) : (
-          <Note text={query.isError ? 'Could not load Team. Try again later.' : 'Loading…'} />
+          <Note text={noDataNote('Team', query)} />
         )}
 
         <div className={tm('foot')}>

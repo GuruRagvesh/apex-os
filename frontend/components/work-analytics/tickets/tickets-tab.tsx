@@ -14,6 +14,7 @@ import { DatePicker, type Preset } from '@/components/hr-management/people/peopl
 import { pickOf, rangeLabel } from '@/components/hr-management/people/people-range';
 import { IconCalendar, IconChevron, IconSearch, TipProvider } from '@/components/hr-management/people/people-ui';
 import { WpHero } from '../work-shell';
+import { noDataNote } from '../no-data-note';
 import { workApi, workKeys, type TicketsView } from '../work-api';
 import { EMPTY_QUERY, fyStartMonthOf, hashForView, viewFromHash, type TicketsServerView, type TicketsUiQuery } from './tickets-query';
 import { TicketsKpis } from './tickets-kpis';
@@ -129,8 +130,7 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
   };
 
   const body = () => {
-    if (res?.state === 'not_built') return <Note text="This view is being built." />;
-    if (!vd || vd.view !== view || !used) return <Note text={query.isError ? 'Could not load this view. Try again later.' : 'Loading…'} />;
+    if (!vd || vd.view !== view || !used) return <Note text={noDataNote('Tickets', query, 'Could not load this view. Try again later.')} />;
     switch (vd.view) {
       case 'analytics':
         return <TicketsAnalytics data={vd} filters={used} />;
