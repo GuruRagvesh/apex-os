@@ -44,6 +44,12 @@
   white-space: nowrap;
 }
 
+/* Productivity by person: one line a cell, as the design (#pTab td), so the table scrolls sideways
+   instead of wrapping names; "Needs a look" keeps its own wrapping (inline style). */
+.pt td {
+  white-space: nowrap;
+}
+
 /* ── pager under the gaps list ──────────────────────────────────────────── */
 .pg {
   display: flex;
