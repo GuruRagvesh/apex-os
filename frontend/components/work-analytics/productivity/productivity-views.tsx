@@ -134,7 +134,7 @@ export function ProductivityPeople({ data, onCsv, csvBusy, csvError }: { data: P
     >
       {csvError && <p className={px('err')} role="alert">The file could not be prepared. Try again.</p>}
       <div className={px('tw')}>
-        <table className={px('wd')} style={{ minWidth: 1040 }}>
+        <table className={px('wd', 'pt')} style={{ minWidth: 1040 }}>
           <thead>
             <tr>
               <th>Person</th><th>Department</th><th className={px('n')}>Comparable days</th><th className={px('n')}>Comparable hours</th><th className={px('n')}>Matched hours</th>
