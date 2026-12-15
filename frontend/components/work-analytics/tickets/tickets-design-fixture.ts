@@ -11,6 +11,7 @@
 import type { TicketsView } from '../work-api';
 import type {
   AttentionRow,
+  NotListedTotals,
   PersonRow,
   ReviewRow,
   TicketsAnalyticsCharts,
@@ -409,9 +410,22 @@ function frame(view: TicketsServerView, data: TicketsViewData): TicketsView {
   };
 }
 
+/** The fixture's rows do not cover its cards: the rest is "not listed", as the server works it out. */
+function notListedOf(rows: PersonRow[]): NotListedTotals {
+  const sum = (f: (r: PersonRow) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const rest = Math.round(((kpis.hoursTracked.hours ?? 0) - sum((r) => r.hours ?? 0)) * 10) / 10;
+  return {
+    hours: rest > 0 ? rest : null,
+    finished: Math.max(0, (kpis.finished.finished ?? 0) - sum((r) => r.finished)),
+    openNow: Math.max(0, kpis.openNow.total - sum((r) => r.openNow)),
+    waitingForReview: Math.max(0, kpis.openNow.byStatus.REVIEW - sum((r) => r.waitingForReview)),
+    overdue: Math.max(0, kpis.overdueNow.total - sum((r) => r.overdue)),
+  };
+}
+
 export const TICKETS_DESIGN_FIXTURE: Record<TicketsServerView, TicketsView> = {
   analytics: frame('analytics', { view: 'analytics', kpis, charts }),
   attention: frame('attention', { view: 'attention', kpis, rows: attention }),
-  people: frame('people', { view: 'people', kpis, rows: personRows }),
+  people: frame('people', { view: 'people', kpis, rows: personRows, notListed: notListedOf(personRows) }),
   reviews: frame('reviews', { view: 'reviews', kpis, tiles: reviewTiles, rows: reviewRows }),
 };

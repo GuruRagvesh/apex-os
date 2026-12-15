@@ -317,7 +317,7 @@ export class TicketsAnalyticsService {
       }
       data = { view, kpis, charts: numbers.charts(sizes) };
     } else if (view === 'attention') data = { view, kpis, rows: numbers.attention(departmentOf) };
-    else if (view === 'people') data = { view, kpis, rows: numbers.people() };
+    else if (view === 'people') data = { view, kpis, rows: numbers.people(), notListed: numbers.notListed() };
     else data = { view: 'reviews', kpis, ...numbers.reviews(departmentOf) };
     return { filters: f, options, data };
   }

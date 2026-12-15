@@ -326,3 +326,10 @@ section.tkg.tkg {
     display: none;
   }
 }
+
+/* Work by person: the rows between the shown total and the cards' total (owner, 15 Dec). */
+tr.nl td {
+  color: var(--muted, #5b6472);
+  font-size: 12.5px;
+  border-bottom: 0;
+}
