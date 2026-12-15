@@ -54,7 +54,7 @@ export function WorkdayAttention({ data, timeZone, onPage }: { data: WorkdayAtte
               {shown.map((r, i) => (
                 <tr key={`${r.kind}-${r.userId}-${r.day}-${i}`}>
                   <td><span className={wx('kd', r.kind === 'openFromEarlierDay' ? 'd' : 'g')}>{KIND_LABEL[r.kind]}</span></td>
-                  <td><Who name={r.person} /></td>
+                  <td><Who name={r.person} lead={r.isTeamLead} /></td>
                   <td>{r.department ?? DASH}</td>
                   <td>{dayLabel(r.day)}</td>
                   <td style={{ whiteSpace: 'normal', minWidth: 220 }}>{reviewDetail(r, timeZone)}</td>
@@ -82,7 +82,7 @@ function AutoClosedList({ list, onPage }: { list: AutoClosedPage; onPage?: (page
             {list.total === 0 && emptyRow(5, 'No auto-closed workdays for these filters')}
             {list.rows.map((r, i) => (
               <tr key={`${r.userId}-${r.day}-${i}`}>
-                <td><Who name={r.person} /></td>
+                <td><Who name={r.person} lead={r.isTeamLead} /></td>
                 <td>{r.department ?? DASH}</td>
                 <td>{dayLabel(r.day)}</td>
                 <td><span className={wx('kd', 'g')}>{HOW_LABEL[r.how]}</span></td>
