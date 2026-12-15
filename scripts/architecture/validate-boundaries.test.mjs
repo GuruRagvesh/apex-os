@@ -2396,7 +2396,8 @@ assertContract('the legacy auth-store consumer set only shrinks by compartmental
   // and its three data APIs through their public entries. Nothing remains at
   // the old path to check — the retired-path guard is what holds that shut.
   const DEPARTED = {
-    'frontend/app/(dashboard)/profile/page.tsx': '@apex/core-users-profiles/screens/',
+    // /profile left this list on 2026-12-10: the owner took the old profile page out of the app and
+    // the route is now only a redirect to Settings › Profile, so it reaches no screen at all.
     'frontend/app/(dashboard)/(platform)/users/[id]/profile/page.tsx': '@apex/core-users-profiles/screens/',
     'frontend/app/(dashboard)/(platform)/departments/page.tsx': '@apex/core-organization-departments/screens/',
     'frontend/app/(dashboard)/(platform)/departments/[id]/page.tsx': '@apex/core-organization-departments/screens/',
@@ -4711,7 +4712,9 @@ testRealRepoDebtCounts({
   // allowlisted until the legacy frontend consumers are migrated in full.
   // 8 -> 9 on 2026-12-08: the Home hero's Call button uses the shared useStartCall hook
   // (frontend/components/workday/start-call.ts), inside the already-allowlisted workday folder.
-  'DEBT-P4-DASHBOARD-LEGACY-FRONTEND': 9,
+  // 9 -> 10 on 2026-12-10: Home's notes (WorkspaceSection) use the note-to-ticket list
+  // (frontend/components/workday/NoteTickets.tsx), inside the already-allowlisted workday folder.
+  'DEBT-P4-DASHBOARD-LEGACY-FRONTEND': 10,
   // RETIRED 2026-08-18: leaveApi moved to the Leave component's own
   // frontend/api and LeaveScreen imports it relatively, so its last legacy
   // edge is gone. Both recorded conditions were met -- LEAVE_STATUS_COLORS
