@@ -78,8 +78,9 @@ describe('SidebarMenu', () => {
     const { groups, settings } = menu('TEAM_LEAD', OFF);
     const view = render(<SidebarMenu groups={groups} settings={settings} pathname="/leave" userId="u-1" />);
     expect(expanded()).toEqual(['APEX HOME']);
-    expect(screen.getByRole('link', { name: 'Leave' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'My Attendance' })).not.toHaveAttribute('aria-current');
+    // Leave is not a menu link; it is opened from My Attendance, which stays lit (owner, 14 Dec 2026).
+    expect(screen.queryByRole('link', { name: 'Leave' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My Attendance' })).toHaveAttribute('aria-current', 'page');
     view.unmount();
     localStorage.setItem(groupsStorageKey('u-1'), JSON.stringify(['home', 'operations']));
     render(<SidebarMenu groups={groups} settings={settings} pathname="/nowhere" userId="u-1" />);
@@ -107,9 +108,11 @@ describe('SidebarMenu', () => {
     const { groups, settings } = menu('ADMIN', ON);
     const { rerender } = render(<SidebarMenu groups={groups} settings={settings} pathname="/analytics/hr/attendance" hash="#requests" userId="u-1" />);
     expect(expanded()).toEqual(['APEX WORKFORCE']);
-    const attendance = within(list('APEX WORKFORCE')).getByRole('group', { name: 'Attendance' });
-    expect(within(attendance).getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
-    expect(within(attendance).getByRole('link', { name: 'Daily register' })).toHaveAttribute('href', '/analytics/hr/attendance#daily');
+    // One Attendance link (owner, 14 Dec 2026): any of the page's Workforce tabs lights it.
+    const attendance = within(list('APEX WORKFORCE')).getByRole('link', { name: 'Attendance' });
+    expect(attendance).toHaveAttribute('aria-current', 'page');
+    expect(attendance).toHaveAttribute('href', '/analytics/hr/attendance#daily');
+    expect(within(list('APEX WORKFORCE')).queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument();
 
     rerender(<SidebarMenu groups={groups} settings={settings} pathname="/analytics/hr/attendance" hash="" userId="u-1" />);
     expect(expanded()).toEqual(['APEX INTELLIGENCE']);

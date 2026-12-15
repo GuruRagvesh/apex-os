@@ -12,6 +12,7 @@ import { transitionsApi } from '@/components/transitions/transitions-api';
 
 import { cn, formatRelativeTime } from '@apex/shared-utilities';
 import { BackButton } from '@apex/shared-ui';
+import { HrApprovals } from '@/components/hr-management/approvals/hr-approvals';
 import { motion } from 'motion/react';
 import {
   type LucideIcon,
@@ -254,6 +255,8 @@ function HRMSPageInner() {
   );
 
   // Inside the Apex screen: the panels alone, in the Apex page frame.
+  // HR approvals is the green HR Management page with every request to decide (owner, 14 Dec 2026).
+  if (!SHOW_OWN_SHELL && section === 'hr-approvals') return <HrApprovals />;
   if (!SHOW_OWN_SHELL) {
     return <div className="rounded-2xl p-4 sm:p-6" style={{ backgroundColor: '#050505' }}>{content}</div>;
   }

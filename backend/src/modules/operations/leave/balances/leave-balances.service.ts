@@ -17,7 +17,7 @@ import { LeaveBalanceService } from '../leave-balance.service';
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
 import { readWorkbookSheets } from '../../../platform/attendance/import/read-workbook';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
-import { balanceRows, balanceToSave, BALANCE_FIELDS, niceDay, proRata, readBalanceShape, sheetCountedOn, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -207,7 +207,9 @@ export class LeaveBalancesService {
     const kind = input.kind === 'LEFT_ON_DATE' ? 'LEFT_ON_DATE' : input.kind === 'ALLOWED' ? 'ALLOWED' : null;
     if (!kind) throw new BadRequestException('kind must be ALLOWED or LEFT_ON_DATE');
     const days = Number(input.days);
-    if (!Number.isFinite(days) || days < 0 || days > 366 || Math.round(days * 2) !== days * 2) throw new BadRequestException('Days must be whole or half days between 0 and 366.');
+    // Days left may be below 0 (more leave taken than allowed); days for the year may not.
+    const lowest = kind === 'LEFT_ON_DATE' ? -366 : 0;
+    if (!Number.isFinite(days) || days < lowest || days > 366 || Math.round(days * 2) !== days * 2) throw new BadRequestException(`Days must be whole or half days between ${lowest} and 366.`);
     const note = (input.note ?? '').trim();
     if (!note) throw new BadRequestException('Write a short note saying why the balance changes.');
     if (note.length > 300) throw new BadRequestException('The note can be at most 300 characters.');
@@ -285,6 +287,10 @@ export class LeaveBalancesService {
       if (!DAY.test(v.asOfDate)) throw new BadRequestException('asOfDate must be written yyyy-MM-dd');
       out.asOfDate = v.asOfDate;
     }
+    if (typeof v.month === 'string') {
+      if (!/^\d{4}-\d{2}$/.test(v.month)) throw new BadRequestException('month must be written yyyy-MM');
+      out.month = v.month;
+    }
     if (v.picks && typeof v.picks === 'object') {
       out.picks = {};
       for (const [k, id] of Object.entries(v.picks)) if (/^\d{1,6}$/.test(k) && (id === null || (typeof id === 'string' && id.length <= 64))) out.picks[k] = id as string | null;
@@ -304,19 +310,30 @@ export class LeaveBalancesService {
     const sheet = setup.sheet ? sheets.find((s) => s.name === setup.sheet) : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
     if (!sheet) throw new BadRequestException(`There is no sheet called "${setup.sheet}" in this file.`);
     const shape = readBalanceShape(sheet.grid, setup);
-    // "Leave balance as on 30 Nov 2026" above the headings: that day, and its year, unless HR picked them.
-    const titleDay = sheetCountedOn(sheet.grid, shape.headerRow);
+    const hasLeft = shape.columns.some((c) => c.field === 'left');
+    const hasAllowed = shape.columns.some((c) => c.field === 'allowed');
+    const hasPerson = shape.columns.some((c) => c.field === 'employeeId' || c.field === 'employeeName');
+    const allRows = hasPerson && (hasLeft || hasAllowed) ? balanceRows(sheet.grid, shape.headerRow, shape.columns) : [];
+
+    // A month-by-month sheet (one row per person per month): only one month's rows
+    // are saved, the latest unless HR picks another; the balance is the one at that month's end.
+    const monthRows = new Map<string, number>();
+    for (const r of allRows) if (r.month) monthRows.set(r.month, (monthRows.get(r.month) ?? 0) + 1);
+    const months = [...monthRows.keys()].sort();
+    const month = months.length ? (setup.month && monthRows.has(setup.month) ? setup.month : months[months.length - 1]) : null;
+    const rows = month ? allRows.filter((r) => r.month === month || !r.month) : allRows;
+    const ledger = month
+      ? { month, label: niceMonth(month), months: [...months].reverse().map((m) => ({ month: m, label: niceMonth(m), rows: monthRows.get(m)! })), otherRows: allRows.length - rows.length }
+      : null;
+
+    // "Leave balance as on 30 Nov 2026" above the headings (or the month's last day): that day, and its year, unless HR picked them.
+    const titleDay = month ? monthEnd(month) : sheetCountedOn(sheet.grid, shape.headerRow);
     const titleYear = titleDay ? (Number(titleDay.slice(5, 7)) >= 4 ? Number(titleDay.slice(0, 4)) : Number(titleDay.slice(0, 4)) - 1) : null;
     const year = setup.year ?? titleYear ?? this.tva.financialYear().startYear;
     const { start, end } = this.bounds(year);
     const today = this.tva.companyToday();
     const asOfDate = setup.asOfDate ?? (titleDay && titleDay >= start && titleDay <= end ? titleDay : today < start ? start : today > end ? end : today);
     if (asOfDate < start || asOfDate > end) throw new BadRequestException('The counted-on day is not in the financial year picked.');
-
-    const hasLeft = shape.columns.some((c) => c.field === 'left');
-    const hasAllowed = shape.columns.some((c) => c.field === 'allowed');
-    const hasPerson = shape.columns.some((c) => c.field === 'employeeId' || c.field === 'employeeName');
-    const rows = hasPerson && (hasLeft || hasAllowed) ? balanceRows(sheet.grid, shape.headerRow, shape.columns) : [];
 
     const people = await this.directory();
     const byEmployeeId = new Map(people.filter((u) => u.employeeId).map((u) => [u.employeeId!.toUpperCase(), u]));
@@ -335,25 +352,32 @@ export class LeaveBalancesService {
       let person: Person | null = null;
       let how: 'id' | 'name' | 'picked' | 'ambiguous' | 'none' = 'none';
       let candidates: Array<{ id: string; name: string; employeeId: string | null }> = [];
+      let note: string | null = null;
+      const baseId = r.sheetId && !byEmployeeId.has(r.sheetId.toUpperCase()) ? baseEmployeeId(r.sheetId) : null;
       if (setup.picks && key in setup.picks) {
         person = setup.picks[key] ? byId.get(setup.picks[key]!) ?? null : null;
         how = person ? 'picked' : 'none';
       } else if (r.sheetId && byEmployeeId.has(r.sheetId.toUpperCase())) {
         person = byEmployeeId.get(r.sheetId.toUpperCase())!;
         how = 'id';
+      } else if (baseId && byEmployeeId.has(baseId.toUpperCase())) {
+        // "OWN0049_A": HR's second line for the same person.
+        person = byEmployeeId.get(baseId.toUpperCase())!;
+        how = 'id';
+        note = `${r.sheetId} read as ${person.employeeId}.`;
       } else if (r.sheetName) {
-        const found = sureMatches(r.sheetName, people as any) as unknown as Person[];
+        const found = sureMatches(withoutTail(r.sheetName), people as any) as unknown as Person[];
         const one = pickAccount(found as any) as unknown as Person | null;
         if (one) { person = one; how = 'name'; }
         else if (found.length > 1) { how = 'ambiguous'; candidates = found.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })); }
       }
-      return { r, person, how, candidates };
+      return { r, person, how, candidates, note };
     });
     // The same person on two rows: neither is saved until HR picks.
     const count = new Map<string, number>();
     for (const m of matched) if (m.person) count.set(m.person.id, (count.get(m.person.id) ?? 0) + 1);
 
-    const lines = matched.map(({ r, person, how, candidates }) => {
+    const lines = matched.map(({ r, person, how, candidates, note }) => {
       const twice = person && (count.get(person.id) ?? 0) > 1;
       const save = person && !twice ? balanceToSave(r, hasLeft, asOfDate) : null;
       const before = person ? ownBy.get(person.id) : null;
@@ -377,6 +401,7 @@ export class LeaveBalancesService {
         employeeId: person?.employeeId ?? null,
         how,
         candidates,
+        note,
         before: beforeText,
         after: afterText,
         status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : ('CHANGE' as const),
@@ -391,13 +416,17 @@ export class LeaveBalancesService {
       problems: lines.filter((l) => l.status === 'PROBLEM').length,
     };
     const missing: string[] = [];
-    if (!hasPerson) missing.push('Pick the column with the name or the Employee ID.');
-    if (!hasLeft && !hasAllowed) missing.push('Pick the column with the days left or the days allowed for the year.');
+    if (!shape.headerFound) missing.push('Apex could not find the row with the headings. Pick it under Columns.');
+    else if (!hasPerson) missing.push('Pick the column with the name or the Employee ID.');
+    if (shape.headerFound && !hasLeft && !hasAllowed) missing.push('Pick the column with the days left or the days allowed for the year.');
     return {
       fileName,
       sheets: sheets.map((s) => ({ name: s.name, rows: filled(s.grid) })),
       sheet: sheet.name,
       headerRow: shape.headerRow,
+      headerFound: shape.headerFound,
+      topRows: topRows(sheet.grid),
+      ledger,
       columns: shape.columns,
       year,
       yearLabel: `FY ${String(year % 100).padStart(2, '0')}–${String((year + 1) % 100).padStart(2, '0')}`,
@@ -437,6 +466,7 @@ export class LeaveBalancesService {
       }
       const summary = {
         sheet: plan.sheet,
+        month: plan.ledger?.month ?? null,
         saves: plan.saves,
         asOfDate: plan.saves === 'LEFT_ON_DATE' ? plan.asOfDate : null,
         ...plan.counts,

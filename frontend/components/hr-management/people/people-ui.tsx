@@ -38,7 +38,7 @@ export function TipProvider({ children }: { children: ReactNode }) {
       {children}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div ref={ref} role="tooltip" className={`${s.tip} ${tip ? s.on : ''} ${hrFont.variable}`} style={{ ...pos, fontFamily: 'var(--hr-font), Inter, system-ui, sans-serif' }}>
+          <div ref={ref} role="tooltip" className={`${s.tip} ${tip ? s.on : ''} ${hrFont.variable}`} style={{ ...pos, fontFamily: 'var(--font-sans)' }}>
             {tip?.content}
           </div>,
           document.body,

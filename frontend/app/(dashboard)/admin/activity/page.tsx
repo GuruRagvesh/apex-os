@@ -1,9 +1,11 @@
-// The Activity log lives in Settings now (owner, 2026-11-26): Organization › Activity log
-// for Admin, Super Admin and Manager; Team › Activity log for Team Lead. This thin route
-// keeps old links and bookmarks working by sending them there.
-import { redirect } from 'next/navigation';
-import { ACTIVITY_LOG_SETTINGS_PATH } from '@apex/system-audit';
+// APEX WORKFORCE › Activity log (owner, 14 Dec 2026): the Activity log page on its own, without
+// the Settings tabs around it. The screen itself shows it to team lead and up only.
+import { ActivityLogScreen } from '@apex/system-audit';
 
 export default function ActivityLogPage() {
-  redirect(ACTIVITY_LOG_SETTINGS_PATH);
+  return (
+    <div className="apex-green-section">
+      <ActivityLogScreen />
+    </div>
+  );
 }

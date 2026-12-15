@@ -222,7 +222,11 @@ export interface WorkbookAnalysis {
   errorCount: number;
   errors: string[];
   assignments?: WorkbookAssignments | null;
+  /** Rows the AI listed as doubts (its ISSUES list): shown, never imported. */
+  issueCount?: number;
+  issues?: Array<{ sheet: string; row: string; problem: string }>;
 }
+export type ImportFormat = 'xlsx' | 'csv' | 'json';
 export interface WorkbookImportResult {
   alreadyImported?: boolean;
   importedAt?: string | null;
@@ -248,13 +252,15 @@ export const assetsApi = {
   /** HR's asset workbook, the same import as Inventory (admins only on the server): check first, then import. */
   analyzeWorkbook: (file: File) => r<WorkbookAnalysis>(api.post('/assets/import/analyze', workbookBody(file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })),
   importWorkbook: (file: File) => r<WorkbookImportResult>(api.post('/assets/import', workbookBody(file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })),
-  downloadWorkbookTemplate: async () => {
-    const blob = await r<Blob>(api.get('/assets/import/template.xlsx', { responseType: 'blob' }));
+  /** The three AI prompts (copied, never shown). */
+  importPrompts: () => r<Record<ImportFormat, string>>(api.get('/assets/import/prompts')),
+  downloadWorkbookTemplate: async (format: ImportFormat = 'xlsx') => {
+    const blob = await r<Blob>(api.get(`/assets/import/template.${format}`, { responseType: 'blob' }));
     const url = URL.createObjectURL(blob);
     try {
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'apex-asset-import-template.xlsx';
+      link.download = `apex-asset-import-template.${format}`;
       document.body.appendChild(link);
       link.click();
       link.remove();

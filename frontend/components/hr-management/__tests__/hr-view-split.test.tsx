@@ -7,6 +7,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(() => new Promise(() => undefined)), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: state.user }) }));
 // The hero is a portal into the HR shell; render it in place here.
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
 jest.mock('../hr-shell', () => ({ HrHero: ({ children }: { children: unknown }) => children }));
 
 const state: { user: unknown } = { user: { id: 'u-1', role: { name: 'ADMIN' } } };
@@ -71,7 +72,7 @@ describe('Assets', () => {
   });
   it('from APEX WORKFORCE: the register, requests and the actions, no analytics', () => {
     at('#register', <AssetsTab fixture={ASSETS_DESIGN_FIXTURE} />);
-    expect(cards('Asset views')).toEqual(['Asset register', 'Requests and movements', 'Add asset', 'Import sheet']);
+    expect(cards('Asset views')).toEqual(['Asset register', 'Asset forms', 'Add asset', 'Import sheet']);
   });
 });
 
@@ -79,11 +80,9 @@ describe('People', () => {
   it('from APEX INTELLIGENCE: the charts, not the list', () => {
     at('', <PeopleTab fixture={PEOPLE_DESIGN_FIXTURE} />);
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.getByText(/drive every card and chart/)).toBeInTheDocument();
   });
   it('from APEX WORKFORCE (#directory, Employees): the people list only', () => {
     at('#directory', <PeopleTab fixture={PEOPLE_DESIGN_FIXTURE} />);
     expect(screen.getByRole('tablist')).toBeInTheDocument();
-    expect(screen.getByText('The date picker, department and type filters drive the list.')).toBeInTheDocument();
   });
 });

@@ -1116,7 +1116,7 @@ button.day:hover {
   padding: 0 24px 18px;
 }
 .page,:global([role="dialog"]):has(.drawerBody) {
-  --font-sans: Arial,Helvetica,sans-serif;
+  /* Arial until 14 Dec; now the app font like every other page. */
 }
 .drawerBody>.insight {
   background: #f0f7ff;

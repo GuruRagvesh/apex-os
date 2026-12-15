@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback, useState } from 'react';
-import { GREEN_THEME, THEME_CHOICE_KEY, normalizeThemeChoice, applyPalette, clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
+import { ACCENT_PICKER_ENABLED, DEFAULT_ACCENT, GREEN_THEME, THEME_CHOICE_KEY, normalizeThemeChoice, applyPalette, clearAppearancePreference, readAppearancePreference, resolveTheme, writeAppearancePreference } from './appearance-preferences';
 
 export type ThemeId = 'technoedge-light' | 'john-wick-dark';
 export type ThemeChoice = ThemeId | 'system' | typeof GREEN_THEME;
@@ -11,7 +11,7 @@ export type AccentId = 'royal-blue' | 'emerald' | 'violet' | 'gold' | 'crimson' 
 export function applyTheme(theme: ThemeId, accent: AccentId) {
   if (typeof document === 'undefined') return;
   document.documentElement.setAttribute('data-theme', theme);
-  document.documentElement.setAttribute('data-accent', accent);
+  document.documentElement.setAttribute('data-accent', ACCENT_PICKER_ENABLED ? accent : DEFAULT_ACCENT);
 }
 
 function getStoredTheme(userId?: string | null): ThemeChoice {

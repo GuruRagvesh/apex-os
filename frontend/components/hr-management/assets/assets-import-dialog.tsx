@@ -5,9 +5,9 @@
 // Picking a file checks it straight away and nothing is saved until Import.
 // The window says, per asset and person, what will be given out, returned,
 // updated or needs HR, and after Import shows what was actually saved.
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { assetsApi, type WorkbookAnalysis, type WorkbookAssignments, type WorkbookImportResult, type WorkbookItem } from './assets-api';
+import { assetsApi, type ImportFormat, type WorkbookAnalysis, type WorkbookAssignments, type WorkbookImportResult, type WorkbookItem } from './assets-api';
 import { Dialog, cx } from './assets-ui';
 
 /** The sheet kind the server read each sheet as (its SHEETS names), in HR's words. */
@@ -198,6 +198,73 @@ function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactN
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
+/** Copies text; falls back to a hidden text box where the clipboard API is not allowed. */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  }
+}
+
+const FORMATS: Array<{ key: ImportFormat; label: string }> = [
+  { key: 'xlsx', label: 'Excel' },
+  { key: 'csv', label: 'CSV' },
+  { key: 'json', label: 'JSON' },
+];
+
+/**
+ * One row per format: its template and its AI prompt. The prompt is copied,
+ * never shown. HR gives the AI the prompt, the template and their own sheet.
+ */
+export function Formats({ busy, onFail }: { busy: boolean; onFail: (message: string) => void }) {
+  const [prompts, setPrompts] = useState<Record<ImportFormat, string> | null>(null);
+  const [copied, setCopied] = useState<ImportFormat | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => assetsApi.importPrompts()).then((p) => { if (live && p) setPrompts(p); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const copy = async (format: ImportFormat) => {
+    const text = prompts?.[format] ?? (await Promise.resolve().then(() => assetsApi.importPrompts()).then((p) => { setPrompts(p); return p?.[format] ?? ''; }).catch(() => ''));
+    if (text && await copyText(text)) setCopied(format);
+    else onFail('The prompt could not be copied. Try again.');
+  };
+  const download = async (format: ImportFormat) => {
+    try {
+      await assetsApi.downloadWorkbookTemplate(format);
+    } catch {
+      onFail('The template did not download. Try again.');
+    }
+  };
+  return (
+    <div role="group" aria-label="Templates" style={{ border: '1px solid var(--line)', borderRadius: 12, marginBottom: 12 }}>
+      {FORMATS.map((f, i) => (
+        <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderTop: i ? '1px solid var(--line)' : undefined, flexWrap: 'wrap' }}>
+          <b style={{ flex: 1, minWidth: 60, fontSize: 13 }}>{f.label}</b>
+          <button type="button" className={cx('btn')} disabled={busy} onClick={() => void download(f.key)} aria-label={`Download ${f.label} template`}>Download template</button>
+          <button type="button" className={cx('btn')} disabled={busy} onClick={() => void copy(f.key)} aria-label={`Copy ${f.label} prompt`} style={{ minWidth: 112 }}>{copied === f.key ? 'Copied' : 'Copy prompt'}</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const doneMessage = (result: WorkbookImportResult) => {
   if (result.alreadyImported) return 'This workbook was already imported. Nothing was added twice.';
   const total = Object.values(result.summary ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
@@ -250,14 +317,6 @@ export function AssetsImportDialog({ onClose, onDone }: { onClose: () => void; o
     }
   };
 
-  const template = async () => {
-    try {
-      await assetsApi.downloadWorkbookTemplate();
-    } catch {
-      setFailure({ message: 'The template did not download. Try again.', errors: [] });
-    }
-  };
-
   const finish = () => (result ? onDone(doneMessage(result)) : onClose());
 
   return (
@@ -275,7 +334,7 @@ export function AssetsImportDialog({ onClose, onDone }: { onClose: () => void; o
           </>
         ) : (
           <>
-            <button type="button" className={cx('btn')} disabled={busy} onClick={() => void template()}>Download template</button>
+            <span />
             <span style={{ display: 'flex', gap: 8 }}>
               <button type="button" className={cx('btn')} disabled={busy} onClick={onClose}>Cancel</button>
               <button type="button" className={cx('btn', 'p')} disabled={busy || checking || !analysis?.canImport} onClick={() => void go()}>{importing ? 'Importing…' : 'Import data'}</button>
@@ -288,13 +347,14 @@ export function AssetsImportDialog({ onClose, onDone }: { onClose: () => void; o
         <Result result={result} />
       ) : (
         <>
+          <Formats busy={busy} onFail={(message) => setFailure({ message, errors: [] })} />
           <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose an Excel workbook'}</b>
-              <small style={{ color: 'var(--muted)' }}>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · click to pick another` : '.xlsx · up to 20 MB'}</small>
+              <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose a file'}</b>
+              <small style={{ color: 'var(--muted)' }}>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · click to pick another` : 'Excel, CSV or JSON · up to 20 MB'}</small>
             </span>
             <span className={cx('btn')}>Browse</span>
-            <input ref={input} type="file" accept=".xlsx" className="sr-only" aria-label="Asset workbook" disabled={busy} onChange={(e) => void choose(e.target.files?.[0])} />
+            <input ref={input} type="file" accept=".xlsx,.csv,.json" className="sr-only" aria-label="Asset file" disabled={busy} onChange={(e) => void choose(e.target.files?.[0])} />
           </label>
 
           {checking && <Box tone="busy">Reading the sheets, headings and rows…</Box>}
@@ -330,6 +390,7 @@ export function AssetsImportDialog({ onClose, onDone }: { onClose: () => void; o
             </details>
           )}
           {analysis && <List title="Sheets not read (Apex could not tell what they hold)" items={analysis.ignoredSheets} />}
+          {analysis && <List title="Doubts the AI listed (not imported; check them in the original sheet)" items={(analysis.issues ?? []).map((x) => [x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ') + (x.problem ? `: ${x.problem}` : ''))} />}
         </>
       )}
     </Dialog>

@@ -44,7 +44,7 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
   if (rail) {
     return (
       <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} title={badgeTitle} aria-label={label} aria-current={active ? 'page' : undefined}>
-        <div className={cn('relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer', active ? activeLook : 'text-white/70 hover:bg-white/10 hover:text-white')}>
+        <div className={cn('relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer', active ? activeLook : 'text-white/70 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white')}>
           <Icon size={18} className="flex-shrink-0" />
           {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', badgeLook)} aria-hidden="true">{badge}</span>}
         </div>
@@ -58,7 +58,7 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
         className={cn(
           'flex items-center gap-3 rounded-[12px] transition-colors cursor-pointer',
           nested ? 'h-9 pl-10 pr-3 text-[14px]' : 'h-10 px-3 text-[14px]',
-          active ? `${activeLook} font-bold` : 'text-white/85 font-medium hover:bg-white/10 hover:text-white',
+          active ? `${activeLook} font-bold` : 'text-white/85 font-medium hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
         )}
       >
         {!nested && <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />}
@@ -190,7 +190,7 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
               aria-expanded={open}
               aria-controls={listId}
               onClick={() => toggle(group.id)}
-              className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>{group.label}</span>
               <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', !open && '-rotate-90')} />

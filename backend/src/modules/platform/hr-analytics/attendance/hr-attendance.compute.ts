@@ -148,6 +148,8 @@ export interface LeaveInput {
   raisedAt: Date;
   decidedAt: Date | null;
   decidedBy: string | null;
+  /** Waiting leave: who decides it now ('HR', or 'Team Lead · Name'). */
+  waitingFor?: string | null;
 }
 
 export interface Filters {
@@ -441,6 +443,7 @@ export function requestPool(input: {
       decidedBy: state === 'p' ? null : l.decidedBy,
       decidedAt: state === 'p' || !l.decidedAt ? null : l.decidedAt.toISOString(),
       canDecide: state === 'p',
+      ...(state === 'p' && l.waitingFor ? { waitingFor: l.waitingFor } : {}),
     });
   }
   return { rows, decided };

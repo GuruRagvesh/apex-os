@@ -8,7 +8,8 @@
 // are the Attendance Console's own, unchanged. The filter row and the KPI
 // cards sit in the green header, as on People.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
 import p from '../people/people.module.css';
@@ -21,16 +22,14 @@ export const ATTENDANCE_MAX_MONTHS = 12;
 import { addMonths, pickOf } from '../people/people-range';
 import type { EmploymentBucket } from '../people/people-types';
 import { IconSearch, TipProvider } from '../people/people-ui';
-import { attendanceApi, attendanceKeys, type AttendanceFilters, type RequestFilters } from './attendance-api';
-import type { UnifiedReviewItem } from '../../attendance/review-queue-api';
-import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestRow, RequestsData } from './attendance-types';
+import { attendanceApi, attendanceKeys, type AttendanceFilters } from './attendance-api';
+import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './attendance-types';
 import { AttendanceKpis } from './attendance-kpis';
 import { AttendanceAnalytics } from './attendance-charts';
 import { AttendanceDaily } from './attendance-daily';
 import { AttendanceMonthly } from './attendance-monthly';
-import { AttendanceRequests, type Decide } from './attendance-requests';
-import { OtherApprovals } from './attendance-other-approvals';
-import type { TransferApi } from './attendance-transfer';
+import { AttendanceRequestsView } from './attendance-requests-view';
+import { hrApprovalsHref } from '../approvals/hr-approvals-href';
 import { PersonDayPanel } from '../../attendance/analytics/PersonDayPanel';
 import { RegisterEmployeeDaysDrawer } from '../../attendance/RegisterEmployeeDaysDrawer';
 import a from './attendance.module.css';
@@ -138,13 +137,13 @@ function failText(error: unknown, what: string) {
 
 /** `fixture` (dev only): render this data instead of calling the server, to compare the page with the design. */
 export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {}) {
-  const client = useQueryClient();
+  const router = useRouter();
   const [filters, setFilters] = useState<AttendanceFilters>(EMPTY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
-  const [rq, setRq] = useState<RequestFilters>({ state: 'p', kind: 'all', within: 'all', people: 'all' });
+  const [corrections, setCorrections] = useState(false);
   const [busy, setBusy] = useState<'' | 'daily' | 'monthly'>('');
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
@@ -184,45 +183,16 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
     window.history.replaceState(null, '', '#daily');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [importScope, canImport, fixture, view]);
+  // An old #requests link for HR or an admin: the requests are on HR approvals now.
+  useEffect(() => {
+    if (view === 'requests' && importScope === 'COMPANY' && !fixture) router.replace(hrApprovalsHref('attendance'));
+  }, [view, importScope, fixture, router]);
   const today = data?.range.today ?? '';
   const date = day || today;
   const mon = month || today.slice(0, 7);
   const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date), queryFn: () => attendanceApi.daily(filters, date), enabled: !fixture && !!date && view === 'daily' });
   const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon), queryFn: () => attendanceApi.monthly(filters, mon), enabled: !fixture && !!mon && view === 'monthly' });
   // "Other approvals" come from the review queue; the HR request summary still reads every type.
-  const rqServer: RequestFilters = rq.kind === 'other' ? { ...rq, kind: 'all' } : rq;
-  const requests = useQuery({ ...base, queryKey: attendanceKeys.requests(filters, rqServer), queryFn: () => attendanceApi.requests(filters, rqServer), enabled: !fixture && view === 'requests' });
-  const others = useQuery({ ...base, queryKey: [...attendanceKeys.all, 'other-approvals'], queryFn: attendanceApi.otherApprovals, enabled: !fixture && view === 'requests' && rq.kind === 'other' });
-
-  const decide: Decide = async (row: RequestRow, action, reason, grantedStatus) => {
-    if (fixture) return;
-    const decision = action === 'ok' ? 'APPROVE' : 'REJECT';
-    if (row.kind === 'cor') await attendanceApi.decideCorrection(row.id, decision, reason, grantedStatus);
-    else await attendanceApi.decideLeave(row.id, decision);
-    await client.invalidateQueries({ queryKey: attendanceKeys.all });
-  };
-  const refresh = () => client.invalidateQueries({ queryKey: attendanceKeys.all });
-  const transfer: TransferApi = {
-    candidates: (type, id) => (fixture ? Promise.resolve({ items: [] }) : attendanceApi.forwardCandidates(type, id)),
-    forward: async (item, reviewerId, reason) => {
-      if (fixture) return null;
-      const out = await attendanceApi.forward(item, reviewerId, reason);
-      await refresh();
-      return out;
-    },
-  };
-  const otherApi = {
-    decide: async (item: UnifiedReviewItem, decision: 'APPROVE' | 'REJECT', reason: string) => {
-      const out = await attendanceApi.decideOther(item, decision, reason);
-      await refresh();
-      return out;
-    },
-    review: async (item: UnifiedReviewItem, action: 'MARK_REVIEWED' | 'DISMISS', reason: string) => {
-      const out = await attendanceApi.reviewAlert(item, action, reason);
-      await refresh();
-      return out;
-    },
-  };
 
   const download = async (which: 'daily' | 'monthly', format: 'xlsx' | 'zip' = 'xlsx') => {
     if (fixture) return;
@@ -245,6 +215,15 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const shownPreset = preset ?? pickOf(range.from, range.to, data.range.today.slice(0, 7), data.range.fyStartMonth);
   const teamEmpty = data.scope === 'TEAM' && data.filters.departments.length === 0;
   const filtered = !!(filters.departmentId || filters.type || filters.search);
+  // HR and admins decide requests on HR approvals (owner, 14 Dec 2026); managers keep them here for their team.
+  const onApprovals = data.scope === 'COMPANY' && !fixture;
+  const openCorrections = () => {
+    if (onApprovals) router.push(hrApprovalsHref('attendance', true));
+    else {
+      setCorrections(true);
+      show('requests');
+    }
+  };
   const reset = () => {
     setFilters(EMPTY);
     setPreset(null);
@@ -254,7 +233,6 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   };
   const dailyData = fixture?.daily ?? daily.data;
   const monthlyData = fixture?.monthly ?? monthly.data;
-  const requestsData = fixture?.requests ?? requests.data;
   const loading = (what: string) => <section className={cx('card', 'mt')}><p className={p.sub}>Loading {what}…</p></section>;
   const failed = (e: unknown, what: string) => <section className={cx('card', 'mt')}><p className={p.sub}>{failText(e, what)}</p></section>;
 
@@ -289,7 +267,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
       ) : (
         <div aria-busy={analytics.isFetching}>
           {inWorkforce && <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
-            {VIEW_CARDS.filter((v) => v.key !== 'analytics' && (v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture))).map((v) => (
+            {VIEW_CARDS.filter((v) => v.key !== 'analytics' && (v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture)) && (v.key !== 'requests' || !onApprovals)).map((v) => (
               <button key={v.key} type="button" data-v={v.key} className={cx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
                 <i>{v.icon}</i>
                 <span><b>{v.title}</b><small>{v.text}</small></span>
@@ -323,24 +301,12 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 onDownload={() => download('daily')}
                 downloading={busy === 'daily'}
                 onCorrections={() => {
-                  setRq({ ...rq, kind: 'cor', state: 'p' });
-                  show('requests');
+                  openCorrections();
                 }}
               />
             ) : daily.isError ? failed(daily.error, 'the daily register') : loading('the daily register'))}
 
-          {view === 'requests' &&
-            (requestsData ? (
-              <AttendanceRequests
-                data={requestsData}
-                q={rq}
-                setQ={setRq}
-                decide={decide}
-                transfer={transfer}
-                other={<OtherApprovals items={others.data} loading={others.isLoading} error={others.error} api={otherApi} transfer={transfer} />}
-                alertDays={data.assumptions.waitingAlertDays}
-              />
-            ) : requests.isError ? failed(requests.error, 'requests') : loading('requests'))}
+          {view === 'requests' && !onApprovals && <AttendanceRequestsView key={String(corrections)} filters={filters} corrections={corrections} alertDays={data.assumptions.waitingAlertDays} fixture={fixture?.requests} />}
 
           {view === 'monthly' &&
             (monthlyData ? (
@@ -360,12 +326,9 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
           {view === 'balances' && data.scope === 'COMPANY' && !fixture && <LeaveBalances onToast={setToast} />}
 
           {note && <p className={p.sub} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
-          <div className={p.foot}>
-            The first four views share the same filters: the date picker drives the cards and Analytics; Department, Employment type and Search also filter the registers and requests. Decisions, transfers and the monthly report download use the existing actions, unchanged. Click a name to open that person's day or month.
-          </div>
         </div>
       )}
-      {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); setRq({ ...rq, kind: 'cor', state: 'p' }); show('requests'); }} />}
+      {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); openCorrections(); }} />}
       {importing && <AttendanceImportDialog onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setToast(m); }} />}
       {toast && <div className={cx('toast')} role="status">{toast}</div>}
       <RegisterEmployeeDaysDrawer employee={monthPerson} from={`${mon}-01`} to={monthEndOf(mon)} onClose={() => setMonthPerson(null)} />

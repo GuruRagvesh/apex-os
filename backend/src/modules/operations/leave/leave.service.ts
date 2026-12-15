@@ -55,6 +55,13 @@ import { ROLES } from '../../../shared/constants/roles';
 
 /** Emergency evidence and TL/Manager review are both due on this scheduled working day. */
 const EMERGENCY_DEADLINE_WORKING_DAYS = 3;
+/**
+ * Leave approval order (owner, 14 Dec 2026): Team Lead, then Manager, then HR; whoever is missing
+ * is skipped, a rejection at any step ends the request, comp off too. Applies to requests made from
+ * the moment this setting is first written (the first request after the change); requests already
+ * waiting then keep the route they had.
+ */
+export const LEAVE_APPROVAL_CHAIN_KEY = 'leave_approval_chain_since';
 
 /** What the leave screens read beside a request (Phase 3). */
 export interface LeaveWorkflowView {
@@ -112,6 +119,8 @@ export class LeaveService {
     if (!user) return false;
     if (leave.routingSnapshotId) {
       if (leave.status !== LeaveStatus.PENDING || leave.userId === user.id) return false;
+      // The HR step: any HR person, Admin or Super Admin.
+      if (leave.approvalStage === 'HR_REVIEW') return this.accessPolicy.isHrOrAdmin(await this.accessPolicy.hydrateUser(user));
       const snapshot = await this.prisma.routingSnapshot.findUnique({
         where: { id: leave.routingSnapshotId },
         select: { resolvedApproverId: true },
@@ -260,6 +269,7 @@ export class LeaveService {
   }
 
   async create(data: any, userId: string) {
+    if (this.routing) await this.approvalChainSince(true);
     const {
       startDate,
       endDate,
@@ -489,6 +499,32 @@ export class LeaveService {
     );
   }
 
+  /** When the Team Lead → Manager → HR order started; null until the first request after the change. */
+  private async approvalChainSince(start = false): Promise<Date | null> {
+    const saved = await this.settings.get(LEAVE_APPROVAL_CHAIN_KEY).catch(() => null);
+    const since = typeof saved?.since === 'string' ? new Date(saved.since) : null;
+    if (since && !Number.isNaN(since.getTime())) return since;
+    if (!start) return null;
+    const now = new Date();
+    await this.settings.set(LEAVE_APPROVAL_CHAIN_KEY, { since: now.toISOString() });
+    return now;
+  }
+
+  /** Whether this request follows the Team Lead → Manager → HR order. */
+  async inApprovalChain(leave: { createdAt?: Date | string | null; routingSnapshotId?: string | null }): Promise<boolean> {
+    if (!leave.routingSnapshotId || !leave.createdAt) return false;
+    const since = await this.approvalChainSince();
+    return !!since && new Date(leave.createdAt).getTime() >= since.getTime();
+  }
+
+  /** The HR step: refuses anyone but HR, Admin or Super Admin, and the employee themself. */
+  private async assertHrStep(leave: any, actorId: string, user?: any) {
+    if (leave.userId === actorId) throw new ForbiddenException('You cannot act on your own leave request');
+    if (leave.status !== LeaveStatus.PENDING) throw new ForbiddenException('Only pending leave requests can be processed');
+    const actor = await this.accessPolicy.hydrateUser(user ?? { id: actorId });
+    if (!this.accessPolicy.isHrOrAdmin(actor)) throw new ForbiddenException('This request is waiting for HR. Only HR, Admin or Super Admin can decide it now.');
+  }
+
   /**
    * Refuses unless `actor` is the request's current routed approver. Reroutes
    * first when that approver has since become unavailable, so the request is
@@ -521,21 +557,34 @@ export class LeaveService {
 
     // ── Phase 3 routed request: exactly one approver acts ─────────────────
     if (raw.routingSnapshotId) {
+      const chain = await this.inApprovalChain(raw);
+      // The HR step (last): HR, Admin or Super Admin gives the final approval.
+      if (chain && raw.approvalStage === 'HR_REVIEW') {
+        await this.assertHrStep(raw, approverId, user);
+        const { leave: updated, settlement } = await this.leaveSettlement.settleAndApprove({ leaveId: id, hrApproverId: approverId });
+        this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_APPROVED, fromState: 'HR_REVIEW', toState: settlement ? 'APPROVED' : 'APPROVED (settlement pending setup)' }).catch(() => {});
+        this.gateway.emitLeaveStatusChanged(id, 'APPROVED', raw.userId);
+        await this.notifyDecision(raw, 'APPROVED', settlement);
+        return updated;
+      }
       await this.assertRoutedApprover(raw, approverId);
-      // Comp off, Team Lead step: the request moves on to the Manager.
-      if (raw.type === LeaveType.COMP_OFF && this.routing) {
+      // Team Lead step: the request moves on to the Manager (comp off always; every type in the new order).
+      if ((chain || raw.type === LeaveType.COMP_OFF) && this.routing) {
         const fresh = await this.prisma.leaveRequest.findUnique({ where: { id }, select: { routingSnapshotId: true } });
         const snapshot = fresh?.routingSnapshotId
           ? await this.prisma.routingSnapshot.findUnique({ where: { id: fresh.routingSnapshotId } })
           : null;
-        if (this.routing.isTeamLeadStep(raw.type, snapshot)) {
+        if (this.routing.isTeamLeadStep(chain ? LeaveType.COMP_OFF : raw.type, snapshot)) {
           const moved = await this.routing.advanceToManager(id, approverId);
           if (moved) {
-            await this.notifyCompOffTeamLeadStep(raw, moved);
+            if (raw.type === LeaveType.COMP_OFF) await this.notifyCompOffTeamLeadStep(raw, moved);
+            else await this.notifyTeamLeadStep(raw, moved);
             return this.prisma.leaveRequest.findUnique({ where: { id } });
           }
         }
       }
+      // Manager step done (or the only approver there was): on to HR, unless the approver is HR already.
+      if (chain && !(await this.isHrPerson(approverId))) return this.sendToHr(raw, approverId);
       const { leave: updated, settlement } = await this.leaveSettlement.settleAndApprove({
         leaveId: id,
         approverId,
@@ -551,7 +600,7 @@ export class LeaveService {
       }).catch(() => {});
       this.gateway.emitLeaveStatusChanged(id, 'APPROVED', raw.userId);
       await this.notifyDecision(raw, 'APPROVED', settlement);
-      if (raw.type === LeaveType.COMP_OFF) await this.notifyHrOfCompOff(raw, approverId);
+      if (raw.type === LeaveType.COMP_OFF && !chain) await this.notifyHrOfCompOff(raw, approverId);
       return updated;
     }
 
@@ -574,6 +623,57 @@ export class LeaveService {
     this.gateway.emitLeaveStatusChanged(id, 'APPROVED', leave.userId);
     await this.notifyDecision(leave, 'APPROVED', null);
     return updated;
+  }
+
+  private async isHrPerson(userId: string): Promise<boolean> {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { isHR: true } });
+    return u?.isHR === true;
+  }
+
+  /** The Manager approved (Team Lead before them if any): the request waits for HR. */
+  private async sendToHr(leave: any, approverId: string) {
+    const now = this.tva.now();
+    const changed = await this.prisma.leaveRequest.updateMany({
+      where: { id: leave.id, status: LeaveStatus.PENDING, approvalStage: 'MANAGER_REVIEW' },
+      data: { approvalStage: 'HR_REVIEW', managerApprovedById: approverId, managerApprovedAt: now },
+    });
+    if (changed.count !== 1) throw new ForbiddenException('This request is not awaiting its approver');
+    this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: leave.id, action: OperationalAction.LEAVE_APPROVED, fromState: 'MANAGER_REVIEW', toState: 'HR_REVIEW' }).catch(() => {});
+    this.gateway.emitLeaveStatusChanged(leave.id, 'PENDING', leave.userId);
+    const approver = await this.prisma.user.findUnique({ where: { id: approverId }, select: { name: true } });
+    const employee = leave.user?.name ?? 'An employee';
+    const startStr = new Date(leave.startDate).toISOString().split('T')[0];
+    const hr = await this.prisma.user.findMany({ where: { isActive: true, isHR: true, isSystemAccount: false, id: { notIn: [leave.userId, approverId] } }, select: { id: true } });
+    for (const h of hr) {
+      await this.notificationEventService.sendNotification(h.id, 'teamLeaveApply', {
+        title: `Leave to approve: ${employee}`,
+        message: `${approver?.name ?? 'Their Manager'} approved ${employee}'s leave (${startStr}). It now needs HR approval.`,
+        type: NotificationType.INFO, link: '/leave', entityId: leave.id, entityType: 'LEAVE',
+      }).catch(() => undefined);
+    }
+    await this.notificationEventService.sendNotification(leave.userId, 'leaveApproved', {
+      title: 'Leave approved by your Manager',
+      message: `${approver?.name ?? 'Your Manager'} approved your leave (${startStr}). It now goes to HR for final approval.`,
+      type: NotificationType.INFO, link: '/leave', entityId: leave.id, entityType: 'LEAVE',
+    }).catch(() => undefined);
+    return this.prisma.leaveRequest.findUnique({ where: { id: leave.id } });
+  }
+
+  /** Any leave type: the Team Lead approved; the Manager now decides. */
+  private async notifyTeamLeadStep(leave: any, moved: { route: { approverId: string | null }; employeeName: string; teamLeadName: string }) {
+    const startStr = new Date(leave.startDate).toISOString().split('T')[0];
+    if (moved.route.approverId) {
+      await this.notificationEventService.sendNotification(moved.route.approverId, 'teamLeaveApply', {
+        title: `Leave to approve: ${moved.employeeName}`,
+        message: `${moved.teamLeadName} approved ${moved.employeeName}'s leave (${startStr}). It now needs your approval.`,
+        type: NotificationType.INFO, link: '/leave', entityId: leave.id, entityType: 'LEAVE',
+      }).catch(() => undefined);
+    }
+    await this.notificationEventService.sendNotification(leave.userId, 'leaveApproved', {
+      title: 'Leave approved by your Team Lead',
+      message: `${moved.teamLeadName} approved your leave (${startStr}). It now goes to your Manager.`,
+      type: NotificationType.INFO, link: '/leave', entityId: leave.id, entityType: 'LEAVE',
+    }).catch(() => undefined);
   }
 
   /** Comp off: the Team Lead approved; the Manager now decides. */
@@ -735,7 +835,8 @@ export class LeaveService {
     if (!raw) throw new NotFoundException();
 
     if (raw.routingSnapshotId) {
-      await this.assertRoutedApprover(raw, rejectorId);
+      if (raw.approvalStage === 'HR_REVIEW' && (await this.inApprovalChain(raw))) await this.assertHrStep(raw, rejectorId, user);
+      else await this.assertRoutedApprover(raw, rejectorId);
     } else {
       const leave = user ? await this.leaveAccess.findAccessibleLeave(id, user, include) : raw;
       const actor = user ?? await this.prisma.user.findUnique({ where: { id: rejectorId }, include: { role: true, department: true } });

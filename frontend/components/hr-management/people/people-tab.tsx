@@ -257,7 +257,6 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
                 <PeopleMovement data={data} />
               </>
             )}
-            <div className={s.foot}>{directory ? 'The date picker, department and type filters drive the list.' : 'The date picker, department and type filters drive every card and chart except Upcoming, which always shows the next 30 days.'}</div>
             {data.dataGaps.length > 0 && (
               <ul className={s.gaps} aria-label="Data not recorded">
                 {data.dataGaps.map((g) => <li key={g.key}>{g.text}</li>)}

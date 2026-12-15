@@ -821,10 +821,12 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
 .plannedDayLabel { margin-top: 0; font-family: inherit; font-style: normal; font-size: 12px; font-weight: 600; letter-spacing: 0; text-align: left; text-shadow: none; }
 .day[data-status="Holiday"] .plannedDayLabel { color: #8A6608; }
 .day[data-status="Weekly off"] .plannedDayLabel { color: var(--text-secondary); }
-.punchTimes { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--punch-rail); font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.punchTimes { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .punchIn { color: var(--text-primary); }
 .punchOut { color: var(--text-secondary); }
 .punchWorking { color: var(--apex-brand, #18468B); }
+/* Option L (10 Dec): a faint in / out tag after each time instead of the coloured line. */
+.punchTag { margin-left: 4px; font-size: 9px; font-weight: 600; letter-spacing: .02em; color: var(--text-tertiary, #A3ADA8); }
 
 /* The Trailer: same height as the calendar; tiles show label then number. */
 .kpiScore { padding: 16px; border-radius: 20px; border-color: var(--border-primary); }
@@ -899,7 +901,6 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
 @container apexcal (max-width: 649px) {
   .weekdays, .grid { min-width: 0; gap: 6px; }
   .day { padding: 6px; gap: 3px; }
-  .punchTimes { padding-left: 6px; }
   .plannedDayLabel { overflow: hidden; text-overflow: ellipsis; }
 }
 @container apexcal (max-width: 539px) {

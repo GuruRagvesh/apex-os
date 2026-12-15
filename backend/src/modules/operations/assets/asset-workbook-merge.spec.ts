@@ -22,44 +22,6 @@ function fakeDb(asset: any) {
   };
 }
 
-describe('the import report in plain words', () => {
-  it('says per asset and person what is returned, given, updated and needs HR, with readable dates', async () => {
-    const asset = {
-      id: 'a1', assetCode: 'L-01', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
-      allocations: [{ id: 'x1', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, branch: 'Pune', workflowStatus: 'ACTIVE_ASSIGNMENT' }],
-    };
-    const plan: AssetPlan = {
-      code: 'L-01', status: 'ALLOCATED', holder: 'Test Two', vendorReturnDate: null, notes: [],
-      rows: [
-        row({ person: 'Test One', returned: true, to: d('2026-09-30'), branch: 'Pune' }),
-        row({ person: 'Test Two', from: d('2026-10-01'), checkWithHr: 'The Asset Master shows someone else on L-01.' }),
-      ],
-    };
-    const report = await mergeWorkbookPlans(fakeDb(asset), [plan], { apply: false, actor: { id: 'p', name: 'Preview' } });
-
-    expect(report.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'RETURNED', code: 'L-01', person: 'Test One', text: 'Returned on 30 Sep 2026' }),
-      expect.objectContaining({ kind: 'GIVEN', code: 'L-01', person: 'Test Two', text: 'Given on 1 Oct 2026' }),
-      expect.objectContaining({ kind: 'CHECK', code: 'L-01', person: 'Test Two', text: 'The Asset Master shows someone else on L-01.' }),
-    ]));
-    // The old text lines Inventory shows are unchanged.
-    expect(report.changes.length).toBeGreaterThan(0);
-  });
-
-  it('lists each updated detail as before and after, and status in words', async () => {
-    const asset = {
-      id: 'a2', assetCode: 'S-06', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
-      allocations: [{ id: 'x2', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, branch: 'Pune', workflowStatus: 'ACTIVE_ASSIGNMENT' }],
-    };
-    const plan: AssetPlan = { code: 'S-06', status: 'AVAILABLE', holder: 'Test One', vendorReturnDate: null, notes: [], rows: [row({ branch: 'Mumbai' })] };
-    const report = await mergeWorkbookPlans(fakeDb(asset), [plan], { apply: false, actor: { id: 'p', name: 'Preview' } });
-
-    expect(report.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'UPDATED', code: 'S-06', fields: [{ label: 'Branch', before: 'Pune', after: 'Mumbai' }] }),
-    ]));
-  });
-});
-
 // Like the database: an asset may have only one open (not returned) assignment.
 function writableDb(asset: any) {
   const rows = asset.allocations.map((a: any) => ({ ...a }));
@@ -109,5 +71,43 @@ describe('a new holder on a re-import (11 Dec production 500)', () => {
 
     expect(rows.filter((r: any) => !r.returned).map((r: any) => r.employeeName)).toEqual(['Test One']);
     expect(report.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'CHECK', code: 'L-08', person: 'Test Two' })]));
+  });
+});
+
+describe('the import report in plain words', () => {
+  it('says per asset and person what is returned, given, updated and needs HR, with readable dates', async () => {
+    const asset = {
+      id: 'a1', assetCode: 'L-01', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
+      allocations: [{ id: 'x1', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, branch: 'Pune', workflowStatus: 'ACTIVE_ASSIGNMENT' }],
+    };
+    const plan: AssetPlan = {
+      code: 'L-01', status: 'ALLOCATED', holder: 'Test Two', vendorReturnDate: null, notes: [],
+      rows: [
+        row({ person: 'Test One', returned: true, to: d('2026-09-30'), branch: 'Pune' }),
+        row({ person: 'Test Two', from: d('2026-10-01'), checkWithHr: 'The Asset Master shows someone else on L-01.' }),
+      ],
+    };
+    const report = await mergeWorkbookPlans(fakeDb(asset), [plan], { apply: false, actor: { id: 'p', name: 'Preview' } });
+
+    expect(report.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'RETURNED', code: 'L-01', person: 'Test One', text: 'Returned on 30 Sep 2026' }),
+      expect.objectContaining({ kind: 'GIVEN', code: 'L-01', person: 'Test Two', text: 'Given on 1 Oct 2026' }),
+      expect.objectContaining({ kind: 'CHECK', code: 'L-01', person: 'Test Two', text: 'The Asset Master shows someone else on L-01.' }),
+    ]));
+    // The old text lines Inventory shows are unchanged.
+    expect(report.changes.length).toBeGreaterThan(0);
+  });
+
+  it('lists each updated detail as before and after, and status in words', async () => {
+    const asset = {
+      id: 'a2', assetCode: 'S-06', status: 'ALLOCATED', vendorReturnDate: null, formItems: [],
+      allocations: [{ id: 'x2', employeeName: 'Test One', employeeId: 'u1', fromDate: d('2026-01-10'), toDate: null, returned: false, branch: 'Pune', workflowStatus: 'ACTIVE_ASSIGNMENT' }],
+    };
+    const plan: AssetPlan = { code: 'S-06', status: 'AVAILABLE', holder: 'Test One', vendorReturnDate: null, notes: [], rows: [row({ branch: 'Mumbai' })] };
+    const report = await mergeWorkbookPlans(fakeDb(asset), [plan], { apply: false, actor: { id: 'p', name: 'Preview' } });
+
+    expect(report.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'UPDATED', code: 'S-06', fields: [{ label: 'Branch', before: 'Pune', after: 'Mumbai' }] }),
+    ]));
   });
 });

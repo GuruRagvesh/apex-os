@@ -4,14 +4,31 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { NotificationEventService } from '../../operations/notifications/notification-event.service';
 
-type BirthdayPerson = {
+type CelebrationKind = 'BIRTHDAY' | 'WORK_ANNIVERSARY';
+
+type Person = {
   id: string;
   name: string;
   avatar: string | null;
   photoUrl: string | null;
   dateOfBirth: Date | null;
+  joiningDate: Date | null;
   department: { name: string } | null;
 };
+
+/**
+ * Card templates (files under frontend/public/celebration-cards). The birthday person's
+ * card depends on the age they turn; only the card name leaves the server, never the age.
+ */
+const BIRTHDAY_CARDS_UNDER_35 = ['beige-blue', 'watercolour-floral'] as const;
+const BIRTHDAY_CARDS_35_AND_UP = ['sage-gold', 'brown-typographic'] as const;
+const ANNIVERSARY_CARDS = ['brown-watercolour', 'purple-floral'] as const;
+
+function pick<T>(options: readonly T[], seed: string): T {
+  let hash = 0;
+  for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return options[hash % options.length];
+}
 
 @Injectable()
 export class CelebrationsService {
@@ -21,23 +38,22 @@ export class CelebrationsService {
     private readonly notifications: NotificationEventService,
   ) {}
 
-  private async activeBirthdays(): Promise<BirthdayPerson[]> {
+  private async activePeople(): Promise<Person[]> {
     return this.prisma.user.findMany({
-      where: { isActive: true, isSystemAccount: false, dateOfBirth: { not: null } },
+      where: { isActive: true, isSystemAccount: false, OR: [{ dateOfBirth: { not: null } }, { joiningDate: { not: null } }] },
       select: {
-        id: true, name: true, avatar: true, photoUrl: true, dateOfBirth: true,
+        id: true, name: true, avatar: true, photoUrl: true, dateOfBirth: true, joiningDate: true,
         department: { select: { name: true } },
       },
       orderBy: { name: 'asc' },
     });
   }
 
-  private matches(person: BirthdayPerson, month: number, day?: number) {
-    const dob = person.dateOfBirth;
-    return !!dob && dob.getUTCMonth() + 1 === month && (day == null || dob.getUTCDate() === day);
+  private sameDay(date: Date | null, month: number, day?: number) {
+    return !!date && date.getUTCMonth() + 1 === month && (day == null || date.getUTCDate() === day);
   }
 
-  private publicPerson(person: BirthdayPerson) {
+  private publicPerson(person: Person) {
     return {
       id: person.id,
       name: person.name.trim(),
@@ -46,12 +62,28 @@ export class CelebrationsService {
     };
   }
 
+  private dedupeKey(kind: CelebrationKind, businessDate: string, celebrantId: string) {
+    return kind === 'BIRTHDAY'
+      ? `birthday-celebration:${businessDate}:${celebrantId}`
+      : `work-anniversary:${businessDate}:${celebrantId}`;
+  }
+
+  /** Everyone celebrating on the company's business date: birthdays, then work anniversaries (1 year or more). */
+  private async celebrationsOn(businessDate: string) {
+    const [year, month, day] = businessDate.split('-').map(Number);
+    const people = await this.activePeople();
+    const birthdays = people.filter((person) => this.sameDay(person.dateOfBirth, month, day));
+    const anniversaries = people
+      .filter((person) => this.sameDay(person.joiningDate, month, day) && person.joiningDate!.getUTCFullYear() < year)
+      .map((person) => ({ person, years: year - person.joiningDate!.getUTCFullYear() }));
+    return { year, birthdays, anniversaries };
+  }
+
   async today(viewerId: string) {
     const businessDate = this.tva.companyBusinessDate();
-    const [, month, day] = businessDate.split('-').map(Number);
-    const people = (await this.activeBirthdays()).filter((person) => this.matches(person, month, day));
-    const dedupeKeyFor = (celebrantId: string) => `birthday-celebration:${businessDate}:${celebrantId}`;
-    for (const person of people) {
+    const { year, birthdays, anniversaries } = await this.celebrationsOn(businessDate);
+
+    for (const person of birthdays) {
       const name = person.name.trim();
       const isViewer = person.id === viewerId;
       await this.notifications.sendNotification(viewerId, 'birthdayCelebration', {
@@ -63,24 +95,61 @@ export class CelebrationsService {
         link: '/dashboard',
         entityType: 'BIRTHDAY_CELEBRATION',
         entityId: person.id,
-        dedupeKey: dedupeKeyFor(person.id),
+        dedupeKey: this.dedupeKey('BIRTHDAY', businessDate, person.id),
+      });
+    }
+    for (const { person, years } of anniversaries) {
+      const name = person.name.trim();
+      const isViewer = person.id === viewerId;
+      const span = `${years} ${years === 1 ? 'year' : 'years'}`;
+      await this.notifications.sendNotification(viewerId, 'workAnniversary', {
+        title: isViewer ? `Happy work anniversary, ${name}!` : `${name}’s work anniversary is today`,
+        message: isViewer
+          ? `${span} with us today. Thank you for everything you bring to the team.`
+          : `${name} completes ${span} with us today. Make their day with your warm wishes.`,
+        type: NotificationType.INFO,
+        link: '/dashboard',
+        entityType: 'WORK_ANNIVERSARY',
+        entityId: person.id,
+        dedupeKey: this.dedupeKey('WORK_ANNIVERSARY', businessDate, person.id),
       });
     }
 
-    const notifications = people.length ? await this.prisma.notification.findMany({
-      where: { userId: viewerId, dedupeKey: { in: people.map((person) => dedupeKeyFor(person.id)) } },
+    const keys = [
+      ...birthdays.map((person) => this.dedupeKey('BIRTHDAY', businessDate, person.id)),
+      ...anniversaries.map(({ person }) => this.dedupeKey('WORK_ANNIVERSARY', businessDate, person.id)),
+    ];
+    const notifications = keys.length ? await this.prisma.notification.findMany({
+      where: { userId: viewerId, dedupeKey: { in: keys } },
       select: { dedupeKey: true, isRead: true },
     }) : [];
     const readByKey = new Map(notifications.map((notification) => [notification.dedupeKey, notification.isRead]));
 
-    return {
-      businessDate,
-      people: people.map((person) => ({
+    const birthdayEntries = birthdays.map((person) => {
+      const isViewer = person.id === viewerId;
+      const age = year - person.dateOfBirth!.getUTCFullYear();
+      return {
         ...this.publicPerson(person),
-        isViewer: person.id === viewerId,
-        acknowledged: readByKey.get(dedupeKeyFor(person.id)) === true,
-      })),
-    };
+        kind: 'BIRTHDAY' as const,
+        isViewer,
+        acknowledged: readByKey.get(this.dedupeKey('BIRTHDAY', businessDate, person.id)) === true,
+        // Only the birthday person's own card is chosen by age; others see the reminder card.
+        card: isViewer ? pick(age >= 35 ? BIRTHDAY_CARDS_35_AND_UP : BIRTHDAY_CARDS_UNDER_35, `${person.id}:${year}`) : 'reminder',
+      };
+    });
+    const anniversaryEntries = anniversaries.map(({ person, years }) => {
+      const isViewer = person.id === viewerId;
+      return {
+        ...this.publicPerson(person),
+        kind: 'WORK_ANNIVERSARY' as const,
+        isViewer,
+        years,
+        acknowledged: readByKey.get(this.dedupeKey('WORK_ANNIVERSARY', businessDate, person.id)) === true,
+        card: isViewer ? pick(ANNIVERSARY_CARDS, `${person.id}:${year}`) : 'reminder',
+      };
+    });
+
+    return { businessDate, people: [...birthdayEntries, ...anniversaryEntries] };
   }
 
   async month(value: string) {
@@ -88,50 +157,56 @@ export class CelebrationsService {
     const month = Number(value.slice(5, 7));
     const year = Number(value.slice(0, 4));
     const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const people = (await this.activeBirthdays()).filter((person) => this.matches(person, month));
+    const people = (await this.activePeople()).filter((person) => this.sameDay(person.dateOfBirth, month));
     return people
       .filter((person) => (person.dateOfBirth?.getUTCDate() ?? 0) <= lastDay)
       .map((person) => ({ date: `${value}-${String(person.dateOfBirth!.getUTCDate()).padStart(2, '0')}`, person: this.publicPerson(person) }));
   }
 
-  async acknowledge(viewerId: string, requestedIds: string[]) {
+  async acknowledge(viewerId: string, requestedIds: string[], kind: CelebrationKind = 'BIRTHDAY') {
     const ids = [...new Set(requestedIds.filter((id) => typeof id === 'string' && id.length > 0))].slice(0, 25);
     const businessDate = this.tva.companyBusinessDate();
-    const [, month, day] = businessDate.split('-').map(Number);
-    const todayIds = new Set((await this.activeBirthdays()).filter((person) => this.matches(person, month, day)).map((person) => person.id));
+    const { birthdays, anniversaries } = await this.celebrationsOn(businessDate);
+    const todayIds = new Set(kind === 'BIRTHDAY' ? birthdays.map((person) => person.id) : anniversaries.map(({ person }) => person.id));
     const allowed = ids.filter((id) => todayIds.has(id));
     if (allowed.length) await this.prisma.notification.updateMany({
-      where: { userId: viewerId, dedupeKey: { in: allowed.map((id) => `birthday-celebration:${businessDate}:${id}`) } },
+      where: { userId: viewerId, dedupeKey: { in: allowed.map((id) => this.dedupeKey(kind, businessDate, id)) } },
       data: { isRead: true },
     });
     return { acknowledged: allowed.length };
   }
 
-  async sendWish(viewerId: string, celebrantId: string) {
+  async sendWish(viewerId: string, celebrantId: string, kind: CelebrationKind = 'BIRTHDAY') {
     const businessDate = this.tva.companyBusinessDate();
-    const [, month, day] = businessDate.split('-').map(Number);
-    const people = (await this.activeBirthdays()).filter((person) => this.matches(person, month, day));
-    const celebrant = people.find((person) => person.id === celebrantId);
-    if (!celebrant) throw new BadRequestException('This person does not have a birthday today');
-    if (celebrant.id === viewerId) throw new BadRequestException('Your personal birthday card does not need a wish action');
+    const { birthdays, anniversaries } = await this.celebrationsOn(businessDate);
+    const celebrant = kind === 'BIRTHDAY'
+      ? birthdays.find((person) => person.id === celebrantId)
+      : anniversaries.find(({ person }) => person.id === celebrantId)?.person;
+    if (!celebrant) {
+      throw new BadRequestException(kind === 'BIRTHDAY' ? 'This person does not have a birthday today' : 'This person does not have a work anniversary today');
+    }
+    if (celebrant.id === viewerId) throw new BadRequestException('Your own card does not need a wish action');
 
     const sender = await this.prisma.user.findFirst({
       where: { id: viewerId, isActive: true, isSystemAccount: false },
       select: { name: true },
     });
     if (!sender) throw new BadRequestException('Active sender profile not found');
+    const senderName = sender.name.trim();
 
-    await this.notifications.sendNotification(celebrant.id, 'birthdayWish', {
-      title: `A birthday wish from ${sender.name.trim()}`,
-      message: `${sender.name.trim()} wished you a happy birthday.`,
+    await this.notifications.sendNotification(celebrant.id, kind === 'BIRTHDAY' ? 'birthdayWish' : 'workAnniversary', {
+      title: kind === 'BIRTHDAY' ? `A birthday wish from ${senderName}` : `A work anniversary wish from ${senderName}`,
+      message: kind === 'BIRTHDAY' ? `${senderName} wished you a happy birthday.` : `${senderName} wished you a happy work anniversary.`,
       type: NotificationType.INFO,
       link: '/dashboard',
-      entityType: 'BIRTHDAY_WISH',
+      entityType: kind === 'BIRTHDAY' ? 'BIRTHDAY_WISH' : 'WORK_ANNIVERSARY',
       entityId: viewerId,
-      dedupeKey: `birthday-wish:${businessDate}:${celebrant.id}:${viewerId}`,
+      dedupeKey: kind === 'BIRTHDAY'
+        ? `birthday-wish:${businessDate}:${celebrant.id}:${viewerId}`
+        : `work-anniversary-wish:${businessDate}:${celebrant.id}:${viewerId}`,
     });
     await this.prisma.notification.updateMany({
-      where: { userId: viewerId, dedupeKey: `birthday-celebration:${businessDate}:${celebrant.id}` },
+      where: { userId: viewerId, dedupeKey: this.dedupeKey(kind, businessDate, celebrant.id) },
       data: { isRead: true },
     });
     return { sent: true };

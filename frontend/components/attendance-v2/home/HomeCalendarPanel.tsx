@@ -716,15 +716,16 @@ function CalendarGrid({
               {displayOutcome && ['WEEKLY_OFF', 'HOLIDAY'].includes(displayOutcome) && (
                 <span className={s.plannedDayLabel}>{day?.calendar?.holidayName ?? status?.label}</span>
               )}
-              {/* Punch in / out as two plain times joined by a thin line in the
-                  day's colour. The punch photos are on the day pop-up's punch
+              {/* Punch in / out as two plain times, each with a faint 'in' / 'out'
+                  tag (option L, 10 Dec) — no coloured line. The punch photos are on the day pop-up's punch
                   cards (click the day), so nothing is lost from the cell. */}
               {day?.punchInAt ? (
-                <span className={s.punchTimes} style={{ '--punch-rail': status?.color ?? 'var(--border-primary)' } as CSSProperties}>
-                  <span className={s.punchIn} aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}</span>
+                <span className={s.punchTimes}>
+                  <span className={s.punchIn} aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}<small className={s.punchTag} aria-hidden="true">in</small></span>
                   <span className={`${s.punchOut} ${!day.punchOutAt && day.isInProgress ? s.punchWorking : ''}`}
                     aria-label={day.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : (day.isInProgress ? 'Still working' : 'Not punched out')}>
                     {day.punchOutAt ? formatTime(day.punchOutAt) : (day.isInProgress ? 'Working' : '—')}
+                    <small className={s.punchTag} aria-hidden="true">out</small>
                   </span>
                 </span>
               ) : null}

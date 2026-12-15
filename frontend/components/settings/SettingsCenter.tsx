@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
-import { applyAppearanceForUser, readAppearancePreference, resolveTheme, THEME_CHOICE_KEY, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
+import { ACCENT_PICKER_ENABLED, DEFAULT_ACCENT, applyAppearanceForUser, readAppearancePreference, resolveTheme, THEME_CHOICE_KEY, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
 import { enablePushNotifications, supportsPushNotifications } from '@/lib/push-notifications';
 import { TeamLeadershipSection } from './TeamLeadershipSection';
 import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
@@ -1591,7 +1591,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     if (!draft || mode !== 'personal') return;
     const root = document.documentElement;
     root.setAttribute('data-theme', resolveTheme(draft.theme));
-    root.setAttribute('data-accent', draft.accent);
+    root.setAttribute('data-accent', ACCENT_PICKER_ENABLED ? draft.accent : DEFAULT_ACCENT);
     root.setAttribute('data-font-size', draft.fontSize);
     root.setAttribute('data-compact', String(draft.compact));
     root.setAttribute('data-contrast', draft.contrast ? 'more' : 'normal');
@@ -1653,13 +1653,13 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
             <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Theme<InfoTip text="Choose TechnoEdge Green or TechnoEdge Blue." /></h3>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {THEMES.map((t) => (
-                <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.id === 'technoedge-green' ? 'green' : 'light'} selected={draft?.theme === t.id} disabled={!t.active} onSelect={() => updateDraft({ theme: t.id as ThemeChoice })} accentName={accentName} />
+                <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.id === 'technoedge-green' ? 'green' : 'light'} selected={draft?.theme === t.id} disabled={!t.active} onSelect={() => updateDraft({ theme: t.id as ThemeChoice })} accentName={ACCENT_PICKER_ENABLED ? accentName : undefined} />
               ))}
             </div>
           </div>
 
-          {/* Accent colour */}
-          <div>
+          {/* Accent colour (hidden 10 Dec; see ACCENT_PICKER_ENABLED) */}
+          {ACCENT_PICKER_ENABLED && <div>
             <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Accent colour<InfoTip text="Used for highlights, active states, and your avatar ring" /></h3>
             <div className="flex flex-wrap items-center gap-3">
               {ACCENTS.map((a) => (
@@ -1677,7 +1677,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <WidgetAppearanceSetting userId={userId} toggle={(checked, onChange) => <Toggle checked={checked} onChange={onChange} label="Show workday widget" />} />
 
@@ -1725,7 +1725,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
       </>}
 
       {/* Admin: Company Defaults */}
-      {mode === 'company' && isAdmin && (
+      {/* Only held the organization accent, so it is hidden with the accent picker (10 Dec). */}
+      {mode === 'company' && isAdmin && ACCENT_PICKER_ENABLED && (
         <SettingsBox title="Organization theme" tip="Set the starting theme for new accounts. Existing people keep their personal choice."
           right={<button
             type="button"
@@ -1856,10 +1857,20 @@ export function SettingsCenter() {
     activityItem,
     ...(roleName === 'SUPER_ADMIN' && SHOW_SWITCH_CONTROLS_IN_SETTINGS ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
   ] : roleName === 'MANAGER' ? [activityItem] : [];
-  const groups: SettingsNavGroup[] = [
-    { label: 'My account', items: accountItems },
-    ...(teamItems.length ? [{ label: 'Team', items: teamItems }] : []),
-    ...(organizationItems.length ? [{ label: 'Organization', items: organizationItems }] : []),
+  // The profile pop-up opens one group at a time (owner, 14 Dec 2026): General, Team or Organization settings.
+  // The page's side box lists only that group's settings; Profile, and a group with one setting, need none.
+  const itemById = (id: SectionId) => [...accountItems, ...teamItems, ...organizationItems].find((item) => item.id === id);
+  const listed = (ids: SectionId[]) => ids.map(itemById).filter((item): item is SettingsNavItem => !!item);
+  const policiesItem: SettingsNavItem = { id: 'policy-admin', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'policy administration publish' };
+  const companyItem = itemById('company');
+  const pageGroups: SettingsNavGroup[] = [
+    { label: 'General settings', items: listed(['security', 'appearance', 'notifications', 'my-policies']) },
+    ...(isLead ? [{ label: 'Team settings', items: listed(['team']) }] : []),
+    ...(isAdmin ? [{ label: 'Organization settings', items: [
+      ...(companyItem ? [{ ...companyItem, label: 'Company profile' }] : []),
+      ...(isPolicyEditor ? [policiesItem] : []),
+      ...listed(['compliance', 'hierarchy', 'ticket-classification']),
+    ] }] : []),
   ];
   // Follows ?tab= also while Settings is open (the profile menu links to its tabs).
   const tabParam = useSearchParams()?.get('tab') ?? '';
@@ -1876,40 +1887,39 @@ export function SettingsCenter() {
   }, [roleName, isPolicyEditor, tabParam]);
 
   const leaveHierarchy = () => {
-    setActive('profile');
-    window.history.replaceState(null, '', '/settings?tab=profile');
+    setActive('company');
+    window.history.replaceState(null, '', '/settings?tab=company');
   };
 
   if (active === 'hierarchy' && isAdmin) {
     // Full-width workspace, as today; the page title and Edit structure live in the section.
     return <div className="w-full max-w-none space-y-3 px-2 pb-8 sm:px-4">
-      <BackButton to="Settings" onClick={leaveHierarchy} />
+      <BackButton to="Organization settings" onClick={leaveHierarchy} />
       <OrganizationHierarchySection />
     </div>;
   }
 
+  // Policies opened from My policies by HR who are not admins stays in General settings, under My policies.
+  const pageGroup = pageGroups.find((group) => group.items.some((item) => item.id === active)) ?? (active === 'policy-admin' ? pageGroups[0] : undefined);
+  const markedId = pageGroup && !pageGroup.items.some((item) => item.id === active) ? 'my-policies' : active;
+  const showBox = !!pageGroup && pageGroup.items.length > 1;
+
   return (
     <div className="space-y-6">
-      <header className="flex items-center gap-2">
-        <h1 className="apex-page-title !text-[28px] !normal-case !tracking-normal">Settings</h1>
-        <InfoTip text="Manage your account, preferences and authorized organization settings." align="left" />
-      </header>
+      {showBox && <header><h1 className="apex-page-title !text-[28px] !normal-case !tracking-normal">{pageGroup.label}</h1></header>}
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
-        <nav aria-label="Settings" className="h-fit w-full space-y-1 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 lg:sticky lg:top-6 lg:w-[200px] lg:flex-shrink-0">
-          {groups.map((group, groupIndex) => <div key={group.label} className={cn(groupIndex > 0 && 'mt-3 border-t pt-3')} style={{ borderColor: 'var(--border-subtle)' }}>
-            <p className="px-3 py-1 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>{group.label}</p>
-            <div className="space-y-1">
-              {group.items.map((item) => <button key={item.id} type="button" onClick={() => {
-                setActive(item.id);
-                window.history.replaceState(null, '', `/settings?tab=${item.id}`);
-              }} aria-current={active === item.id ? 'page' : undefined}
-                className="flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[12px] px-3 text-left text-[14px] transition-colors hover:bg-[var(--bg-tertiary)]"
-                style={{ backgroundColor: active === item.id ? 'var(--accent-subtle)' : undefined, color: active === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: active === item.id ? 700 : 400 }}>
-                {item.icon}<span>{item.label}</span>
-              </button>)}
-            </div>
-          </div>)}
-        </nav>
+        {showBox && (
+          <nav aria-label={pageGroup.label} className="h-fit w-full space-y-1 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 lg:sticky lg:top-6 lg:w-[200px] lg:flex-shrink-0">
+            {pageGroup.items.map((item) => <button key={item.id} type="button" onClick={() => {
+              setActive(item.id);
+              window.history.replaceState(null, '', `/settings?tab=${item.id}`);
+            }} aria-current={markedId === item.id ? 'page' : undefined}
+              className="flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[12px] px-3 text-left text-[14px] transition-colors hover:bg-[var(--bg-tertiary)]"
+              style={{ backgroundColor: markedId === item.id ? 'var(--accent-subtle)' : undefined, color: markedId === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: markedId === item.id ? 700 : 400 }}>
+              {item.icon}<span>{item.label}</span>
+            </button>)}
+          </nav>
+        )}
         <main className="min-w-0 flex-1" id="settings-content">
           {/* Every note lives here, under the profile (owner, 10 Dec 2026); Quick access shows the newest five. */}
           {active === 'profile' && <ProfileSection user={user} aside={<ProfileNotes />} />}

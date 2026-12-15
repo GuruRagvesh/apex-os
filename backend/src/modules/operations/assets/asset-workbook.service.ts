@@ -4,6 +4,7 @@ import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { mergeWorkbookPlans, MergeReport } from './asset-workbook-merge';
 import { MasterRow, masterStatus, planAssets, SheetRow } from './asset-workbook-plan';
+import { assetImportPrompt, csvTemplate, csvToWorkbook, formatOf, ISSUE_COLUMNS, ISSUES_SHEET, issuesFromWorksheet, jsonTemplate, jsonToWorkbook, SOURCE_COLUMNS, type ConvertedUpload, type ImportFormat, type TemplateSheet } from './asset-import-formats';
 
 const SHEETS = {
   MASTER: ['ASSET MASTER SHEET', 'ASSET MASTER'],
@@ -162,19 +163,34 @@ const safeCellValue = (cell: ExcelJS.Cell): unknown => {
 export class AssetWorkbookService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** The template's sheets and headings: one list for the three templates, the prompts and the reading. */
+  templateSheets(): TemplateSheet[] {
+    return (Object.keys(SHEETS) as SheetKey[]).map(key => ({ name: SHEETS[key][0], headers: [...HEADERS[key]] }));
+  }
+
   template(): ExcelJS.Workbook {
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Apex OS';
-    for (const key of Object.keys(SHEETS) as Array<keyof typeof SHEETS>) {
-      const ws = wb.addWorksheet(SHEETS[key][0]);
-      ws.addRow(HEADERS[key]);
+    const add = (name: string, headings: string[]) => {
+      const ws = wb.addWorksheet(name);
+      ws.addRow(headings);
       const header = ws.getRow(1);
       header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
       ws.views = [{ state: 'frozen', ySplit: 1 }];
-      HEADERS[key].forEach((h, i) => ws.getColumn(i + 1).width = Math.max(16, h.length + 3));
-    }
+      headings.forEach((h, i) => ws.getColumn(i + 1).width = Math.max(16, h.length + 3));
+    };
+    for (const key of Object.keys(SHEETS) as Array<keyof typeof SHEETS>) add(SHEETS[key][0], [...HEADERS[key], ...SOURCE_COLUMNS]);
+    add(ISSUES_SHEET, [...ISSUE_COLUMNS]);
     return wb;
+  }
+
+  csvTemplate() { return csvTemplate(this.templateSheets()); }
+  jsonTemplate() { return jsonTemplate(this.templateSheets()); }
+  /** The three AI prompts. No employee data. */
+  prompts(): Record<ImportFormat, string> {
+    const sheets = this.templateSheets();
+    return { xlsx: assetImportPrompt('xlsx', sheets), csv: assetImportPrompt('csv', sheets), json: assetImportPrompt('json', sheets) };
   }
 
   private aliases(key: SheetKey) {
@@ -186,11 +202,12 @@ export class AssetWorkbookService {
     return aliases;
   }
 
-  private columnsForRow(ws: ExcelJS.Worksheet, rowNo: number, key: SheetKey) {
+  private columnsForRow(ws: ExcelJS.Worksheet, rowNo: number, key: SheetKey, skip?: Set<number>) {
     const aliases = this.aliases(key);
     const found = new Map<number, string>();
     const row = ws.getRow(rowNo);
     for (let col = 1; col <= Math.min(Math.max(ws.columnCount, 1), 80); col++) {
+      if (skip?.has(col)) continue;
       const header = aliases.get(norm(safeCellValue(row.getCell(col))));
       if (header) found.set(col, header);
     }
@@ -239,9 +256,12 @@ export class AssetWorkbookService {
       return { key, name: ws.name, rows };
     }
     if (!headerRow) throw new BadRequestException(`${ws.name}: header row was not recognized.`);
+    const sourceCols = new Set<number>();
+    for (let col = 1; col <= Math.min(Math.max(ws.columnCount, 1), 80); col++) if (SOURCE_COLUMNS.some(h => norm(h) === norm(safeCellValue(ws.getRow(headerRow).getCell(col))))) sourceCols.add(col);
     const rows: ParsedSheet['rows'] = [];
     for (let rowNo = headerRow + 1; rowNo <= ws.rowCount; rowNo++) {
-      const repeatedHeader = this.columnsForRow(ws, rowNo, key);
+      // A row's own "Source sheet" value (such as "List of Assets") is data, never a heading.
+      const repeatedHeader = this.columnsForRow(ws, rowNo, key, sourceCols);
       if (repeatedHeader.size >= minimum) { columns = repeatedHeader; continue; }
       const result: Record<string, unknown> & { __row: number } = { __row: rowNo };
       const populatedValues: string[] = [];
@@ -254,6 +274,9 @@ export class AssetWorkbookService {
       // Ignore merged section titles and report totals without suppressing
       // genuinely incomplete data rows (those are returned as validation errors).
       const allSame = new Set(populatedValues).size === 1;
+      // A title merged across the whole width ("MOBILE - JUNE") repeats in every
+      // cell, its key column included: a title, not a record.
+      if (allSame && populatedValues.length >= 3) continue;
       const anchor = ({ MASTER: 'Asset ID', LAPTOPS: 'Asset ID', ALLOCATION: 'Asset ID', RENT: 'Asset ID', RECHARGE: 'Number', REPAIRS: 'Issues', TYPES: 'Asset Type' } as Record<SheetKey, string>)[key];
       if (!text(result[anchor]) && (populatedValues.length <= 2 || allSame)) continue;
       rows.push(result);
@@ -262,21 +285,30 @@ export class AssetWorkbookService {
   }
 
   private async read(file: Express.Multer.File) {
-    if (!file?.originalname?.toLowerCase().endsWith('.xlsx')) throw new BadRequestException('Upload an .xlsx workbook.');
-    const wb = new ExcelJS.Workbook();
-    // Dropdown lists (data validations) are skipped: HR's sheet has one down to row 1,048,576,
-    // which ExcelJS expands cell by cell (~160 MB), enough to crash the staging server.
-    try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
+    const format = formatOf(file?.originalname);
+    if (!format) throw new BadRequestException('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.');
+    let wb: ExcelJS.Workbook;
+    let issues: ConvertedUpload['issues'] = [];
+    if (format === 'csv') ({ workbook: wb, issues } = csvToWorkbook(file.buffer, this.templateSheets()));
+    else if (format === 'json') ({ workbook: wb, issues } = jsonToWorkbook(file.buffer, this.templateSheets()));
+    else {
+      wb = new ExcelJS.Workbook();
+      // Dropdown lists (data validations) are skipped: HR's sheet has one down to row 1,048,576,
+      // which ExcelJS expands cell by cell (~160 MB), enough to crash the staging server.
+      try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
+    }
     const parsed: ParsedSheet[] = [];
     const ignoredSheets: string[] = [];
     for (const ws of wb.worksheets) {
+      // The AI's list of doubts: shown to HR, never imported.
+      if (norm(ws.name) === ISSUES_SHEET) { issues = [...issues, ...issuesFromWorksheet(ws, safeCellValue)]; continue; }
       const key = this.inferSheetKey(ws);
       if (!key) { ignoredSheets.push(ws.name); continue; }
       parsed.push(this.parseSheet(ws, key));
     }
     if (!parsed.length) throw new BadRequestException(`No inventory data table was recognized. Expected columns such as Asset ID, Employee Name, Monthly Rent, SIM/Number, or Issues.`);
     if (parsed.every(sheet => sheet.rows.length === 0)) throw new BadRequestException('The workbook contains recognizable headings but no inventory records. Nothing was imported.');
-    return { parsed, ignoredSheets };
+    return { parsed, ignoredSheets, issues };
   }
 
   private validate(parsed: ParsedSheet[]) {
@@ -312,7 +344,7 @@ export class AssetWorkbookService {
   }
 
   async analyze(file: Express.Multer.File) {
-    const { parsed, ignoredSheets } = await this.read(file);
+    const { parsed, ignoredSheets, issues } = await this.read(file);
     const errors = this.validate(parsed);
     // What the import would do to assignments, worked out without saving anything.
     const assignments = errors.length ? null : await mergeWorkbookPlans(this.prisma, this.plan(parsed), { apply: false, actor: { id: 'preview', name: 'Preview' } });
@@ -320,6 +352,9 @@ export class AssetWorkbookService {
       canImport: errors.length === 0,
       sheets: parsed.map(sheet => ({ name: sheet.name, category: SHEETS[sheet.key][0], rows: sheet.rows.length })),
       ignoredSheets,
+      // Rows the AI listed as doubts (ISSUES): shown, never imported.
+      issueCount: issues.length,
+      issues: issues.slice(0, 100),
       errorCount: errors.length,
       errors: errors.slice(0, 50),
       assignments,

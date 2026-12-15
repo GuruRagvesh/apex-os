@@ -1,5 +1,3 @@
-// The owner's HR designs use Inter. Loaded with next/font (served from this app,
-// no request to Google from the browser) and applied only inside the HR area.
-import { Inter } from 'next/font/google';
-
-export const hrFont = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], display: 'swap', variable: '--hr-font' });
+// The HR area used Inter until 11 Dec; it now uses the app font (Hyperlegible Sans,
+// var(--font-sans)) like every other page. Kept as a no-op so the HR shells don't change.
+export const hrFont = { variable: '' };

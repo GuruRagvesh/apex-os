@@ -179,4 +179,6 @@ export const celebrationsApi = {
   getBirthdaysForMonth: (month: string) => r(api.get('/celebrations/birthdays/month', { params: { month } })),
   acknowledgeBirthdays: (celebrantIds: string[]) => r(api.post('/celebrations/birthdays/acknowledge', { celebrantIds })),
   sendBirthdayWish: (celebrantId: string) => r(api.post(`/celebrations/birthdays/${encodeURIComponent(celebrantId)}/wish`, {})),
+  acknowledgeAnniversaries: (celebrantIds: string[]) => r(api.post('/celebrations/anniversaries/acknowledge', { celebrantIds })),
+  sendAnniversaryWish: (celebrantId: string) => r(api.post(`/celebrations/anniversaries/${encodeURIComponent(celebrantId)}/wish`, {})),
 };
