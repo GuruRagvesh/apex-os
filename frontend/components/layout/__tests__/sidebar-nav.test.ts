@@ -48,7 +48,17 @@ describe('sidebar with the HR Management switches off', () => {
 
   it('exact menu for an employee and a team lead', () => {
     expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/settings']);
-    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/analytics', '/attendance/admin', '/settings']);
+    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/team', '/analytics', '/attendance/admin', '/settings']);
+  });
+
+  // Owner, 9 Dec 2026: My Team comes back while HR Management is off, and retires with the other old pages.
+  it.each(ROLES)('%s: My Team only for team leads and above', (role) => {
+    for (const hrAccess of [OFF, undefined, null]) {
+      const nav = sidebarNav({ role, isHR: false, hrAccess });
+      const team = nav.main.find((i) => i.href === '/team');
+      expect(Boolean(team)).toBe(LEAD_OR_ABOVE.has(role));
+      if (team) expect(team.label).toBe('My Team');
+    }
   });
 });
 
