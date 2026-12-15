@@ -5,6 +5,9 @@ jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__d
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FixturePage } from '../fixtures';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { WorkShellView } from '../work-shell';
+import { TeamTab } from '../team/team-tab';
 import { TeamKpis } from '../team/team-kpis';
 import { TEAM_DESIGN_FIXTURE as FX } from '../team/team-design-fixture';
 import { TEAM_APPROVALS_DESIGN_FIXTURE as AFX, TEAM_FIXTURE_HR_ACCESS } from '../team/team-approvals-design-fixture';
@@ -27,16 +30,19 @@ const DATA = FX.data as TeamTodayData;
 const AP = AFX.data as TeamApprovalsData;
 
 describe('Team page, Today (design fixture)', () => {
-  it('renders the header, the eight KPI cards, and Weekly overview disabled with "Coming soon"', () => {
+  it('renders the header, the eight KPI cards, and two views: Today and Approvals (no Weekly overview)', () => {
     render(<FixturePage tab="team" />);
     expect(screen.getByRole('heading', { name: 'Team' })).toBeInTheDocument();
     for (const label of ['Team members', 'In today', 'On leave', 'Active workdays', 'Overdue work', 'Review over 2 days', 'My ticket decisions', 'My other approvals']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
-    expect(screen.getByRole('button', { name: /weekly overview/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /weekly overview/i })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Team views' })).getAllByRole('button')).toHaveLength(2);
     expect(screen.getByRole('button', { name: /^approvals/i })).toBeEnabled();
     expect(screen.getByRole('button', { name: /today/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
+    // Not an admin: no department line.
+    expect(screen.queryByText('Department: use the picker in the top bar.')).not.toBeInTheDocument();
     expect(screen.getByText('QC Team · your team')).toBeInTheDocument();
     expect(screen.getByText('Team today · Mon 30 Nov')).toBeInTheDocument();
     expect(screen.queryByText(/sample/i)).not.toBeInTheDocument();
@@ -188,5 +194,60 @@ describe('Team page, Approvals (design fixture)', () => {
     expect(approvalLink(row('asset'), TEAM_FIXTURE_HR_ACCESS)).toEqual({ href: '/my-assets?tab=waiting', label: 'My assets' });
     expect(approvalLink(row('asset'), off)).toEqual({ href: '/tickets/fx-ticket-asset', label: 'Open ticket' });
     expect(approvalLink(row('review'), off)).toEqual({ href: '/tickets/fx-ticket-T-4263', label: 'Open ticket' });
+  });
+});
+
+describe('Team page, search box (design fixture)', () => {
+  const search = () => screen.getByRole('searchbox', { name: 'Search by person' });
+  const type = (text: string) =>
+    act(() => {
+      fireEvent.change(search(), { target: { value: text } });
+    });
+  const bodyRows = () => within(screen.getAllByRole('table')[0]).getAllByRole('row').slice(1);
+
+  it('narrows the Today table by part of a name, any case, and keeps the tile counts', () => {
+    render(<FixturePage tab="team" />);
+    const all = bodyRows().length;
+    const allTile = within(screen.getByRole('button', { name: /^everyone/i })).getByText(/^\d+$/).textContent;
+    type('jaya');
+    expect(bodyRows()).toHaveLength(1);
+    expect(bodyRows()[0]).toHaveTextContent('Jaya L.');
+    expect(within(screen.getByRole('button', { name: /^everyone/i })).getByText(/^\d+$/).textContent).toBe(allTile);
+    type('  ');
+    expect(bodyRows()).toHaveLength(all);
+  });
+
+  it('works together with the tiles, and says "No one matches" when nothing is left', () => {
+    render(<FixturePage tab="team" />);
+    type('Zzz');
+    expect(within(screen.getAllByRole('table')[0]).getByText('No one matches')).toBeInTheDocument();
+  });
+
+  it('the same box narrows the Approvals table, with its tiles', () => {
+    render(<FixturePage tab="team" />);
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /^approvals/i }));
+    });
+    type('IMRAN');
+    expect(bodyRows().map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['IQImran Q.', 'IQImran Q.']);
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /^ticket reviews/i }));
+    });
+    expect(bodyRows()).toHaveLength(1);
+    type('nobody');
+    expect(screen.getByText('No one matches')).toBeInTheDocument();
+    // The tiles still show the server's counts, equal to the cards.
+    expect(within(screen.getByRole('button', { name: /^all/i })).getByText('10')).toBeInTheDocument();
+  });
+
+  it('an admin sees where the department is picked', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkShellView crumb="Analytics" title="Team" tabs={[]} current={null} label="Team views">
+          <TeamTab fixture={{ today: FX, approvals: AFX, hrAccess: TEAM_FIXTURE_HR_ACCESS, admin: true }} />
+        </WorkShellView>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText('Department: use the picker in the top bar.')).toBeInTheDocument();
   });
 });

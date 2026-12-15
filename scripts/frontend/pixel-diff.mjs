@@ -24,6 +24,11 @@
 // off and edges then round to different rows. The hidden copy is written next
 // to the design (so relative links still work) and removed afterwards.
 //
+// --page-hide hides elements of the page the same way, for a design fixture
+// route that reads ?hide= (app/dev/wp-fixture): use it only for an approved
+// difference that changes the page's height (Team's search row), and run the
+// check without it too. The selector goes into the address, before the #view.
+//
 // --app-font loads the app font (Hyperlegible Sans, from frontend/app/globals.css
 // and frontend/public/fonts) into a copy of the design and sets every element to
 // it, so a design drawn in another font compares with the page's own font. The
@@ -48,7 +53,12 @@ const arg = (name, fallback) => {
 };
 
 const DESIGN = arg('design');
-const PAGE = arg('page');
+const PAGE_HIDE = arg('page-hide');
+const PAGE = ((p) => {
+  if (!p || !PAGE_HIDE) return p;
+  const [base, hash] = p.split('#');
+  return `${base}${base.includes('?') ? '&' : '?'}hide=${encodeURIComponent(PAGE_HIDE)}${hash ? `#${hash}` : ''}`;
+})(arg('page'));
 const WIDTHS = arg('widths', '1680,1280,1024,820,390').split(',').map(Number);
 const DESIGN_CROP = Number(arg('design-crop-left', '0'));
 const PAGE_CROP = Number(arg('page-crop-left', '0'));
@@ -222,7 +232,7 @@ if (DESIGN_HIDE || APP_FONT) {
   process.on('exit', () => fs.rmSync(hiddenCopy, { force: true }));
 }
 let failed = false;
-console.log(`design: ${DESIGN}${DESIGN_HIDE ? ` (hidden: ${DESIGN_HIDE})` : ''}${APP_FONT ? ' (app font)' : ''}\npage:   ${PAGE}\nout:    ${OUT}\n`);
+console.log(`design: ${DESIGN}${DESIGN_HIDE ? ` (hidden: ${DESIGN_HIDE})` : ''}${PAGE_HIDE ? ` (page hidden: ${PAGE_HIDE})` : ''}${APP_FONT ? ' (app font)' : ''}\npage:   ${PAGE}\nout:    ${OUT}\n`);
 console.log('width   changed   files');
 for (const width of WIDTHS) {
   const d = cropTop(cropLeft(shoot(toUrl(designTarget) + designHash, width, path.join(OUT, `${width}-design-raw.png`)), DESIGN_CROP), DESIGN_CROP_TOP);

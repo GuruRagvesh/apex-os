@@ -11,7 +11,7 @@ import { ChartCard } from '@/components/hr-management/people/people-charts';
 import { NOW_COLOR, NOW_LABEL } from '../workday/workday-query';
 import { Who } from '../workday/workday-ui';
 import type { TeamPersonRow, TeamReason, TeamTodayData } from './team-types';
-import { ATTENDANCE, dayName, leaveWords, timeOfDay, tm } from './team-ui';
+import { ATTENDANCE, dayName, leaveWords, nameMatches, timeOfDay, tm } from './team-ui';
 
 type TileKey = 'all' | 'no' | 'lv' | 'ns' | 'od' | 'r2';
 const TILES: Array<[TileKey, string, (r: TeamPersonRow) => boolean]> = [
@@ -50,11 +50,12 @@ function WorkdayCell({ row }: { row: TeamPersonRow }) {
   return <span className={tm('stp')} style={{ ['--c' as string]: NOW_COLOR[now] }}>{NOW_LABEL[now]}</span>;
 }
 
-export function TeamToday({ data, snapshotAt, timeZone, peopleInScope, canOpenWork }: { data: TeamTodayData; snapshotAt: string; timeZone?: string; peopleInScope: number; canOpenWork: boolean }) {
+export function TeamToday({ data, snapshotAt, timeZone, peopleInScope, canOpenWork, q = '' }: { data: TeamTodayData; snapshotAt: string; timeZone?: string; peopleInScope: number; canOpenWork: boolean; q?: string }) {
   const [tile, setTile] = useState<TileKey>('all');
   const rows = data.rows;
   const test = TILES.find(([k]) => k === tile)![2];
-  const shown = rows.filter(test);
+  // The tiles count the whole team; the search box narrows the rows shown, together with the tile picked.
+  const shown = rows.filter((r) => test(r) && nameMatches(r.name, q));
   return (
     <>
       <ChartCard className={tm('mt')} title={`Team today · ${dayName(data.date)}`} info="Live. One row per person, A to Z. Tap a tile to show only those people." right={<span className={tm('live')}>Live</span>}>

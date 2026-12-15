@@ -203,6 +203,8 @@ Each row is a copy and its original. Only `tickets-types.ts` is marked as a copy
 | `KpiCard`: `frontend/components/work-analytics/productivity/productivity-kpis.tsx:20` | `KpiCard` (not exported): `frontend/components/work-analytics/workday/workday-kpis.tsx:18` | identical; issue #344 |
 | `ProductivityTab`: `frontend/components/work-analytics/productivity/productivity-tab.tsx:55` | `WorkdayTab`: `frontend/components/work-analytics/workday/workday-tab.tsx:53` | views, gaps paging, wording; issue #344 |
 | `productivity-types.ts`: `frontend/components/work-analytics/productivity/productivity-types.ts` | `backend/src/modules/platform/work-analytics/productivity/productivity-analytics.types.ts` | frontend mirror of the API types, as for Tickets and Workday |
+| `team-approvals-types.ts`: `frontend/components/work-analytics/team/team-approvals-types.ts` | `backend/src/modules/platform/work-analytics/team/team-approvals.types.ts` | frontend mirror of the Approvals API types (#373); issue #344 |
+| `useIsAdmin`: `frontend/components/work-analytics/team/team-tab.tsx` | `useIsAdmin` (not exported): `frontend/components/layout/DefaultDepartment.tsx:61` | same rule (ADMIN, SUPER_ADMIN), for Team's department line; issue #344 |
 
 **Team build.**
 - `frontend/app/(dashboard)/analytics/team/page.tsx` is a `TeamShell` + `BeingBuilt` placeholder and copies nothing.

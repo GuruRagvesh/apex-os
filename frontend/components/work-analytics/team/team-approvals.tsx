@@ -13,7 +13,7 @@ import type { HrAccess } from '@/components/hr-management/hr-api';
 import { Who } from '../workday/workday-ui';
 import { approvalLink } from './team-approvals-links';
 import { APPROVAL_KINDS, type ApprovalKind, type ApprovalShared, type TeamApprovalRow, type TeamApprovalsData } from './team-approvals-types';
-import { dayName, leaveWords, tm } from './team-ui';
+import { dayName, leaveWords, nameMatches, tm } from './team-ui';
 
 /** Tile and chip names, as in the design. */
 export const KIND: Record<ApprovalKind, { tile: string; chip: string; shade: '' | 'd' | 'g' }> = {
@@ -76,13 +76,14 @@ export function Waiting({ days }: { days: number | null }) {
   return <>{days} {days === 1 ? 'day' : 'days'}</>;
 }
 
-export function TeamApprovals({ data, hrAccess }: { data: TeamApprovalsData; hrAccess: HrAccess | null | undefined }) {
+export function TeamApprovals({ data, hrAccess, q = '' }: { data: TeamApprovalsData; hrAccess: HrAccess | null | undefined; q?: string }) {
   const [kind, setKind] = useState<ApprovalKind | 'all'>('all');
   const tipProps = useTip();
   const tileTip = (k: ApprovalKind | 'all') => (k === 'correction' && hrAccess?.retireOldPages ? tipProps(CORRECTIONS_HR_TIP) : {});
   const kinds = APPROVAL_KINDS.filter((k) => !data.off.includes(k));
   const total = kinds.reduce((s, k) => s + (data.counts[k] ?? 0), 0);
-  const shown = data.rows.filter((r) => kind === 'all' || r.kind === kind);
+  // The tiles keep the server's counts (they equal the cards); the search box narrows the rows shown, together with the tile picked.
+  const shown = data.rows.filter((r) => (kind === 'all' || r.kind === kind) && nameMatches(r.person, q));
   const listed = (k: ApprovalKind | 'all') => (k === 'all' ? data.rows.length : data.rows.filter((r) => r.kind === k).length);
   const count = (k: ApprovalKind | 'all') => (k === 'all' ? total : data.counts[k] ?? 0);
   const more = count(kind) - listed(kind);
@@ -103,7 +104,7 @@ export function TeamApprovals({ data, hrAccess }: { data: TeamApprovalsData; hrA
           </thead>
           <tbody>
             {shown.length === 0 && (
-              <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>Nothing is waiting for you</td></tr>
+              <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>{data.rows.length && q.trim() ? 'No one matches' : 'Nothing is waiting for you'}</td></tr>
             )}
             {shown.map((r) => {
               const link = approvalLink(r, hrAccess);

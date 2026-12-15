@@ -42,11 +42,13 @@ export function FixturePage({ tab }: { tab: FixtureKey }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   const Body = FIXTURES[tab];
   const team = tab === 'team';
+  // ?hide=<css selector> hides elements for the pixel-diff's --page-hide (an approved difference the design draws otherwise).
+  const [hide] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('hide') ?? ''));
   const tabs = team ? [] : WP_TABS.map((t) => ({ ...t, href: `/dev/wp-fixture/${t.key}` }));
   return (
     <QueryClientProvider client={client}>
       <div className="fx-app">
-        <style>{FRAME}</style>
+        <style>{FRAME + (hide ? `${hide}{display:none!important}` : '')}</style>
         <div className="fx-side" aria-hidden="true" />
         <main className="fx-main">
           <WorkShellView
