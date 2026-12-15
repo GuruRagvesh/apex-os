@@ -89,4 +89,3 @@ export function gapDetail(g: Pick<GapRow, 'kind' | 'minutes'>): string {
       return `One timer ran ${hm(g.minutes)} · over 10 hours`;
   }
 }
-
