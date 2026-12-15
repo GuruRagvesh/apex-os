@@ -215,6 +215,8 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
     setPreset(null);
     setSearchText('');
   };
+  // Reset is off while it would change nothing; the hover says why.
+  const resettable = Object.values(filters).some((v) => v !== '') || preset !== null || searchText !== '';
 
   return (
     <TipProvider>
@@ -237,7 +239,7 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
             <IconSearch />
             <input placeholder="Search by name" aria-label="Search employee by name" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
           </div>
-          <button type="button" className={s.reset} onClick={reset}>Reset</button>
+          <button type="button" className={s.reset} onClick={reset} disabled={!resettable} title={resettable ? undefined : 'Nothing to reset: no filter is set'}>Reset</button>
         </div>
         {!teamEmpty && <PeopleKpis data={data} />}
       </HrHero>
