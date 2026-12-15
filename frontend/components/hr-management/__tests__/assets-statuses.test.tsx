@@ -5,12 +5,14 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { api } from '@apex/shared-auth';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AssetsRegister, RETURN_FIRST, rowActions, statusTags } from '../assets/assets-register';
 import { FoundDialog, ItemDetails, MissingDialog, RetireDialog } from '../assets/assets-dialogs';
 import { AssetsKpis } from '../assets/assets-kpis';
 import { leftLabel } from '../assets/assets-ui';
 import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
 import type { AssetsCan, AssetsRegisterData, AssetsTabData, RegisterAssetRow } from '../assets/assets-types';
+const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 // Synthetic rows only: invented codes, names and notes (Block 7 item 2: Damaged, Missing, Sold, Lost, Retire).
 const CAN: AssetsCan = { register: true, stockActions: true, adminActions: false };
@@ -35,7 +37,7 @@ beforeEach(() => {
 describe('register badges', () => {
   it('Damaged and "Missing since <date>" are red tags beside the status; a fine item has none', () => {
     const data = reg([row({ condition: 'DAMAGED' }), row({ id: 'a-2', code: 'TST-2', missingSince: '2026-12-01', state: 'IN_USE', status: 'ALLOCATED' }), row({ id: 'a-3', code: 'TST-3' })]);
-    render(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={data} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     const missing = within(tr('TST-2')).getByText('Missing since 01 Dec 2026');
     expect(missing.className).toMatch(/\br\b/);
     expect(within(tr('TST-1')).getByText('Damaged', { selector: 'span' }).className).toMatch(/\br\b/);
@@ -45,7 +47,7 @@ describe('register badges', () => {
 
   it('a retired item says why it left (Sold, Lost ...), and an unknown status is shown as written', () => {
     const data = reg([row({ state: 'LEFT', status: 'SOLD' }), row({ id: 'a-2', code: 'TST-2', state: 'LEFT', status: 'LOST' }), row({ id: 'a-3', code: 'TST-3', state: 'LEFT', status: 'GIVEN_AWAY' })]);
-    render(<AssetsRegister data={data} view="asset" attention={false} retired onRetired={noop} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={data} view="asset" attention={false} retired onRetired={noop} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(within(tr('TST-1')).getByText('Sold')).toBeInTheDocument();
     expect(within(tr('TST-2')).getByText('Lost')).toBeInTheDocument();
     expect(within(tr('TST-3')).getByText('Given away')).toBeInTheDocument();
@@ -54,7 +56,7 @@ describe('register badges', () => {
 
   it('"Show retired" is offered with All items and asks for retired rows', () => {
     const onRetired = jest.fn();
-    render(<AssetsRegister data={reg([row()])} view="asset" attention={false} retired={false} onRetired={onRetired} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={reg([row()])} view="asset" attention={false} retired={false} onRetired={onRetired} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     fireEvent.click(screen.getByLabelText('Show retired'));
     expect(onRetired).toHaveBeenCalledWith(true);
   });
@@ -66,7 +68,7 @@ describe('register badges', () => {
     expect(rowActions(row({ missingSince: '2026-12-01' }), CAN).map((a) => a.kind)).toEqual(expect.arrayContaining(['found']));
     expect(rowActions(row({ missingSince: '2026-12-01' }), CAN).map((a) => a.kind)).not.toContain('missing');
     expect(rowActions(row(), NONE).filter((a) => ['missing', 'retire'].includes(a.kind)).every((a) => a.locked === 'HR or admins only')).toBe(true);
-    render(<AssetsRegister data={reg([held])} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
+    withQuery(<AssetsRegister data={reg([held])} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
     expect(screen.getByRole('button', { name: `Retire (${RETURN_FIRST})` })).toBeDisabled();
   });
 });

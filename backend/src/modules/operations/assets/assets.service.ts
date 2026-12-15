@@ -9,7 +9,7 @@ import { dateColumn, MarkFoundDto, MarkMissingDto, readStatusBody, RetireAssetDt
 import { assetIssuers, saveAssetIssuers } from './asset-issuers';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
-import { matchAllocationUser } from './asset-allocation-user-match';
+import { resolveHolder, employeeSeesAsHolder } from './asset-holder-state';
 import { loadStock } from './asset-stock';
 import { joinBrandModel, readRegisterFields, specsColumn, specsText, type RegisterFieldValues } from './asset-register-fields';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
@@ -614,7 +614,8 @@ export class AssetsService {
       }),
     ]);
 
-    return allocations.filter(allocation => matchAllocationUser(allocation, users)?.id === employee.id);
+    // Only a confirmed holder or an exact employee-ID match (owner, 14 Dec 2026): a name alone is never enough here.
+    return allocations.filter(allocation => employeeSeesAsHolder(resolveHolder(allocation, users), employee.id));
   }
 
   async createRepair(user: any, body: any) {

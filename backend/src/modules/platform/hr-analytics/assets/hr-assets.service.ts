@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
-import { matchAllocationUser } from '../../../operations/assets/asset-allocation-user-match';
+import { resolveHolder } from '../../../operations/assets/asset-holder-state';
 import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
 import { formPurposesFor, KIND_OF_REQUEST_TYPE, managerWaiting } from '../../../operations/assets/asset-ticket-rules';
 import { HrAccessService } from '../hr-access.service';
@@ -248,7 +248,7 @@ export class HrAssetsService {
         },
       }),
       this.prisma.assetAllocation.findMany({
-        select: { id: true, assetId: true, employeeId: true, employeeName: true, fromDate: true, toDate: true, returned: true, workflowStatus: true, conditionAtReturn: true, createdAt: true, updatedAt: true },
+        select: { id: true, assetId: true, userId: true, employeeId: true, employeeName: true, fromDate: true, toDate: true, returned: true, workflowStatus: true, conditionAtReturn: true, createdAt: true, updatedAt: true },
       }),
       this.prisma.user.findMany({
         where: this.scopes.userWhere(scope),
@@ -274,10 +274,13 @@ export class HrAssetsService {
       };
     });
     const matchable = users.map((u: any) => ({ id: u.id, employeeId: u.employeeId, name: String(u.name ?? '') }));
-    const allocs: AllocIn[] = allocations.map((x: any) => ({
+    const allocs: AllocIn[] = allocations.map((x: any) => {
+      const holder = resolveHolder(x, matchable);
+      return {
       id: x.id,
       assetId: x.assetId,
-      holderId: matchAllocationUser({ employeeId: x.employeeId, employeeName: x.employeeName }, matchable)?.id ?? null,
+      holderId: holder.userId,
+      holderState: holder.state,
       employeeName: x.employeeName,
       fromDate: day(x.fromDate)!,
       toDate: day(x.toDate),
@@ -286,7 +289,8 @@ export class HrAssetsService {
       conditionAtReturn: x.conditionAtReturn,
       createdOn: this.dateOf(x.createdAt),
       updatedOn: this.dateOf(x.updatedAt),
-    }));
+      };
+    });
     const assetRows: AssetIn[] = assets.map((a: any) => ({
       id: a.id,
       code: a.assetCode,

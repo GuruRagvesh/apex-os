@@ -88,3 +88,59 @@ describe('AssetRecordsService (Resolve and Edit)', () => {
     expect(tx.assetAuditEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ entityId: 'al-real', action: 'RESOLVED' }) });
   });
 });
+
+describe('AssetRecordsService.setHolder (Confirm and Set holder)', () => {
+  const actor = { id: 'hr-1', name: 'Hema Testname' };
+  let tx: any; let prisma: any; let service: AssetRecordsService; let row: any;
+  const people = [
+    { id: 'u-asha', employeeId: 'EMP-1', name: 'Asha Testname', isSystemAccount: false },
+    { id: 'u-ravi', employeeId: 'EMP-2', name: 'Ravi Demoname', isSystemAccount: false },
+  ];
+
+  beforeEach(() => {
+    row = { id: 'al-1', userId: null, employeeId: null, employeeName: 'Asha Testname', returned: false, asset: { assetCode: 'L-7' } };
+    tx = { assetAllocation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, assetAuditEvent: { create: jest.fn() } };
+    prisma = {
+      assetAllocation: { findUnique: jest.fn(() => Promise.resolve(row)) },
+      user: {
+        findUnique: jest.fn(({ where }: any) => Promise.resolve(people.find((p) => p.id === where.id) ?? null)),
+        findMany: jest.fn(() => Promise.resolve(people)),
+      },
+      $transaction: jest.fn((fn: any) => fn(tx)),
+    };
+    service = new AssetRecordsService(prisma);
+  });
+
+  it('Confirm: one click links the suggested person and logs HOLDER_CONFIRMED', async () => {
+    const out = await service.setHolder(actor, 'al-1', { userId: 'u-asha', confirm: true });
+    expect(tx.assetAllocation.updateMany).toHaveBeenCalledWith({ where: { id: 'al-1', returned: false, userId: null }, data: { userId: 'u-asha' } });
+    expect(tx.assetAuditEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'HOLDER_CONFIRMED', actorId: 'hr-1', entityId: 'al-1' }) });
+    expect(out.message).toBe('L-7: holder confirmed as Asha Testname.');
+  });
+
+  it('Confirm is refused when the name no longer points at that person', async () => {
+    await expect(service.setHolder(actor, 'al-1', { userId: 'u-ravi', confirm: true })).rejects.toThrow('The suggestion changed');
+    expect(tx.assetAllocation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('Set holder needs a reason, and logs HOLDER_SET with it', async () => {
+    await expect(service.setHolder(actor, 'al-1', { userId: 'u-ravi' })).rejects.toThrow('Add the reason');
+    await service.setHolder(actor, 'al-1', { userId: 'u-ravi', reason: 'Checked with the team lead' });
+    expect(tx.assetAuditEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'HOLDER_SET', metadata: { reason: 'Checked with the team lead' } }) });
+  });
+
+  it('refuses a returned assignment, an unknown person, and a concurrent change', async () => {
+    await expect(service.setHolder(actor, 'al-1', { userId: 'nobody', reason: 'Checked today' })).rejects.toThrow('Choose a person');
+    tx.assetAllocation.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.setHolder(actor, 'al-1', { userId: 'u-ravi', reason: 'Checked today' })).rejects.toThrow('changed this assignment');
+    row.returned = true;
+    await expect(service.setHolder(actor, 'al-1', { userId: 'u-ravi', reason: 'Checked today' })).rejects.toThrow('has been returned');
+  });
+
+  it('does nothing when that person is already confirmed', async () => {
+    row.userId = 'u-asha';
+    const out = await service.setHolder(actor, 'al-1', { userId: 'u-asha', confirm: true });
+    expect(out.message).toContain('already confirmed');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});

@@ -141,24 +141,26 @@ describe('AssetsService allocation lifecycle', () => {
     }) });
   });
 
-  it('loads active allocations for an employee profile by user id, employee id, or imported name', async () => {
+  it('loads active allocations for an employee profile by confirmed holder or employee id, never by name alone', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' });
     prisma.user.findMany.mockResolvedValue([
       { id: 'user-1', employeeId: 'EMP-001', name: 'Asha Rix' },
       { id: 'user-2', employeeId: 'EMP-002', name: 'Asha Testname' },
     ]);
     prisma.assetAllocation.findMany.mockResolvedValue([
-      { id: 'allocation-1', employeeId: null, employeeName: 'Asha Kumari Rix' },
-      { id: 'allocation-2', employeeId: null, employeeName: 'Asha Rani Testname' },
+      { id: 'allocation-1', userId: null, employeeId: null, employeeName: 'Asha Kumari Rix' },
+      { id: 'allocation-2', userId: null, employeeId: 'EMP-001', employeeName: 'Someone Else' },
+      { id: 'allocation-3', userId: 'user-1', employeeId: null, employeeName: 'A. Rix' },
+      { id: 'allocation-4', userId: 'user-2', employeeId: 'EMP-001', employeeName: 'Asha Rix' },
     ]);
 
     const result = await service.listUserAllocations(actor, 'user-1');
 
-    expect(result).toHaveLength(1);
     expect(prisma.assetAllocation.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { returned: false },
     }));
-    expect(result[0].id).toBe('allocation-1');
+    // allocation-1: name only (a suggestion for HR). allocation-4: HR confirmed someone else.
+    expect(result.map((row: any) => row.id)).toEqual(['allocation-2', 'allocation-3']);
   });
 
   it('loads returned assets for the profile\'s Past assets list', async () => {
