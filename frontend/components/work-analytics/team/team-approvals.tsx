@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ChartCard } from '@/components/hr-management/people/people-charts';
+import { useTip } from '@/components/hr-management/people/people-ui';
 import type { HrAccess } from '@/components/hr-management/hr-api';
 import { Who } from '../workday/workday-ui';
 import { approvalLink } from './team-approvals-links';
@@ -22,6 +23,10 @@ export const KIND: Record<ApprovalKind, { tile: string; chip: string; shade: '' 
   correction: { tile: 'Attendance corrections', chip: 'Attendance correction', shade: 'g' },
   asset: { tile: 'Asset requests', chip: 'Asset request', shade: 'd' },
 };
+
+/** Owner-approved (#373): with HR Management on, the corrections link lands on HR Management's Requests, which lists every
+ * pending item in HR scope, not only what this viewer can decide. The tile says so instead of the count implying a match. */
+export const CORRECTIONS_HR_TIP = 'Counts what you can decide. The Requests screen may list more.';
 
 /** Who else can decide it: never implied to be the viewer's alone. */
 export const SHARED: Record<Exclude<ApprovalShared, null>, string> = {
@@ -73,6 +78,8 @@ export function Waiting({ days }: { days: number | null }) {
 
 export function TeamApprovals({ data, hrAccess }: { data: TeamApprovalsData; hrAccess: HrAccess | null | undefined }) {
   const [kind, setKind] = useState<ApprovalKind | 'all'>('all');
+  const tipProps = useTip();
+  const tileTip = (k: ApprovalKind | 'all') => (k === 'correction' && hrAccess?.retireOldPages ? tipProps(CORRECTIONS_HR_TIP) : {});
   const kinds = APPROVAL_KINDS.filter((k) => !data.off.includes(k));
   const total = kinds.reduce((s, k) => s + (data.counts[k] ?? 0), 0);
   const shown = data.rows.filter((r) => kind === 'all' || r.kind === kind);
@@ -83,7 +90,7 @@ export function TeamApprovals({ data, hrAccess }: { data: TeamApprovalsData; hrA
     <ChartCard className={tm('mt')} title="Waiting for a decision" info="Requests you can decide, oldest first. This page only lists them: each row opens the screen where the decision is made." right={<span className={tm('sub')}>Oldest first · decide in the linked screen</span>}>
       <div className={tm('tiles', 't6')}>
         {(['all', ...kinds] as Array<ApprovalKind | 'all'>).map((k) => (
-          <button key={k} type="button" className={tm('tile', kind === k && 'on')} aria-pressed={kind === k} onClick={() => setKind(kind === k && k !== 'all' ? 'all' : k)}>
+          <button key={k} type="button" className={tm('tile', kind === k && 'on')} aria-pressed={kind === k} onClick={() => setKind(kind === k && k !== 'all' ? 'all' : k)} {...tileTip(k)}>
             <small>{k === 'all' ? 'All' : KIND[k].tile}</small>
             <b className={tm('num')}>{count(k)}</b>
           </button>
