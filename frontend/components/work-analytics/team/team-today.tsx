@@ -104,7 +104,7 @@ export function TeamToday({ data, snapshotAt, timeZone, peopleInScope, canOpenWo
         </div>
       </ChartCard>
 
-      <ChartCard className={tm('mt')} title="Work needing attention" info="Overdue tickets and reviews waiting over 2 days in your team, oldest first. Read-only." right={<span className={tm('sub')}>Oldest first · read-only</span>}>
+      <ChartCard className={tm('mt', 'oneLine')} title="Work needing attention" info="Overdue tickets and reviews waiting over 2 days in your team, oldest first. Read-only." right={<span className={tm('sub')}>Oldest first · read-only</span>}>
         <div className={tm('tw')}>
           <table className={tm('tt')} style={{ minWidth: 820 }}>
             <thead><tr><th>Kind</th><th>Ticket</th><th>Work</th><th>Person</th><th>Detail</th><th /></tr></thead>
