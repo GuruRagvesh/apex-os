@@ -29,9 +29,11 @@
   font-size: clamp(20px, 1.7vw, 24px);
 }
 
+/* The design pins the sub-line to the card bottom (.kc>.ks:last-child{margin-top:auto;padding-top:4px}):
+   when cards in a row stretch to the tallest, every sub-line sits on the same line (1024 and 820 px). */
 .wdk .ks.ks {
-  margin-top: 4px;
-  padding-top: 0;
+  margin-top: auto;
+  padding-top: 4px;
   line-height: 1.35;
 }
 
