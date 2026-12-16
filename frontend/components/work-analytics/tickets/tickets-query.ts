@@ -88,14 +88,22 @@ export interface TicketsUiQuery {
   departmentId: string;
   workType: string;
   q: string;
+  /** One person (user id), from Team "Open work" (?person= in the address). */
+  personId: string;
 }
 
-export const EMPTY_QUERY: TicketsUiQuery = { from: '', to: '', departmentId: '', workType: '', q: '' };
+export const EMPTY_QUERY: TicketsUiQuery = { from: '', to: '', departmentId: '', workType: '', q: '', personId: '' };
+
+/** The ?person= of the address: Team "Open work" opens Tickets for that one person. */
+export const personFromUrl = (search: string) => {
+  const v = new URLSearchParams(search).get('person') ?? '';
+  return /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : '';
+};
 
 /** Only the parameters that are set, trimmed, in a fixed order (the server fills in the rest). */
 export function ticketsParams(query: Partial<TicketsUiQuery>): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ['from', 'to', 'departmentId', 'workType', 'q'] as const) {
+  for (const k of ['from', 'to', 'departmentId', 'workType', 'q', 'personId'] as const) {
     const v = query[k];
     if (typeof v === 'string' && v.trim() !== '') out[k] = v.trim();
   }

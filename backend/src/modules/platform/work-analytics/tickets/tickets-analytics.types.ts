@@ -23,6 +23,8 @@ export interface TicketsQuery {
   departmentId?: string;
   /** A work type name, exactly as listed in options.workTypes. */
   workType?: string;
+  /** One person (user id). Only narrows: someone outside the viewer's scope gives an empty page. */
+  personId?: string;
   /** Part of a person's name or a ticket number. */
   q?: string;
   /** people view only: 'csv' returns the table as CSV. */
@@ -35,6 +37,7 @@ export interface TicketsFilters {
   departmentId: string | null;
   workType: string | null;
   q: string | null;
+  personId: string | null;
 }
 
 export interface TicketsOptions {

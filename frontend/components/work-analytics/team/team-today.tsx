@@ -96,7 +96,7 @@ export function TeamToday({ data, snapshotAt, timeZone, peopleInScope, canOpenWo
                     <td className={tm('wrap')} style={{ minWidth: 170 }}>
                       {r.reasons.length === 0 ? '—' : r.reasons.map((w) => <span key={w}><span className={tm('why', RED_REASONS.includes(w) && 'whyR')}>{REASON[w](r)}</span> </span>)}
                     </td>
-                    <td>{canOpenWork ? <Link className={tm('olk')} href="/analytics/work/tickets#people">Open work ›</Link> : null}</td>
+                    <td>{canOpenWork ? <Link className={tm('olk')} href={`/analytics/work/tickets?person=${encodeURIComponent(r.userId)}#people`}>Open work ›</Link> : null}</td>
                   </tr>
                 );
               })}

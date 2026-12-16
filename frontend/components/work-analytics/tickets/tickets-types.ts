@@ -39,6 +39,7 @@ export interface TicketsFilters {
   departmentId: string | null;
   workType: string | null;
   q: string | null;
+  personId: string | null;
 }
 
 export interface TicketsOptions {
