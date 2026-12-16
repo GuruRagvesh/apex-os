@@ -275,3 +275,27 @@ describe('Waiting for review: one number, one meaning (owner, 15 Dec)', () => {
     expect(k.waitingForReview.overTwoDays).toBe(2);
   });
 });
+
+describe('Work by person adds up to the cards (owner, 15 Dec)', () => {
+  it('person rows + "not listed" (tickets nobody owns yet) = hours, finished, open, waiting and overdue cards', () => {
+    const fin = (id: string, ownerId: string | null) => ticket(id, { status: 'DONE', ownerId, finishedOn: new Date('2026-11-12T10:00:00Z') });
+    const tickets = [
+      fin('f1', 'a'),
+      fin('f2', 'b'),
+      fin('f3', null), // nobody owns it: on the card, on no person row
+      ticket('o1', { ownerId: null, status: 'REVIEW', overdue: true }),
+      ticket('o2', { ownerId: 'a', status: 'IN_PROGRESS' }),
+    ];
+    const logs = [log('a', 'f1', new Date('2026-11-12T05:00:00Z'), 2.5), log('b', 'f2', new Date('2026-11-13T05:00:00Z'), 1.5)];
+    const nb = new TicketsNumbers(input({ tickets, logs }));
+    const k = nb.kpis();
+    const rows = nb.people();
+    const nl = nb.notListed();
+    const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((s, r) => s + f(r), 0);
+    expect(sum((r) => r.hours ?? 0) + (nl.hours ?? 0)).toBe(k.hoursTracked.hours);
+    expect(sum((r) => r.finished) + nl.finished).toBe(k.finished.finished);
+    expect(sum((r) => r.openNow) + nl.openNow).toBe(k.openNow.total);
+    expect(sum((r) => r.overdue) + nl.overdue).toBe(k.overdueNow.total);
+    expect(nl).toEqual({ hours: null, finished: 1, openNow: 1, waitingForReview: 1, overdue: 1 });
+  });
+});

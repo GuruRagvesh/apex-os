@@ -17,6 +17,7 @@ import type {
   AttentionRow,
   MonthKey,
   OpenStatus,
+  NotListedTotals,
   PersonRow,
   ReviewRow,
   TicketRef,
@@ -411,6 +412,21 @@ export class TicketsNumbers {
         return row;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The part of the cards no person row holds (see NotListedTotals). people() rows + this = kpis(). */
+  notListed(): NotListedTotals {
+    const listed = new Set(this.input.people.map((p) => p.id));
+    const out = (id: string | null) => !id || !listed.has(id);
+    const seconds = this.logsInDates.filter((l) => out(l.userId)).reduce((s, l) => s + trackedSeconds(l), 0);
+    const open = this.open.filter((t) => out(t.ownerId));
+    return {
+      hours: seconds > 0 ? hoursOf(seconds) : null,
+      finished: this.finishedInDates.filter((t) => out(t.ownerId)).length,
+      openNow: open.length,
+      waitingForReview: open.filter((t) => t.status === 'REVIEW').length,
+      overdue: open.filter((t) => t.overdue).length,
+    };
   }
 
   reviews(departmentOf: (userId: string | null) => string | null): {

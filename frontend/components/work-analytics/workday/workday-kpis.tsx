@@ -127,9 +127,9 @@ export function WorkdayKpis({ kpis }: { kpis: Kpis | undefined }) {
         />
         <KpiCard
           label={<Now label="Needs review" />}
-          tip={tipText('Needs review', 'Workdays the app marks for review, right now: still open from an earlier day, or longer than 16 hours. Their hours are kept apart from workday hours until they are fixed. A workday still open from an earlier day counts 0 hours until it is closed.')}
+          tip={tipText('Needs review', 'Items in the Needs review list, right now: a workday still open from an earlier day, a workday longer than 16 hours, or a session that ends before it starts. Same count as the list. Their hours are kept apart from workday hours until they are fixed. A workday still open from an earlier day counts 0 hours until it is closed.')}
           value={<Count value={nr?.total} format={IN} />}
-          sub={sub(nr && <><b>{nr.openFromEarlierDay}</b> open from an earlier day · <b>{nr.over16Hours}</b> over 16 hours</>)}
+          sub={sub(nr && <><b>{nr.openFromEarlierDay}</b> open · <b>{nr.over16Hours}</b> over 16 h · <b>{nr.endBeforeStart}</b> end before start</>)}
         />
       </KpiGroup>
     </section>
