@@ -31,17 +31,21 @@ export default function OverviewSection({ data, links, groupBy, onGroupBy, canFi
   const leads = (params: Record<string, string> = {}) => (links.leads ? leadsHref(params) : undefined);
   const who = data.person.isSelf ? "You" : personName;
   const newLeadsWindow = data.newLeadsWindow ?? data.window;
+  // Personal cards (owner 2026-12-11): each opens the Leads page with Lead Owner = this person plus the card's own filter.
+  const drill = data.cardsDrill;
+  const own = (params: Record<string, string> = {}) => leads(drill ? { owner: drill.ownerId, ...params } : params);
   return (
     <>
       <KpiStrip
         label="Dashboard headline figures"
         items={[
-          { key: "totalLeads", label: "Total Leads", value: kpis.totalLeads, hint: "Every lead in your view", href: leads() },
-          { key: "activeLeads", label: "Active Leads", value: kpis.activeLeads, hint: "Not closed, invalid or on hold", href: leads({ kpi: "active" }) },
-          { key: "newLeads", label: "New Leads", value: kpis.newLeads, hint: canFilter ? "Selected period" : "All time" },
-          { key: "requirements", label: "Requirements", value: kpis.requirements, hint: "Requirements on these leads", href: links.requirements ? REQUIREMENTS_HREF : undefined },
-          { key: "overdueFollowups", label: "Overdue Follow-ups", value: kpis.overdueFollowups, hint: kpis.overdueFollowups ? "Past due, needs action" : "Nothing overdue", onOpen: () => onDrill({ kind: "followups-overdue", title: "Overdue follow-ups" }), alert: kpis.overdueFollowups > 0 },
-          { key: "leadsWithNoTask", label: "Leads with No Task", value: kpis.leadsWithNoTask, hint: "No work after creation", alert: kpis.leadsWithNoTask > 0 },
+          { key: "totalLeads", label: "Total Leads", value: kpis.totalLeads, hint: drill ? "All time" : "Every lead in your view", href: own() },
+          { key: "activeLeads", label: "Active Leads", value: kpis.activeLeads, hint: "Not closed, invalid or on hold", href: own({ kpi: "active" }) },
+          { key: "newLeads", label: "New Leads", value: kpis.newLeads, hint: drill ? "Last 7 days" : canFilter ? "Selected period" : "All time",
+            href: drill ? own({ createdFrom: drill.newLeadsFrom, createdTo: drill.newLeadsTo }) : undefined },
+          { key: "requirements", label: "Requirements", value: kpis.requirements, hint: drill ? "Added by this person, all time" : "Requirements on these leads", href: links.requirements ? REQUIREMENTS_HREF : undefined },
+          { key: "overdueFollowups", label: "Overdue Follow-ups", value: kpis.overdueFollowups, hint: kpis.overdueFollowups ? "Past due, needs action" : "Nothing overdue", ...(drill ? { href: own({ overdueFollowups: "1" }) } : { onOpen: () => onDrill({ kind: "followups-overdue", title: "Overdue follow-ups" }) }), alert: kpis.overdueFollowups > 0 },
+          { key: "leadsWithNoTask", label: "Leads with No Task", value: kpis.leadsWithNoTask, hint: "No work after creation", href: drill ? own({ kpi: "noTask" }) : undefined, alert: kpis.leadsWithNoTask > 0 },
         ]}
       />
       <p className={styles.blocksFor} role="status">Details for <strong>{who}</strong>.</p>

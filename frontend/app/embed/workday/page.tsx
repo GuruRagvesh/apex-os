@@ -61,7 +61,7 @@ function Connect() {
   };
   return (
     <button type="button" onClick={open}
-      style={{ width: '100vw', height: '100vh', borderRadius: 16, border: '1px solid var(--border-primary)', background: 'var(--surface-elevated)', color: 'var(--text-primary)', font: '600 14px/1.3 system-ui, sans-serif', cursor: 'pointer' }}>
+      style={{ width: '100vw', height: '100vh', borderRadius: 16, border: '1px solid var(--border-primary)', background: 'var(--surface-elevated)', color: 'var(--text-primary)', font: '600 14px/1.3 var(--font-sans)', cursor: 'pointer' }}>
       {waiting ? 'Finish in the Apex window…' : 'Show my Apex workday'}
     </button>
   );

@@ -1,28 +1,36 @@
 'use client';
 
-// The sidebar's menu: labelled groups that open and close (MAIN · MY WORK · ANALYTICS ·
-// SALES · ADMIN), then Settings. Which items each person sees comes from sidebar-nav.ts.
+// The sidebar's menu: five sections that open and close (APEX HOME · APEX BUSINESS ·
+// APEX WORKFORCE · APEX OPERATIONS · APEX INTELLIGENCE). Which items each person sees
+// comes from sidebar-nav.ts.
 //
-// - A group with no items is not shown.
-// - The current page is highlighted and its group opens by itself.
-// - Which groups are closed is remembered per user (localStorage, keyed by user id).
+// - A group with no items is not shown. One section is open at a time: opening one closes
+//   the others (owner, sidebar v3, 14 Dec 2026).
+// - The current page is highlighted and its group opens by itself (also for pages with no
+//   link of their own, such as a CRM record or /hrms itself: see sectionForPath).
+// - A heading (Admin, Pipeline, Inventory) is a label over its links, not a link. A collapsible heading (Pipeline) is a
+//   button: its links stay hidden until it is clicked, and it opens by itself on one of its pages (owner, 14 Dec 2026).
+// - Which section is open is remembered per user (localStorage, keyed by user id), for pages
+//   that belong to no section; the current page's section always wins.
 // - Group headers are buttons with aria-expanded / aria-controls.
 // - The tucked icon rail shows every item without headers (groups split by a line).
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
-import { activeGroupId, activeHref, allHrefs, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
+import { announceHashChange } from '@/components/hr-management/hr-view-mode';
+import { activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
 
 export const groupsStorageKey = (userId: string) => `apex.sidebar.groups.${userId}`;
 
-function readClosed(userId: string | null | undefined): SidebarGroupId[] {
-  if (!userId) return [];
+/** The saved open section, or null (none saved, storage blocked, or an older saved shape). */
+function readOpen(userId: string | null | undefined): SidebarGroupId | null {
+  if (!userId) return null;
   try {
-    const raw = JSON.parse(localStorage.getItem(groupsStorageKey(userId)) ?? '[]');
-    return Array.isArray(raw) ? raw.filter((id): id is SidebarGroupId => typeof id === 'string') : [];
+    const raw = JSON.parse(localStorage.getItem(groupsStorageKey(userId)) ?? 'null');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.open === 'string' ? (raw.open as SidebarGroupId) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -35,8 +43,8 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
 
   if (rail) {
     return (
-      <Link href={href} title={badgeTitle} aria-label={label} aria-current={active ? 'page' : undefined}>
-        <div className={cn('relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer', active ? activeLook : 'text-white/70 hover:bg-white/10 hover:text-white')}>
+      <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} title={badgeTitle} aria-label={label} aria-current={active ? 'page' : undefined}>
+        <div className={cn('relative flex items-center justify-center py-2.5 rounded-[12px] transition-colors cursor-pointer', active ? activeLook : 'text-white/70 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white')}>
           <Icon size={18} className="flex-shrink-0" />
           {badge && <span className={cn('absolute right-1 top-1 min-w-[16px] rounded-full px-1 text-center text-[10px] font-bold leading-4', badgeLook)} aria-hidden="true">{badge}</span>}
         </div>
@@ -45,12 +53,12 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
   }
 
   return (
-    <Link href={href} aria-current={active ? 'page' : undefined}>
+    <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} aria-current={active ? 'page' : undefined}>
       <div
         className={cn(
           'flex items-center gap-3 rounded-[12px] transition-colors cursor-pointer',
           nested ? 'h-9 pl-10 pr-3 text-[14px]' : 'h-10 px-3 text-[14px]',
-          active ? `${activeLook} font-bold` : 'text-white/85 font-medium hover:bg-white/10 hover:text-white',
+          active ? `${activeLook} font-bold` : 'text-white/85 font-medium hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
         )}
       >
         {!nested && <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />}
@@ -67,10 +75,14 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
 
 const Divider = () => <div role="separator" className="my-2.5 mx-1.5 h-px" style={{ background: 'rgba(255,255,255,0.16)' }} />;
 
-export function SidebarMenu({ groups, settings, pathname, userId, rail = false, counts = {} }: {
+export function SidebarMenu({ groups, settings, pathname, search = '', hash = '', userId, rail = false, counts = {} }: {
   groups: SidebarGroup[];
   settings: SidebarItem[];
   pathname: string;
+  /** The page's query string (?section=employees), for links that carry one. */
+  search?: string;
+  /** The page's hash (#daily): which view of an HR Management page, so which section. */
+  hash?: string;
   /** Closed groups are remembered for this user; nothing is saved without one. */
   userId?: string | null;
   /** The tucked icon rail: no group headers, every item shown. */
@@ -79,31 +91,73 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
   counts?: Record<string, number | null | undefined>;
 }) {
   const shown = groups.filter((group) => group.items.length > 0);
-  const current = activeHref(pathname, allHrefs(shown, settings));
-  const currentGroup = activeGroupId(shown, current);
-  const [closed, setClosed] = useState<SidebarGroupId[]>([]);
+  const current = activeHref(pathname, allHrefs(shown, settings), search, hash);
+  const sectionOfPage = sectionForPath(pathname, hash);
+  const currentGroup = activeGroupId(shown, current) ?? (shown.some((group) => group.id === sectionOfPage) ? sectionOfPage : null);
+  // The one open section. The server render shows the current page's section.
+  const [openId, setOpenId] = useState<SidebarGroupId | null>(currentGroup);
   const [loadedFor, setLoadedFor] = useState<string | null | undefined>(undefined);
 
-  // Read this user's closed groups after mount (never during the server render).
+  // After mount: the current page's section, else this user's saved one (never during the server render).
   useEffect(() => {
-    setClosed(readClosed(userId)); // eslint-disable-line react-hooks/set-state-in-effect
+    setOpenId(currentGroup ?? readOpen(userId)); // eslint-disable-line react-hooks/set-state-in-effect
     setLoadedFor(userId ?? null);
-  }, [userId]);
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The current page's group opens by itself (and stays open until closed again).
+  // Moving to a page in another section opens that section and closes the rest.
   useEffect(() => {
-    if (currentGroup) setClosed((prev) => (prev.includes(currentGroup) ? prev.filter((id) => id !== currentGroup) : prev)); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [currentGroup, loadedFor]);
+    if (currentGroup) setOpenId(currentGroup); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [currentGroup]);
 
   // Save after the read above, so the default never overwrites a saved choice.
   useEffect(() => {
     if (loadedFor === undefined || !userId || loadedFor !== userId) return;
-    try { localStorage.setItem(groupsStorageKey(userId), JSON.stringify(closed)); } catch { /* storage full or blocked: keep it for this visit */ }
-  }, [closed, loadedFor, userId]);
+    try { localStorage.setItem(groupsStorageKey(userId), JSON.stringify({ open: openId })); } catch { /* storage full or blocked: keep it for this visit */ }
+  }, [openId, loadedFor, userId]);
 
-  const toggle = (id: SidebarGroupId) => setClosed((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggle = (id: SidebarGroupId) => setOpenId((prev) => (prev === id ? null : id));
+  // Collapsible headings opened by a click, for this visit. One holding the current page is always open.
+  const [openHeadings, setOpenHeadings] = useState<Record<string, boolean>>({});
 
-  const renderItem = (item: SidebarGroup['items'][number]) => (
+  const renderItem = (item: SidebarEntry) => item.heading ? (
+    rail ? (
+      <div key={item.href} role="group" aria-label={item.label} className="space-y-0.5">
+        {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail count={counts[child.href]} />)}
+      </div>
+    ) : item.collapsible ? (() => {
+      const holdsCurrent = (item.children ?? []).some((child) => child.href === current);
+      const expanded = holdsCurrent || Boolean(openHeadings[item.href]);
+      const listId = `apex-sidebar-heading-${item.href.slice(1)}-list`;
+      return (
+        <div key={item.href}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => { if (!holdsCurrent) setOpenHeadings((prev) => ({ ...prev, [item.href]: !prev[item.href] })); }}
+            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+          >
+            <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+            <span className="flex-1 leading-none">{item.label}</span>
+            <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', expanded ? 'rotate-180' : '')} />
+          </button>
+          <div id={listId} hidden={!expanded} className="space-y-0.5">
+            {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+          </div>
+        </div>
+      );
+    })() : (
+      <div key={item.href} role="group" aria-labelledby={`apex-sidebar-heading-${item.href.slice(1)}`}>
+        <div id={`apex-sidebar-heading-${item.href.slice(1)}`} className="flex h-9 items-center gap-3 px-3 text-[13px] font-semibold text-white/60">
+          <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+          <span className="flex-1 leading-none">{item.label}</span>
+        </div>
+        <div className="space-y-0.5">
+          {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+        </div>
+      </div>
+    )
+  ) : (
     <div key={item.href}>
       <NavLink item={item} active={current === item.href} rail={rail} count={counts[item.href]} />
       {!rail && item.children?.length ? (
@@ -125,7 +179,7 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
             </div>
           );
         }
-        const open = !closed.includes(group.id);
+        const open = openId === group.id;
         const headerId = `apex-sidebar-group-${group.id}-label`;
         const listId = `apex-sidebar-group-${group.id}`;
         return (
@@ -136,7 +190,7 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
               aria-expanded={open}
               aria-controls={listId}
               onClick={() => toggle(group.id)}
-              className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>{group.label}</span>
               <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', !open && '-rotate-90')} />
@@ -148,8 +202,8 @@ export function SidebarMenu({ groups, settings, pathname, userId, rail = false, 
         );
       })}
 
-      {/* Settings — everyone, at the bottom */}
-      <Divider />
+      {/* Anything below the sections (none since the five sections: Settings sits in APEX HOME). */}
+      {settings.length > 0 && <Divider />}
       {settings.map((item) => <NavLink key={item.href} item={item} active={current === item.href} rail={rail} />)}
     </>
   );

@@ -2,10 +2,12 @@
 // qualified stage set (now including Level 3(A) and Level 4(B)), the overdue flag and the
 // stable sort. Search and filters run over the loaded, already redacted set.
 import { Lead } from "@apex/sales-crm-shared";
+import { matchesSourceFilter } from "../../shared/types/lead-sources";
 import type { SalesCrmLeadSummaryFilters } from "@apex/sales-crm-shared/api";
 import { getLocalDateString } from "../../shared/types/date-utils";
 
-export type LeadKpiFilter = "active" | "pendingFollowups" | "qualified";
+/** `noTask` (2026-12-11): the Personal Dashboard's Leads with No Task card. The server applies the full rule; the browser only knows the stage. */
+export type LeadKpiFilter = "active" | "pendingFollowups" | "qualified" | "noTask";
 
 const INACTIVE_STAGES = new Set(["Closed", "Invalid", "Hold"]);
 const QUALIFIED_STAGES = new Set(["Level 3", "Level 3(A)", "Level 4", "Level 4(A)", "Level 4(B)", "Level 5", "Level 6"]);
@@ -24,6 +26,7 @@ export const matchesLeadKpiFilter = (lead: Lead, kpi?: LeadKpiFilter): boolean =
   if (kpi === "active") return isActiveLead(lead);
   if (kpi === "pendingFollowups") return hasPendingFollowup(lead);
   if (kpi === "qualified") return isQualifiedLead(lead);
+  if (kpi === "noTask") return lead.leadStage === "Created";
   return true;
 };
 export interface LeadsStatsData {
@@ -122,7 +125,7 @@ export const filterLeadsByDropdowns = (
     if (filters.owner && !ownerList(filters.owner).includes(String(lead.leadOwner))) return false;
     if (filters.stage && lead.leadStage !== filters.stage) return false;
     if (filters.stages?.length && !filters.stages.includes(lead.leadStage)) return false;
-    if (filters.source && !sourceList(filters.source).includes(String(lead.leadSource ?? ""))) return false;
+    if (filters.source && !matchesSourceFilter(sourceList(filters.source), lead.leadSource, lead.entryType)) return false;
     if (!matchesLeadKpiFilter(lead, filters.kpi)) return false;
 
     // 3. Alert / Needs Attention Filter
@@ -248,8 +251,8 @@ export const leadSummaryFilters = (filters: LeadFilterState, overdueOnly: boolea
   if (filters.stages?.length) next.leadStages = [...filters.stages];
   else if (filters.stage) next.leadStage = filters.stage;
   const sources = sourceList(filters.source);
-  if (sources.length === 1) next.leadSource = sources[0];
-  else if (sources.length > 1) next.leadSources = sources;
+  // Always the list form (2026-12-11): the server matches the fixed Lead Source choices and "Not specified" there, not exactly.
+  if (sources.length) next.leadSources = sources;
   if (filters.alert) next.leadId = filters.alert;
   if (filters.dateFrom) next.createdOn = filters.dateFrom;
   if (overdueOnly) next.overdueOnly = true;

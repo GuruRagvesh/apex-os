@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { SalesCrmDatabase } from "@apex/sales-crm-database";
 import { ForbiddenPanel, useAuth } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -19,7 +20,7 @@ import ConfigurationTab from "./configuration/ConfigurationTab";
 import Integrations from "./Integrations";
 import TemplatesTab from "./templates/TemplatesTab";
 
-type TabId = "profile" | "company" | "users" | "permissions" | "audit" | "integrations" | "import" | "configuration" | "templates";
+type TabId = "profile" | "company" | "users" | "permissions" | "audit" | "integrations" | "database" | "configuration" | "templates";
 
 const TABS: Array<{ id: TabId; label: string; action: string | null }> = [
   { id: "profile", label: "Profile", action: null },
@@ -27,7 +28,9 @@ const TABS: Array<{ id: TabId; label: string; action: string | null }> = [
   { id: "permissions", label: "Role Permissions", action: SETTINGS_ACTIONS.accessAdmin },
   { id: "audit", label: "Activity Logs", action: SETTINGS_ACTIONS.audit },
   { id: "integrations", label: "Integrations", action: SETTINGS_ACTIONS.manage },
-  { id: "import", label: "Import Data", action: SETTINGS_ACTIONS.databaseImport },
+  // Owner 2026-12-14: the Database tab (was "Import Data", a link out) is the master database itself, with its import, export,
+  // add, edit and archive, on this page. It opens with the same action as the Database page.
+  { id: "database", label: "Database", action: SETTINGS_ACTIONS.databaseView },
   { id: "configuration", label: "Advanced Configuration", action: SETTINGS_ACTIONS.manage },
   { id: "templates", label: "Communication Templates", action: SETTINGS_ACTIONS.manage },
 ];
@@ -44,11 +47,12 @@ function SettingsWorkspace({ userId }: { userId: string }) {
   const hasWorkspace = useSalesCrmAccess((state) => Boolean(state.entitlement?.hasWorkspaceAccess));
   const canManage = actions.includes(SETTINGS_ACTIONS.manage);
   const canAudit = actions.includes(SETTINGS_ACTIONS.audit);
+  const canDatabase = actions.includes(SETTINGS_ACTIONS.databaseView);
   const visible = TABS.filter((tab) => (tab.action ? actions.includes(tab.action) : true));
   const [requested, setRequested] = useState<TabId | null>(null);
   const [navSearch, setNavSearch] = useState("");
 
-  if (!hasWorkspace || (!canManage && !canAudit)) {
+  if (!hasWorkspace || (!canManage && !canAudit && !canDatabase)) {
     return (
       <main className={styles["settings-page"]}>
         <ForbiddenPanel title="Settings is not part of your Sales CRM access" message="Ask an administrator if you need to manage Sales CRM settings or read the activity log." />
@@ -91,7 +95,7 @@ function SettingsWorkspace({ userId }: { userId: string }) {
           {active === "profile" && <ProfileHub canManage={canManage} onCompany={() => setRequested("company")} />}
           {active === "users" && <ApexOwnerPanel kind="users" />}
           {active === "permissions" && <ApexOwnerPanel kind="permissions" />}
-          {active === "import" && <ImportPanel />}
+          {active === "database" && <SalesCrmDatabase embedded />}
           {active === "configuration" && <ConfigurationTab userId={userId} />}
           {active === "company" && <CompanyProfileTab userId={userId} />}
           {active === "templates" && <TemplatesTab userId={userId} />}
@@ -138,16 +142,6 @@ function ApexOwnerPanel({ kind }: { kind: "users" | "permissions" }) {
       <h2 className={ui["ui-card-title"]}>{permissions ? "Role Permissions" : "User Management"}</h2>
       <p className={ui["ui-card-subtitle"]}>{permissions ? "Sales CRM access is evaluated from Apex OS users, grants and actions—not from a separate CRM role matrix." : "Sales CRM uses the same people and account status as Apex OS; there are no duplicate CRM accounts."}</p>
       <Link href="/users" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]} ${styles["wp18-touch"]}`}>{permissions ? "Open Users & Roles" : "Open User Management"}</Link>
-    </section>
-  );
-}
-
-function ImportPanel() {
-  return (
-    <section className={ui["ui-card"]}>
-      <h2 className={ui["ui-card-title"]}>Import Data</h2>
-      <p className={ui["ui-card-subtitle"]}>Validated, server-driven imports and their history live in the Sales CRM Database workspace.</p>
-      <Link href="/sales-crm/database" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["wp18-touch"]}`}>Open Import Data</Link>
     </section>
   );
 }

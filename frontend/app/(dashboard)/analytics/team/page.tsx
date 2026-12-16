@@ -1,11 +1,14 @@
 'use client';
-// Analytics -> Team. Built in its own PR; until then the server's scope only.
-import { BeingBuilt, TeamShell } from '@/components/work-analytics/work-shell';
+// Analytics -> Team: Today (Weekly overview and Approvals come later). Behind
+// the analytics.team switch, off by default: TeamShell shows "not available"
+// until the server says this person may see it.
+import { TeamShell } from '@/components/work-analytics/work-shell';
+import { TeamTab } from '@/components/work-analytics/team/team-tab';
 
 export default function TeamPage() {
   return (
     <TeamShell>
-      <BeingBuilt team view="today" />
+      <TeamTab />
     </TeamShell>
   );
 }

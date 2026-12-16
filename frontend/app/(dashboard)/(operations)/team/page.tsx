@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { formatInTimeZone } from 'date-fns-tz';
 import { pollWhileHealthy } from '@apex/shared-auth';
-import { lockedByTopBarHint } from '@apex/core-organization-departments/api';
+import { DepartmentFilter } from '@/components/team/department-filter';
 import { useActiveViewDepartment } from '@/components/layout/DefaultDepartment';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -270,20 +270,14 @@ function SuperAdminCompanyView({ me }: { me: any }) {
             className="apex-input apex-search-input pr-3 py-2"
           />
         </div>
-        <div className="relative">
-          <select
-            aria-label="Department"
-            value={effectiveDept}
-            onChange={(e) => setDeptFilter(e.target.value)}
-            disabled={Boolean(topBarDepartment)}
-            title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
-            className="apex-select w-full appearance-none pl-3 pr-8 py-2 sm:w-auto"
-          >
-            <option value="">All Departments</option>
-            {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-        </div>
+        <DepartmentFilter
+          scopeDepartments={departments}
+          options={departments}
+          value={effectiveDept}
+          onChange={setDeptFilter}
+          lockedTo={topBarDepartment}
+          className="w-full sm:w-auto"
+        />
       </div>
 
       {isLoading ? (
@@ -530,20 +524,13 @@ function MyTeamView({ me }: { me: any }) {
               className="apex-input apex-search-input pr-3 py-2"
             />
           </div>
-          <div className="relative">
-            <select
-              aria-label="Department"
-              value={effectiveDept}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              disabled={Boolean(topBarDepartment)}
-              title={topBarDepartment ? lockedByTopBarHint(topBarDepartment.name) : undefined}
-              className="apex-select appearance-none pl-3 pr-8 py-2"
-            >
-              <option value="">All Departments</option>
-              {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-            <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
+          <DepartmentFilter
+            scopeDepartments={directory.map((u) => u.department?.name)}
+            options={departments}
+            value={effectiveDept}
+            onChange={setDeptFilter}
+            lockedTo={topBarDepartment}
+          />
         </div>
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

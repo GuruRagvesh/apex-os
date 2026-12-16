@@ -17,6 +17,7 @@
  * attention and are not healthy (Block 7 item 2).
  */
 import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
+import type { HolderState } from '../../../operations/assets/asset-holder-state';
 import { computeAssetsHealth } from './hr-assets-health.compute';
 import type {
   AssetCondition,
@@ -93,6 +94,8 @@ export interface AllocIn {
   assetId: string;
   /** The matched user id, or null when the plain-text employee could not be matched. */
   holderId: string | null;
+  /** How sure the holder is (asset-holder-state.ts); absent in older fixtures, read as an ID match. */
+  holderState?: HolderState;
   employeeName: string;
   fromDate: string;
   toDate: string | null;
@@ -108,6 +111,8 @@ export interface PersonIn {
   name: string;
   departmentId: string | null;
   departmentName: string | null;
+  /** Job title from the profile; null when not recorded. */
+  designation?: string | null;
   /** Last day, when it has passed (or the account is inactive): the person has left. */
   leftOn: string | null;
   /** A future last working day (within reach of "Next 30 days"). */
@@ -249,7 +254,7 @@ export function stateOf(asset: AssetIn, open: AllocIn | undefined, people: Map<s
 function personRef(open: AllocIn | undefined, people: Map<string, PersonIn>): PersonRef | null {
   if (!open) return null;
   const p = open.holderId ? people.get(open.holderId) : undefined;
-  return { id: p?.id ?? null, name: p?.name ?? open.employeeName, department: p?.departmentName ?? null };
+  return { id: p?.id ?? null, name: p?.name ?? open.employeeName, department: p?.departmentName ?? null, designation: p?.designation ?? null };
 }
 
 /** Every asset with its state, holder and the filters applied. */
@@ -314,6 +319,7 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
       holder,
       since: o?.fromDate ?? null,
       allocationId: o?.id ?? null,
+      holderState: o ? o.holderState ?? 'ID_MATCH' : null,
       openRepairId: world.openRepairs?.get(a.id) ?? null,
       unclear,
       attention: unclear || state === 'IN_REPAIR' || state === 'WITH_LEAVER' || flagged,
@@ -947,6 +953,8 @@ export interface FormIn {
   purpose: string;
   status: string;
   recipient: string;
+  /** The recipient's department as recorded on the form when it was sent; null when not recorded. */
+  department: string | null;
   sentOn: string;
   items: number;
 }
@@ -1032,9 +1040,11 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
   for (const x of world.allocations) {
     const r = rows.get(x.assetId);
     if (!r) continue;
-    const name = (x.holderId ? people.get(x.holderId)?.name : undefined) ?? x.employeeName;
-    if (x.fromDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, kind: 'GIVEN', on: x.fromDate });
-    if (x.returned && x.toDate && x.toDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, kind: 'RETURNED', on: x.toDate });
+    const p = x.holderId ? people.get(x.holderId) : undefined;
+    const name = p?.name ?? x.employeeName;
+    const department = p?.departmentName ?? null;
+    if (x.fromDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, department, kind: 'GIVEN', on: x.fromDate });
+    if (x.returned && x.toDate && x.toDate >= since) movements.push({ allocationId: x.id, assetId: r.id, code: r.code, type: r.type, person: name, department, kind: 'RETURNED', on: x.toDate });
   }
   movements.sort((a, b) => b.on.localeCompare(a.on) || a.code.localeCompare(b.code));
 

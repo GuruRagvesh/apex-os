@@ -110,6 +110,8 @@ export interface PersonRef {
   id: string | null;
   name: string;
   department: string | null;
+  /** Job title from the profile; null when not recorded (absent from older servers). */
+  designation?: string | null;
 }
 
 export interface TypeLine {
@@ -260,6 +262,8 @@ export interface RegisterAssetRow {
   since: string | null;
   /** The open allocation (for Return and Resolve). */
   allocationId: string | null;
+  /** How sure the holder is (null when nobody holds it). NAME_SUGGESTED: HR may Confirm. NOT_CONFIRMED: HR sets the holder. */
+  holderState?: 'CONFIRMED' | 'ID_MATCH' | 'NAME_SUGGESTED' | 'NOT_CONFIRMED' | null;
   /** The open repair (for Back from repair). */
   openRepairId: string | null;
   unclear: boolean;
@@ -338,8 +342,10 @@ export interface AssetsRequestsData {
   requests: AssetRequestRow[];
   /** Header: "N waiting for a decision · N to hand over". */
   counts?: { waiting: number; toHandOver: number };
-  forms: Array<{ id: string; code: string; purpose: string; status: string; recipient: string; sentOn: string; items: number }>;
-  movements: Array<{ allocationId: string; assetId: string; code: string; type: string; person: string; kind: 'GIVEN' | 'RETURNED'; on: string }>;
+  /** department: the recipient's department recorded on the form (absent from older servers). */
+  forms: Array<{ id: string; code: string; purpose: string; status: string; recipient: string; department?: string | null; sentOn: string; items: number }>;
+  /** department: the holder's current department (absent from older servers). */
+  movements: Array<{ allocationId: string; assetId: string; code: string; type: string; person: string; department?: string | null; kind: 'GIVEN' | 'RETURNED'; on: string }>;
   can: AssetsCan;
   alertDays: number;
 }

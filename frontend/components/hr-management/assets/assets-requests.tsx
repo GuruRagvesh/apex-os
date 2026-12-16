@@ -75,7 +75,10 @@ export function stageLabel(r: AssetRequestRow): string {
   return r.decision ?? r.status;
 }
 
-export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onDone: (msg: string) => void }) {
+/** part (owner, 14 Dec 2026): 'requests' on HR approvals; 'forms' (asset forms and movements) on the Assets page. Both by default. */
+export function AssetsRequests({ data, onDone, part }: { data: AssetsRequestsData; onDone: (msg: string) => void; part?: 'requests' | 'forms' }) {
+  const showRequests = part !== 'forms';
+  const showForms = part !== 'requests';
   const [act, setAct] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
   const [behalf, setBehalf] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
   // The forms builder: a preset when sent from a request row, {} from + New asset forms.
@@ -105,7 +108,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
 
   return (
     <>
-      <section className={cx('card', 'mt')} aria-label="Asset requests">
+      {showRequests && <section className={cx('card', 'mt')} aria-label="Asset requests">
         <div className={cx('ch', 'chs')}>
           <h3>Open requests</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -179,8 +182,9 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
             </tbody>
           </table>
         </div>
-      </section>
+      </section>}
 
+      {showForms && <>
       <section className={cx('card', 'mt')} aria-label="Asset forms">
         <div className={cx('ch', 'chs')}>
           <h3>Asset forms</h3>
@@ -190,7 +194,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
           </div>
         </div>
         <div className={cx('tw')}>
-          <table>
+          <table className={cx('tfm')}>
             <thead><tr><th>Form no.</th><th className={cx('fem')}>Employee</th><th>Type</th><th className={cx('n')}>Items</th><th>Date</th><th>Prepared by</th><th>Status</th></tr></thead>
             <tbody>
               {data.forms.length === 0 ? (
@@ -200,7 +204,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                 return (
                   <tr key={f.id}>
                     <td><b><Link href={`/asset-forms/${encodeURIComponent(f.id)}`} title={`Open ${f.code}`}>{f.code}</Link></b></td>
-                    <td>{f.recipient}{sub(null)}</td>
+                    <td>{f.recipient}{sub(f.department)}</td>
                     <td>{f.purpose}</td>
                     <td className={cx('n')}>{f.items}</td>
                     <td className={cx('num')}>{day(f.sentOn)}</td>
@@ -218,7 +222,7 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
       <section className={cx('card', 'mt')} aria-label="Recent movements">
         <div className={cx('ch', 'chs')}><h3>Recent movements</h3><span className={cx('sub')}>{data.movements.length} movements · newest first</span></div>
         <div className={cx('tw')}>
-          <table>
+          <table className={cx('tmv')}>
             <thead><tr><th>Month</th><th>Movement</th><th className={cx('fas')}>Asset</th><th>Person</th><th>Department</th></tr></thead>
             <tbody>
               {data.movements.length === 0 ? (
@@ -229,13 +233,14 @@ export function AssetsRequests({ data, onDone }: { data: AssetsRequestsData; onD
                   <td><span className={cx('pill')} style={{ ['--c' as string]: m.kind === 'GIVEN' ? 'var(--s2)' : 'var(--s4)' }}>{m.kind === 'GIVEN' ? 'Given' : 'Returned'}</span></td>
                   <td><b>{m.code}</b>{sub(m.type)}</td>
                   <td>{m.person}</td>
-                  <td>{DASH}</td>
+                  <td>{m.department ?? DASH}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+      </>}
 
       {behalf && <OnBehalfDialog row={behalf.row} action={behalf.action} onClose={() => setBehalf(null)} onDone={(m) => { setBehalf(null); onDone(m); }} />}
       {sending && <SendAssetFormDialog preset={sending.preset} onClose={() => setSending(null)} onSent={(form) => { setSending(null); onDone(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}

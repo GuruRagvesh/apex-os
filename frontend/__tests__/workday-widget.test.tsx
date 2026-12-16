@@ -17,6 +17,10 @@ const mockPunch = { punchEnabled: false, isLoading: false };
 jest.mock('../components/attendance/useAttendanceV2', () => ({ useAttendanceV2: () => mockPunch }));
 const mockDay = jest.fn();
 jest.mock('../components/attendance-v2/my-attendance-v2-api', () => ({ getMyAttendanceTodayV2: () => mockDay() }));
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }), usePathname: () => '/tickets' }));
+const mockRequest = jest.fn();
+jest.mock('../components/workday/workday-action-request', () => ({ requestWorkdayAction: (action: string) => mockRequest(action) }));
 jest.mock('@apex/shared-utilities', () => ({ useIsPhone: () => false }));
 jest.mock('@apex/core-users/api', () => ({ usersApi: { getPreferences: jest.fn(), updatePreferences: jest.fn() } }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: jest.fn() }));
@@ -170,10 +174,34 @@ describe('the widget', () => {
     fireEvent.click(call);
     expect(screen.queryByText(/dialog$/)).toBeNull();
     await waitFor(() => expect((workdayApi as any).startBreak).toHaveBeenCalledWith({ breakType: 'CALL' }));
-    for (const [name, dialog] of [['Break', 'break dialog'], ['Meeting', 'meeting dialog'], ['End Day', 'punch out dialog']]) {
+    for (const [name, dialog] of [['Take a break', 'break dialog'], ['Meeting', 'meeting dialog'], ['End Day', 'punch out dialog']]) {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(screen.getByText(dialog)).toBeTruthy();
     }
+  });
+
+  it('shows a break as BREAK in dots, the time spent beside the title and the work held (owner, 15 Dec 2026)', async () => {
+    getToday.mockImplementation(async () => {
+      const start = new Date(Date.now() - 100 * MIN).toISOString();
+      const tea = { breakType: 'TEA', startAt: new Date(Date.now() - 18 * MIN - 5_000).toISOString(), endAt: null };
+      const session = { id: 's', status: 'ON_BREAK', startWorkAt: start, totalBreakMinutes: 18, breakLogs: [tea] };
+      return { session, allSessions: [session], firstStartTime: start, focusedWorkMinutes: 82, totalBreakMinutes: 18 };
+    });
+    mount(<WorkdayWidget />);
+    expect(await screen.findByText('BREAK')).toBeTruthy();
+    expect(screen.getByText('On a break').textContent).toMatch(/18m$/);
+    expect(screen.getByText(/^Work held at 1h 2\dm$/)).toBeTruthy();
+    expect(screen.queryByRole('timer')).toBeNull(); // no seconds while paused
+    expect(screen.getByRole('button', { name: 'Resume work' })).toBeTruthy();
+  });
+
+  it('starts the day from the widget through Home', async () => {
+    getToday.mockResolvedValue({ session: null });
+    mount(<WorkdayWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start your day' }));
+    expect(mockRequest).toHaveBeenCalledWith('start');
+    expect(mockPush).toHaveBeenCalledWith('/dashboard');
+    expect(screen.queryByRole('timer')).toBeNull();
   });
 
   it('stays closed once closed', async () => {
@@ -204,7 +232,7 @@ it('pops out into a floating window where the browser has one, and comes back', 
       expect(document.querySelector('section[aria-label="Workday widget"]')).toBeNull(); // not in the page twice
       expect(pip.document.head.textContent).toContain('.page-rule'); // the page's styles came along
       // A dialog opens in the Apex tab, not in the small window.
-      fireEvent.click(within(pip.document.body).getByRole('button', { name: 'Break' }));
+      fireEvent.click(within(pip.document.body).getByRole('button', { name: 'Take a break' }));
       expect(within(document.body).getByText('break dialog')).toBeTruthy();
       expect(within(pip.document.body).queryByText('break dialog')).toBeNull();
       fireEvent.click(within(pip.document.body).getByRole('button', { name: 'Put the widget back in the page' }));

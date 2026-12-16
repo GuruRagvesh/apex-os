@@ -611,3 +611,7 @@
 .db-record-view button { min-height: 36px; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 .db-record-view button[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
 .db-record-view button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+/* The Database tab of Settings (owner 2026-12-14): the settings panel already pads its content. */
+.db-embedded { padding: 0; }
+.db-embedded-subtitle { margin: 4px 0 0; font-size: 13px; color: var(--color-text-muted, #64748b); }

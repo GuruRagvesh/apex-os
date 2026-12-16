@@ -1,0 +1,233 @@
+/* Birthday and work anniversary pop-ups. They stay until closed with ×, Esc, Not now or Send wishes (owner, 15 Dec). */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 15, 14, .32);
+  backdrop-filter: blur(6px);
+}
+
+.dialog {
+  position: relative;
+  width: min(680px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(12, 15, 14, .22);
+  animation: reveal .42s cubic-bezier(.22, .8, .24, 1) both;
+}
+
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: #0C0F0E;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 2px 8px rgba(12, 15, 14, .14);
+  cursor: pointer;
+}
+.close:hover { background: #fff; }
+.close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cardWrap {
+  position: relative;
+}
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.confetti svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.card {
+  display: block;
+  line-height: 0;
+  min-height: 120px;
+}
+.card svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.fallback {
+  display: grid;
+  place-items: center;
+  min-height: 260px;
+  padding: 24px;
+  line-height: 1.4;
+  font-size: 20px;
+  text-align: center;
+  color: #0C0F0E;
+  background: #F8FCFA;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 18px 16px;
+  border-top: 1px solid #E5EAE7;
+}
+.primary,
+.secondary {
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.primary {
+  border: 1px solid var(--accent);
+  color: #fff;
+  background: var(--accent);
+}
+.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.secondary {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: #fff;
+}
+.primary:disabled,
+.secondary:disabled { opacity: .55; cursor: not-allowed; }
+.primary:focus-visible,
+.secondary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.queue {
+  margin-right: auto;
+  align-self: center;
+  font-size: 12px;
+  color: #5B6460;
+}
+
+/* Personal wish cards (owner, 15 Dec): a colleague's own message, only the person can read it. */
+.composer,
+.cardsDialog { padding: 20px 0 0; }
+.cardsDialog { width: min(560px, 100%); }
+.composerTitle {
+  margin: 0 56px 14px 22px;
+  font-size: 20px;
+  font-weight: 500;
+  color: #0C0F0E;
+}
+.wishFace {
+  margin: 0 22px;
+  padding: 26px 28px 22px;
+  border-radius: 16px;
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+  color: var(--wish-ink);
+  background: var(--wish-paper);
+}
+.wish_beige { --wish-paper: #ECEAD4; --wish-ink: #2C3A87; }
+.wish_mint { --wish-paper: #E1F5EE; --wish-ink: #085041; }
+.wish_amber { --wish-paper: #FAEEDA; --wish-ink: #633806; }
+.wish_lilac { --wish-paper: #EEEDFE; --wish-ink: #3C3489; }
+.wishHeading {
+  margin: 0 0 12px;
+  font-family: var(--cel-dancing), cursive;
+  font-size: 30px;
+  line-height: 1.15;
+}
+.wishMessage {
+  flex: 1;
+  margin: 0 0 18px;
+  font-family: var(--cel-quicksand), sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wishFrom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--cel-poppins), sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+}
+.wishAvatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 12px;
+  color: var(--wish-paper);
+  background: var(--wish-ink);
+}
+.wishAvatar img { width: 100%; height: 100%; object-fit: cover; }
+.swatches { display: flex; gap: 10px; margin: 16px 22px 14px; }
+.swatch {
+  width: 46px;
+  height: 32px;
+  border: 1px solid rgba(12, 15, 14, .12);
+  border-radius: 8px;
+  background: var(--wish-paper);
+  cursor: pointer;
+}
+.swatchOn { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.messageLabel { display: block; margin: 0 22px 6px; font-size: 14px; color: #3E4541; }
+.messageBox {
+  display: block;
+  width: calc(100% - 44px);
+  margin: 0 22px;
+  padding: 10px 12px;
+  border: 1px solid #C9D1CD;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.messageBox:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.counter { margin: 4px 22px 12px; font-size: 12px; text-align: right; color: #5B6460; }
+.cardsEnd { height: 22px; }
+.pager { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: 14px; color: #3E4541; }
+.pageButton {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  background: #fff;
+  cursor: pointer;
+}
+.pageButton:disabled { opacity: .4; cursor: default; }
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 640px) {
+  .backdrop { padding: 12px; }
+  .actions { flex-wrap: wrap; }
+  .primary, .secondary { flex: 1 1 auto; }
+  .queue { flex-basis: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog { animation: none; }
+}

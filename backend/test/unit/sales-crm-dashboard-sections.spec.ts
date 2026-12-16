@@ -118,7 +118,7 @@ describe('Leads with No Task: exact rule', () => {
     const prisma: any = { lead: { count, findMany: jest.fn().mockResolvedValue([]) }, user: { findMany: jest.fn().mockResolvedValue([]) } };
     const effective = { deletedAt: null, ownerId: { in: ['u1', 'u2'] } };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective) };
-    const service = new AnalyticsService(prisma, access, {} as any);
+    const service = new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any);
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true } };
     const result = await service.leadsWithNoTask({ from: '2026-11-01', to: '2026-11-25', employeeId: 'u2' } as any, user);
     expect(result.count).toBe(4);
@@ -271,7 +271,7 @@ describe('DashboardSectionsService authority', () => {
       overview: jest.fn().mockResolvedValue(overview), managers: jest.fn().mockResolvedValue(managers), lifecycle: jest.fn().mockResolvedValue({ totalMovements: 0, transitions: [], stages: [] }),
       leadsWithNoTask: jest.fn().mockResolvedValue({ count: 3, records: [] }), followupWorklist: jest.fn().mockResolvedValue({ dueToday: 0, open: 0, overdueCount: 0, overdue: [] }),
       requirementsReport: jest.fn(), filterOptions: jest.fn().mockResolvedValue({ leadSources: ['Web'] }), companyOptions: jest.fn().mockResolvedValue([]),
-      actionBoardRows: jest.fn().mockResolvedValue({ followups: [], requirements: [] }), createdLeadInstants: jest.fn().mockResolvedValue([]), firstCreatedLead: jest.fn().mockResolvedValue(null),
+      actionBoardRows: jest.fn().mockResolvedValue({ followups: [], requirements: [] }), personalCards: jest.fn().mockResolvedValue({ total: 5, active: 4, newLeads: 2, requirements: 1, overdue: 1, noTask: 3, newLeadsFrom: '2026-12-05', newLeadsTo: '2026-12-11' }), createdLeadInstants: jest.fn().mockResolvedValue([]), firstCreatedLead: jest.fn().mockResolvedValue(null),
       funnelStageCounts: jest.fn().mockResolvedValue([]), transitionPairs: jest.fn().mockResolvedValue([]), transitionLeads: jest.fn().mockResolvedValue({ total: 0, records: [] }),
 
       companyInScope: jest.fn().mockResolvedValue(true),
@@ -315,7 +315,10 @@ describe('DashboardSectionsService authority', () => {
     const { service, analytics, dashboard, user } = build(EMPLOYEE, 'OWN');
     const result = await service.section('dashboard', {}, user);
     expect(result.range).toMatchObject({ from: LIFETIME_FROM, basis: 'lifetime' });
-    expect(result.data).toMatchObject({ kpis: { totalLeads: 2, activeLeads: 2, newLeads: 1, requirements: 1, overdueFollowups: 3, leadsWithNoTask: 3 } });
+    // Personal cards (owner 2026-12-11): the one person's own figures, with the Leads page click-through for that person.
+    expect(result.data).toMatchObject({ kpis: { totalLeads: 5, activeLeads: 4, newLeads: 2, requirements: 1, overdueFollowups: 1, leadsWithNoTask: 3 } });
+    expect(analytics.personalCards).toHaveBeenCalledWith(user, 'tl');
+    expect(result.data).toMatchObject({ cardsDrill: { ownerId: 'tl', newLeadsFrom: '2026-12-05', newLeadsTo: '2026-12-11' } });
     expect(analytics.overview.mock.calls[0][0]).toMatchObject({ from: LIFETIME_FROM, ownerId: undefined });
     // The four blocks show the signed-in employee; the graphs use this month (the KPIs keep the lifetime view).
     expect(analytics.actionBoardRows.mock.calls[0][1]).toEqual({ personId: 'tl', departmentId: undefined, companyKey: undefined });
@@ -618,7 +621,7 @@ describe('export logging and authority', () => {
       lifecycle: jest.fn().mockResolvedValue({ totalMovements: 0, transitions: [], stages: [] }),
       companyInScope: jest.fn(async (_user: any, key: string) => key === 'acme'),
       drilldownRecords: jest.fn().mockResolvedValue({ kind: 'x', total: 0, records: [] }),
-      actionBoardRows: jest.fn().mockResolvedValue({ followups: [], requirements: [] }), createdLeadInstants: jest.fn().mockResolvedValue([]), firstCreatedLead: jest.fn().mockResolvedValue(null),
+      actionBoardRows: jest.fn().mockResolvedValue({ followups: [], requirements: [] }), personalCards: jest.fn().mockResolvedValue({ total: 5, active: 4, newLeads: 2, requirements: 1, overdue: 1, noTask: 3, newLeadsFrom: '2026-12-05', newLeadsTo: '2026-12-11' }), createdLeadInstants: jest.fn().mockResolvedValue([]), firstCreatedLead: jest.fn().mockResolvedValue(null),
       funnelStageCounts: jest.fn().mockResolvedValue([]), transitionPairs: jest.fn().mockResolvedValue([]), transitionLeads: jest.fn().mockResolvedValue({ total: 0, records: [] }),
 
     };
@@ -712,7 +715,7 @@ describe('AnalyticsService record lists stay inside the caller scope', () => {
     };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective), resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'TEAM', userIds: ['u1', 'u2'], departmentIds: [] }) };
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true, actions: [], scope: { teamIds: [] } } };
-    return { service: new AnalyticsService(prisma, access, {} as any), calls, user };
+    return { service: new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any), calls, user };
   };
   const query = { from: '2026-11-01', to: '2026-11-26', companyKey: 'acme' } as any;
 

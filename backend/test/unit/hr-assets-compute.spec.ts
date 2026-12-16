@@ -213,6 +213,11 @@ describe('register', () => {
     const att = computeRegister(WORLD, {}, 'asset', true, CAN);
     expect([att.attentionCount, att.total, att.assets.map((a) => a.code)]).toEqual([3, 6, ['L-2', 'L-3', 'M-3']]);
   });
+  it('by person carries the job title when recorded, null when not', () => {
+    const world = { ...WORLD, people: WORLD.people.map((p) => (p.id === 'p1' ? { ...p, designation: 'Trainer' } : p)) };
+    const r = computeRegister(world, {}, 'person', false, CAN);
+    expect(r.people.map((p) => [p.person.name, p.person.designation, p.person.department])).toEqual([['Asha', 'Trainer', 'Dept One'], ['Chen', null, 'Dept Two'], ['Ela', null, 'Dept One']]);
+  });
   it('CSV: one row per item, formula-safe', () => {
     const rows = registerRows({ ...WORLD, assets: [asset('q', 'Q-1', 'tl', { brandModel: '=HYPERLINK("x")' })], allocations: [] }, {});
     const csv = registerCsv(rows);
@@ -230,7 +235,7 @@ describe('requests and movements', () => {
       { id: 'q1', code: 'AR-1', kind: 'NEW', employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'New joiner kit', raisedOn: '2026-11-28', status: 'SUBMITTED', decision: null, ticketId: 't1' },
       { id: 'q2', code: 'AR-2', kind: 'RETURN', employeeId: null, employeeName: 'Old Name', department: 'Dept Two', items: 'Monitor', reason: 'Leaving', raisedOn: '2026-10-01', status: 'APPROVED', decision: 'APPROVED', ticketId: null },
     ],
-    forms: [{ id: 'f1', code: 'AF-1', purpose: 'ASSIGN', status: 'SENT', recipient: 'Asha', sentOn: '2026-12-01', items: 1 }],
+    forms: [{ id: 'f1', code: 'AF-1', purpose: 'ASSIGN', status: 'SENT', recipient: 'Asha', department: null, sentOn: '2026-12-01', items: 1 }],
   });
   it('open first, waiting days, decide route', () => {
     expect(data.requests.map((r) => [r.code, r.open, r.waitingDays, r.via, r.person.department])).toEqual([['AR-1', true, 7, 'ticket', 'Dept One'], ['AR-2', false, 0, 'legacy', 'Dept Two']]);
@@ -242,6 +247,14 @@ describe('requests and movements', () => {
   });
   it('movements of the last 4 months', () => {
     expect(data.movements.map((m) => [m.code, m.kind, m.on])).toEqual([['M-3', 'GIVEN', '2026-12-01']]);
+  });
+  it('movements carry the holder department; forms keep the department recorded on the form', () => {
+    expect(data.movements.map((m) => [m.code, m.department])).toEqual([['M-3', 'Dept One']]);
+    const d = computeRequests(WORLD, { can: CAN, filters: {}, requests: [], forms: [
+      { id: 'f2', code: 'AF-2', purpose: 'ASSIGN', status: 'SENT', recipient: 'Asha', department: 'Dept One', sentOn: '2026-12-02', items: 1 },
+      { id: 'f3', code: 'AF-3', purpose: 'ASSIGN', status: 'SENT', recipient: 'Bilal', department: null, sentOn: '2026-12-01', items: 1 },
+    ] });
+    expect(d.forms.map((f) => [f.code, f.department])).toEqual([['AF-2', 'Dept One'], ['AF-3', null]]);
   });
   it('kind label, the next step and the header counts (Block 7 item 3a)', () => {
     const base = { employeeId: 'p1', employeeName: 'Asha', department: null, items: 'L-1 Laptop', reason: 'x', raisedOn: '2026-12-01', ticketId: 't' };

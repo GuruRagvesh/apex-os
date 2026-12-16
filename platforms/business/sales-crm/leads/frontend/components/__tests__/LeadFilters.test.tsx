@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { useState } from "react";
 import LeadFilters from "../LeadFilters";
-import { msOptions, msPick, msSelected } from "../../__tests__/select-helpers";
+import { msOptions, msPick, msSelected, msTrigger } from "../../__tests__/select-helpers";
 // The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
 // it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
 jest.mock("@apex/shared-ui", () => {
@@ -44,11 +44,54 @@ describe("LeadFilters", () => {
     expect(msOptions("Owner")).toEqual([]);
   });
 
-  it("adds sources seen in the loaded leads to the standard list, without duplicates", () => {
-    setup({ extraSources: ["Referral", "Meta Ad's"] });
-    const labels = msOptions("Source");
-    expect(labels).toContain("Meta Ad's");
-    expect(labels.filter((l) => l === "Referral")).toHaveLength(1);
+  it("offers only the fixed Lead Source list plus Not specified as sources (2026-12-11)", () => {
+    setup();
+    expect(msOptions("Source")).toEqual(["Self Source - LinkedIn", "LinkedIn Lead", "Reference", "Incoming", "Event", "Meta Ad's", "Google Ad's", "LinkedIn Paid Ad's", "Not specified"]);
+  });
+
+  it("shows All Sources with every source box unticked, and ticking one filters by it alone", () => {
+    const props = setup();
+    expect(msTrigger("Source")).toHaveTextContent("All Sources");
+    fireEvent.click(msTrigger("Source"));
+    const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="checkbox"][value]'));
+    expect(boxes.length).toBe(9);
+    expect(boxes.every((box) => !box.checked)).toBe(true);
+    fireEvent.click(boxes.find((box) => box.value === "Reference")!);
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ source: "Reference" }));
+  });
+
+  it("keeps a source chosen earlier that is no longer offered visible and selected", () => {
+    setup({ filters: { ...base.filters, source: "Website" } });
+    expect(msOptions("Source")).toContain("Website");
+    expect(msSelected("Source")).toBe("Website");
+  });
+
+  it("makes Owner and Stage single-select for an Employee (All first, one choice), and keeps Source multi-select", () => {
+    const props = setup({ singleOwnerStage: true, assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }] });
+    fireEvent.click(msTrigger("Owner"));
+    expect(screen.queryByText("Select All")).not.toBeInTheDocument();
+    const radios = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    expect(radios().map((r) => (r.closest("label")?.textContent ?? "").trim())).toEqual(["All Owners", "Omar Owner", "Olivia Other"]);
+    expect(radios()[0].checked).toBe(true);
+    fireEvent.click(radios().find((r) => r.value === "u2")!);
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ owner: "u2" }));
+    expect(msTrigger("Owner").getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(msTrigger("Stage"));
+    fireEvent.click(radios().find((r) => r.value === "Cold")!);
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ stage: "Cold", stages: undefined }));
+
+    fireEvent.click(msTrigger("Source"));
+    expect(screen.getByText("Select All")).toBeInTheDocument();
+    expect(radios()).toHaveLength(0);
+  });
+
+  it("returns an Employee's Owner filter to All Owners", () => {
+    const props = setup({ singleOwnerStage: true, assignableUsers: [{ id: "u1", name: "Omar Owner" }], filters: { ...base.filters, owner: "u1" } });
+    expect(msTrigger("Owner")).toHaveTextContent("Omar Owner");
+    fireEvent.click(msTrigger("Owner"));
+    fireEvent.click(screen.getByRole("radio", { name: "All Owners" }));
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ owner: "" }));
   });
 
   it("reports filter changes", () => {
@@ -57,8 +100,8 @@ describe("LeadFilters", () => {
     expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ stage: "Level 3", stages: undefined }));
     msPick("Owner", "u2");
     expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ owner: "u2" }));
-    msPick("Source", "Website");
-    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ source: "Website" }));
+    msPick("Source", "Event");
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ source: "Event" }));
   });
 
   it("chooses several stages, owners and sources at once", () => {
@@ -73,8 +116,8 @@ describe("LeadFilters", () => {
     expect(msSelected("Stage").split(",").sort()).toEqual(["Cold", "Level 3"]);
     msPick("Owner", "u1", "u3");
     expect(msSelected("Owner")).toBe("u1,u3");
-    msPick("Source", "Referral", "Website");
-    expect(seen.at(-1)).toEqual(expect.objectContaining({ owner: "u1,u3", source: "Referral|Website" }));
+    msPick("Source", "Reference", "Not specified");
+    expect(seen.at(-1)).toEqual(expect.objectContaining({ owner: "u1,u3", source: "Reference|Not specified" }));
   });
 
   it("has no sort field or sort direction control", () => {

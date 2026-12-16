@@ -58,6 +58,12 @@ const DEFAULTS: Record<string, any> = {
   }
 };
 
+/** The public home page theme for visitors, and for anyone who has not picked a theme. */
+export const HOME_THEMES = ['blue', 'green'] as const;
+export type HomeTheme = (typeof HOME_THEMES)[number];
+const HOME_THEME_KEY = 'home_theme_default';
+const isHomeTheme = (value: unknown): value is HomeTheme => HOME_THEMES.includes(value as HomeTheme);
+
 /** Today as a company business date (yyyy-MM-dd). */
 function companyBusinessDate(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: process.env.COMPANY_TIMEZONE || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -154,6 +160,18 @@ export class SettingsService {
         metadata: { key: 'theme_defaults' },
       }).catch(() => {});
     }
+  }
+
+  /** Blue until a super admin saves something else; a malformed row also reads as blue. */
+  async getHomeTheme(): Promise<{ theme: HomeTheme }> {
+    const stored = await this.get(HOME_THEME_KEY);
+    return { theme: isHomeTheme(stored?.theme) ? stored.theme : 'blue' };
+  }
+
+  async setHomeTheme(theme: unknown, updatedBy?: string): Promise<{ theme: HomeTheme }> {
+    if (!isHomeTheme(theme)) throw new BadRequestException('Home theme must be blue or green');
+    await this.set(HOME_THEME_KEY, { theme }, updatedBy);
+    return { theme };
   }
 
   async getSlaHours(): Promise<Record<string, number>> {

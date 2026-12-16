@@ -45,13 +45,18 @@ describe('disabled controls say why', () => {
     expect(next).toHaveAttribute('title', expect.stringMatching(/this month/i));
   });
 
-  it('People: probation and contract chips are off, keep "—", and carry the data-gap reason', () => {
-    render(<PeopleUpcoming data={PEOPLE_DESIGN_FIXTURE} />);
+  it('People: an older server that still marks the chips unavailable keeps them off with the reason', () => {
+    const old = { ...PEOPLE_DESIGN_FIXTURE, upcoming: { ...PEOPLE_DESIGN_FIXTURE.upcoming, notAvailable: [
+      { key: 'probationEnds' as const, label: 'Probation ending', reason: 'No probation end date is stored.' },
+      { key: 'contractEnds' as const, label: 'Internships / contracts ending', reason: 'No contract or internship end date is stored.' },
+    ] } };
+    render(<PeopleUpcoming data={old} />);
     for (const name of [/Probation ending/, /Internships \/ contracts ending/]) {
       const chip = screen.getByRole('button', { name });
       expect(chip).toHaveAttribute('aria-disabled', 'true');
       expect(chip).toHaveTextContent('—');
-      expect(chip.getAttribute('title')).toMatch(/not (stored|recorded)/i);
+      expect(chip.getAttribute('title')).toMatch(/(not|no .*) (stored|recorded)|is stored/i);
+      expect(chip.getAttribute('title')).not.toMatch(/6 months/);
     }
   });
 });

@@ -9,13 +9,13 @@
 // (People: the filter row and the KPI cards) through <HrHero>.
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { cn } from '@apex/shared-utilities';
 import styles from './hr-management.module.css';
 import { hrFont } from './hr-font';
 import { allowedTabs, hrRedirectTarget, HR_TABS, tabForPath } from './hr-nav';
 import { useHrAccess } from './use-hr-access';
+import { sectionForHash, useLocationHash } from './hr-view-mode';
 
 export function HrNotAvailable() {
   return (
@@ -58,9 +58,11 @@ export function HrHero({ children }: { children: ReactNode }) {
 }
 
 /** The shell's markup alone (no access check): used by HrShell, and by the dev-only design fixture. */
-export function HrShellView({ tabs, current, children }: { tabs: ReturnType<typeof allowedTabs>; current: ReturnType<typeof tabForPath>; children: ReactNode }) {
+export function HrShellView({ tabs, current, title: own, children }: { tabs: ReturnType<typeof allowedTabs>; current: ReturnType<typeof tabForPath>; title?: string; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const title = HR_TABS.find((t) => t.key === current)?.label ?? 'HR Management';
+  const section = sectionForHash(useLocationHash());
+  // In APEX WORKFORCE the People page is the employee list, so it is called Employees (owner, 14 Dec 2026).
+  const title = own ?? (current === 'people' && section === 'workforce' ? 'Employees' : HR_TABS.find((t) => t.key === current)?.label ?? 'HR Management');
   return (
     <div className={cn(styles.root, hrFont.variable, "apex-green-section")} data-hr="root">
       <section className={styles.hero}>
@@ -69,18 +71,7 @@ export function HrShellView({ tabs, current, children }: { tabs: ReturnType<type
             <div className={styles.crumb}>HR Management</div>
             <div className={styles.ttl}><h1>{title}</h1></div>
           </div>
-          {tabs.length > 0 && (
-            <nav aria-label="HR Management tabs" className={styles.tabs}>
-              {tabs.map((tab) => {
-                const selected = current === tab.key;
-                return (
-                  <Link key={tab.key} href={tab.href} aria-current={selected ? 'page' : undefined} className={cn(selected && styles.on)}>
-                    {tab.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          )}
+          {/* The People / Attendance / Assets switch is gone (owner, 14 Dec 2026): each page has its own menu link. */}
         </div>
         <div ref={setSlot} />
       </section>

@@ -1399,19 +1399,19 @@ describe("legacy Analytics route and navigation", () => {
     mockEntitlement = entitle(ROLES.EMPLOYEE);
     mockParams = new URLSearchParams("view=lifecycle");
     renderPage(<AnalyticsCatalogue />);
-    expect(screen.getByText("Analytics and Reports is not part of your Sales CRM access")).toBeInTheDocument();
+    expect(screen.getByText("Sales Reports is not part of your Sales CRM access")).toBeInTheDocument();
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("the menu shows Analytics and Reports below Deals (Manager and above); the old interactive Analytics page code stays gone", () => {
+  it("the menu shows Sales Reports (was Analytics and Reports) below Deals (Manager and above); the old interactive Analytics page code stays gone", () => {
     const root = path.join(__dirname, "../../..");
     const read = (...parts: string[]) => fs.readFileSync(path.join(root, ...parts), "utf8");
     const routes = read("shell", "frontend", "lib", "crm-routes.ts");
     expect(routes).not.toMatch(/label: 'Analytics'/);
     const hrefs = [...routes.matchAll(/href: '([^']+)'/g)].map((m) => m[1]);
     expect(hrefs[hrefs.indexOf("/sales-crm/deals") + 1]).toBe("/sales-crm/analytics");
-    expect(routes).toContain("{ href: '/sales-crm/analytics', label: 'Analytics and Reports', anyOf: ['dashboard.reports.view'], migrated: true }");
-    expect(read("shell", "frontend", "components", "Topbar.tsx")).toContain("'/sales-crm/analytics': 'Analytics and Reports'");
+    expect(routes).toContain("{ href: '/sales-crm/analytics', label: 'Sales Reports', anyOf: ['dashboard.reports.view'], migrated: true }");
+    expect(read("shell", "frontend", "components", "Topbar.tsx")).toContain("'/sales-crm/analytics': 'Sales Reports'");
     expect(read("shell", "frontend", "components", "Sidebar.tsx")).toContain("'/sales-crm/analytics': BarChart3");
     expect(read("shared", "shared", "constants", "constants.ts")).not.toMatch(/\/sales-crm\/analytics/);
     for (const gone of ["AnalyticsWorkspace.tsx", "SalesCrmAnalytics.tsx", "DashboardGrid.tsx", "ReportsView.tsx"]) expect(fs.existsSync(path.join(root, "analytics", "frontend", "components", gone))).toBe(false);

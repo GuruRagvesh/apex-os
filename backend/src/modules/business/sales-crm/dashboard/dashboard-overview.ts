@@ -17,7 +17,8 @@ export type ActionCategory = (typeof ACTION_CATEGORIES)[number];
 export const normalizeLabel = (value: string | null | undefined) => (value ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 const CALL_TYPES: ReadonlySet<string> = new Set(['call', 'first call', 'callback', 'call back', 'retry', 'follow up call']);
-const MEETING_TYPES: ReadonlySet<string> = new Set(['meeting', 'meetings']);
+/** "Meeting Set" (Add Activity, 2026-12-11) saves a meeting follow-up: it is a meeting, never a call. */
+const MEETING_TYPES: ReadonlySet<string> = new Set(['meeting', 'meetings', 'meeting set']);
 const FOLLOWUP_TYPES: ReadonlySet<string> = new Set(['follow up', 'followup']);
 const CLOSED_FOLLOWUP_STATUSES: ReadonlySet<string> = new Set(['completed', 'cancelled', 'canceled']);
 

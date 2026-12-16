@@ -16,6 +16,12 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { WorkAccessService } from '../../src/modules/platform/work-analytics/work-access.service';
 import { WorkAnalyticsService } from '../../src/modules/platform/work-analytics/work-analytics.service';
+import { WorkdayAnalyticsService } from '../../src/modules/platform/work-analytics/workday/workday-analytics.service';
+import { ProductivityAnalyticsService } from '../../src/modules/platform/work-analytics/productivity/productivity-analytics.service';
+import { TicketsAnalyticsService } from '../../src/modules/platform/work-analytics/tickets/tickets-analytics.service';
+import { TVAService } from '../../src/common/services/tva.service';
+import { TicketTimingService } from '../../src/common/services/ticket-timing.service';
+import { teamTodayOf } from './team-today-of';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
 const DA = 'd-wp1-alpha';
@@ -91,7 +97,11 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
     });
 
     const hierarchy = new OperationalHierarchyScopeService(prisma);
-    views = new WorkAnalyticsService(new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy)), prisma);
+    const access = new WorkAccessService(new FeatureFlagsService(prisma), hierarchy, new HrScopeService(hierarchy));
+    const tva = new TVAService({ get: () => undefined } as any);
+    const ticketsService = new TicketsAnalyticsService(prisma, tva, new TicketTimingService(prisma, tva), access);
+    const workdayService = new WorkdayAnalyticsService(prisma, tva, access);
+    views = new WorkAnalyticsService(access, prisma, ticketsService, workdayService, teamTodayOf(prisma, tva, access, hierarchy, ticketsService, workdayService), new ProductivityAnalyticsService(prisma, tva, access, ticketsService), null as any);
   });
 
   afterAll(async () => {
@@ -112,7 +122,7 @@ describe('Work and Productivity and Team scope (real PostgreSQL)', () => {
 
   it('Team: the HR flag sees the company, a team lead their team, employees are refused', async () => {
     expect((await views.teamView(viewer(P('hr')), 'today')).scope).toMatchObject({ kind: 'COMPANY', peopleInScope: 8 });
-    expect((await views.teamView(viewer(P('mgr')), 'approvals')).scope).toMatchObject({ kind: 'TEAM', peopleInScope: 1 });
+    expect((await views.teamView(viewer(P('mgr')), 'weekly')).scope).toMatchObject({ kind: 'TEAM', peopleInScope: 1 });
     await expect(views.teamView(viewer(P('e1')), 'today')).rejects.toBeInstanceOf(ForbiddenException);
   });
 

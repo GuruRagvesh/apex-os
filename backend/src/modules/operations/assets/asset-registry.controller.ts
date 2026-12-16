@@ -101,6 +101,12 @@ export class AssetRegistryController {
     return this.records.resolve(actor, id, body);
   }
 
+  /** Confirm a suggested holder (one click) or set the holder (with a reason) on an open assignment. */
+  @Post('allocations/:id/holder') async setHolder(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'confirm asset holders');
+    return this.records.setHolder(actor, id, body);
+  }
+
   /** Correct an assignment's details (dates, conditions, branch, HOD, remarks), with a reason. */
   @Patch('allocations/:id') async edit(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
     const actor = await this.assets.assertCanRegister(user, 'edit asset records');

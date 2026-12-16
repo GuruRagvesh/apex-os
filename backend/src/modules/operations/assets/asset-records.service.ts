@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CHECK_WITH_HR } from './asset-states';
+import { resolveHolder } from './asset-holder-state';
 
 /**
  * HR's tools for fixing assignment records by hand. HR, admins and super admin
@@ -155,6 +156,44 @@ export class AssetRecordsService {
       await tx.assetAllocation.update({ where: { id }, data: patch });
       await this.audit(tx, actor, 'ALLOCATION', id, 'EDITED', before, patch, { reason });
       return { changed, message: `Updated ${row.asset.assetCode} for ${row.employeeName}.` };
+    });
+  }
+
+  /**
+   * Confirm or set who holds an open assignment (owner, 14 Dec 2026). Fills AssetAllocation.userId,
+   * which makes the item CONFIRMED and so visible in that person's My assets.
+   *   { userId, confirm: true }   Confirm: one click on a name suggestion. Refused unless the sheet
+   *                               name still points at exactly that person.
+   *   { userId, reason }          Set holder: HR picks the person, with a reason.
+   * The assignment itself (dates, sheet name, employee code) is not changed. Logged as
+   * HOLDER_CONFIRMED / HOLDER_SET.
+   */
+  async setHolder(actor: { id: string; name: string }, id: string, body: any) {
+    const userId = String(body?.userId ?? '').trim();
+    const confirm = body?.confirm === true;
+    const reason = text(body?.reason, 300);
+    if (!userId) throw new BadRequestException('Choose who holds it.');
+    if (!confirm && (!reason || reason.length < 5)) throw new BadRequestException('Add the reason: who confirmed it, and how.');
+    const row = await this.prisma.assetAllocation.findUnique({ where: { id }, include: { asset: { select: { assetCode: true } } } });
+    if (!row) throw new NotFoundException('That assignment is no longer in Apex. Refresh the page.');
+    if (row.returned) throw new BadRequestException(`${row.asset.assetCode} has been returned. Only a current holder can be confirmed.`);
+    const person = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, isSystemAccount: true } });
+    if (!person || person.isSystemAccount) throw new BadRequestException('Choose a person in Apex.');
+    if (row.userId === person.id) return { userId: person.id, message: `${person.name.trim()} is already confirmed for ${row.asset.assetCode}.` };
+    if (confirm) {
+      const users = await this.prisma.user.findMany({ select: { id: true, employeeId: true, name: true } });
+      const now = resolveHolder(row, users);
+      if (now.state !== 'NAME_SUGGESTED' || now.userId !== person.id) {
+        throw new BadRequestException('The suggestion changed. Refresh the page, or use Set holder.');
+      }
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.assetAllocation.updateMany({ where: { id, returned: false, userId: row.userId }, data: { userId: person.id } });
+      if (count !== 1) throw new BadRequestException('Someone changed this assignment just now. Refresh the page.');
+      await this.audit(tx, actor, 'ALLOCATION', id, confirm ? 'HOLDER_CONFIRMED' : 'HOLDER_SET',
+        { userId: row.userId, employeeName: row.employeeName }, { userId: person.id, holderName: person.name.trim() },
+        confirm ? { by: 'name suggestion' } : { reason });
+      return { userId: person.id, message: `${row.asset.assetCode}: holder ${confirm ? 'confirmed' : 'set'} as ${person.name.trim()}.` };
     });
   }
 }

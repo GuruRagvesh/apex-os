@@ -3,10 +3,10 @@
  * and which holds the days, guessed from the headings and changeable by HR.
  * Pure functions; nothing here reads or writes the database.
  */
-import { cellText, findHeaderRow } from '../../../platform/attendance/import/sheet-layout';
+import { cellText } from '../../../platform/attendance/import/sheet-layout';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
 
-export const BALANCE_FIELDS = ['employeeId', 'employeeName', 'allowed', 'left', 'used', 'ignore'] as const;
+export const BALANCE_FIELDS = ['employeeId', 'employeeName', 'month', 'allowed', 'left', 'used', 'ignore'] as const;
 export type BalanceField = (typeof BALANCE_FIELDS)[number];
 
 /** What HR confirmed about the sheet. Column keys are 0-based column numbers as text. */
@@ -18,6 +18,8 @@ export interface BalanceSetup {
   year?: number;
   /** For a "left" column: the day the sheet was counted on (yyyy-MM-dd). */
   asOfDate?: string;
+  /** A month-by-month sheet (ledger): the month whose rows are saved (yyyy-MM). Default: the latest. */
+  month?: string;
   /** HR's choice of person for a row Apex could not match (row number -> user id, or null to leave it out). */
   picks?: Record<string, string | null>;
 }
@@ -30,6 +32,8 @@ export function guessBalanceField(heading: string): BalanceField {
   if (!h) return 'ignore';
   if (['id', 'code', 'ecode', 'empid', 'empno', 'empcode', 'staffid', 'employeeid', 'employeecode', 'employeeno', 'idno'].includes(h) || /employeeid|employeecode|empcode|empid|staffid/.test(h)) return 'employeeId';
   if (['name', 'employee', 'staff', 'staffname', 'empname', 'employeename', 'fullname', 'nameofemployee', 'person'].includes(h) || /employeename|empname|staffname|fullname/.test(h)) return 'employeeName';
+  // "Month", "Payroll month", "Leave month": the row's month in a month-by-month sheet. Not "Previous payroll month".
+  if (/^(month|period|monthyear|payrollmonth|salarymonth|leavemonth|formonth|forthemonth)$/.test(h)) return 'month';
   if (/opening|entitle|allot|allocat|allowed|credit|granted|eligible|totalleave|annualleave|leavesperyear|peryear|quota/.test(h)) return 'allowed';
   if (/taken|used|availed|consumed|utili[sz]ed|applied/.test(h)) return 'used';
   if (/balance|remaining|left|available|closing/.test(h)) return 'left';
@@ -39,9 +43,36 @@ export function guessBalanceField(heading: string): BalanceField {
 
 export interface BalanceColumn { index: number; heading: string; field: BalanceField; samples: string[] }
 
+/**
+ * The row holding the headings: of the first 30 rows, the one with the most
+ * headings Apex knows (at least two). -1 when no row looks like headings, so
+ * a person's row is never taken for the headings.
+ */
+export function findBalanceHeaderRow(grid: Cell[][]): number {
+  let best = -1;
+  let bestScore = 1;
+  for (let r = 0; r < Math.min(grid.length, 30); r += 1) {
+    const known = new Set((grid[r] ?? []).map((c) => (typeof c === 'string' ? guessBalanceField(c) : 'ignore')).filter((f) => f !== 'ignore'));
+    if (known.size > bestScore) { best = r; bestScore = known.size; }
+  }
+  return best;
+}
+
+/** The first rows of a sheet as short text, for HR to point at the heading row. */
+export function topRows(grid: Cell[][], count = 15): Array<{ index: number; text: string }> {
+  const out: Array<{ index: number; text: string }> = [];
+  for (let r = 0; r < grid.length && out.length < count; r += 1) {
+    const text = (grid[r] ?? []).map((c) => cellText(c)).filter(Boolean).join(' · ');
+    if (text) out.push({ index: r, text: text.length > 90 ? `${text.slice(0, 89)}…` : text });
+  }
+  return out;
+}
+
 /** The heading row and a guess for every column, with HR's changes on top. */
-export function readBalanceShape(grid: Cell[][], setup: BalanceSetup = {}): { headerRow: number; columns: BalanceColumn[] } {
-  const headerRow = setup.headerRow ?? findHeaderRow(grid);
+export function readBalanceShape(grid: Cell[][], setup: BalanceSetup = {}): { headerRow: number; headerFound: boolean; columns: BalanceColumn[] } {
+  const found = setup.headerRow ?? findBalanceHeaderRow(grid);
+  const headerFound = found >= 0;
+  const headerRow = headerFound ? found : Math.max(0, grid.findIndex((row) => row?.some((c) => cellText(c) !== '')));
   const header = grid[headerRow] ?? [];
   const width = Math.max(header.length, ...grid.slice(headerRow + 1, headerRow + 30).map((r) => r?.length ?? 0));
   const columns: BalanceColumn[] = [];
@@ -57,7 +88,49 @@ export function readBalanceShape(grid: Cell[][], setup: BalanceSetup = {}): { he
     if (!heading && !samples.length) continue;
     columns.push({ index: i, heading: heading || `Column ${i + 1}`, field, samples });
   }
-  return { headerRow, columns };
+  return { headerRow, headerFound, columns };
+}
+
+/** The month a cell names, as yyyy-MM: a date cell, 2026-11-01, 2026-11, Nov 2026, November-26, 11/2026. */
+export function monthOf(cell: unknown): string | null {
+  const ym = (y: number, m: number) => (y >= 2000 && y <= 2100 && m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}` : null);
+  if (cell instanceof Date && !Number.isNaN(cell.getTime())) return ym(cell.getUTCFullYear(), cell.getUTCMonth() + 1);
+  const text = String(cell ?? '').trim();
+  let m = /^(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2})?\b/.exec(text);
+  if (m) return ym(+m[1], +m[2]);
+  m = /^(?:\d{1,2}[-/.])?(\d{1,2})[-/.](\d{4})$/.exec(text);
+  if (m) return ym(+m[2], +m[1]);
+  m = /^([a-z]{3})[a-z]*[\s,'-]*(\d{4}|\d{2})$/i.exec(text);
+  if (m && MONTH_NAMES.includes(m[1].toLowerCase())) return ym(m[2].length === 2 ? 2000 + +m[2] : +m[2], MONTH_NAMES.indexOf(m[1].toLowerCase()) + 1);
+  return null;
+}
+
+/** The last day of a month: 2026-11 -> 2026-11-30. */
+export function monthEnd(month: string): string {
+  const y = +month.slice(0, 4);
+  const m = +month.slice(5, 7);
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+/** 2026-11 -> "Nov 2026". */
+export function niceMonth(month: string): string {
+  const name = MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? '';
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${month.slice(0, 4)}`;
+}
+
+/**
+ * An Employee ID with a short tail HR adds for a second line of the same
+ * person ("OWN0049_A" after moving from intern to employee): the ID without
+ * it, else null.
+ */
+export function baseEmployeeId(id: string): string | null {
+  const m = /^(.+?\d)[_-][a-z]{1,2}$/i.exec(id.trim());
+  return m ? m[1] : null;
+}
+
+/** "SHAMA KADAM_A" -> "SHAMA KADAM": the same tail on a name. */
+export function withoutTail(name: string): string {
+  return name.replace(/_[a-z]{1,2}$/i, '').trim();
 }
 
 /** A number of days as written ("12", "6.5", "6,5", "7 days"); null when empty; NaN when not a number. */
@@ -77,6 +150,8 @@ export interface SheetBalanceRow {
   allowed: number | null;
   left: number | null;
   used: number | null;
+  /** The row's month (yyyy-MM) when the sheet has a month column. */
+  month: string | null;
   /** Why this row cannot be saved as it is, in HR's words. */
   problem: string | null;
 }
@@ -89,6 +164,7 @@ export function balanceRows(grid: Cell[][], headerRow: number, columns: BalanceC
   const [allowedCol] = col('allowed');
   const [leftCol] = col('left');
   const [usedCol] = col('used');
+  const [monthCol] = col('month');
   const out: SheetBalanceRow[] = [];
   for (let r = headerRow + 1; r < grid.length; r += 1) {
     const cells = grid[r] ?? [];
@@ -99,14 +175,18 @@ export function balanceRows(grid: Cell[][], headerRow: number, columns: BalanceC
     const allowed = read(allowedCol);
     const left = read(leftCol);
     const used = read(usedCol);
+    const month = monthCol === undefined ? null : monthOf(cells[monthCol]);
     let problem: string | null = null;
     if (!sheetId && !sheetName) problem = 'No name or Employee ID on this row (a total or a note).';
     else if (!sheetId && TOTAL_LINE.test(sheetName)) problem = 'A total line, not a person.';
+    else if (monthCol !== undefined && !month) problem = 'No month on this row.';
     else if ([allowed, left, used].some((v) => v !== null && Number.isNaN(v))) problem = 'A days cell is not a number.';
-    else if ([allowed, left, used].some((v) => v !== null && (v < 0 || v > 366))) problem = 'Days must be between 0 and 366.';
+    else if ([allowed, used].some((v) => v !== null && (v < 0 || v > 366))) problem = 'Days must be between 0 and 366.';
+    // Days left may be below 0: more leave taken than allowed (HR's sheet keeps it).
+    else if (left !== null && (left < -366 || left > 366)) problem = 'Days left must be between -366 and 366.';
     else if ([allowed, left, used].some((v) => v !== null && Math.round(v * 2) !== v * 2)) problem = 'Days must be whole or half days.';
     else if (leftCol !== undefined ? left === null : allowedCol !== undefined ? allowed === null : true) problem = 'No days written for this person.';
-    out.push({ row: r + 1, sheetName, sheetId, allowed, left, used, problem });
+    out.push({ row: r + 1, sheetName, sheetId, allowed, left, used, month, problem });
   }
   return out;
 }

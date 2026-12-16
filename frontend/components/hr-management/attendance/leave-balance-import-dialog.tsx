@@ -14,6 +14,7 @@ import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, set
 const FIELD_LABEL: Record<BalanceField, string> = {
   employeeId: 'Employee ID',
   employeeName: 'Employee name',
+  month: 'Month (one row per month)',
   allowed: 'Days allowed for the year',
   left: 'Days left (balance)',
   used: 'Days taken (shown only)',
@@ -48,6 +49,7 @@ function ChangeRow({ l }: { l: BalanceSheetLine }) {
         <b>{l.name ?? l.sheetName}</b>
         {l.employeeId && <span style={{ color: 'var(--muted)' }}> · {l.employeeId}</span>}
         {l.how === 'picked' && <span style={{ color: 'var(--muted)' }}> · picked by you</span>}
+        {l.note && <span style={{ color: 'var(--muted)' }}> · {l.note}</span>}
       </span>
       <span style={{ whiteSpace: 'nowrap' }}>
         <span style={{ color: 'var(--muted)' }}>{l.before}</span>
@@ -177,6 +179,14 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                         {[...new Set([...years, reading.year])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{fyLabel(y)}</option>)}
                       </Select>
                     </label>
+                    {reading.ledger && reading.ledger.months.length > 1 && (
+                      <label style={{ fontSize: 12.5 }}>
+                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Month</span>
+                        <Select aria-label="Month" value={reading.ledger.month} onChange={(e) => change({ month: e.target.value, year: undefined, asOfDate: undefined })}>
+                          {reading.ledger.months.map((m, i) => <option key={m.month} value={m.month}>{m.label}{i === 0 ? ' (latest)' : ''}</option>)}
+                        </Select>
+                      </label>
+                    )}
                     {reading.saves === 'LEFT_ON_DATE' && (
                       <label style={{ fontSize: 12.5 }}>
                         <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Balance counted on</span>
@@ -184,6 +194,11 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                       </label>
                     )}
                   </div>
+                  {reading.ledger && reading.ledger.months.length > 1 && (
+                    <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                      One row per person per month: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} months are not used.
+                    </p>
+                  )}
                   <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
                     {reading.saves === 'LEFT_ON_DATE'
                       ? `Apex saves the days left on ${fullDate(reading.asOfDate)}; leave after that day counts against them.`
@@ -192,6 +207,13 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
 
                   <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }} open={reading.missing.length > 0}>
                     <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>Columns ({reading.columns.filter((c) => c.field !== 'ignore').length} used of {reading.columns.length})</summary>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8, fontSize: 13 }}>
+                      <span style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>Headings on</span>
+                      <Select aria-label="Row with the headings" value={reading.headerFound ? String(reading.headerRow) : ''} onChange={(e) => e.target.value && change({ headerRow: Number(e.target.value), columns: undefined, month: undefined, year: undefined, asOfDate: undefined })}>
+                        {!reading.headerFound && <option value="">Pick the row…</option>}
+                        {reading.topRows.map((r) => <option key={r.index} value={r.index}>Row {r.index + 1}: {r.text}</option>)}
+                      </Select>
+                    </label>
                     <table style={{ width: '100%', marginTop: 6, fontSize: 13, borderCollapse: 'collapse' }}>
                       <tbody>
                         {reading.columns.map((c) => (

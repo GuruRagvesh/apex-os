@@ -12,6 +12,7 @@ import { transitionsApi } from '@/components/transitions/transitions-api';
 
 import { cn, formatRelativeTime } from '@apex/shared-utilities';
 import { BackButton } from '@apex/shared-ui';
+import { HrApprovals } from '@/components/hr-management/approvals/hr-approvals';
 import { motion } from 'motion/react';
 import {
   type LucideIcon,
@@ -20,10 +21,11 @@ import {
   Loader2, ExternalLink, Inbox,
 } from 'lucide-react';
 
-// Standalone HRMS workspace — deliberately NOT under (dashboard), so it does not
-// inherit the Apex OS global Sidebar/TopBar. This page builds its own full-page
-// shell (HRMS sidebar + header + content) and replicates the auth-redirect guard
-// that (dashboard)/layout.tsx would otherwise have provided.
+// HRMS opens inside the main Apex screen (owner, 14 Dec 2026): (workspaces)/layout.tsx
+// gives it the Apex sidebar and top bar, and the Apex sidebar lists its sections under
+// Apex Workforce (Employees, Onboarding, Offboarding, HR approvals, Leave management).
+// Its own full-page shell (HRMS sidebar + header) is switched off below, not deleted:
+// set SHOW_OWN_SHELL to true to bring it back.
 //
 // Every HRMS sidebar item stays inside /hrms (internal ?section= navigation only).
 // HR-management data is fetched directly from the same APIs the main Apex OS pages
@@ -139,10 +141,13 @@ const ROLE_BADGE_COLOR: Record<string, { bg: string; text: string }> = {
   INTERN:      { bg: 'rgba(20,184,166,0.15)', text: '#2dd4bf' },
 };
 
+/** The old standalone HRMS sidebar and header. Off since the Apex sidebar lists HRMS (owner, 14 Dec 2026). */
+const SHOW_OWN_SHELL = false;
+
 export default function HRMSPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#050505' }}>
+      <div className="min-h-[50vh] rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#050505' }}>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#2563eb' }} />
       </div>
     }>
@@ -177,7 +182,7 @@ function HRMSPageInner() {
 
   if (!hasHydrated || !isAuthenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#050505' }}>
+      <div className="min-h-[50vh] rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#050505' }}>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#2563eb' }} />
       </div>
     );
@@ -185,7 +190,7 @@ function HRMSPageInner() {
 
   if (!hasAccess) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6" style={{ backgroundColor: '#050505' }}>
+      <div className="min-h-[50vh] rounded-2xl flex items-center justify-center p-6" style={{ backgroundColor: '#050505' }}>
         <div className="max-w-xl w-full rounded-2xl p-8 text-center space-y-4" style={{ backgroundColor: '#0F172A', border: '1px solid #1E293B' }}>
           <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center" style={{ backgroundColor: 'rgba(37,99,235,0.12)' }}>
             <ShieldAlert size={24} style={{ color: '#60a5fa' }} />
@@ -204,6 +209,57 @@ function HRMSPageInner() {
 
   const currentLabel = PANEL_ITEMS.find((p) => p.key === section)?.label ?? 'HRMS Overview';
   const roleBadge = ROLE_BADGE_COLOR[role] ?? { bg: 'rgba(100,116,139,0.15)', text: '#94a3b8' };
+
+  const content = (
+    <>
+      {section === 'overview' && <OverviewSection onOpen={(key) => router.push(`/hrms?section=${key}`)} />}
+      {section === 'employees' && <EmployeesPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
+      {section === 'leave-management' && <LeaveManagementPanel onBack={() => router.push('/hrms')} />}
+      {section === 'hr-approvals' && <HRApprovalsPanel onBack={() => router.push('/hrms')} />}
+      {section === 'attendance-management' && (
+        <PlannedPanel
+          title="Attendance Management" icon={Clock}
+          desc="This section is for HR review of employee attendance, workday status, missing checkout, breaks, and corrections."
+          note="Personal workday actions remain in the main Apex OS workspace. Company-wide attendance oversight inside HRMS is planned."
+          secondaryLink={{ href: '/admin/activity', label: 'Open Apex OS Activity Log' }}
+          onBack={() => router.push('/hrms')}
+        />
+      )}
+      {section === 'documents' && (
+        <PlannedPanel
+          title="Documents" icon={FileText}
+          desc="A central vault for employee documents, ID proofs, and HR paperwork."
+          note="Will connect to employee profiles once built. No document storage exists yet."
+          onBack={() => router.push('/hrms')}
+        />
+      )}
+      {section === 'onboarding' && <OnboardingPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
+      {section === 'offboarding' && <OffboardingPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
+      {section === 'performance' && (
+        <PlannedPanel
+          title="Performance" icon={Target}
+          desc="KRA/KPI tracking and periodic performance review cycles."
+          note="The performance engine is not built yet — ticket-level review ratings already exist in Apex OS. Payroll and KRA/KPI are not built."
+          onBack={() => router.push('/hrms')}
+        />
+      )}
+      {section === 'reports' && (
+        <PlannedPanel
+          title="HR Reports" icon={BarChart3}
+          desc="Leave trends, attendance trends, employee workload, workday compliance, and HR approval aging."
+          note="No HR-specific report exists yet."
+          onBack={() => router.push('/hrms')}
+        />
+      )}
+    </>
+  );
+
+  // Inside the Apex screen: the panels alone, in the Apex page frame.
+  // HR approvals is the green HR Management page with every request to decide (owner, 14 Dec 2026).
+  if (!SHOW_OWN_SHELL && section === 'hr-approvals') return <HrApprovals />;
+  if (!SHOW_OWN_SHELL) {
+    return <div className="rounded-2xl p-4 sm:p-6" style={{ backgroundColor: '#050505' }}>{content}</div>;
+  }
 
   return (
     <div className="min-h-screen flex" style={{ backgroundColor: '#050505' }}>
@@ -278,48 +334,7 @@ function HRMSPageInner() {
 
         <main className="flex-1 overflow-y-auto p-6">
           <div style={{ maxWidth: 1200, margin: '0 auto', paddingBottom: 24 }}>
-            {section === 'overview' && <OverviewSection onOpen={(key) => router.push(`/hrms?section=${key}`)} />}
-            {section === 'employees' && <EmployeesPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />}
-            {section === 'leave-management' && <LeaveManagementPanel onBack={() => router.push('/hrms')} />}
-            {section === 'hr-approvals' && <HRApprovalsPanel onBack={() => router.push('/hrms')} />}
-            {section === 'attendance-management' && (
-              <PlannedPanel
-                title="Attendance Management" icon={Clock}
-                desc="This section is for HR review of employee attendance, workday status, missing checkout, breaks, and corrections."
-                note="Personal workday actions remain in the main Apex OS workspace. Company-wide attendance oversight inside HRMS is planned."
-                secondaryLink={{ href: '/admin/activity', label: 'Open Apex OS Activity Log' }}
-                onBack={() => router.push('/hrms')}
-              />
-            )}
-            {section === 'documents' && (
-              <PlannedPanel
-                title="Documents" icon={FileText}
-                desc="A central vault for employee documents, ID proofs, and HR paperwork."
-                note="Will connect to employee profiles once built. No document storage exists yet."
-                onBack={() => router.push('/hrms')}
-              />
-            )}
-            {section === 'onboarding' && (
-              <OnboardingPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />
-            )}
-            {section === 'offboarding' && (
-              <OffboardingPanel isAdmin={isAdmin} onBack={() => router.push('/hrms')} />
-            )}
-            {section === 'performance' && (
-              <PlannedPanel
-                title="Performance" icon={Target}
-                desc="KRA/KPI tracking and periodic performance review cycles."
-                note="The performance engine is not built yet — ticket-level review ratings already exist in Apex OS. Payroll and KRA/KPI are not built."
-                onBack={() => router.push('/hrms')}
-              />
-            )}
-            {section === 'reports' && (
-              <PlannedPanel
-                title="HR Reports" icon={BarChart3}
-                desc="Leave trends, attendance trends, employee workload, workday compliance, and HR approval aging."
-                note="No HR-specific report exists yet."                onBack={() => router.push('/hrms')}
-              />
-            )}
+            {content}
           </div>
         </main>
       </div>

@@ -66,11 +66,16 @@ export interface ActionRow {
   detail: string;
   company: string;
   poc: string;
+  /** The lead's phone and email, empty when not recorded or not visible to the viewer (the Leads screen's contact rule). */
+  phone: string;
+  email: string;
   leadId: string | null;
   stage: string | null;
   status: string;
   dueAt?: string;
   createdAt?: string;
+  /** Planned Calls: the follow-up was marked done (it stays on the list with a green "✓ Done"). */
+  done?: boolean;
 }
 export const ACTION_PAGE_MAX = 50;
 const localDay = (instant: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: DASHBOARD_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
@@ -267,14 +272,24 @@ export class DashboardSectionsService {
     const today = kolkataToday(now);
     const rows = await this.analytics.actionBoardRows(user, { personId: context.blockPersonId, ...context.boardFilters }, today, new Date(now.getTime() - REQUIREMENT_PENDING_WINDOW_MS));
     const categories: Record<ActionCategory, ActionRow[]> = { calls: [], followups: [], meetings: [], requirements: [] };
+    // Owner 2026-12-11:
+    //   Planned Calls: every follow-up due today, any type except meetings, whenever it was added; done ones stay, marked done.
+    //   Follow-ups Due: open follow-ups (not meetings) due in the last 7 days including today whose time has passed.
+    //   Meetings Scheduled: open meeting follow-ups due today (Meeting and Meeting Set).
     for (const row of rows.followups) {
-      const category = followupCategory(row.type);
-      if (!category || !isOpenFollowup(row.status)) continue;
-      categories[category].push({ id: row.id, at: row.dueAt, kind: 'followup', title: row.type, detail: row.nextAction, company: row.company, poc: row.poc, leadId: row.leadId, stage: row.stage, status: row.status, dueAt: row.dueAt.toISOString() });
+      const open = isOpenFollowup(row.status);
+      const base: ActionRow = { id: row.id, at: row.dueAt, kind: 'followup', title: row.type, detail: row.nextAction, company: row.company, poc: row.poc, phone: row.phone, email: row.email, leadId: row.leadId, stage: row.stage, status: row.status, dueAt: row.dueAt.toISOString() };
+      const isToday = row.dueAt >= today.start;
+      if (followupCategory(row.type) === 'meetings') {
+        if (open && isToday) categories.meetings.push(base);
+        continue;
+      }
+      if (isToday) categories.calls.push({ ...base, done: !open });
+      if (open && row.dueAt < now) categories.followups.push(base);
     }
     for (const row of rows.requirements) {
       if (!isPendingRequirement(row, now)) continue;
-      categories.requirements.push({ id: row.id, at: row.createdAt, kind: 'requirement', title: row.title, detail: row.code ?? '', company: row.company, poc: row.poc, leadId: row.leadId, stage: null, status: row.status, createdAt: row.createdAt.toISOString() });
+      categories.requirements.push({ id: row.id, at: row.createdAt, kind: 'requirement', title: row.title, detail: row.code ?? '', company: row.company, poc: row.poc, phone: row.phone, email: row.email, leadId: row.leadId, stage: null, status: row.status, createdAt: row.createdAt.toISOString() });
     }
     categories.calls.sort(byDueThenId); categories.followups.sort(byDueThenId); categories.meetings.sort(byDueThenId); categories.requirements.sort(byNewestThenId);
     return categories;
@@ -433,12 +448,14 @@ export class DashboardSectionsService {
       case 'dashboard': {
         // The six KPI cards are unchanged (same reads, filters and scope as before). The four blocks below them show one person.
         const noTask = await this.analytics.leadsWithNoTask(leadQuery, user);
-        const [overview, managers, blocks] = await Promise.all([
+        const [overview, managers, blocks, personal] = await Promise.all([
           this.analytics.overview(leadQuery, user),
           this.analytics.managers(workQuery, user, { granularity: groupBy, leadsWithNoTask: noTask.count }),
           this.overviewBlocks(context, user, new Date()),
+          // The Personal Dashboard cards (owner 2026-12-11) describe the one person the blocks show.
+          context.blockPersonId ? this.analytics.personalCards(user, context.blockPersonId) : Promise.resolve(null),
         ]);
-        return dashboardSection({ overview, managers, noTask, ...blocks });
+        return dashboardSection({ overview, managers, noTask, personal, ...blocks });
       }
       case 'leads': {
         const noTask = await this.analytics.leadsWithNoTask(leadQuery, user);

@@ -42,7 +42,7 @@ type View = (typeof VIEWS)[number];
 const VIEW_CARDS: Array<{ key: View | 'summary' | 'add' | 'import'; title: string; text: string; icon: React.ReactNode }> = [
   { key: 'analytics', title: 'Asset analytics', text: 'Inventory, health, specs, lifecycle, cost', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg> },
   { key: 'register', title: 'Asset register', text: 'Who has what · every item', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg> },
-  { key: 'requests', title: 'Requests and movements', text: 'Requests, asset forms, given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg> },
+  { key: 'requests', title: 'Asset forms', text: 'Forms sent, given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg> },
   { key: 'summary', title: 'Asset summary', text: 'Free, in use, in repair by type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 10v10" /></svg> },
   { key: 'add', title: 'Add asset', text: 'New item or type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
   { key: 'import', title: 'Import sheet', text: "HR's Excel workbook", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14" /></svg> },
@@ -255,7 +255,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
 
       <div className={AS_ROOT} aria-busy={!fixture && analytics.isFetching}>
         <nav className={cx('vsw', 'av')} aria-label="Asset views">
-          {VIEW_CARDS.map((v) => {
+          {/* Opened from APEX INTELLIGENCE (#analytics): analytics and the summary; from APEX WORKFORCE: the register, requests and the actions. */}
+          {VIEW_CARDS.filter((v) => (view === 'analytics') === (v.key === 'analytics' || v.key === 'summary')).map((v) => {
             const on = v.key === view;
             const action = v.key === 'summary' || v.key === 'add' || v.key === 'import';
             // The import is Admin / Super Admin only on the server (Inventory's rule).
@@ -306,12 +307,9 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
           ) : register.isError ? box(failText(register.error, 'the register')) : box('Loading the register…'))}
 
         {view === 'requests' &&
-          (requestsData ? <AssetsRequests data={requestsData} onDone={done} /> : requests.isError ? box(failText(requests.error, 'requests')) : box('Loading requests…'))}
+          (requestsData ? <AssetsRequests data={requestsData} onDone={done} part={fixture ? undefined : 'forms'} /> : requests.isError ? box(failText(requests.error, 'requests')) : box('Loading requests…'))}
 
         {note && <p className={cx('sub')} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
-        <div className={cx('foot')}>
-          The dates narrow everything to the items added (bought or rented) in them; All time shows every item. &ldquo;Today&rdquo; cards show where those items are now. Every header filter narrows the cards, charts, the register, its CSV and the given / returned list, and is kept in the address bar; requests and asset forms follow Department and Search. Add, edit, issue, return and repair use the existing Inventory actions and rules, unchanged.
-        </div>
 
         {adding && (registerData ? (
           <AssetFormDialog types={registerData.types} initialTypeId={fixture?.addTypeId} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); void done(m); }} />

@@ -169,7 +169,22 @@ function severityMeta(severity?: string) {
   return { label: 'Information', icon: Info, className: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700' };
 }
 
+// Team lead and up only (owner, 14 Dec 2026): the check lives here so the /admin/activity route
+// stays a thin adapter. Settings already shows this screen only to the same roles.
+const ACTIVITY_ROLES = ['MANAGER', 'TEAM_LEAD', 'ADMIN', 'SUPER_ADMIN'];
+
 export default function ActivityLogScreen() {
+  const user = useAuthStore((state) => state.user);
+  const hasHydrated = useAuthStore((state) => state.hasHydrated);
+  const role = (user?.role as any)?.name ?? user?.role ?? '';
+  if (!hasHydrated) return null;
+  if (!ACTIVITY_ROLES.includes(role)) {
+    return <p className="p-6 text-[14px] text-[var(--text-secondary)]">This page is not available for your account.</p>;
+  }
+  return <ActivityLog />;
+}
+
+function ActivityLog() {
   const user = useAuthStore((state) => state.user);
   const role = (user?.role as any)?.name ?? user?.role ?? '';
   const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(role);

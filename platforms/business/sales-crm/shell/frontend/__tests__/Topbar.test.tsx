@@ -203,7 +203,7 @@ describe("page heading for every live page, list and detail", () => {
   const headingOf = () => (screen.getByRole("heading", { level: 1 }).textContent ?? "").trim();
 
   it.each([
-    ["/sales-crm", "Dashboard"], ["/sales-crm/dashboard", "Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/leads/abc", "Leads"],
+    ["/sales-crm", "Sales Dashboard"], ["/sales-crm/dashboard", "Sales Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/leads/abc", "Leads"],
     ["/sales-crm/requirements-sourcing", "Requirements & Sourcing"], ["/sales-crm/requirements-sourcing/r1", "Requirements & Sourcing"],
     ["/sales-crm/deals", "Deals"], ["/sales-crm/database", "Database"], ["/sales-crm/settings", "Settings"],
     ["/sales-crm/clients", "Clients"], ["/sales-crm/clients/c1", "Clients"],

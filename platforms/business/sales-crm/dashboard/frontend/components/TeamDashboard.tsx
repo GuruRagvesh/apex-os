@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError } from "@apex/sales-crm-shared";
@@ -10,6 +11,7 @@ import TeamFilterBar from "./TeamFilterBar";
 import TeamRecordsDialog, { when, type TeamRecordsRequest } from "./TeamRecordsDialog";
 import { hasTeamFilters, leadsDrillHref, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
 import { linksFor } from "../lib/dashboard-view";
+import { leadHref } from "../lib/dashboard-url";
 import styles from "../styles/sales-analytics.module.css";
 import team from "../styles/team-dashboard.module.css";
 
@@ -79,7 +81,10 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
         rowKey={(row) => row.personId ?? "unassigned"}
         rows={rows}
         columns={[
-          { key: "person", label: "Person", render: (row) => <span className={row.inScopeDirectory ? undefined : team.former}>{row.personName}</span> },
+          // Clicking a name sets the Dashboard's Person filter to that person (owner 2026-12-11). "Unassigned" is not a person.
+          { key: "person", label: "Person", render: (row) => (row.personId
+            ? <button type="button" className={`${styles.link} ${row.inScopeDirectory ? "" : team.former}`} onClick={() => setFilters({ ...filters, personId: row.personId! })} aria-label={`Show the Dashboard for ${row.personName}`}>{row.personName}</button>
+            : <span className={row.inScopeDirectory ? undefined : team.former}>{row.personName}</span>) },
           {
             key: "value", label: valueLabel, numeric: true,
             render: (row) => (
@@ -171,7 +176,7 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
                   rowKey={(row) => String(row.leadId)}
                   rows={panels.newLeads.rows}
                   columns={[
-                    { key: "lead", label: "Lead", render: (row) => row.lead },
+                    { key: "lead", label: "Lead", render: (row) => (links.leads && row.leadId ? <Link className={styles.link} href={leadHref(String(row.leadId))}>{row.lead}</Link> : row.lead) },
                     { key: "company", label: "Company", render: (row) => row.company },
                     { key: "created", label: "Created", render: (row) => when(row.createdAt) },
                     { key: "creator", label: "Created by", render: (row) => row.creator },

@@ -54,6 +54,8 @@ export const USER_ROW_SELECT = {
   workMode: true,
   joiningDate: true,
   lastWorkingDate: true,
+  probationEndsOn: true,
+  contractEndsOn: true,
   sessionsRevokedAt: true,
   accessEndsAt: true,
   isSystemAccount: true,

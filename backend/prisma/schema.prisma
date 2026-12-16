@@ -55,6 +55,10 @@ model User {
   workMode                  String?                        @default("Office")
   joiningDate               DateTime?
   lastWorkingDate           DateTime?
+  /// Probation end date, entered by HR per person. Null = not recorded (no automatic default). Midnight UTC, like joiningDate.
+  probationEndsOn           DateTime?
+  /// Contract or internship end date, entered by HR per person. Null = not recorded.
+  contractEndsOn            DateTime?
   /// Tokens issued before this instant are rejected. Set on archive, rehire,
   /// permanent delete and admin password reset.
   sessionsRevokedAt         DateTime?
@@ -5967,4 +5971,52 @@ model LeaveBalanceImport {
 
   @@index([fileSha256, financialYear])
   @@map("leave_balance_imports")
+}
+
+enum AbsentDayDecision {
+  LEAVE
+  ABSENT
+}
+
+/// HR's answer for one absent working day after the last imported data:
+/// LEAVE (an approved leave request was added for that day) or ABSENT (the day
+/// stays unpaid). One answer per person per day; who and when are kept.
+model AbsentDayCheck {
+  id             String            @id @default(cuid())
+  userId         String
+  businessDate   DateTime          @db.Date
+  decision       AbsentDayDecision
+  /// The leave request HR's LEAVE answer created.
+  leaveRequestId String?
+  leaveType      LeaveType?
+  paidDays       Float?
+  unpaidDays     Float?
+  note           String?
+  actorId        String
+  actorName      String
+  decidedAt      DateTime          @default(now())
+
+  @@unique([userId, businessDate])
+  @@index([businessDate])
+  @@map("absent_day_checks")
+}
+
+/// A personal card a colleague writes to the birthday or work anniversary person.
+/// Only the person it is for can read it (owner, 15 Dec 2026). One card per sender per celebration day.
+model CelebrationWish {
+  id           String    @id @default(cuid())
+  /// BIRTHDAY or WORK_ANNIVERSARY
+  kind         String    @db.VarChar(20)
+  businessDate DateTime  @db.Date
+  celebrantId  String
+  senderId     String
+  /// beige | mint | amber | lilac
+  cardStyle    String    @db.VarChar(20)
+  message      String    @db.VarChar(200)
+  seenAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([kind, businessDate, celebrantId, senderId])
+  @@index([celebrantId, businessDate])
+  @@map("celebration_wishes")
 }

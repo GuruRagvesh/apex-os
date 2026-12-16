@@ -57,6 +57,58 @@ const OVERDUE_GRACE_MS = 5 * 60_000;
  * Overdue = still incomplete (not Completed / Cancelled, no completion time) and due before now minus the 5-minute grace.
  * Recommended-but-unconfirmed interpretation (2026-12-07): see CRM-SPLIT-INVENTORY.md.
  */
+/**
+ * The Lead Source choices (owner 2026-12-11): the Leads page Source filter offers exactly these plus NOT_SPECIFIED_SOURCE, and Add Lead
+ * offers these except "LinkedIn Lead", which is the source of every lead added through Add LinkedIn Lead (entryType LINKEDIN).
+ */
+export const LEAD_SOURCE_CHOICES = ["Self Source - LinkedIn", "LinkedIn Lead", "Reference", "Incoming", "Event", "Meta Ad's", "Google Ad's", "LinkedIn Paid Ad's"] as const;
+export const LINKEDIN_LEAD_SOURCE = 'LinkedIn Lead';
+/** A filter choice only: every lead whose source is none of LEAD_SOURCE_CHOICES (empty, legacy or free text). Never stored by Add Lead. */
+export const NOT_SPECIFIED_SOURCE = 'Not specified';
+
+/** A stored source holds this choice: the whole value, or one part of a comma separated list ("Reference, Event"), any letter case. */
+function sourcePartCondition(source: string): Prisma.LeadWhereInput {
+  const mode = Prisma.QueryMode.insensitive;
+  return {
+    OR: [
+      { leadSource: { equals: source, mode } },
+      { leadSource: { startsWith: `${source},`, mode } },
+      { leadSource: { endsWith: `, ${source}`, mode } },
+      { leadSource: { contains: `, ${source},`, mode } },
+    ],
+  };
+}
+
+/**
+ * The Leads page Source multi-select (2026-12-11). A listed choice matches a lead whose source holds it; "LinkedIn Lead" also matches
+ * every lead added through Add LinkedIn Lead; "Not specified" matches every other lead (no source, or none of the listed choices).
+ * Anything else is matched exactly, as before.
+ */
+export function leadSourcesCondition(selected: readonly string[]): Prisma.LeadWhereInput {
+  const known = new Map(LEAD_SOURCE_CHOICES.map((choice) => [choice.toLocaleLowerCase('en-US'), choice]));
+  const parts: Prisma.LeadWhereInput[] = [];
+  const exact: string[] = [];
+  for (const raw of selected) {
+    const value = String(raw).trim();
+    const key = value.toLocaleLowerCase('en-US');
+    if (key === NOT_SPECIFIED_SOURCE.toLocaleLowerCase('en-US')) {
+      parts.push({
+        AND: [
+          { NOT: { entryType: 'LINKEDIN' } },
+          { OR: [{ leadSource: null }, { AND: LEAD_SOURCE_CHOICES.map((choice) => ({ NOT: sourcePartCondition(choice) })) }] },
+        ],
+      });
+    } else if (known.has(key)) {
+      const choice = known.get(key)!;
+      parts.push(choice === LINKEDIN_LEAD_SOURCE ? { OR: [sourcePartCondition(choice), { entryType: 'LINKEDIN' }] } : sourcePartCondition(choice));
+    } else if (value) {
+      exact.push(value);
+    }
+  }
+  if (exact.length) parts.push({ leadSource: { in: exact } });
+  return parts.length ? { OR: parts } : {};
+}
+
 export function overdueFollowupLeadCondition(now: Date) {
   return {
     followups: {
@@ -422,7 +474,8 @@ export class SalesAccessService {
     // The Leads page multi-selects (2026-12-09): several owners and several exact sources, ANDed with everything above.
     const extra: any[] = [];
     if (Array.isArray(filters.ownerIds) && filters.ownerIds.length) extra.push({ ownerId: { in: filters.ownerIds } });
-    if (Array.isArray(filters.leadSources) && filters.leadSources.length) extra.push({ leadSource: { in: filters.leadSources } });
+    // Sources follow the fixed Lead Source list and its "Not specified" choice (2026-12-11), see leadSourcesCondition.
+    if (Array.isArray(filters.leadSources) && filters.leadSources.length) extra.push(leadSourcesCondition(filters.leadSources));
     if (extra.length) where.AND = extra;
     // The Leads page "Created date" filter: one Asia/Kolkata calendar day (the workspace time zone).
     if (filters.createdOn) {

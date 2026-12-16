@@ -184,6 +184,10 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
         ?? (!p.returned ? mine.find((a: any) => !a.returned) : undefined);
     };
 
+    // New open assignments wait here; ids of assignments this import closes.
+    const pendingOpen: { p: PlannedRow; employeeName: string; data: Record<string, any> }[] = [];
+    const closedNow = new Set<string>();
+
     for (const p of plan.rows) {
       const userId = link(p.person, p.employeeCode);
       checkDates(plan.code, p, people.find((x: any) => x.id === userId));
@@ -197,6 +201,9 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
         // Linked rows carry the account's name; unlinked ones the sheet name, tidied.
         const employeeName = people.find((x: any) => x.id === employeeId)?.name?.trim() ?? p.person.replace(/\s+/g, ' ').trim();
         const data = { assetId: asset.id, employeeName, employeeId, fromDate: p.from, ...rowData(p) };
+        // A new current holder waits until the old holder's assignment is closed below:
+        // an asset may have only one open assignment (asset_allocations_one_active_per_asset).
+        if (!data.returned) { pendingOpen.push({ p, employeeName, data }); continue; }
         report.created++;
         report.changes.push(`${plan.code} · ${employeeName}: new assignment from ${day(p.from)}${p.returned ? `, returned ${day(p.to)}` : ''}`);
         report.items.push(p.returned
@@ -226,7 +233,7 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
       if (!changed.length) { report.unchanged++; continue; }
       const patch = Object.fromEntries(changed.map((k) => [k, data[k]]));
       const returning = patch.returned === true && !existing.returned;
-      if (returning) report.closed++; else report.updated++;
+      if (returning) { report.closed++; closedNow.add(existing.id); } else report.updated++;
       const fields = changed
         .filter((k) => !(returning && ['returned', 'workflowStatus', 'toDate'].includes(k)))
         .map((k) => ({ label: FIELD_LABEL[k] ?? words(k), before: fieldValue(k, existing[k]), after: fieldValue(k, data[k]) }));
@@ -251,9 +258,28 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
       const at = planHolder?.from ?? plan.vendorReturnDate ?? null;
       const patch = { returned: true, toDate: at, workflowStatus: 'CLOSED' };
       report.closed++;
+      closedNow.add(a.id);
       report.changes.push(`${plan.code} · ${a.employeeName}: closed${at ? ` on ${day(at)}` : ''}; the sheet no longer shows them holding it`);
       report.items.push({ kind: 'RETURNED', code: plan.code, person: a.employeeName, text: `Marked returned${at ? ` on ${nice(at)}` : ''}: the sheet no longer shows them holding it` });
       if (opts.apply) { await db.assetAllocation.update({ where: { id: a.id }, data: patch }); await audit('ALLOCATION', a.id, 'IMPORT_CLOSED', { returned: false }, patch); }
+    }
+
+    // Now the old holders are closed, add the sheet's new current holder. If someone still holds
+    // the asset (kept from Apex, or the sheet lists two current holders), flag it for HR instead
+    // of failing the whole import.
+    let holder = asset.allocations.find((x: any) => !x.returned && !closedNow.has(x.id))?.employeeName ?? null;
+    for (const { p, employeeName, data } of pendingOpen) {
+      if (holder) {
+        const text = `The sheet says ${employeeName} holds it, but ${holder} still holds it. Not added; check with HR.`;
+        report.checkWithHr.push(`${plan.code} · ${employeeName}: ${text}`);
+        report.items.push({ kind: 'CHECK', code: plan.code, person: employeeName, text });
+        continue;
+      }
+      report.created++;
+      report.changes.push(`${plan.code} · ${employeeName}: new assignment from ${day(p.from)}`);
+      report.items.push({ kind: 'GIVEN', code: plan.code, person: employeeName, text: `Given on ${nice(p.from)}` });
+      if (opts.apply) { const row = await db.assetAllocation.create({ data: data as any }); await audit('ALLOCATION', row.id, 'IMPORTED', null, data); }
+      holder = employeeName;
     }
 
     const keptOpen = asset.allocations.some((x: any) => !used.has(x.id) && !x.returned && madeInApex.has(x.id));

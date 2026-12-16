@@ -21,10 +21,6 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
       "value": 0.15,
       "toConfirm": true
     },
-    "probationLengthMonths": {
-      "value": 6,
-      "toConfirm": true
-    },
     "newJoinerMonths": 6,
     "smallGroupMin": 5
   },
@@ -105,6 +101,8 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
     "counts": {
       "lastWorkingDay": 1,
       "joining": 1,
+      "probationEnd": 0,
+      "contractEnd": 0,
       "birthday": 3,
       "anniversary": 2
     },
@@ -173,18 +171,8 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
         "detail": "5 years · milestone"
       }
     ],
-    "notAvailable": [
-      {
-        "key": "probationEnds",
-        "label": "Probation ending",
-        "reason": "Probation end dates are not stored."
-      },
-      {
-        "key": "contractEnds",
-        "label": "Internships / contracts ending",
-        "reason": "Contract end dates are not stored."
-      }
-    ]
+    "notAvailable": [],
+    "notRecorded": { "probationEnds": 0, "contractEnds": 0 }
   },
   "makeup": {
     "byDepartment": [

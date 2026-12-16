@@ -1,0 +1,86 @@
+/* Work and Productivity -> Productivity: the rules of the owner's design
+   (docs/design/work-productivity/wp-productivity.html) that People,
+   Attendance, Tickets and Workday do not already have. Elements carry the
+   classes of all five of the same design name (px() in productivity-ui.tsx). */
+
+/* ── "What this page is" note under the view cards ──────────────────────── */
+.note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--brand);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.note b {
+  color: var(--text);
+}
+
+/* ── Recording gaps: seven tiles (the design's six + timer over 10 h) ──────────────────────────────────────────── */
+.tiles.t7 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+@media (max-width: 1024px) {
+  .tiles.t7 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .tiles.t7 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Recording gaps table: one line a cell, as the design (#tdTab td); Detail wraps (inline style). */
+.gt td {
+  white-space: nowrap;
+}
+
+/* Productivity by person: one line a cell, as the design (#pTab td), so the table scrolls sideways
+   instead of wrapping names; "Needs a look" keeps its own wrapping (inline style). */
+.pt td {
+  white-space: nowrap;
+}
+
+/* ── pager under the gaps list ──────────────────────────────────────────── */
+.pg {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pg button {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pg button:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* The design pins each KPI sub-line to the card bottom (.kc>.ks:last-child
+   {margin-top:auto}); the Workday KPI rules (.wdk) set it to 4px, so put it back. */
+.pdk.pdk .ks.ks {
+  margin-top: auto;
+  padding-top: 4px;
+}

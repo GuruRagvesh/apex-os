@@ -496,7 +496,7 @@ export function MyAssetsView({ data, onSend, onCancel, onPhotos, onOpenForm, onU
               <div><canvas width={520} height={140} className={c('off')} aria-label="Signature (not available on the request)" /><div className={c('ecv')}><span>{SIGN_NOTE}</span></div></div>
             </div>
           </div>
-          <p className={c('ehint')}>HR gets this in Requests and movements and decides it there; you see each step under My requests.</p>
+          <p className={c('ehint')}>HR gets this in HR approvals and decides it there; you see each step under My requests.</p>
         </>
       );
     }

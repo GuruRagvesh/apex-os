@@ -1,7 +1,9 @@
 /**
- * WP-20 S6: the real Sales CRM workspace (layout + shell + Topbar + injected bell + one socket).
- * Proves exactly one bell and one socket, that the Apex TopBar is not part of it, that CRM rows only open safe targets, and
- * that a recipient event makes the one bell refetch through the normal authorized call.
+ * WP-20 S6, updated 14 Dec 2026: the real Sales CRM workspace (layout + shell + page header + one socket).
+ * Since the owner's decision of 14 Dec 2026 the CRM opens inside the main Apex screen: the Apex top bar carries the one bell
+ * and the account menu, so the CRM layout renders neither. This harness mounts the layout next to the Apex bell (as the
+ * Apex top bar does) and proves exactly one bell and one socket, that CRM rows only open safe targets, and that a recipient
+ * event makes the one bell refetch through the normal authorized call.
  */
 
 // Two React copies exist in this repository (root 18, frontend/node_modules 19); see notification-bell.test.tsx.
@@ -48,6 +50,7 @@ jest.mock('@apex/shared-auth', () => ({
 jest.mock('../lib/api', () => ({ notificationsApi: { getUnreadCount: (...a: any[]) => notifications.getUnreadCount(...a), getAll: (...a: any[]) => notifications.getAll(...a), markRead: (...a: any[]) => notifications.markRead(...a), markAllRead: (...a: any[]) => notifications.markAllRead(...a) } }));
 
 import SalesCrmLayout from '../app/(workspaces)/sales-crm/layout';
+import { NotificationBell } from '../components/notifications/NotificationBell';
 import { useAuthStore } from '@apex/core-identity';
 import { useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
@@ -60,7 +63,13 @@ const row = (over: Record<string, any> = {}) => ({ id: 'n1', title: 'New lead as
 
 function mountWorkspace() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(<QueryClientProvider client={client}><SalesCrmLayout><div data-testid="page">Leads page</div></SalesCrmLayout></QueryClientProvider>);
+  // The Apex top bar's bell, beside the workspace, as on the real screen.
+  const view = render(
+    <QueryClientProvider client={client}>
+      <div role="toolbar" aria-label="Apex top bar"><NotificationBell /></div>
+      <SalesCrmLayout><div data-testid="page">Leads page</div></SalesCrmLayout>
+    </QueryClientProvider>,
+  );
   return { client, ...view };
 }
 
@@ -78,16 +87,16 @@ beforeEach(() => {
 });
 
 describe('one bell and one socket in the Sales CRM workspace', () => {
-  it('renders exactly one bell, in the CRM Topbar, with the Apex TopBar absent', async () => {
+  it('renders exactly one bell, the Apex one; the CRM page header has no bell and no account menu of its own', async () => {
     mountWorkspace();
     await screen.findByTestId('page');
     const bells = await screen.findAllByRole('button', { name: /^Notifications/ });
     expect(bells).toHaveLength(1);
-    const header = screen.getByRole('banner');
-    expect(within(header).getByRole('button', { name: 'Notifications, 2 unread' })).toBe(bells[0]);
-    // none of the Apex TopBar's own controls exist here
-    expect(screen.queryByText('Search…')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Workday status')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('toolbar', { name: 'Apex top bar' })).getByRole('button', { name: /^Notifications/ })).toBe(bells[0]);
+    const header = screen.getByRole('banner', { name: 'Sales CRM page header' });
+    expect(within(header).queryByRole('button', { name: /^Notifications/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to Apex' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Phase 1|Local data|Maintenance at 10 PM/)).not.toBeInTheDocument();
   });
 
@@ -95,16 +104,14 @@ describe('one bell and one socket in the Sales CRM workspace', () => {
     mountWorkspace();
     await screen.findAllByRole('button', { name: /^Notifications/ });
     fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }));
     expect(ioMock).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(1);
   });
 
-  it('shows the person position, hides access functions, and keeps the import entry for leads.import', async () => {
+  it('hides access functions and keeps the import entry for leads.import in the page header', async () => {
     mountWorkspace();
-    expect(await screen.findByText('Account Manager')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Import leads' })).toBeInTheDocument();
     expect(screen.queryByText('Sales, Pre-Sales')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Import leads' })).toBeInTheDocument();
   });
 });
 

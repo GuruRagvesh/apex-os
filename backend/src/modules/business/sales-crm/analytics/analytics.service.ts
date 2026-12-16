@@ -1,8 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
-import { ResolvedCrmScope, SalesAccessService, narrowToReporting, peerTeamUserIds, reportingPeopleWhere } from '../../../../common/services/sales-access.service';
+import { ResolvedCrmScope, SalesAccessService, narrowToReporting, overdueFollowupLeadCondition, peerTeamUserIds, reportingPeopleWhere } from '../../../../common/services/sales-access.service';
+import { LEAD_INACTIVE_STAGES, LEAD_KPI_FILTERS } from '../leads/lead-kpis';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
+import { LeadAccessPolicy } from '../leads/lead-access.policy';
 import { MoneyRule } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
 import { classifyFollowup, completedFollowupId, informationAddedCount, normalizedCompanyKey, percentage } from './analytics-metrics';
@@ -100,7 +102,15 @@ export class AnalyticsService {
     private readonly prisma: PrismaService,
     private readonly access: SalesAccessService,
     private readonly leadOwners: LeadOwnerEligibilityService,
+    /** Decides who sees a lead's phone and email on Today's Action Board (the Leads screen's contact rule). */
+    private readonly leadPolicy: LeadAccessPolicy,
   ) {}
+
+  /** The lead's phone and email for Today's Action Board, only for a viewer the Leads screen would show them to (lead-access.policy). */
+  private boardContact(lead: { ownerId?: string | null; departmentId?: string | null; email?: string | null; phone?: string | null; alternatePhone?: string | null; accessGrants?: Array<{ userId?: string | null; revokedAt?: Date | null }> } | null | undefined, user: any) {
+    if (!lead || !this.leadPolicy.canViewContact(lead, user)) return { phone: '', email: '' };
+    return { phone: (lead.phone || lead.alternatePhone || '').trim(), email: (lead.email ?? '').trim() };
+  }
 
   async filterOptions(query: AnalyticsQueryDto, user: any) {
     const scope = await this.scope(user);
@@ -312,6 +322,33 @@ export class AnalyticsService {
   }
 
   /**
+   * The Personal Dashboard cards (owner 2026-12-11) for one person, inside the caller's scope, all time unless stated:
+   *   Total Leads: the leads the person owns; Active Leads: of those, not Closed, Invalid or Hold; New Leads: of those, created in the
+   *   last 7 days including today; Requirements: requirements the person added; Overdue Follow-ups: the person's leads with an overdue
+   *   follow-up; Leads with No Task: the Leads with No Task report rule on the person's leads.
+   * Each lead card uses the same condition as the Leads page filter its click opens, so the list reproduces the number.
+   */
+  async personalCards(user: any, personId: string, now = new Date()) {
+    this.assertEntitled(user);
+    const effective = await this.scopedLeadWhere(user);
+    const owned: Prisma.LeadWhereInput = { AND: [effective, { ownerId: personId }] };
+    const and = (extra: Prisma.LeadWhereInput): Prisma.LeadWhereInput => ({ AND: [owned, extra] });
+    const timezone = analyticsTimezone(user);
+    const { end } = todayBounds(timezone, now);
+    const weekStart = new Date(end.getTime() - 7 * 86_400_000);
+    const [total, active, newLeads, requirements, overdue, noTask] = await Promise.all([
+      this.prisma.lead.count({ where: owned }),
+      this.prisma.lead.count({ where: and({ leadStage: { notIn: [...LEAD_INACTIVE_STAGES] } }) }),
+      this.prisma.lead.count({ where: and({ createdAt: { gte: weekStart, lt: end } }) }),
+      this.prisma.requirement.count({ where: { createdById: personId, OR: [{ leadId: null }, { lead: effective }] } }),
+      this.prisma.lead.count({ where: and(overdueFollowupLeadCondition(now) as Prisma.LeadWhereInput) }),
+      this.prisma.lead.count({ where: and(LEAD_KPI_FILTERS.noTask as unknown as Prisma.LeadWhereInput) }),
+    ]);
+    const day = (instant: Date) => instant.toLocaleDateString('en-CA', { timeZone: timezone });
+    return { total, active, newLeads, requirements, overdue, noTask, newLeadsFrom: day(weekStart), newLeadsTo: day(new Date(end.getTime() - 1)) };
+  }
+
+  /**
    * Follow-up work list: open follow-ups on scoped leads (request lead filters applied), attributed to their creator (the canonical
    * assignee of a follow-up). Returns the count due today in the caller's zone and the overdue and missed ones, oldest first.
    */
@@ -492,11 +529,14 @@ export class AnalyticsService {
       this.prisma.followUp.findMany({
         where: {
           AND: [
-            { lead: leadScope }, filters.personId ? { createdById: filters.personId } : {}, { dueAt: { gte: today.start, lt: today.end } }, { status: { notIn: ['Completed', 'Cancelled', 'Canceled'] } },
+            // 2026-12-11: the board shows today's follow-ups (done ones included, for Planned Calls) and the open ones of the six days
+            // before (Follow-ups Due), on the leads the person owns. Cancelled ones never show.
+            { lead: leadScope }, filters.personId ? { lead: { ownerId: filters.personId } } : {},
+            { dueAt: { gte: new Date(today.start.getTime() - 6 * 86_400_000), lt: today.end } }, { status: { notIn: ['Cancelled', 'Canceled'] } },
             department ? { OR: [{ assignedDepartmentId: department }, { assignedDepartmentId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, poc: true, leadStage: true } } },
+        select: { id: true, type: true, status: true, dueAt: true, nextAction: true, lead: { select: { id: true, company: true, poc: true, leadStage: true, ownerId: true, departmentId: true, email: true, phone: true, alternatePhone: true, accessGrants: { select: { userId: true, revokedAt: true } } } } },
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.requirement.findMany({
@@ -506,13 +546,13 @@ export class AnalyticsService {
             department ? { OR: [{ owner: { departmentId: department } }, { ownerId: null, createdBy: { departmentId: department } }] } : {},
           ],
         },
-        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true, poc: true } }, client: { select: { companyName: true } } },
+        select: { id: true, code: true, title: true, status: true, createdAt: true, lead: { select: { id: true, company: true, poc: true, ownerId: true, departmentId: true, email: true, phone: true, alternatePhone: true, accessGrants: { select: { userId: true, revokedAt: true } } } }, client: { select: { companyName: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
     ]);
     return {
-      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', stage: row.lead.leadStage })),
-      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record', poc: row.lead?.poc ?? '' })),
+      followups: followups.map((row) => ({ id: row.id, type: row.type, status: row.status, dueAt: row.dueAt as Date, nextAction: row.nextAction ?? '', leadId: row.lead.id, company: row.lead.company, poc: row.lead.poc ?? '', stage: row.lead.leadStage, ...this.boardContact(row.lead, user) })),
+      requirements: requirements.map((row) => ({ id: row.id, code: row.code, title: row.title, status: row.status, createdAt: row.createdAt, leadId: row.lead?.id ?? null, company: row.client?.companyName ?? row.lead?.company ?? 'No client record', poc: row.lead?.poc ?? '', ...this.boardContact(row.lead, user) })),
     };
   }
 

@@ -148,12 +148,13 @@ function DayCell({
       )}
       {day.punchInAt ? (
         <span className={s.punchTimes}>
-          <span aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}</span>
+          <span aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}<small className={s.punchTag} aria-hidden="true">in</small></span>
           <span
             className={!day.punchOutAt && day.isInProgress ? s.punchWorking : s.punchOut}
             aria-label={day.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : day.isInProgress ? 'Still working' : 'Not punched out'}
           >
             {day.punchOutAt ? formatTime(day.punchOutAt) : day.isInProgress ? 'Working' : '—'}
+            <small className={s.punchTag} aria-hidden="true">out</small>
           </span>
         </span>
       ) : null}

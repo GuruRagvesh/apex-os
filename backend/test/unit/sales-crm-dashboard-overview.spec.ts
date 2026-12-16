@@ -186,6 +186,7 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
       managers: jest.fn().mockResolvedValue({ kpis: { newLeadsAdded: 5 }, attentionCounts: { overdueTasks: 1, missedTasks: 1 } }),
       lifecycle: jest.fn().mockResolvedValue({ totalMovements: 1, transitions: [], stages: [] }),
       leadsWithNoTask: jest.fn().mockResolvedValue({ count: 7, records: [] }),
+      personalCards: jest.fn().mockResolvedValue(null),
       actionBoardRows: jest.fn().mockResolvedValue({
         followups: [
           followup('f1', 'Retry', '2026-11-26T05:00:00.000Z'), followup('f2', 'Follow-up', '2026-11-26T06:00:00.000Z'), followup('f3', 'Meeting', '2026-11-26T07:00:00.000Z'),
@@ -217,10 +218,13 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
     const { service, user } = build();
     const result: any = await service.section('leads', {}, user);
     expect(result.data.kpis).toEqual({ totalLeads: 4, activeLeads: 3, newLeads: 5, requirements: 2, overdueFollowups: 2, leadsWithNoTask: 7, conversionRate: 25 });
-    expect(result.data.actionBoard.counts).toEqual({ calls: 7, followups: 1, meetings: 1, requirements: 1 });
-    expect(result.data.actionBoard.preview.calls.map((r: any) => r.id)).toEqual(['f1', 'ca', 'cb', 'cc', 'cd', 'ce', 'cg']); // up to ten, the board shows five
+    // Owner 2026-12-14: Planned Calls = every non-meeting follow-up due today, done ones included (f4); Follow-ups Due = open ones
+    // whose time has passed (f1, f2 at 12:00 IST). The meeting (f3) is only under Meetings.
+    expect(result.data.actionBoard.counts).toEqual({ calls: 10, followups: 2, meetings: 1, requirements: 1 });
+    expect(result.data.actionBoard.preview.calls.map((r: any) => r.id)).toEqual(['f1', 'f2', 'f4', 'f5', 'ca', 'cb', 'cc', 'cd', 'ce', 'cg']); // up to ten, the board shows five
+    expect(result.data.actionBoard.preview.calls.find((r: any) => r.id === 'f4')).toMatchObject({ done: true });
     expect(result.data.actionBoard.preview.requirements.map((r: any) => r.id)).toEqual(['r1']);
-    expect(JSON.stringify(result.data.actionBoard)).not.toMatch(/"at"|phone|email|linkedin/i);
+    expect(JSON.stringify(result.data.actionBoard)).not.toMatch(/"(at|phone|email|linkedin)":/i); // no contact fields (an "Email" follow-up type is fine)
   });
 
   it('the Action Board asks only for the person and company; Kolkata today and a 168-hour requirement window', async () => {
@@ -270,10 +274,10 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
   it('View all pages: stable order, cursor continues without duplicates, bad category/cursor refused, person scope enforced', async () => {
     const { service, user } = build();
     const first: any = await service.actionBoardList('calls', { limit: 4 }, user);
-    expect(first).toMatchObject({ total: 7, hasMore: true });
-    expect(first.items.map((r: any) => r.id)).toEqual(['f1', 'ca', 'cb', 'cc']);
-    const second: any = await service.actionBoardList('calls', { limit: 4, cursor: first.nextCursor }, user);
-    expect(second.items.map((r: any) => r.id)).toEqual(['cd', 'ce', 'cg']);
+    expect(first).toMatchObject({ total: 10, hasMore: true });
+    expect(first.items.map((r: any) => r.id)).toEqual(['f1', 'f2', 'f4', 'f5']);
+    const second: any = await service.actionBoardList('calls', { limit: 6, cursor: first.nextCursor }, user);
+    expect(second.items.map((r: any) => r.id)).toEqual(['ca', 'cb', 'cc', 'cd', 'ce', 'cg']);
     expect(second).toMatchObject({ hasMore: false, nextCursor: null });
     expect(JSON.stringify(second.items)).not.toMatch(/"at"/);
     await expect(service.actionBoardList('nonsense', {}, user)).rejects.toBeInstanceOf(ForbiddenException);
@@ -286,7 +290,7 @@ describe('DashboardSectionsService: main Dashboard blocks', () => {
   it('a completed follow-up drops out of the eligible list on the next read', async () => {
     const { service, analytics, user } = build();
     const before: any = await service.actionBoardList('followups', {}, user);
-    expect(before.total).toBe(1);
+    expect(before.total).toBe(2); // f1 and f2: open, due earlier today
     analytics.actionBoardRows.mockResolvedValueOnce({ followups: [followup('f2', 'Follow-up', '2026-11-26T06:00:00.000Z', 'Completed')], requirements: [] });
     const after: any = await service.actionBoardList('followups', {}, user);
     expect(after).toMatchObject({ total: 0, items: [], hasMore: false });
@@ -329,19 +333,20 @@ describe('AnalyticsService: Dashboard block queries stay in scope and use the ri
     const prisma: any = { followUp: track('followUp'), requirement: track('requirement'), lead: track('lead'), leadActivity: track('leadActivity', [{ leadId: 'l1', occurredAt: new Date(), lead: { company: 'Acme', leadStage: 'Level 2' } }]) };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective) };
     const user = { id: 'u1', salesCrmEntitlement: { userId: 'u1', hasWorkspaceAccess: true } };
-    return { service: new AnalyticsService(prisma, access, {} as any), calls, user };
+    return { service: new AnalyticsService(prisma, access, {} as any, { canViewContact: () => false } as any), calls, user };
   };
   const from = new Date('2026-10-31T18:30:00.000Z');
   const to = new Date('2026-11-26T18:30:00.000Z');
   const query = { from: '2026-11-01', to: '2026-11-26', leadSource: 'Web', stages: ['Level 2'], companyKey: 'acme' } as any;
 
-  it('action board: lead scope, the person as creator/owner, the Kolkata day, open only; never stage or source', async () => {
+  it('action board: lead scope, leads the person owns, the last 7 Kolkata days, not cancelled; never stage or source', async () => {
     const { service, calls, user } = build();
     await service.actionBoardRows(user, { personId: 'u2', departmentId: 'd1', companyKey: 'acme' }, { start: from, end: to }, new Date('2026-11-19T06:30:00.000Z'));
     const fu = JSON.stringify(calls.followUp[0].where);
     expect(fu).toContain(JSON.stringify(effective));
-    expect(fu).toContain('"createdById":"u2"');
-    expect(fu).toContain('"notIn":["Completed","Cancelled","Canceled"]');
+    expect(fu).toContain('{"lead":{"ownerId":"u2"}}');
+    expect(fu).toContain('"notIn":["Cancelled","Canceled"]'); // done ones stay: Planned Calls ticks them
+    expect(fu).toContain(`"gte":"${new Date(from.getTime() - 6 * 86_400_000).toISOString()}"`);
     expect(fu).toContain('"companyId":"acme"');
     expect(fu).not.toMatch(/leadStage|leadSource/);
     const req = JSON.stringify(calls.requirement[0].where);

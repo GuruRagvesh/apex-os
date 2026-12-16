@@ -17,6 +17,8 @@ import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import ProtectedValue from "./ProtectedValue";
 import LeadContactActions from "./LeadContactActions";
+import LeadSourcePicker from "./LeadSourcePicker";
+import PocListPopup, { extraPocsOf, withExtraPocs, type ExtraPocs } from "./PocListPopup";
 
 /** What a read-only field shows when nothing is recorded: a plain muted value, never a warning or validation box. */
 export const NOT_RECORDED = "Not recorded";
@@ -68,6 +70,19 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
   const [showMessage, setShowMessage] = useState(false);
   const [messagesVersion, setMessagesVersion] = useState(0);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  // POCs pop-up (owner 2026-12-11): POC 2 to POC 5, kept in the lead's additional information.
+  const [showPocs, setShowPocs] = useState(false);
+  const pocAnchor = useRef<HTMLDivElement>(null);
+  const extraPocs = extraPocsOf(lead.customFields);
+  const hasExtraPocs = Object.keys(extraPocs).length > 0;
+  const saveExtraPocs = async (pocs: ExtraPocs) => {
+    try {
+      await salesCrmLeadsApi.update(lead.id, { customFields: withExtraPocs(lead.customFields, pocs) });
+    } catch (err) {
+      throw new Error(classifyCrmError(err).message || "The POCs could not be saved.");
+    }
+    onUpdate(lead);
+  };
   const [actionError, setActionError] = useState("");
   // One request id per open stage dialog: a retry or a double click is one stage change on the server.
   const stageRequestId = useRef<string | null>(null);
@@ -311,7 +326,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
       </div>
 
       {/* Contact and lead details: its own block, as in the reference. Double-click edits, with the same permissions. */}
-      <div className={`${ui["ui-card"]} ${styles["lead-profile-block"]}`} onDoubleClick={() => { if (canEdit || canChangeOwner) setIsEditingPrimary(true); }}>
+      <div ref={pocAnchor} className={`${ui["ui-card"]} ${styles["lead-profile-block"]}`} onDoubleClick={() => { if (canEdit || canChangeOwner) setIsEditingPrimary(true); }}>
         <div className={`lead-primary-fields-block ${styles["lead-profile-block-body"]}`}>
             <div className={styles["lead-field-grid"]}>
 
@@ -321,9 +336,22 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 {isEditingPrimary ? (
                   <input className={`${ui["ui-input"]} ui-input-sm ${styles["lead-flex-1"]}`} value={editLead.poc} onChange={e => setEditLead({...editLead, poc: e.target.value})} />
                 ) : (
-                  fieldValue(editLead.poc)
+                  // The name with "+ Add More" right after it, on the same line (layout 2026-12-14). It reads "Show All" once the lead has
+                  // extra POCs; read-only viewers only get Show All.
+                  <span className={styles["lead-poc-value"]}>
+                    {fieldValue(editLead.poc)}
+                    {canViewContacts && (hasExtraPocs || canEdit) && (
+                      <button type="button" className={styles["lead-poc-more"]} aria-haspopup="dialog" aria-expanded={showPocs} aria-label={hasExtraPocs ? "Show all POCs" : "Add more POCs"}
+                        onClick={(event) => { event.stopPropagation(); setShowPocs((open) => !open); }} onDoubleClick={(event) => event.stopPropagation()}>
+                        {hasExtraPocs ? "Show All" : "+ Add More"}
+                      </button>
+                    )}
+                  </span>
                 )}
               </div>
+              {showPocs && (
+                <PocListPopup anchor={pocAnchor} mainPoc={lead.poc} initial={extraPocs} canEdit={canEdit} onSave={saveExtraPocs} onClose={() => setShowPocs(false)} />
+              )}
 
               <div className={styles["lead-field-row"]}>
                 <span className={styles["lead-field-label"]}><Briefcase size={16} strokeWidth={1.8} aria-hidden="true" />Role</span>
@@ -480,7 +508,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
                 <div className={`${styles["lead-field-row"]} ${styles["lead-mb-2"]} ${styles["lead-mt-2"]} ${styles["lead-grid-col-full"]}`}><span className={`${styles["lead-text-xs"]} ${styles["lead-text-muted"]} ${styles["lead-font-medium"]}`}>Source Information</span></div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Lead Source</span>
-                  {isEditingSecondary ? <input className={`${ui["ui-input"]} ${styles["lead-field-edit-sm"]}`} value={editLead.leadSource || ""} onChange={e => setEditLead({...editLead, leadSource: e.target.value})} /> : fieldValue(editLead.leadSource)}
+                  {isEditingSecondary ? <LeadSourcePicker className={styles["lead-field-edit-sm"]} value={editLead.leadSource} onChange={(leadSource) => setEditLead({ ...editLead, leadSource })} /> : fieldValue(editLead.leadSource)}
                 </div>
                 <div className={styles["lead-field-row"]}>
                   <span className={styles["lead-field-label"]}>Partner Name</span>

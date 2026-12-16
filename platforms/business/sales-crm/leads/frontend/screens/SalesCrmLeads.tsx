@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
+import { Lead, LeadStage, ColumnConfig, Role, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
 import { filterAndSearchLeads, LeadFilterState, LeadKpiFilter, leadListFilters, leadSummaryFilters } from "../api/lead-calculations";
@@ -146,7 +146,6 @@ function LeadsPageContent() {
   const leads = useMemo(() => (leadsQuery.data?.pages ?? []).flatMap((page) => page.items).map(mapBackendLead), [leadsQuery.data]);
   const eligibleOwners = ownersQuery.data ?? [];
   const ownerFilterOptions = useMemo(() => ownerFilterQuery.data ?? [], [ownerFilterQuery.data]);
-  const sourceChoices = useMemo(() => Array.from(new Set(leads.map((l) => l.leadSource).filter(Boolean))), [leads]);
   const columns: ColumnConfig[] = (columnsQuery.data as ColumnConfig[] | undefined)?.length ? (columnsQuery.data as ColumnConfig[]) : DEFAULT_COLUMNS;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -401,15 +400,12 @@ function LeadsPageContent() {
           assignableUsers={ownerFilterOptions}
           overdueOnly={overdueOnly}
           onToggleOverdue={handleToggleOverdue}
-          extraSources={sourceChoices}
+          singleOwnerStage={user?.role === Role.EMPLOYEE}
           sortDirection={sortDirection}
           onSortDirectionChange={setSortDirection}
           onOpenSettings={() => setShowColumnManager(true)}
         />
 
-        {loadingMore && (
-          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {leads.length} of {leadsQuery.data?.pages[0]?.total ?? leads.length}</div>
-        )}
         {loadError && loadError.kind !== "cancelled" && leads.length > 0 && (
           <div role="alert" className={styles["lead-field-error-text"]}>
             Some leads could not be loaded ({loadError.message}).{" "}
@@ -468,6 +464,10 @@ function LeadsPageContent() {
           onReorderColumns={handleSetColumns}
           onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
         />
+        {/* Owner 2026-12-11: the progress line sits below the table, so rows never jump down while more leads load. */}
+        {loadingMore && (
+          <div role="status" className={styles["lead-loading-more"]}>Loading more leads… {leads.length} of {leadsQuery.data?.pages[0]?.total ?? leads.length}</div>
+        )}
         <div ref={loadMoreRef} aria-hidden="true" className={styles["lead-load-sentinel"]} />
         {leadsQuery.hasNextPage && !loadingMore && (
           <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${styles["lead-load-more-button"]}`} onClick={() => void leadsQuery.fetchNextPage({ cancelRefetch: false })}>Load more leads</button>

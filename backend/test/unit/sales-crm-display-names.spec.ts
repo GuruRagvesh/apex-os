@@ -120,7 +120,7 @@ describe('server projections that build names themselves', () => {
     };
     const access: any = { resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'COMPANY', departmentIds: [], userIds: [] }), buildLeadWhereForUser: jest.fn().mockResolvedValue({}) };
     const authz: any = { snapshot: jest.fn().mockResolvedValue({ hasWorkspaceAccess: true, status: 'ACTIVE', actions: ['leads.view', 'leads.update'] }) };
-    const svc = new AnalyticsService(prisma, access, new LeadOwnerEligibilityService(prisma, authz, access));
+    const svc = new AnalyticsService(prisma, access, new LeadOwnerEligibilityService(prisma, authz, access), { canViewContact: () => false } as any);
     jest.spyOn(svc as any, 'scopedLeadWhere').mockResolvedValue({});
     const options: any = await svc.filterOptions({} as any, { id: 'u-sudhir' });
     expect(options.owners).toEqual([{ id: 'u-smita', name: 'Smita Mockwell' }]);

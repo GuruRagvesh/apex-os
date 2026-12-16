@@ -846,6 +846,18 @@ a.kpi:hover {
   white-space: nowrap;
   color: var(--nb-muted);
 }
+.actionMain small.actionCompany {
+  color: var(--nb-text);
+}
+.actionContact a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.actionContact a:hover,
+.actionContact a:focus-visible {
+  color: var(--nb-text);
+}
 .segmentButton {
   min-height: 32px;
   padding: 4px 10px;
@@ -2382,3 +2394,46 @@ button.achButton {
 .table th + th,
 .table td + td { border-left-color: var(--report-rule); }
 .table thead th { border-top: 1px solid var(--report-rule); border-bottom: 1px solid var(--report-rule); }
+
+/* Dashboard header filters (owner 2026-12-11): the headings (Date, Person, Stage, Source) and the chosen values ("Today", "Everyone in
+   your view" …) are white on the dark header, so they are readable in every palette. Open lists keep their own colours. */
+.hero .filters > label,
+.hero .filters > .filterField > label,
+.hero .filterLabel,
+.hero .asOf {
+  color: #FFFFFF !important;
+  opacity: 1;
+}
+.workspace .hero .filters .teamSelect,
+.workspace .hero .filters .teamSelect *,
+.workspace .hero .filters .dateTrigger,
+.workspace .hero .filters .dateTrigger * {
+  color: #FFFFFF !important;
+}
+.workspace .hero .filters .teamSelect,
+.workspace .hero .filters .dateTrigger {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Action Board (owner 2026-12-11): a missed follow-up (Follow-ups Due) has a red border and shows its date and time; a done Planned Call
+   shows a green "✓ Done" instead of Mark done. */
+.actionRowOverdue {
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  padding: 8px 10px;
+  margin-top: 6px;
+  border: 1px solid var(--nb-danger, #DC2626);
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+.actionRowOverdue .actionWhen { color: var(--nb-danger, #DC2626); font-weight: 600; }
+.actionDone {
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #15803D;
+  background: rgba(22, 163, 74, 0.12);
+  border: 1px solid rgba(22, 163, 74, 0.35);
+  border-radius: 999px;
+  white-space: nowrap;
+}

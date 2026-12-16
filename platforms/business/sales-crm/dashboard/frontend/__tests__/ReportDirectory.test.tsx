@@ -117,11 +117,11 @@ describe("directory arrangement (pure)", () => {
   });
 });
 
-describe("Analytics and Reports page", () => {
+describe("Sales Reports page (was Analytics and Reports)", () => {
   it("shows the title, Search reports beside it and the Settings menu with seven options, icons and order", async () => {
     const user = userEvent.setup();
     renderPage();
-    expect(screen.getByRole("heading", { level: 1, name: "Analytics and Reports" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Sales Reports" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search reports" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     const items = within(screen.getByRole("menu", { name: "Settings" })).getAllByRole("menuitem");
@@ -358,7 +358,7 @@ describe("Analytics and Reports page", () => {
   ])("%s sees the forbidden notice and the directory is never requested", (_role, actions) => {
     mockEntitlement = entitle(actions);
     renderPage();
-    expect(screen.getByText("Analytics and Reports is not part of your Sales CRM access")).toBeInTheDocument();
+    expect(screen.getByText("Sales Reports is not part of your Sales CRM access")).toBeInTheDocument();
     expect(mockDirectory).not.toHaveBeenCalled();
   });
 });

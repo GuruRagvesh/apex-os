@@ -72,11 +72,16 @@ export interface ActionBoardRow {
   company: string;
   /** The lead's POC: the name the CRM shows for a lead (owner 2026-12-09). Empty when not recorded. */
   poc: string;
+  /** The lead's phone and email (2026-12-11), so a call can start from the board. Empty when not recorded or not visible to the viewer. */
+  phone?: string;
+  email?: string;
   leadId: string | null;
   stage: string | null;
   status: string;
   dueAt?: string;
   createdAt?: string;
+  /** Planned Calls (2026-12-11): the follow-up was marked done; it stays on the list with a green "✓ Done". */
+  done?: boolean;
 }
 
 export interface ActionBoardPage { category: ActionCategory; total: number; items: ActionBoardRow[]; nextCursor: string | null; hasMore: boolean; snapshotAt: string }
@@ -93,6 +98,8 @@ export interface DashboardOverviewData {
   newLeadsOverTime: Array<{ key: string; label: string; count: number }>;
   funnel: DashboardFunnelGroup[];
   stageTransitions: Array<{ previousStage: string; newStage: string; label: string; leads: number }>;
+  /** The Personal Dashboard cards' click-through (2026-12-11): Lead Owner, and the New Leads calendar days. Null for a department view. */
+  cardsDrill?: { ownerId: string; newLeadsFrom: string; newLeadsTo: string } | null;
 }
 
 export interface LeadsSectionData {

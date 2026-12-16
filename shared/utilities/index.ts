@@ -18,5 +18,7 @@ export { cn } from './class-names';
 export { formatDate } from './date';
 export { formatRelativeTime } from './date';
 export { getInitials } from './text';
-export { applyAppearanceForUser } from './appearance-preferences';
+export {
+  GREEN_THEME, THEME_CHOICE_KEY, applyAppearanceForUser, normalizeThemeChoice, readAppearancePreference,
+} from './appearance-preferences';
 export { useIsPhone, PHONE_MEDIA_QUERY } from './use-is-phone';

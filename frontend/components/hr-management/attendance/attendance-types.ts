@@ -255,6 +255,8 @@ export interface RequestRow {
   decidedAt: string | null;
   /** False when the request is not waiting, or is the viewer's own: nobody decides their own request. */
   canDecide: boolean;
+  /** Waiting leave: who decides it now ('HR', or 'Team Lead · Name'): Team Lead → Manager → HR (owner, 14 Dec 2026). */
+  waitingFor?: string;
   /** Approving needs a granted status (Present or Half Day), as in the Console. Corrections only. */
   grantsStatus?: boolean;
 }

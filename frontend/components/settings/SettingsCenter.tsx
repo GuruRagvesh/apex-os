@@ -2,6 +2,8 @@
 
 import { useState, useEffect, type ReactNode } from 'react';
 import NextImage from 'next/image';
+import { useSearchParams } from 'next/navigation';
+import { SHOW_SWITCH_CONTROLS_IN_SETTINGS } from './settings-switches';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@apex/core-identity';
 import { settingsApi, taskTypesApi } from '@/lib/api';
@@ -19,7 +21,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
-import { applyAppearanceForUser, readAppearancePreference, resolveTheme, THEME_CHOICE_KEY, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
+import { ACCENT_PICKER_ENABLED, DEFAULT_ACCENT, applyAppearanceForUser, readAppearancePreference, resolveTheme, THEME_CHOICE_KEY, writeAppearancePreference } from '@apex/shared-utilities/appearance-preferences';
 import { enablePushNotifications, supportsPushNotifications } from '@/lib/push-notifications';
 import { TeamLeadershipSection } from './TeamLeadershipSection';
 import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
@@ -1546,6 +1548,52 @@ type DisplayDraft = {
   sidebarDensity: 'comfortable' | 'compact';
 };
 
+const HOME_THEME_OPTIONS = [
+  { id: 'blue', name: 'TechnoEdge Blue', desc: 'Blue glass home page', kind: 'light' },
+  { id: 'green', name: 'TechnoEdge Green', desc: 'Green glass home page', kind: 'green' },
+] as const;
+type HomeTheme = (typeof HOME_THEME_OPTIONS)[number]['id'];
+
+/** Super Admin only: the public home page theme. Saves on click, separately from the display draft above it. */
+function DefaultHomeThemeSetting() {
+  const [value, setValue] = useState<HomeTheme | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    settingsApi.getHomeTheme()
+      .then(({ theme }) => { if (active) setValue(theme); })
+      .catch(() => { if (active) toast.error('Could not load the default home theme'); });
+    return () => { active = false; };
+  }, []);
+
+  const choose = async (theme: HomeTheme) => {
+    if (theme === value) return;
+    setSaving(true);
+    try {
+      const saved = await settingsApi.updateHomeTheme(theme);
+      setValue(saved.theme);
+      toast.success('Default home theme saved');
+    } catch {
+      toast.error('Could not save the default home theme');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div role="group" aria-labelledby="default-home-theme">
+      <h3 id="default-home-theme" className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Default home theme</h3>
+      <p className="mb-3 mt-0.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>Shown on the public home page to visitors and to anyone who hasn&apos;t picked a theme.</p>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {HOME_THEME_OPTIONS.map((t) => (
+          <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.kind} selected={value === t.id} disabled={saving} onSelect={() => choose(t.id)} ariaLabel={`Default home theme: ${t.name}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
   const { user } = useAuthStore();
   const userId = user?.id;
@@ -1589,7 +1637,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
     if (!draft || mode !== 'personal') return;
     const root = document.documentElement;
     root.setAttribute('data-theme', resolveTheme(draft.theme));
-    root.setAttribute('data-accent', draft.accent);
+    root.setAttribute('data-accent', ACCENT_PICKER_ENABLED ? draft.accent : DEFAULT_ACCENT);
     root.setAttribute('data-font-size', draft.fontSize);
     root.setAttribute('data-compact', String(draft.compact));
     root.setAttribute('data-contrast', draft.contrast ? 'more' : 'normal');
@@ -1651,13 +1699,15 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
             <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Theme<InfoTip text="Choose TechnoEdge Green or TechnoEdge Blue." /></h3>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {THEMES.map((t) => (
-                <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.id === 'technoedge-green' ? 'green' : 'light'} selected={draft?.theme === t.id} disabled={!t.active} onSelect={() => updateDraft({ theme: t.id as ThemeChoice })} accentName={accentName} />
+                <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.id === 'technoedge-green' ? 'green' : 'light'} selected={draft?.theme === t.id} disabled={!t.active} onSelect={() => updateDraft({ theme: t.id as ThemeChoice })} accentName={ACCENT_PICKER_ENABLED ? accentName : undefined} />
               ))}
             </div>
           </div>
 
-          {/* Accent colour */}
-          <div>
+          {roleName === 'SUPER_ADMIN' && <DefaultHomeThemeSetting />}
+
+          {/* Accent colour (hidden 10 Dec; see ACCENT_PICKER_ENABLED) */}
+          {ACCENT_PICKER_ENABLED && <div>
             <h3 className="mb-3 flex items-center gap-1.5 text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Accent colour<InfoTip text="Used for highlights, active states, and your avatar ring" /></h3>
             <div className="flex flex-wrap items-center gap-3">
               {ACCENTS.map((a) => (
@@ -1675,7 +1725,7 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <WidgetAppearanceSetting userId={userId} toggle={(checked, onChange) => <Toggle checked={checked} onChange={onChange} label="Show workday widget" />} />
 
@@ -1723,7 +1773,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
       </>}
 
       {/* Admin: Company Defaults */}
-      {mode === 'company' && isAdmin && (
+      {/* Only held the organization accent, so it is hidden with the accent picker (10 Dec). */}
+      {mode === 'company' && isAdmin && ACCENT_PICKER_ENABLED && (
         <SettingsBox title="Organization theme" tip="Set the starting theme for new accounts. Existing people keep their personal choice."
           right={<button
             type="button"
@@ -1769,8 +1820,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
  * two tiles, a ticket row and a button). The selected card's button uses the
  * accent being previewed.
  */
-function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName }: {
-  name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
+function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName, ariaLabel }: {
+  ariaLabel?: string; name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
 }) {
   const pane = (dark: boolean, green = false) => {
     const c = dark
@@ -1799,7 +1850,7 @@ function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, acc
   };
   return (
     <button type="button" aria-pressed={selected} disabled={disabled} onClick={onSelect}
-      aria-label={`${name} theme${selected && accentName ? `, ${accentName} accent` : ''}`}
+      aria-label={ariaLabel ?? `${name} theme${selected && accentName ? `, ${accentName} accent` : ''}`}
       className="relative rounded-[14px] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
       style={{ borderColor: selected ? 'var(--accent)' : 'var(--border-primary)', boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined, backgroundColor: 'var(--surface-card)' }}>
       <div className="flex h-[132px] overflow-hidden rounded-[12px] border" style={{ borderColor: 'var(--border-primary)' }}>
@@ -1852,58 +1903,71 @@ export function SettingsCenter() {
     { id: 'hierarchy', label: 'Hierarchy', icon: <Network size={16} />, keywords: 'organization chart reporting manager team lead department structure roles hierarchy' },
     { id: 'compliance', label: 'Compliance', icon: <Shield size={16} />, keywords: 'retention record legal hold delete rollout switch transfer resignation payroll acknowledgement' },
     activityItem,
-    ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
+    ...(roleName === 'SUPER_ADMIN' && SHOW_SWITCH_CONTROLS_IN_SETTINGS ? [{ id: 'feature-switches' as const, label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' }] : []),
   ] : roleName === 'MANAGER' ? [activityItem] : [];
-  const groups: SettingsNavGroup[] = [
-    { label: 'My account', items: accountItems },
-    ...(teamItems.length ? [{ label: 'Team', items: teamItems }] : []),
-    ...(organizationItems.length ? [{ label: 'Organization', items: organizationItems }] : []),
+  // The profile pop-up opens one group at a time (owner, 14 Dec 2026): General, Team or Organization settings.
+  // The page's side box lists only that group's settings; Profile, and a group with one setting, need none.
+  const itemById = (id: SectionId) => [...accountItems, ...teamItems, ...organizationItems].find((item) => item.id === id);
+  const listed = (ids: SectionId[]) => ids.map(itemById).filter((item): item is SettingsNavItem => !!item);
+  const policiesItem: SettingsNavItem = { id: 'policy-admin', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'policy administration publish' };
+  const companyItem = itemById('company');
+  const pageGroups: SettingsNavGroup[] = [
+    { label: 'General settings', items: listed(['security', 'appearance', 'notifications', 'my-policies']) },
+    ...(isLead ? [{ label: 'Team settings', items: listed(['team']) }] : []),
+    ...(isAdmin ? [{ label: 'Organization settings', items: [
+      ...(companyItem ? [{ ...companyItem, label: 'Company profile' }] : []),
+      ...(isPolicyEditor ? [policiesItem] : []),
+      ...listed(['compliance', 'hierarchy', 'ticket-classification']),
+    ] }] : []),
   ];
+  // Follows ?tab= also while Settings is open (the profile menu links to its tabs).
+  const tabParam = useSearchParams()?.get('tab') ?? '';
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('tab') ?? '';
+    const raw = tabParam;
     const mapped = raw === 'task-types' ? 'ticket-classification' : ['leave-policy', 'leave', 'workday', 'sla', 'policies'].includes(raw) ? 'my-policies' : raw;
     const resolved = (mapped === 'preferences' ? 'notifications' : mapped) as SectionId;
-    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : [])];
+    // Not in any menu, but opened by its address: Policy administration (policy editors) and
+    // Feature switches (Super Admin only: /settings?tab=feature-switches, owner, 14 Dec 2026).
+    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : []), ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const }] : [])];
     const allowed = allowedItems.map((item) => item.id);
     setActive(allowed.includes(resolved) ? resolved : 'profile');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleName, isPolicyEditor]);
+  }, [roleName, isPolicyEditor, tabParam]);
 
   const leaveHierarchy = () => {
-    setActive('profile');
-    window.history.replaceState(null, '', '/settings?tab=profile');
+    setActive('company');
+    window.history.replaceState(null, '', '/settings?tab=company');
   };
 
   if (active === 'hierarchy' && isAdmin) {
     // Full-width workspace, as today; the page title and Edit structure live in the section.
     return <div className="w-full max-w-none space-y-3 px-2 pb-8 sm:px-4">
-      <BackButton to="Settings" onClick={leaveHierarchy} />
+      <BackButton to="Organization settings" onClick={leaveHierarchy} />
       <OrganizationHierarchySection />
     </div>;
   }
 
+  // Policies opened from My policies by HR who are not admins stays in General settings, under My policies.
+  const pageGroup = pageGroups.find((group) => group.items.some((item) => item.id === active)) ?? (active === 'policy-admin' ? pageGroups[0] : undefined);
+  const markedId = pageGroup && !pageGroup.items.some((item) => item.id === active) ? 'my-policies' : active;
+  const showBox = !!pageGroup && pageGroup.items.length > 1;
+
   return (
     <div className="space-y-6">
-      <header className="flex items-center gap-2">
-        <h1 className="apex-page-title !text-[28px] !normal-case !tracking-normal">Settings</h1>
-        <InfoTip text="Manage your account, preferences and authorized organization settings." align="left" />
-      </header>
+      {showBox && <header><h1 className="apex-page-title !text-[28px] !normal-case !tracking-normal">{pageGroup.label}</h1></header>}
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
-        <nav aria-label="Settings" className="h-fit w-full space-y-1 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 lg:sticky lg:top-6 lg:w-[200px] lg:flex-shrink-0">
-          {groups.map((group, groupIndex) => <div key={group.label} className={cn(groupIndex > 0 && 'mt-3 border-t pt-3')} style={{ borderColor: 'var(--border-subtle)' }}>
-            <p className="px-3 py-1 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>{group.label}</p>
-            <div className="space-y-1">
-              {group.items.map((item) => <button key={item.id} type="button" onClick={() => {
-                setActive(item.id);
-                window.history.replaceState(null, '', `/settings?tab=${item.id}`);
-              }} aria-current={active === item.id ? 'page' : undefined}
-                className="flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[12px] px-3 text-left text-[14px] transition-colors hover:bg-[var(--bg-tertiary)]"
-                style={{ backgroundColor: active === item.id ? 'var(--accent-subtle)' : undefined, color: active === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: active === item.id ? 700 : 400 }}>
-                {item.icon}<span>{item.label}</span>
-              </button>)}
-            </div>
-          </div>)}
-        </nav>
+        {showBox && (
+          <nav aria-label={pageGroup.label} className="h-fit w-full space-y-1 rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 lg:sticky lg:top-6 lg:w-[200px] lg:flex-shrink-0">
+            {pageGroup.items.map((item) => <button key={item.id} type="button" onClick={() => {
+              setActive(item.id);
+              window.history.replaceState(null, '', `/settings?tab=${item.id}`);
+            }} aria-current={markedId === item.id ? 'page' : undefined}
+              className="flex h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[12px] px-3 text-left text-[14px] transition-colors hover:bg-[var(--bg-tertiary)]"
+              style={{ backgroundColor: markedId === item.id ? 'var(--accent-subtle)' : undefined, color: markedId === item.id ? 'var(--accent)' : 'var(--text-secondary)', fontWeight: markedId === item.id ? 700 : 400 }}>
+              {item.icon}<span>{item.label}</span>
+            </button>)}
+          </nav>
+        )}
         <main className="min-w-0 flex-1" id="settings-content">
           {/* Every note lives here, under the profile (owner, 10 Dec 2026); Quick access shows the newest five. */}
           {active === 'profile' && <ProfileSection user={user} aside={<ProfileNotes />} />}

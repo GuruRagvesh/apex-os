@@ -134,7 +134,6 @@ describe('People: KPIs on the hand-counted set', () => {
     expect(data.dataGaps.map((g) => g.key)).toEqual(['probationEnd', 'exitReason', 'departmentHistory', 'noDates']);
     expect(data.dataGaps.find((g) => g.key === 'noDates')!.count).toBe(1);
     expect(data.assumptions.attritionFlagLevel).toEqual({ value: 0.15, toConfirm: true });
-    expect(data.assumptions.probationLengthMonths.toConfirm).toBe(true);
   });
 });
 
@@ -182,13 +181,15 @@ describe('People: upcoming, make-up, movement and lists', () => {
 
   it('upcoming: the next 30 days; birthdays show day and month only', () => {
     expect(data.upcoming).toMatchObject({ from: '2026-12-04', to: '2027-01-03' });
-    expect(data.upcoming.counts).toEqual({ lastWorkingDay: 1, joining: 1, birthday: 3, anniversary: 1 });
+    expect(data.upcoming.counts).toEqual({ lastWorkingDay: 1, joining: 1, probationEnd: 0, contractEnd: 0, birthday: 3, anniversary: 1 });
     const birthday = data.upcoming.events.find((e) => e.kind === 'birthday' && e.personId === 'A')!;
     expect(birthday).toMatchObject({ date: '2026-12-20', dayLabel: '20 Dec', detail: '20 Dec' });
     expect(JSON.stringify(data.upcoming.events)).not.toContain('1995');
     expect(data.upcoming.events.find((e) => e.kind === 'anniversary')).toMatchObject({ personId: 'F', detail: '7 years' });
     expect(data.upcoming.events.find((e) => e.kind === 'joining')).toMatchObject({ personId: 'H', date: '2026-12-15' });
-    expect(data.upcoming.notAvailable.map((n) => n.key)).toEqual(['probationEnds', 'contractEnds']);
+    // D is on probation, C is an intern and B is "Other": none has an end date entered yet.
+    expect(data.upcoming.notAvailable).toEqual([]);
+    expect(data.upcoming.notRecorded).toEqual({ probationEnds: 1, contractEnds: 2 });
   });
 
   it('make-up: departments split by type; gender hidden for departments under 5', () => {

@@ -90,7 +90,7 @@ describe('Leave balances view', () => {
 });
 
 const READING: BalanceSheetReading = {
-  fileName: 'balances.xlsx', sheets: [{ name: 'Leave', rows: 5 }], sheet: 'Leave', headerRow: 2,
+  fileName: 'balances.xlsx', sheets: [{ name: 'Leave', rows: 5 }], sheet: 'Leave', headerRow: 2, headerFound: true, topRows: [{ index: 2, text: 'Emp Code · Name · Balance' }], ledger: null,
   columns: [
     { index: 0, heading: 'Emp Code', field: 'employeeId', samples: ['E1'] },
     { index: 1, heading: 'Name', field: 'employeeName', samples: ['Test One'] },
@@ -149,6 +149,45 @@ describe('Import leave balance sheet', () => {
   });
 });
 
+describe('Month-by-month sheet', () => {
+  const LEDGER: BalanceSheetReading = {
+    ...READING,
+    ledger: { month: '2026-11', label: 'Nov 2026', months: [{ month: '2026-11', label: 'Nov 2026', rows: 2 }, { month: '2026-10', label: 'Oct 2026', rows: 2 }], otherRows: 2 },
+    lines: [{ ...READING.lines[0], sheetId: 'E1_A', note: 'E1_A read as E1.' }],
+    counts: { rows: 1, change: 1, same: 0, problems: 0 },
+  };
+
+  it('uses the latest month, says so, and picking another month reads again from that month', async () => {
+    post.mockResolvedValue(LEDGER);
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    await screen.findByText(/One row per person per month: Apex uses Nov 2026/);
+    expect(screen.getByText(/E1_A read as E1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Oct 2026' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    const setup = JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup')));
+    expect(setup.month).toBe('2026-10');
+    // The day and year follow the month picked.
+    expect(setup.asOfDate).toBeUndefined();
+    expect(setup.year).toBeUndefined();
+  });
+
+  it('no heading row found: says so, nothing can be imported until HR picks the row', async () => {
+    post.mockResolvedValue({ ...READING, headerFound: false, headerRow: 0, topRows: [{ index: 0, text: 'OWN0027 · Aniket' }, { index: 1, text: 'Emp Code · Name · Balance' }], missing: ['Apex could not find the row with the headings. Pick it under Columns.'] });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    await screen.findByText('Apex could not find the row with the headings. Pick it under Columns.');
+    expect(screen.queryByText(/Will change/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Row with the headings' }));
+    fireEvent.click(screen.getByRole('option', { name: /Row 2: Emp Code/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    const setup = JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup')));
+    expect(setup.headerRow).toBe(1);
+    expect(setup.columns).toBeUndefined();
+  });
+});
+
 describe('Leave balance history', () => {
   const IMPORT = { id: 'imp1', fileName: 'nov-balances.xlsx', at: '2026-12-08T10:30:00.000Z', by: 'Test Admin', saves: 'LEFT_ON_DATE', asOfDate: '2026-11-30', changed: 2, same: 1, problems: 1, undone: null };
 
@@ -195,5 +234,22 @@ describe('Leave balance history', () => {
     expect(screen.getByText('Carried forward')).toBeInTheDocument();
     expect(screen.getByText('6.5 left on 30 Nov 2026')).toBeInTheDocument();
     expect(screen.getByText(/Before that: the leave policy/)).toBeInTheDocument();
+  });
+});
+
+describe('Absent days to check, inside Leave balances', () => {
+  it('a button with the count opens the list in place of the balances; clicking again goes back', async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url.includes('absent-days')
+      ? { startsAfter: '2026-11-30', today: '2026-12-14', can: { decide: true }, open: [{ userId: 'u9', name: 'Test Nine', employeeId: 'E9', department: null, date: '2026-12-04', status: 'ABSENT', why: 'No punch on a working day', paidLeft: 3, blocked: null }], answered: [] }
+      : DATA(true)));
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    const button = await screen.findByRole('button', { name: 'Absent days to check · 1' });
+    expect(screen.getByText('Test One')).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(await screen.findByText('Test Nine')).toBeInTheDocument();
+    expect(screen.queryByText('Test One')).toBeNull();
+    expect(screen.getByText('Absent days after 30 Nov 2026, the last imported data')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Absent days to check · 1' }));
+    expect(await screen.findByText('Test One')).toBeInTheDocument();
   });
 });

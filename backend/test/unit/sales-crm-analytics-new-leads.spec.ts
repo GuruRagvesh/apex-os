@@ -157,7 +157,7 @@ describe('New leads added: the service feeds both views the same accessible, fil
     } });
     const effective = { deletedAt: null, ownerId: { in: ['u1', 'u2'] } };
     const access: any = { buildLeadWhereForUser: jest.fn().mockResolvedValue(effective), resolveEffectiveScope: jest.fn().mockResolvedValue({ level: 'COMPANY', userIds: [], departmentIds: [] }) };
-    const service = new AnalyticsService(prisma, access, { listForViewer: jest.fn().mockResolvedValue([]) } as any);
+    const service = new AnalyticsService(prisma, access, { listForViewer: jest.fn().mockResolvedValue([]) } as any, { canViewContact: () => false } as any);
     return { service, calls, access, effective };
   };
   const query = { from: '2026-11-02', to: '2026-11-16' } as any;

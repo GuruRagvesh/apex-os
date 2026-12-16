@@ -26,6 +26,15 @@ import type { CrmEntitlementLike } from '../lib/crm-routes';
 
 const COLLAPSE_KEY = 'salescrm-sidebar-collapsed';
 
+/**
+ * How the workspace is framed (owner, 14 Dec 2026).
+ * - 'embedded' (the default): the CRM opens inside the main Apex screen. The Apex sidebar lists the CRM pages under
+ *   Apex Business, so the CRM's own sidebar, "Back to Apex", menu button, bell and account menu are not shown. What stays
+ *   is a page header: the page title, search, Import / Add Lead and Quick Add, and the CRM theme toggle.
+ * - 'standalone': the old full-page CRM shell (own sidebar and top bar). Kept, not deleted, so it can be switched back.
+ */
+export type SalesCrmShellLayout = 'embedded' | 'standalone';
+
 interface SalesCrmShellProps {
   children: React.ReactNode;
   /** Backend entitlement: decides which pages the sidebar lists. */
@@ -35,13 +44,36 @@ interface SalesCrmShellProps {
    * bell belongs; the shell opens no socket and knows nothing about notifications.
    */
   notificationBell?: React.ReactNode;
+  /** 'embedded' (default): inside the main Apex screen. 'standalone': the old full-page shell. */
+  layout?: SalesCrmShellLayout;
 }
 
-export default function SalesCrmShell({ children, entitlement = null, notificationBell = null }: SalesCrmShellProps) {
+export default function SalesCrmShell({ children, entitlement = null, notificationBell = null, layout = 'embedded' }: SalesCrmShellProps) {
   return (
     <ThemeProvider>
-      <SalesCrmShellInner entitlement={entitlement} notificationBell={notificationBell}>{children}</SalesCrmShellInner>
+      {layout === 'embedded'
+        ? <SalesCrmEmbedded>{children}</SalesCrmEmbedded>
+        : <SalesCrmShellInner entitlement={entitlement} notificationBell={notificationBell}>{children}</SalesCrmShellInner>}
     </ThemeProvider>
+  );
+}
+
+/** Inside the main Apex screen: the CRM's theme tokens and a page header, no sidebar of its own. */
+function SalesCrmEmbedded({ children }: { children: React.ReactNode }) {
+  const { theme, palette } = useTheme();
+  useCrmCanvas(theme, palette);
+  return (
+    <div className={tokens.salesCrmRoot} data-salescrm-theme={theme} data-salescrm-layout="embedded" suppressHydrationWarning>
+      <div className={`${shell.shell} ${shell['shell--embedded']}`}>
+        <div className={shell['shell-main']}>
+          <Suspense fallback={<div style={{ height: 'var(--topbar-height)' }} />}>
+            <Topbar embedded onToggleMobile={() => {}} />
+          </Suspense>
+          {/* Not a second <main>: the Apex screen already has one. */}
+          <div className={shell['shell-content']}>{children}</div>
+        </div>
+      </div>
+    </div>
   );
 }
 

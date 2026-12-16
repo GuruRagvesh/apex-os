@@ -12,6 +12,8 @@ import { SearchableSelect, Select } from '@apex/shared-ui';
 import { cx, fullDate } from './attendance-ui';
 import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { ImportHistoryDialog, PersonHistoryDialog } from './leave-balance-history';
+import { AbsentDays } from './absent-days';
+import { absentDayKeys, absentDaysApi } from './absent-days-api';
 import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, type BalanceFilters, type LeaveBalanceLine, type LeaveBalancesData } from './leave-balances-api';
 
 type Show = 'all' | 'differs' | 'over' | 'own';
@@ -39,6 +41,9 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const [historyOf, setHistoryOf] = useState<LeaveBalanceLine | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [note, setNote] = useState('');
+  const [absentOpen, setAbsentOpen] = useState(false);
+  // Same request the absent list makes first, so the count and the list load once.
+  const absent = useQuery({ queryKey: absentDayKeys.list(''), queryFn: () => absentDaysApi.list(''), retry: false, staleTime: 30_000, meta: { persist: false } });
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.search === searchText.trim() ? f : { ...f, search: searchText.trim() })), 300);
     return () => clearTimeout(t);
@@ -69,12 +74,19 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       <div className={cx('ch')}>
         <h3>Leave balances · {data.label}</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
+            Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
+          </button>
           <button type="button" className={cx('btn')} onClick={() => setImports(true)}>Import history</button>
           <button type="button" className={cx('btn')} disabled={downloading} onClick={() => void download()}>{downloading ? 'Downloading…' : 'Download CSV'}</button>
           <button type="button" className={cx('btn', 'p')} disabled={!data.can.change} title={onlyAdmins} onClick={() => setImporting(true)}>Import balance sheet</button>
         </div>
       </div>
 
+      {absentOpen ? (
+        <AbsentDays onToast={onToast} embedded />
+      ) : (
+      <>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' }}>
         <div style={{ width: 130 }}>
           <Select aria-label="Financial year" value={String(data.year)} onChange={(e) => setFilters({ ...filters, year: e.target.value })}>
@@ -147,6 +159,8 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
           </table>
         </div>
       )}
+      </>
+      )}
 
       {editing && <BalanceEditDialog line={editing} data={data} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); onToast(m); }} />}
       {imports && <ImportHistoryDialog year={data.year} label={data.label} onClose={() => setImports(false)} onToast={onToast} />}
@@ -166,7 +180,7 @@ function BalanceEditDialog({ line, data, onClose, onDone }: { line: LeaveBalance
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const n = Number(days);
-  const valid = days.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 366 && Math.round(n * 2) === n * 2 && why.trim() !== '' && (kind === 'ALLOWED' || !!asOf);
+  const valid = days.trim() !== '' && Number.isFinite(n) && n >= (kind === 'LEFT_ON_DATE' ? -366 : 0) && n <= 366 && Math.round(n * 2) === n * 2 && why.trim() !== '' && (kind === 'ALLOWED' || !!asOf);
 
   const save = async () => {
     setBusy(true);
@@ -196,7 +210,7 @@ function BalanceEditDialog({ line, data, onClose, onDone }: { line: LeaveBalance
             <button type="button" className={cx(kind === 'LEFT_ON_DATE' && 'on')} aria-pressed={kind === 'LEFT_ON_DATE'} onClick={() => setKind('LEFT_ON_DATE')}>Days left on a day</button>
           </div>
           <label style={label} htmlFor="lb-days">{kind === 'ALLOWED' ? 'Days allowed for the year' : 'Days left'}</label>
-          <input id="lb-days" type="number" min={0} max={366} step={0.5} value={days} onChange={(e) => setDays(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, width: 140, textAlign: 'left' }} />
+          <input id="lb-days" type="number" min={kind === 'LEFT_ON_DATE' ? -366 : 0} max={366} step={0.5} value={days} onChange={(e) => setDays(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, width: 140, textAlign: 'left' }} />
           {kind === 'LEFT_ON_DATE' && (
             <>
               <label style={label} htmlFor="lb-asof">Counted on</label>

@@ -228,7 +228,7 @@ describe('Analytics Owner options', () => {
   const build = (scope: { people: Array<{ id: string; name: string }> }) => {
     const prisma: any = { lead: { findMany: jest.fn(async () => leadRows({ id: 'sudhir', name: 'Sudhir Admin' }, { id: 'removed', name: 'Rita Removed' })), groupBy: jest.fn(async () => []) } };
     const eligibility = new LeadOwnerEligibilityService(fakePrisma() as any, authz, access);
-    const service: any = new AnalyticsService(prisma, {} as any, eligibility);
+    const service: any = new AnalyticsService(prisma, {} as any, eligibility, { canViewContact: () => false } as any);
     service.scope = jest.fn(async () => ({ people: scope.people }));
     service.scopedLeadWhere = jest.fn(async () => ({}));
     return service as AnalyticsService;

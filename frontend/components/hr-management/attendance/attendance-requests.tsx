@@ -192,7 +192,8 @@ export function AttendanceRequests({
         <h3>
           Employee requests <Info tip="Every leave and attendance correction request, with how long it has waited. Decide here; every decision is recorded with who and when." />
         </h3>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {/* Wraps on narrow screens: on a phone the three controls do not fit on one line. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }}>
           <div className={cx('dsel')}>
             <IconCalendar />
             <Select aria-label="Raised" align="right" value={q.within} onChange={(e) => setQ({ ...q, within: e.target.value as RequestFilters['within'] })}>
@@ -274,12 +275,13 @@ export function AttendanceRequests({
                         <button type="button" className={cx('ab', 'ok')} onClick={() => setAct({ row: r, action: 'ok' })}>Approve</button>
                         <button type="button" className={cx('ab', 'no')} onClick={() => setAct({ row: r, action: 'no' })}>Reject</button>
                         {transfer && <button type="button" className={cx('ab')} onClick={() => setMove(r)}>Transfer to…</button>}
+                        {r.waitingFor && <div style={{ fontSize: 11, color: 'var(--muted)', width: '100%' }}>With {r.waitingFor}</div>}
                       </div>
                     ) : (
                       <div className={cx('dec')}>
                         <span className={cx('pill')} style={{ ['--c' as string]: RS[r.state][1] }}>{RS[r.state][0]}</span>
                         <br />
-                        {r.state === 'p' ? (r.canDecide ? '' : 'Your own request: someone else decides') : `${r.decidedBy ? `by ${r.decidedBy}` : 'decided'}${r.decidedAt ? ` · ${fullDate(r.decidedAt.slice(0, 10))}` : ''}`}
+                        {r.state === 'p' ? (r.canDecide ? (r.waitingFor ? `With ${r.waitingFor}` : '') : 'Your own request: someone else decides') : `${r.decidedBy ? `by ${r.decidedBy}` : 'decided'}${r.decidedAt ? ` · ${fullDate(r.decidedAt.slice(0, 10))}` : ''}`}
                       </div>
                     )}
                   </td>

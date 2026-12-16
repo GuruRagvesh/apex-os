@@ -58,7 +58,7 @@ export interface PeopleKpis {
   netChange: { joined: number; left: number; net: number };
 }
 
-export type UpcomingKind = 'lastWorkingDay' | 'joining' | 'birthday' | 'anniversary';
+export type UpcomingKind = 'lastWorkingDay' | 'joining' | 'birthday' | 'anniversary' | 'probationEnd' | 'contractEnd';
 
 export interface UpcomingEvent {
   kind: UpcomingKind;
@@ -94,7 +94,6 @@ export interface PeopleTabData {
   canExportCsv: boolean;
   assumptions: {
     attritionFlagLevel: { value: number; toConfirm: true };
-    probationLengthMonths: { value: number; toConfirm: true };
     newJoinerMonths: number;
     smallGroupMin: number;
   };
@@ -106,6 +105,8 @@ export interface PeopleTabData {
     counts: Record<UpcomingKind, number>;
     events: UpcomingEvent[];
     notAvailable: Array<{ key: 'probationEnds' | 'contractEnds'; label: string; reason: string }>;
+    /** People here today who need an end date HR has not entered yet. Absent from older servers. */
+    notRecorded?: { probationEnds: number; contractEnds: number };
   };
   makeup: {
     byDepartment: Array<DepartmentRef & { total: number; split: Record<EmploymentBucket, number> }>;

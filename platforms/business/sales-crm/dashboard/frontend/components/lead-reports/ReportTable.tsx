@@ -5,27 +5,29 @@ import type { ReactNode } from "react";
 import { leadRecordHref } from "../../lib/lead-reports";
 import styles from "../../styles/lead-reports.module.css";
 
-export interface ReportColumn<T> { key: string; label: string; numeric?: boolean; render: (row: T) => ReactNode }
+export interface ReportColumn<T> { key: string; label: string; numeric?: boolean; className?: string; render: (row: T) => ReactNode }
 
 /**
  * One table: aligned headers, numeric columns right-aligned, a single horizontal scroll container when it is wider than the page
- * (never its own vertical scroll), and an optional totals row. With no rows the headers still show, with the empty message under them
+ * (a long table scrolls inside its own box with the header row fixed, owner 2026-12-10), and an optional totals row. With no rows the headers still show, with the empty message under them
  * (owner 2026-12-10: the table's columns are visible even when the period has nothing).
  */
-export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }: {
+export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer, wide }: {
   caption: string;
   columns: ReportColumn<T>[];
   rows: T[];
   rowKey: (row: T, index: number) => string;
   empty: string;
   footer?: ReactNode;
+  /** Size columns to their content (a wide table scrolls sideways instead of squeezing its columns). */
+  wide?: boolean;
 }) {
   return (
     <div className={styles.tableScroll} role="region" aria-label={caption} tabIndex={0}>
-      <table className={styles.table}>
+      <table className={wide ? `${styles.table} ${styles.tableWide}` : styles.table}>
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr>{columns.map((column) => <th key={column.key} scope="col" className={column.numeric ? styles.num : undefined}>{column.label}</th>)}</tr>
+          <tr>{columns.map((column) => <th key={column.key} scope="col" className={cellClass(column)}>{column.label}</th>)}</tr>
         </thead>
         <tbody>
           {!rows.length && (
@@ -33,7 +35,7 @@ export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }
           )}
           {rows.map((row, index) => (
             <tr key={rowKey(row, index)}>
-              {columns.map((column) => <td key={column.key} className={column.numeric ? styles.num : undefined}>{column.render(row)}</td>)}
+              {columns.map((column) => <td key={column.key} className={cellClass(column)}>{column.render(row)}</td>)}
             </tr>
           ))}
         </tbody>
@@ -42,6 +44,8 @@ export function ReportTable<T>({ caption, columns, rows, rowKey, empty, footer }
     </div>
   );
 }
+
+const cellClass = (column: { numeric?: boolean; className?: string }) => [column.numeric ? styles.num : "", column.className ?? ""].filter(Boolean).join(" ") || undefined;
 
 /** A count that opens its records. Zero has no records behind it, so it is plain text. */
 export function CountButton({ value, label, onOpen }: { value: number | null | undefined; label: string; onOpen: () => void }) {

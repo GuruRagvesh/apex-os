@@ -1006,6 +1006,8 @@ export class UsersService {
     'designation', 'employmentType', 'workMode', 'shiftTiming',
     'workLocation', 'userLocation', 'reportingManager', 'teamLeadName',
     'joiningDate', 'probationPeriod', 'lastWorkingDate',
+    // HR enters these per person (owner, 9 Dec 2026). Null = not recorded; no automatic default.
+    'probationEndsOn', 'contractEndsOn',
     // Payroll and statutory. Already logged as sensitive access below.
     'ctcAnnual', 'basicSalary', 'salaryStructure', 'bankName', 'accountNumber',
     'ifscCode', 'accountHolderName', 'paymentMode', 'panNumber', 'aadhaarNumber',
@@ -1445,6 +1447,11 @@ export class UsersService {
         if (field in dto) data[field] = dto[field];
       }
 
+      // The two end dates may be cleared: an empty value stores "not recorded".
+      for (const field of ['probationEndsOn', 'contractEndsOn']) {
+        if (field in data && (data[field] === '' || data[field] === undefined)) data[field] = null;
+      }
+
       // A date input sends "2026-06-01". Prisma wants a Date or a full ISO-8601
       // instant and rejects a date-only string outright, so an HR user filling
       // in a joining date got the same opaque 500 as the relation objects did.
@@ -1454,7 +1461,7 @@ export class UsersService {
       // clear of the 18:30 UTC boundary where a stored instant would start
       // reporting the NEXT business date -- the hazard that makes joiningDate
       // worth being careful with, since attendance coverage keys off it.
-      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate']) {
+      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate', 'probationEndsOn', 'contractEndsOn']) {
         const value = data[field];
         if (typeof value !== 'string' || value === '') continue;
         const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
@@ -1463,6 +1470,14 @@ export class UsersService {
           throw new BadRequestException(`${field} is not a valid date.`);
         }
         data[field] = parsed;
+      }
+      // Owner, 9 Dec 2026: a probation or contract end date must fall after the
+      // joining date (the one sent in this save, else the stored one).
+      const joinedOn: Date | null = data.joiningDate instanceof Date ? data.joiningDate : (target.joiningDate ?? null);
+      for (const field of ['probationEndsOn', 'contractEndsOn']) {
+        if (joinedOn && data[field] instanceof Date && data[field].getTime() <= new Date(joinedOn).getTime()) {
+          throw new BadRequestException(`${field === 'probationEndsOn' ? 'Probation' : 'Contract'} end date must be after the joining date.`);
+        }
       }
       // Login email is corrected only through the dedicated, audited
       // adminCorrectEmail() path (validated, deduped, logged) — never through

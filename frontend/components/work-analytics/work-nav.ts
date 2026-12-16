@@ -18,7 +18,8 @@ export const TEAM_HREF = '/analytics/team';
 export const WP_TABS: { key: WpTab; label: string; href: string }[] = [
   { key: 'tickets', label: 'Tickets', href: `${WP_BASE}/tickets` },
   { key: 'workday', label: 'Workday', href: `${WP_BASE}/workday` },
-  { key: 'productivity', label: 'Productivity', href: `${WP_BASE}/productivity` },
+  // Owner, 15 Dec: the tab is called "Work records"; the address stays /productivity.
+  { key: 'productivity', label: 'Work records', href: `${WP_BASE}/productivity` },
 ];
 
 /** The Analytics items, in order (after HR Management): Work and Productivity, then Team. */

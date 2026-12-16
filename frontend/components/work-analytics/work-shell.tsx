@@ -5,13 +5,15 @@
 // breadcrumb, title and tab switch. Only tabs switched on for this person show
 // (GET /work-analytics/access; the server answers 404 or 403 for the rest).
 // /analytics/work, or a tab that is off, goes to the person's first allowed tab.
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@apex/shared-utilities';
 import styles from '@/components/hr-management/hr-management.module.css';
 import { hrFont } from '@/components/hr-management/hr-font';
+import shell from './work-shell.module.css';
 import { HrNotAvailable } from '@/components/hr-management/hr-shell';
 import { allowedWpTabs, WP_TABS, wpRedirectTarget, wpTabForPath } from './work-nav';
 import { useWorkAccess } from './use-work-access';
@@ -19,10 +21,19 @@ import { workApi, workKeys, type WpTab } from './work-api';
 
 type ShellTab = { key: string; label: string; href: string };
 
+const HeroSlot = createContext<HTMLElement | null>(null);
+
+/** Renders its children inside the shell's green header, under the title row (a tab's filter row and KPI cards). */
+export function WpHero({ children }: { children: ReactNode }) {
+  const slot = useContext(HeroSlot);
+  return slot ? createPortal(children, slot) : null;
+}
+
 /** The header markup alone (no access check): used by the shells and the dev-only design fixtures. */
 export function WorkShellView({ crumb, title, tabs, current, label, children }: { crumb: string; title: string; tabs: ShellTab[]; current: string | null; label: string; children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
-    <div className={cn(styles.root, hrFont.variable, 'apex-green-section')} data-wp="root">
+    <div className={cn(styles.root, shell.digits, hrFont.variable, 'apex-green-section')} data-wp="root">
       <section className={styles.hero}>
         <div className={styles.top}>
           <div>
@@ -39,8 +50,11 @@ export function WorkShellView({ crumb, title, tabs, current, label, children }: 
             </nav>
           )}
         </div>
+        <div ref={setSlot} />
       </section>
-      <div style={{ minWidth: 0 }}>{children}</div>
+      <HeroSlot.Provider value={slot}>
+        <div style={{ minWidth: 0 }}>{children}</div>
+      </HeroSlot.Provider>
     </div>
   );
 }

@@ -5,6 +5,7 @@
 // Layout follows the owner's design: the filter row and the KPI cards sit in
 // the green header (through HrHero), the rest of the tab below it.
 import { useEffect, useRef, useState } from 'react';
+import { useLocationHash } from '../hr-view-mode';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { httpStatus } from '../http-error';
@@ -178,6 +179,7 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
   const [filters, setFilters] = useState<PeopleFilters>(EMPTY);
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
+  const directory = useLocationHash() === '#directory';
   useEffect(() => {
     const t = setTimeout(() => setFilters((f) => (f.search === searchText.trim() ? f : { ...f, search: searchText.trim() })), 300);
     return () => clearTimeout(t);
@@ -213,6 +215,8 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
     setPreset(null);
     setSearchText('');
   };
+  // Reset is off while it would change nothing; the hover says why.
+  const resettable = Object.values(filters).some((v) => v !== '') || preset !== null || searchText !== '';
 
   return (
     <TipProvider>
@@ -235,7 +239,7 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
             <IconSearch />
             <input placeholder="Search by name" aria-label="Search employee by name" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
           </div>
-          <button type="button" className={s.reset} onClick={reset}>Reset</button>
+          <button type="button" className={s.reset} onClick={reset} disabled={!resettable} title={resettable ? undefined : 'Nothing to reset: no filter is set'}>Reset</button>
         </div>
         {!teamEmpty && <PeopleKpis data={data} />}
       </HrHero>
@@ -245,11 +249,16 @@ export function PeopleTab({ fixture }: { fixture?: PeopleTabData } = {}) {
           <section className={s.card}><p className={s.empty}>No one reports to you yet, so there is nothing to show.</p></section>
         ) : (
           <>
-            <PeopleUpcoming data={data} />
-            <PeopleMakeup data={data} />
-            <PeopleMovement data={data} />
-            <PeopleList data={data} filters={filters} />
-            <div className={s.foot}>The date picker, department and type filters drive every card and chart except Upcoming, which always shows the next 30 days.</div>
+            {/* #directory (APEX WORKFORCE ▸ Employees): the people list. Otherwise (APEX INTELLIGENCE ▸ People): the analytics. */}
+            {directory ? (
+              <PeopleList data={data} filters={filters} />
+            ) : (
+              <>
+                <PeopleUpcoming data={data} />
+                <PeopleMakeup data={data} />
+                <PeopleMovement data={data} />
+              </>
+            )}
             {data.dataGaps.length > 0 && (
               <ul className={s.gaps} aria-label="Data not recorded">
                 {data.dataGaps.map((g) => <li key={g.key}>{g.text}</li>)}

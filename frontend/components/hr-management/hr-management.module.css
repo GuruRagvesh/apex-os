@@ -40,14 +40,14 @@
 
   min-width: 0;
   color: var(--text);
-  font: 400 13.5px/1.45 var(--hr-font), Inter, 'Segoe UI', system-ui, Arial, sans-serif;
+  font: 400 13.5px/1.45 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
 /* The app sets a font on every element; inside HR Management the design's font wins. */
 .root,
 .root * {
-  font-family: var(--hr-font), Inter, 'Segoe UI', system-ui, Arial, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .root *,

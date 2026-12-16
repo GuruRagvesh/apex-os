@@ -68,8 +68,8 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
 };
 
 const PAGE_LABELS: Record<string, string> = {
-  '/sales-crm/dashboard': 'Dashboard',
-  '/sales-crm/analytics': 'Analytics and Reports',
+  '/sales-crm/dashboard': 'Sales Dashboard',
+  '/sales-crm/analytics': 'Sales Reports',
   '/sales-crm/leads': 'Leads',
   '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
   '/sales-crm/deals': 'Deals',
@@ -120,9 +120,14 @@ interface TopbarProps {
   sidebarId?: string;
   /** The shared notification bell, injected by the app layer. */
   notificationBell?: React.ReactNode;
+  /**
+   * Inside the main Apex screen (owner, 14 Dec 2026): a page header. The Apex top bar already has the menu button, the bell
+   * and the account menu, so they are not repeated here; search, Import / Add Lead, Quick Add and the theme toggle stay.
+   */
+  embedded?: boolean;
 }
 
-export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId = 'sales-crm-sidebar', notificationBell = null }: TopbarProps) {
+export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId = 'sales-crm-sidebar', notificationBell = null, embedded = false }: TopbarProps) {
   const { user, logout } = useAuth();
   const { theme, palette, setTheme } = useTheme();
   // TechnoEdge Green (chosen in Apex Settings) is light-only: while it is on, Dark is unavailable and says why.
@@ -293,11 +298,13 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   if (!user) return null;
 
   return (
-    <header className={shell.topbar}>
-      {/* Mobile hamburger */}
-      <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
-        <Menu size={22} />
-      </button>
+    <header className={shell.topbar} aria-label={embedded ? 'Sales CRM page header' : undefined}>
+      {/* Mobile hamburger (standalone only: inside Apex the Apex top bar opens the menu) */}
+      {!embedded && (
+        <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
+          <Menu size={22} />
+        </button>
+      )}
 
       {/* Page Title */}
       <div className={shell['topbar-left']}>
@@ -411,10 +418,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
         )}
 
         {/* The shared notification bell (supplied by the app layer, where the mock bell used to be). */}
-        {notificationBell}
+        {!embedded && notificationBell}
 
-        {/* Account menu */}
-        <div ref={profileRef} style={{ position: 'relative' }}>
+        {/* Account menu (standalone only: inside Apex the Apex top bar has the account menu) */}
+        {!embedded && <div ref={profileRef} style={{ position: 'relative' }}>
           <button
             ref={profileButtonRef}
             type="button"
@@ -547,7 +554,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
               </div>
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {quickAddOpen && <QuickAdd key={importOwnerId} userId={importOwnerId} onClose={closeQuickAdd} />}
