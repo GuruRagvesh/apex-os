@@ -283,7 +283,8 @@ export class WorkdayNumbers {
       keptApartForReview: { state: 'available', workdays: has ? apart.length : null, hours: has ? hoursOf(work(apart)) : null },
       needsReviewNow: {
         state: 'available',
-        total: new Set(review.map((r) => `${r.userId}|${r.day}`)).size,
+        // One per row of the Needs review list, so the card always equals the list and its parts add up (owner, 15 Dec).
+        total: review.length,
         openFromEarlierDay: count('openFromEarlierDay'),
         over16Hours: count('over16Hours'),
         endBeforeStart: count('endBeforeStart'),

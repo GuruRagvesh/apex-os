@@ -166,10 +166,23 @@ export interface TicketsAttentionData {
   kpis: TicketsKpis;
   rows: AttentionRow[];
 }
+/**
+ * What the cards count that no person row holds: tickets nobody owns yet (the
+ * company view counts them so Open now matches the Kanban board) and, with a
+ * ticket-number search, work by people the search did not name. Rows + this = the cards.
+ */
+export interface NotListedTotals {
+  hours: number | null;
+  finished: number;
+  openNow: number;
+  waitingForReview: number;
+  overdue: number;
+}
 export interface TicketsPeopleData {
   view: 'people';
   kpis: TicketsKpis;
   rows: PersonRow[];
+  notListed: NotListedTotals;
 }
 export interface TicketsReviewsData {
   view: 'reviews';

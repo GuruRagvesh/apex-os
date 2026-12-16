@@ -129,12 +129,34 @@ function Z({ v, red }: { v: number; red?: boolean }) {
 
 const sum = (rows: PersonRow[], f: (r: PersonRow) => number) => rows.reduce((s, r) => s + f(r), 0);
 
+/** The number cells of a total row (hours to self-approved, then the two text columns). */
+function SumCells({ rows }: { rows: PersonRow[] }) {
+  const hours = rows.filter((r) => r.hours != null);
+  return (
+    <>
+      <td className={tx('n')}>{hours.length ? IN(Math.round(sum(hours, (r) => r.hours!) * 10) / 10) : DASH}</td>
+      <td className={tx('n')}>{IN(sum(rows, (r) => r.finished))}</td>
+      <td className={tx('n')}>{sum(rows, (r) => r.openNow)}</td>
+      <td className={tx('n')}>{sum(rows, (r) => r.waitingForReview)}</td>
+      <td className={tx('n')}>{sum(rows, (r) => r.overdue)}</td>
+      <td className={tx('n')}>{sum(rows, (r) => r.longTimers)}</td>
+      <td className={tx('n')}>{sum(rows, (r) => r.selfApproved)}</td>
+      <td className={tx('n')}>{DASH}</td>
+      <td />
+    </>
+  );
+}
+
 export function TicketsPeople({ data, onCsv, csvBusy, csvError }: { data: TicketsPeopleData; onCsv?: () => void; csvBusy?: boolean; csvError?: boolean }) {
   const [mode, setMode] = useState<'att' | 'all'>('att');
   const all = data.rows;
   const att = all.filter((r) => r.reasons.length > 0);
   const rows = mode === 'att' ? att : all;
-  const hours = rows.filter((r) => r.hours != null);
+  // Rows shown + people not shown + tickets nobody owns = the cards (owner, 15 Dec).
+  const hidden = mode === 'att' ? all.filter((r) => r.reasons.length === 0) : [];
+  const nl = data.notListed;
+  const notListed = nl && (nl.finished || nl.openNow || nl.overdue || nl.hours) ? nl : null;
+  const k = data.kpis;
   return (
     <ChartCard
       className={tx('mt')}
@@ -195,16 +217,42 @@ export function TicketsPeople({ data, onCsv, csvBusy, csvError }: { data: Ticket
             ))}
             <tr className={tx('tot')}>
               <td colSpan={2}>{rows.length} of {all.length} people</td>
-              <td className={tx('n')}>{hours.length ? IN(sum(hours, (r) => r.hours!)) : DASH}</td>
-              <td className={tx('n')}>{IN(sum(rows, (r) => r.finished))}</td>
-              <td className={tx('n')}>{sum(rows, (r) => r.openNow)}</td>
-              <td className={tx('n')}>{sum(rows, (r) => r.waitingForReview)}</td>
-              <td className={tx('n')}>{sum(rows, (r) => r.overdue)}</td>
-              <td className={tx('n')}>{sum(rows, (r) => r.longTimers)}</td>
-              <td className={tx('n')}>{sum(rows, (r) => r.selfApproved)}</td>
-              <td className={tx('n')}>{DASH}</td>
-              <td />
+              <SumCells rows={rows} />
             </tr>
+            {hidden.length > 0 && (
+              <tr className={tx('nl')}>
+                <td colSpan={2}>+ {hidden.length} {hidden.length === 1 ? 'person' : 'people'} not shown here (see Everyone)</td>
+                <SumCells rows={hidden} />
+              </tr>
+            )}
+            {notListed && (
+              <tr className={tx('nl')}>
+                <td colSpan={2}>+ not listed: tickets nobody owns yet</td>
+                <td className={tx('n')}>{dash(notListed.hours)}</td>
+                <td className={tx('n')}>{IN(notListed.finished)}</td>
+                <td className={tx('n')}>{notListed.openNow}</td>
+                <td className={tx('n')}>{notListed.waitingForReview}</td>
+                <td className={tx('n')}>{notListed.overdue}</td>
+                <td className={tx('n')}>{DASH}</td>
+                <td className={tx('n')}>{DASH}</td>
+                <td className={tx('n')}>{DASH}</td>
+                <td />
+              </tr>
+            )}
+            {(hidden.length > 0 || notListed) && (
+              <tr className={tx('tot')}>
+                <td colSpan={2}>Total, as on the cards</td>
+                <td className={tx('n')}>{dash(k.hoursTracked.hours)}</td>
+                <td className={tx('n')}>{k.finished.finished == null ? DASH : IN(k.finished.finished)}</td>
+                <td className={tx('n')}>{k.openNow.total}</td>
+                <td className={tx('n')}>{sum(all, (r) => r.waitingForReview) + (notListed?.waitingForReview ?? 0)}</td>
+                <td className={tx('n')}>{k.overdueNow.total}</td>
+                <td className={tx('n')}>{sum(all, (r) => r.longTimers)}</td>
+                <td className={tx('n')}>{sum(all, (r) => r.selfApproved)}</td>
+                <td className={tx('n')}>{DASH}</td>
+                <td />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
