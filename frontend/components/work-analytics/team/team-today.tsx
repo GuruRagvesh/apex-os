@@ -22,8 +22,8 @@ const TILES: Array<[TileKey, string, (r: TeamPersonRow) => boolean]> = [
   ['od', 'Has overdue work', (r) => r.overdue > 0],
   ['r2', 'Review over 2 days', (r) => r.reviewOverTwoDays > 0],
 ];
-/** Tiles that turn red when anyone is on them (the design's alert tiles). */
-const ALERT: TileKey[] = ['no', 'r2'];
+/** Tiles that turn red when anyone is on them: only an owner threshold (review over 2 days). */
+const ALERT: TileKey[] = ['r2'];
 
 const REASON: Record<TeamReason, (r: TeamPersonRow) => string> = {
   notInYet: () => 'not in yet, no leave',
@@ -31,7 +31,7 @@ const REASON: Record<TeamReason, (r: TeamPersonRow) => string> = {
   overdue: (r) => `${r.overdue} overdue`,
   reviewOverTwoDays: () => 'review over 2 days',
 };
-const RED_REASONS: TeamReason[] = ['notInYet', 'reviewOverTwoDays'];
+const RED_REASONS: TeamReason[] = ['reviewOverTwoDays'];
 
 const emptyRow = (cols: number, text: string) => (
   <tr><td colSpan={cols} style={{ textAlign: 'center', color: 'var(--muted)', padding: 18 }}>{text}</td></tr>

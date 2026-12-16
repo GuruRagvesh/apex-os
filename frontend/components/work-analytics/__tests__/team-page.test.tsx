@@ -72,9 +72,9 @@ describe('Team page, Today (design fixture)', () => {
     expect(screen.getAllByText('—')).toHaveLength(8);
   });
 
-  it('attendance not worked out yet: "—" and "Not recorded yet today", never 0', () => {
+  it('attendance not worked out yet: "—" and "Attendance not recorded", never 0', () => {
     render(<TeamKpis kpis={{ ...DATA.kpis, inToday: null, onLeave: null }} scope="TEAM" />);
-    expect(screen.getAllByText('Not recorded yet today')).toHaveLength(2);
+    expect(screen.getAllByText('Attendance not recorded')).toHaveLength(2);
   });
 
   it('HR Attendance switched off: says so, never 0 or "Not recorded"', () => {

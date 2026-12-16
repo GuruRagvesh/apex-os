@@ -50,7 +50,7 @@ export function TeamKpis({ kpis, scope, attendanceOn = true, approvals }: { kpis
   const od = k?.overdue;
   const r2 = k?.reviewOverTwoDays;
   const whose = scope === 'TEAM' ? 'your team' : 'admin view';
-  const noAttendance = attendanceOn ? 'Not recorded yet today' : 'Attendance is switched off';
+  const noAttendance = attendanceOn ? 'Attendance not recorded' : 'Attendance is switched off';
 
   return (
     <section className={`${tm('kpis', 'kg')} ${tm('tkg', 'wdk')}`} aria-label="Key numbers">
