@@ -33,7 +33,7 @@ describe('Team page, Today (design fixture)', () => {
   it('renders the header, the eight KPI cards, and two views: Today and Approvals (no Weekly overview)', () => {
     render(<FixturePage tab="team" />);
     expect(screen.getByRole('heading', { name: 'Team' })).toBeInTheDocument();
-    for (const label of ['Team members', 'In today', 'On leave', 'Active workdays', 'Overdue work', 'Review over 2 days', 'My ticket decisions', 'My other approvals']) {
+    for (const label of ['Team members', 'In today', 'On leave', 'Active workdays', 'Overdue work', 'Review over 2 days', 'Tickets you can decide', 'My other approvals']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.queryByRole('button', { name: /weekly overview/i })).not.toBeInTheDocument();
@@ -106,9 +106,9 @@ describe('Team page, Approvals (design fixture)', () => {
     expect(window.location.hash).toBe('#approvals');
     const tile = (name: string) => Number(within(screen.getByRole('button', { name: new RegExp(`^${name}`) })).getByText(/^\d+$/).textContent);
     const value = (label: string) => card(label).querySelector('.num')!;
-    await waitFor(() => expect(value('My ticket decisions')).toHaveTextContent(/^5$/));
-    expect(tile('Ticket reviews') + tile('Ticket sign-offs')).toBe(5);
-    expect(card('My ticket decisions')).toHaveTextContent('4 reviews · 1 sign-offs');
+    await waitFor(() => expect(value('Tickets you can decide')).toHaveTextContent(/^5$/));
+    expect(tile('Reviews in your queue') + tile('Ticket sign-offs')).toBe(5);
+    expect(card('Tickets you can decide')).toHaveTextContent('4 reviews · 1 sign-offs');
     await waitFor(() => expect(value('My other approvals')).toHaveTextContent(/^5$/));
     expect(tile('Leave requests') + tile('Attendance corrections') + tile('Asset requests')).toBe(5);
     expect(card('My other approvals')).toHaveTextContent('3 leave · 1 corrections · 1 asset');
@@ -231,7 +231,7 @@ describe('Team page, search box (design fixture)', () => {
     type('IMRAN');
     expect(bodyRows().map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['IQImran Q.', 'IQImran Q.']);
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: /^ticket reviews/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^reviews in your queue/i }));
     });
     expect(bodyRows()).toHaveLength(1);
     type('nobody');

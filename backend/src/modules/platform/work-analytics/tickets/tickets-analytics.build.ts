@@ -17,6 +17,7 @@ import type {
   AttentionRow,
   MonthKey,
   OpenStatus,
+  NotListedTotals,
   PersonRow,
   ReviewRow,
   TicketRef,
@@ -60,6 +61,8 @@ export interface BuildTicket {
   /** TicketTimingService, judged now. Always false for tickets that are not open. */
   overdue: boolean;
   dueAt: Date | null;
+  /** When it entered review (Ticket.reviewStartedAt, else submittedAt, else updatedAt): the age of a REVIEW ticket with no open round. */
+  reviewSince?: Date | null;
 }
 
 /** A tracked work timer row (TRACKED_WORK_LOGS), already scoped and filtered. */
@@ -145,7 +148,12 @@ export class TicketsNumbers {
     this.finishedInDates = input.tickets.filter((t) => inDates(t.finishedOn));
     this.open = input.tickets.filter((t) => (OPEN_STATUSES as string[]).includes(t.status));
     this.approvalsInDates = input.decidedRounds.filter((r) => isApproval(r) && this.ticketById.has(r.ticketId) && inDates(r.reviewEndedAt));
-    this.waiting = input.pendingRounds.filter((r) => this.ticketById.get(r.ticketId)?.status === 'REVIEW' && r.decision === null);
+    // Waiting for review = every ticket in REVIEW, the Kanban column (owner, 15 Dec: one number, one meaning).
+    // Its open round when there is one; otherwise a round nobody picked up, aged from when it entered review.
+    const openRound = new Map(input.pendingRounds.filter((r) => r.decision === null).map((r) => [r.ticketId, r]));
+    this.waiting = this.open
+      .filter((t) => t.status === 'REVIEW')
+      .map((t) => openRound.get(t.id) ?? { ticketId: t.id, reviewerId: null, assigneeId: t.ownerId, reviewStartedAt: t.reviewSince ?? input.now, reviewEndedAt: null, decision: null });
   }
 
   private name(id: string | null): string | null {
@@ -404,6 +412,21 @@ export class TicketsNumbers {
         return row;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The part of the cards no person row holds (see NotListedTotals). people() rows + this = kpis(). */
+  notListed(): NotListedTotals {
+    const listed = new Set(this.input.people.map((p) => p.id));
+    const out = (id: string | null) => !id || !listed.has(id);
+    const seconds = this.logsInDates.filter((l) => out(l.userId)).reduce((s, l) => s + trackedSeconds(l), 0);
+    const open = this.open.filter((t) => out(t.ownerId));
+    return {
+      hours: seconds > 0 ? hoursOf(seconds) : null,
+      finished: this.finishedInDates.filter((t) => out(t.ownerId)).length,
+      openNow: open.length,
+      waitingForReview: open.filter((t) => t.status === 'REVIEW').length,
+      overdue: open.filter((t) => t.overdue).length,
+    };
   }
 
   reviews(departmentOf: (userId: string | null) => string | null): {

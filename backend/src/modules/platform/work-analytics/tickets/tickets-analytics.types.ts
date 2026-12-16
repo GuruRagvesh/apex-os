@@ -23,6 +23,8 @@ export interface TicketsQuery {
   departmentId?: string;
   /** A work type name, exactly as listed in options.workTypes. */
   workType?: string;
+  /** One person (user id). Only narrows: someone outside the viewer's scope gives an empty page. */
+  personId?: string;
   /** Part of a person's name or a ticket number. */
   q?: string;
   /** people view only: 'csv' returns the table as CSV. */
@@ -35,6 +37,7 @@ export interface TicketsFilters {
   departmentId: string | null;
   workType: string | null;
   q: string | null;
+  personId: string | null;
 }
 
 export interface TicketsOptions {
@@ -163,10 +166,23 @@ export interface TicketsAttentionData {
   kpis: TicketsKpis;
   rows: AttentionRow[];
 }
+/**
+ * What the cards count that no person row holds: tickets nobody owns yet (the
+ * company view counts them so Open now matches the Kanban board) and, with a
+ * ticket-number search, work by people the search did not name. Rows + this = the cards.
+ */
+export interface NotListedTotals {
+  hours: number | null;
+  finished: number;
+  openNow: number;
+  waitingForReview: number;
+  overdue: number;
+}
 export interface TicketsPeopleData {
   view: 'people';
   kpis: TicketsKpis;
   rows: PersonRow[];
+  notListed: NotListedTotals;
 }
 export interface TicketsReviewsData {
   view: 'reviews';

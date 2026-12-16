@@ -32,6 +32,13 @@ export class WorkQueryDto {
   @MaxLength(80)
   q?: string;
 
+  /** Tickets: one person (a user id), inside the viewer's scope only (Team "Open work"). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'personId must be a user id' })
+  personId?: string;
+
   /** Productivity gaps view: one kind of recording gap ('all' or none = every kind). */
   @IsOptional()
   @IsIn(['all', ...GAP_KINDS])

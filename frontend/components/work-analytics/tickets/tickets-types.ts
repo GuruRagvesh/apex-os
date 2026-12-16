@@ -39,6 +39,7 @@ export interface TicketsFilters {
   departmentId: string | null;
   workType: string | null;
   q: string | null;
+  personId: string | null;
 }
 
 export interface TicketsOptions {
@@ -167,10 +168,19 @@ export interface TicketsAttentionData {
   kpis: TicketsKpis;
   rows: AttentionRow[];
 }
+/** What the cards count that no person row holds (tickets nobody owns yet). Rows + this = the cards. */
+export interface NotListedTotals {
+  hours: number | null;
+  finished: number;
+  openNow: number;
+  waitingForReview: number;
+  overdue: number;
+}
 export interface TicketsPeopleData {
   view: 'people';
   kpis: TicketsKpis;
   rows: PersonRow[];
+  notListed: NotListedTotals;
 }
 export interface TicketsReviewsData {
   view: 'reviews';

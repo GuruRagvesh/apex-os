@@ -1,7 +1,7 @@
 // Analytics -> Team -> Approvals: the response of GET /team-analytics/approvals.
 // A copy of backend/src/modules/platform/work-analytics/team/team-approvals.types.ts. Change both.
 // What the viewer can decide right now, read through the screens' own public methods; null shows "—".
-/** review and signoff make "My ticket decisions"; the other three "My other approvals". */
+/** review and signoff make "Tickets you can decide"; the other three "My other approvals". */
 export type ApprovalKind = 'review' | 'signoff' | 'leave' | 'correction' | 'asset';
 
 export const APPROVAL_KINDS: readonly ApprovalKind[] = ['review', 'signoff', 'leave', 'correction', 'asset'];

@@ -98,7 +98,9 @@ export class TicketsAnalyticsService {
     if (departmentId && !options.departments.some((d) => d.id === departmentId)) throw new BadRequestException('department is not in your scope');
     const workType = query.workType?.trim() || null;
     const q = query.q?.trim() ? query.q.trim().slice(0, 80) : null;
-    return { from, to, departmentId, workType, q };
+    const personId = query.personId?.trim() || null;
+    if (personId && !/^[A-Za-z0-9_-]{1,64}$/.test(personId)) throw new BadRequestException('personId must be a user id');
+    return { from, to, departmentId, workType, q, personId };
   }
 
   private excludedTicketDepartment(): Prisma.TicketWhereInput {
@@ -148,6 +150,8 @@ export class TicketsAnalyticsService {
       AND: [
         this.access.userWhere(scope),
         ...(f.departmentId ? [{ departmentId: f.departmentId }] : []),
+        // One person (Team "Open work"): inside the scope only, never wider.
+        ...(f.personId ? [{ id: f.personId }] : []),
       ],
     };
     const scopePeople = await this.prisma.user.findMany({
@@ -163,7 +167,7 @@ export class TicketsAnalyticsService {
     const ticketNumber: Prisma.TicketWhereInput | null = f.q ? { ticketId: { contains: f.q, mode: 'insensitive' } } : null;
     const owners: Prisma.TicketWhereInput[] = [{ assignedToId: { in: namedIds } }];
     if (ticketNumber) owners.push({ AND: [{ assignedToId: { in: scopeIds } }, ticketNumber] });
-    if (scope.kind === 'COMPANY' && !f.q) {
+    if (scope.kind === 'COMPANY' && !f.q && !f.personId) {
       const unowned: Prisma.TicketWhereInput[] = [{ assignedToId: null }, this.excludedTicketDepartment()];
       if (scope.departmentId) unowned.push({ departmentId: scope.departmentId });
       if (f.departmentId) unowned.push({ departmentId: f.departmentId });
@@ -229,6 +233,7 @@ export class TicketsAnalyticsService {
         finishedOn: finishedOn(row, firstDoneOf.get(t.id)),
         overdue: !!timing?.isOverdue,
         dueAt: timing?.dueAt ?? null,
+        reviewSince: t.reviewStartedAt ?? t.submittedAt ?? t.updatedAt,
       };
     });
     const ticketIds = new Set(tickets.map((t) => t.id));
@@ -317,7 +322,7 @@ export class TicketsAnalyticsService {
       }
       data = { view, kpis, charts: numbers.charts(sizes) };
     } else if (view === 'attention') data = { view, kpis, rows: numbers.attention(departmentOf) };
-    else if (view === 'people') data = { view, kpis, rows: numbers.people() };
+    else if (view === 'people') data = { view, kpis, rows: numbers.people(), notListed: numbers.notListed() };
     else data = { view: 'reviews', kpis, ...numbers.reviews(departmentOf) };
     return { filters: f, options, data };
   }
@@ -340,7 +345,7 @@ export class TicketsAnalyticsService {
     const reviewSince = new Date(Math.min(this.monthStart(f.from).getTime(), now.getTime() - 30 * 86_400_000));
 
     const scopePeople = await this.prisma.user.findMany({
-      where: { AND: [this.access.userWhere(scope), ...(f.departmentId ? [{ departmentId: f.departmentId }] : [])] },
+      where: { AND: [this.access.userWhere(scope), ...(f.departmentId ? [{ departmentId: f.departmentId }] : []), ...(f.personId ? [{ id: f.personId }] : [])] },
       select: { id: true, name: true },
     });
     const needle = f.q?.toLowerCase() ?? null;
@@ -350,7 +355,7 @@ export class TicketsAnalyticsService {
     const ticketNumber: Prisma.TicketWhereInput | null = f.q ? { ticketId: { contains: f.q, mode: 'insensitive' } } : null;
     const owners: Prisma.TicketWhereInput[] = [{ assignedToId: { in: namedIds } }];
     if (ticketNumber) owners.push({ AND: [{ assignedToId: { in: scopeIds } }, ticketNumber] });
-    if (scope.kind === 'COMPANY' && !f.q) {
+    if (scope.kind === 'COMPANY' && !f.q && !f.personId) {
       const unowned: Prisma.TicketWhereInput[] = [{ assignedToId: null }, this.excludedTicketDepartment()];
       if (scope.departmentId) unowned.push({ departmentId: scope.departmentId });
       if (f.departmentId) unowned.push({ departmentId: f.departmentId });

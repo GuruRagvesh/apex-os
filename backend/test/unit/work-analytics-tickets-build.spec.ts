@@ -251,3 +251,51 @@ describe('Needs attention, people, reviews', () => {
     expect(r.rows[0]).toMatchObject({ doneBy: 'Bina D.', reviewer: 'Outside Reviewer', samePerson: false, waitingDays: 4, hoursTracked: 12 });
   });
 });
+
+describe('Waiting for review: one number, one meaning (owner, 15 Dec)', () => {
+  it('card = Reviews waiting tiles = list rows = "Under review" = Work by person column, even for a REVIEW ticket with no open round', () => {
+    const tickets = [
+      ticket('r1', { status: 'REVIEW', ownerId: 'a' }),
+      ticket('r2', { status: 'REVIEW', ownerId: 'b' }),
+      ticket('r3', { status: 'REVIEW', ownerId: 'a', reviewSince: ago(3 * D) }), // no open round: still waiting, 3 days
+      ticket('o1', { status: 'IN_PROGRESS', ownerId: 'a' }),
+    ];
+    const pendingRounds = [round('r1', { reviewStartedAt: ago(1 * D) }), round('r2', { reviewerId: null, reviewStartedAt: ago(5 * D) })];
+    const nb = new TicketsNumbers(input({ tickets, pendingRounds }));
+    const k = nb.kpis();
+    const rv = nb.reviews(() => null);
+    const column = nb.people().reduce((s, r) => s + r.waitingForReview, 0);
+    expect(k.waitingForReview.total).toBe(3);
+    expect(rv.tiles.waiting).toBe(3);
+    expect(rv.rows).toHaveLength(3);
+    expect(k.openNow.byStatus.REVIEW).toBe(3);
+    expect(column).toBe(3);
+    const r3 = rv.rows.find((r) => r.ticket.number === 'TK-r3')!;
+    expect(r3).toMatchObject({ reviewer: null, waitingDays: 3 });
+    expect(k.waitingForReview.overTwoDays).toBe(2);
+  });
+});
+
+describe('Work by person adds up to the cards (owner, 15 Dec)', () => {
+  it('person rows + "not listed" (tickets nobody owns yet) = hours, finished, open, waiting and overdue cards', () => {
+    const fin = (id: string, ownerId: string | null) => ticket(id, { status: 'DONE', ownerId, finishedOn: new Date('2026-11-12T10:00:00Z') });
+    const tickets = [
+      fin('f1', 'a'),
+      fin('f2', 'b'),
+      fin('f3', null), // nobody owns it: on the card, on no person row
+      ticket('o1', { ownerId: null, status: 'REVIEW', overdue: true }),
+      ticket('o2', { ownerId: 'a', status: 'IN_PROGRESS' }),
+    ];
+    const logs = [log('a', 'f1', new Date('2026-11-12T05:00:00Z'), 2.5), log('b', 'f2', new Date('2026-11-13T05:00:00Z'), 1.5)];
+    const nb = new TicketsNumbers(input({ tickets, logs }));
+    const k = nb.kpis();
+    const rows = nb.people();
+    const nl = nb.notListed();
+    const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((s, r) => s + f(r), 0);
+    expect(sum((r) => r.hours ?? 0) + (nl.hours ?? 0)).toBe(k.hoursTracked.hours);
+    expect(sum((r) => r.finished) + nl.finished).toBe(k.finished.finished);
+    expect(sum((r) => r.openNow) + nl.openNow).toBe(k.openNow.total);
+    expect(sum((r) => r.overdue) + nl.overdue).toBe(k.overdueNow.total);
+    expect(nl).toEqual({ hours: null, finished: 1, openNow: 1, waitingForReview: 1, overdue: 1 });
+  });
+});

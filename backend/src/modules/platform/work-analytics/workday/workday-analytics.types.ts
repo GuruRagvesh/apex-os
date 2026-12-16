@@ -84,7 +84,7 @@ export interface WorkdayKpis {
    * minutes only (0 until it is closed), never live minutes.
    */
   keptApartForReview: { state: KpiState; workdays: number | null; hours: number | null };
-  /** Live, any date: each person-day once. endBeforeStart should be 0. */
+  /** Live, any date: one per Needs review row, so total = openFromEarlierDay + over16Hours + endBeforeStart. */
   needsReviewNow: { state: KpiState; total: number; openFromEarlierDay: number; over16Hours: number; endBeforeStart: number };
   notRecorded: NotRecorded[];
 }
