@@ -7,6 +7,17 @@
 /* ── three view cards ─────────────────────────────────────────────────────── */
 .v3.v3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  container-type: inline-size;
+}
+
+/* Each sub-line on one line, as in the design, whenever the row is wide enough
+   (owner, 15 Dec: "Still open, over 16 hours, auto-closed" wrapped at 1024 px by
+   under a pixel, in the app font, and pushed the whole page down 18 px). Narrower
+   rows (the app with its sidebar at 1024 px, 900 px and below) wrap as before. */
+@container (min-width: 900px) {
+  .v3 small {
+    white-space: nowrap;
+  }
 }
 
 /* ── KPI cards: the design keeps each card's small picture beside the number
