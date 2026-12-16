@@ -104,7 +104,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
   if (query.isError && !res) {
     const status = httpStatus(query.error);
     if (status === 403 || status === 404) return <HrNotAvailable />;
-    return <Note text="Could not load Productivity. Try again later." />;
+    return <Note text="Could not load Work records. Try again later." />;
   }
 
   const opts = res?.options;
@@ -124,7 +124,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
     setSearchText('');
   };
   const body = () => {
-    if (!vd || vd.view !== view || !used) return <Note text={noDataNote('Productivity', query, 'Could not load this view. Try again later.')} />;
+    if (!vd || vd.view !== view || !used) return <Note text={noDataNote('Work records', query, 'Could not load this view. Try again later.')} />;
     switch (vd.view) {
       case 'coverage':
         return <ProductivityCoverage data={vd} filters={used} />;
@@ -138,7 +138,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
   return (
     <TipProvider>
       <WpHero>
-        <div className={px('fr')} role="search" aria-label="Productivity filters">
+        <div className={px('fr')} role="search" aria-label="Work records filters">
           {range && opts ? (
             <DatePicker
               data={{ range: { today: `${opts.currentMonth}-01`, fyStartMonth: fy, earliestMonth: opts.firstMonth } }}
@@ -174,7 +174,7 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
       </WpHero>
 
       <div className={px('calm')} aria-busy={query.isFetching}>
-        <nav className={px('vsw', 'v3')} aria-label="Productivity views">
+        <nav className={px('vsw', 'v3')} aria-label="Work records views">
           {VIEW_CARDS.map((v) => (
             <button key={v.key} type="button" data-v={v.key} className={px(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
               <i>{v.icon}</i>
