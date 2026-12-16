@@ -8,7 +8,7 @@ import { X } from 'lucide-react';
 import { celebrationsApi, workdayApi } from '@/lib/api';
 import { ModalPortal } from '@/components/ui/ModalPortal';
 import { pollWhileHealthy } from '@apex/shared-auth';
-import { useAuthStore } from '@/store/auth.store';
+import { useAuthStore } from '@apex/core-identity';
 import { CelebrationCard } from './CelebrationCard';
 import { ReceivedCardsDialog, WishComposer, type ReceivedCard, type WishCardStyle } from './WishCards';
 import type { CardId } from './celebration-cards';
