@@ -60,7 +60,7 @@ const PAGES: Page[] = [
   { name: 'Team', Tab: TeamTab, call: workApi.getTeamToday as jest.Mock, ready: () => TEAM_DESIGN_FIXTURE, readyText: /Team today ·/ },
   { name: 'Tickets', Tab: TicketsTab, call: workApi.getTicketsView as jest.Mock, ready: (v) => TICKETS_DESIGN_FIXTURE[v as keyof typeof TICKETS_DESIGN_FIXTURE], readyText: /Hours tracked by month/i },
   { name: 'Workday', Tab: WorkdayTab, call: workApi.getWorkdayView as jest.Mock, ready: (v) => WORKDAY_DESIGN_FIXTURE[v as keyof typeof WORKDAY_DESIGN_FIXTURE], readyText: /Recorded hours by month/i },
-  { name: 'Productivity', Tab: ProductivityTab, call: workApi.getProductivityView as jest.Mock, ready: (v) => PRODUCTIVITY_DESIGN_FIXTURE[v as keyof typeof PRODUCTIVITY_DESIGN_FIXTURE], readyText: /Coverage by month/i },
+  { name: 'Work records', Tab: ProductivityTab, call: workApi.getProductivityView as jest.Mock, ready: (v) => PRODUCTIVITY_DESIGN_FIXTURE[v as keyof typeof PRODUCTIVITY_DESIGN_FIXTURE], readyText: /Coverage by month/i },
 ];
 
 function show(Tab: ComponentType) {

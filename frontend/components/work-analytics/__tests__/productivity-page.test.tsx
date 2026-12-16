@@ -26,7 +26,7 @@ const open = (name: RegExp) =>
 describe('Productivity page (design fixture)', () => {
   it('renders the header, the three view cards, the eight KPI cards and the coverage charts', () => {
     render(<FixturePage tab="productivity" />);
-    expect(screen.getByRole('heading', { name: 'Productivity' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Work records' })).toBeInTheDocument();
     for (const card of ['Comparable work hours', 'Matched ticket hours', 'Work coverage', 'Unmatched work hours', 'Days with no ticket work', 'Approved by another person', 'Timer overlap', 'Days left out']) {
       expect(screen.getAllByText(card).length).toBeGreaterThan(0);
     }

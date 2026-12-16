@@ -18,7 +18,7 @@ const LABELS: Record<FeatureFlagKey, { name: string; help: string }> = {
   'analytics.workProductivity': { name: 'Work and Productivity', help: 'Main switch. The three tabs below only show while this is on.' },
   'analytics.workProductivity.tickets': { name: 'Work and Productivity · Tickets', help: 'Tickets tab for admins and team leaders.' },
   'analytics.workProductivity.workday': { name: 'Work and Productivity · Workday', help: 'Workday tab for admins and team leaders.' },
-  'analytics.workProductivity.productivity': { name: 'Work and Productivity · Productivity', help: 'Productivity tab for admins and team leaders.' },
+  'analytics.workProductivity.productivity': { name: 'Work and Productivity · Work records', help: 'Work records tab (address /productivity) for admins and team leaders.' },
   'analytics.team': { name: 'Team', help: 'Team page for admins, HR and team leaders.' },
 };
 
