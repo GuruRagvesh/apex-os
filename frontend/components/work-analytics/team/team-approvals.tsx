@@ -17,7 +17,7 @@ import { dayName, leaveWords, nameMatches, tm } from './team-ui';
 
 /** Tile and chip names, as in the design. */
 export const KIND: Record<ApprovalKind, { tile: string; chip: string; shade: '' | 'd' | 'g' }> = {
-  review: { tile: 'Ticket reviews', chip: 'Ticket review', shade: '' },
+  review: { tile: 'Reviews in your queue', chip: 'Ticket review', shade: '' },
   signoff: { tile: 'Ticket sign-offs', chip: 'Ticket sign-off', shade: '' },
   leave: { tile: 'Leave requests', chip: 'Leave request', shade: 'g' },
   correction: { tile: 'Attendance corrections', chip: 'Attendance correction', shade: 'g' },

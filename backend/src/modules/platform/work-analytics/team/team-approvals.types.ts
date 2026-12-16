@@ -4,7 +4,7 @@
  * through the five public methods that already answer it; Team counts nothing.
  */
 
-/** review and signoff make "My ticket decisions"; the other three "My other approvals". */
+/** review and signoff make "Tickets you can decide"; the other three "My other approvals". */
 export type ApprovalKind = 'review' | 'signoff' | 'leave' | 'correction' | 'asset';
 
 export const APPROVAL_KINDS: readonly ApprovalKind[] = ['review', 'signoff', 'leave', 'correction', 'asset'];
