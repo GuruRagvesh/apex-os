@@ -20,12 +20,21 @@ composition shell.
 
 | Screen | Lines | Serves |
 | --- | --- | --- |
-| `frontend/screens/ApexLandingPage.tsx` | 474 | `/` and `/home-v2` |
+| `frontend/screens/ApexLandingPage.tsx` | 141 | `/` and `/home-v2` |
 | `frontend/screens/PrivacyScreen.tsx` | 47 | `/privacy` |
 | `frontend/screens/TermsScreen.tsx` | 47 | `/terms` |
 
-All three import only `next/link` and lucide icons. None touches an API, a
-store, a feature or a shared module.
+The legal screens import only `next/link` and lucide icons. The landing page is
+built from `frontend/landing/`; its one outside dependency is its theme.
+
+### Home page theme
+
+The landing page has a blue and a green palette (`frontend/landing/theme.ts`).
+`useHomeTheme` picks one, in this order:
+
+1. the signed-in user's own saved appearance (via `@apex/shared-utilities`);
+2. the default a superadmin chose in Settings (`GET /public/home-theme`);
+3. blue, also when the API cannot be reached.
 
 ## Browser routes
 
