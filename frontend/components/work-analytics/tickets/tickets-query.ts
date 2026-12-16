@@ -29,6 +29,18 @@ export const DASH = '—';
 /** Indian digit grouping, rounded (the design's IN()). */
 export const IN = (v: number) => Math.round(v).toLocaleString('en-IN');
 
+/**
+ * Hours for a bar or a cell: one decimal under 10 h, whole hours from 10 h
+ * (owner, 15 Dec: never "0" next to "13m a workday").
+ */
+export const hr = (v: number) => (Math.abs(v) < 10 ? Math.round(v * 10) / 10 : Math.round(v));
+
+/** Hours as text: "<0.1" for a little above 0, "3.4" under 10 h, "1,234" from 10 h. */
+export const HRS = (v: number) => {
+  if (v > 0 && v < 0.05) return '<0.1';
+  return Math.abs(v) < 10 ? hr(v).toLocaleString('en-IN', { maximumFractionDigits: 1 }) : IN(v);
+};
+
 /** A server number as text: null or undefined is "—", never 0. */
 export function dash(v: number | null | undefined, format: (n: number) => string = IN): string {
   return v == null || Number.isNaN(v) ? DASH : format(v);

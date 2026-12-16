@@ -6,7 +6,7 @@
 // number cannot be worked out, the card shows "—", never 0.
 import type { ReactNode } from 'react';
 import { tipText, useTip } from '@/components/hr-management/people/people-ui';
-import { IN } from '../tickets/tickets-query';
+import { HRS, IN } from '../tickets/tickets-query';
 import { Count, KpiGroup } from '../tickets/tickets-ui';
 import type { WorkdayKpis as Kpis } from './workday-types';
 import { hm } from './workday-query';
@@ -71,20 +71,20 @@ export function WorkdayKpis({ kpis }: { kpis: Kpis | undefined }) {
         <KpiCard
           label="Workday hours"
           tip={tipText('Workday hours', 'Working time people recorded in their workday, in the dates picked. People = those with at least one workday in the dates. Meetings are inside it. Breaks are not. Auto-closed workdays and workdays that need review are kept apart and not added in.')}
-          value={<Count value={has ? wh?.hours : null} format={IN} />}
-          sub={dated(wh && <><b>{wh.people}</b> people with a workday · <b>{wh.keptApartHours == null ? '—' : IN(wh.keptApartHours)} h</b> kept apart</>)}
+          value={<Count value={has ? wh?.hours : null} format={HRS} />}
+          sub={dated(wh && <><b>{wh.people}</b> people with a workday · <b>{wh.keptApartHours == null ? '—' : HRS(wh.keptApartHours)} h</b> kept apart</>)}
         />
         <KpiCard
           label="Meeting hours"
           tip={tipText('Meeting hours', <>Time recorded as meetings. Already part of workday hours, never added again.<br />Bar = share of workday hours.</>)}
-          value={<Count value={has ? mt?.hours : null} format={IN} />}
+          value={<Count value={has ? mt?.hours : null} format={HRS} />}
           viz={<div className={wx('pbar')}><i style={{ width: `${share}%` }} /></div>}
           sub={dated(mt && <><b>{mt.share.value == null ? '—' : `${Math.round(mt.share.value)}%`}</b> of workday hours</>)}
         />
         <KpiCard
           label="Break hours"
           tip={tipText('Break hours', 'Manual breaks and calls. Not part of workday hours. A meeting is never a break.')}
-          value={<Count value={has ? br?.hours : null} format={IN} />}
+          value={<Count value={has ? br?.hours : null} format={HRS} />}
           sub={dated(br && <><b>{br.minutesPerWorkday ?? '—'} min</b> a workday · calls included</>)}
         />
       </KpiGroup>
@@ -123,7 +123,7 @@ export function WorkdayKpis({ kpis }: { kpis: Kpis | undefined }) {
               <circle cx="20" cy="20" r="16" className={wx('rf')} pathLength={100} strokeDasharray={`${Math.max(0, Math.min(100, ring)).toFixed(1)} 100`} style={{ stroke: 'var(--s4)' }} />
             </svg>
           }
-          sub={dated(au && <><b>{au.share.value == null ? '—' : `${au.share.value.toFixed(1)}%`}</b> of workdays · <b>{au.hours == null ? '—' : IN(au.hours)} h</b> shown apart</>)}
+          sub={dated(au && <><b>{au.share.value == null ? '—' : `${au.share.value.toFixed(1)}%`}</b> of workdays · <b>{au.hours == null ? '—' : HRS(au.hours)} h</b> shown apart</>)}
         />
         <KpiCard
           label={<Now label="Needs review" />}

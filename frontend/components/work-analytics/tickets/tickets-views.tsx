@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { ChartCard } from '@/components/hr-management/people/people-charts';
 import { IconDownload } from '@/components/hr-management/people/people-ui';
 import type { AttentionKind, AttentionRow, PersonRow, ReviewRow, TicketRef, TicketsAttentionData, TicketsPeopleData, TicketsReviewsData } from './tickets-types';
-import { DASH, IN, STATUS_LABEL, dash, dayMonth } from './tickets-query';
+import { DASH, HRS, IN, STATUS_LABEL, dash, dayMonth } from './tickets-query';
 import { initials, tx } from './tickets-ui';
 
 const sm = { fontSize: 11, color: 'var(--muted)' } as const;
@@ -134,7 +134,7 @@ function SumCells({ rows }: { rows: PersonRow[] }) {
   const hours = rows.filter((r) => r.hours != null);
   return (
     <>
-      <td className={tx('n')}>{hours.length ? IN(Math.round(sum(hours, (r) => r.hours!) * 10) / 10) : DASH}</td>
+      <td className={tx('n')}>{hours.length ? HRS(sum(hours, (r) => r.hours!)) : DASH}</td>
       <td className={tx('n')}>{IN(sum(rows, (r) => r.finished))}</td>
       <td className={tx('n')}>{sum(rows, (r) => r.openNow)}</td>
       <td className={tx('n')}>{sum(rows, (r) => r.waitingForReview)}</td>
@@ -200,7 +200,7 @@ export function TicketsPeople({ data, onCsv, csvBusy, csvError }: { data: Ticket
                   </div>
                 </td>
                 <td>{r.department ?? DASH}</td>
-                <td className={tx('n')}>{dash(r.hours)}</td>
+                <td className={tx('n')}>{dash(r.hours, HRS)}</td>
                 <td className={tx('n')}><Z v={r.finished} /></td>
                 <td className={tx('n')}><Z v={r.openNow} /></td>
                 <td className={tx('n')}><Z v={r.waitingForReview} /></td>
@@ -228,7 +228,7 @@ export function TicketsPeople({ data, onCsv, csvBusy, csvError }: { data: Ticket
             {notListed && (
               <tr className={tx('nl')}>
                 <td colSpan={2}>+ not listed: tickets nobody owns yet</td>
-                <td className={tx('n')}>{dash(notListed.hours)}</td>
+                <td className={tx('n')}>{dash(notListed.hours, HRS)}</td>
                 <td className={tx('n')}>{IN(notListed.finished)}</td>
                 <td className={tx('n')}>{notListed.openNow}</td>
                 <td className={tx('n')}>{notListed.waitingForReview}</td>
@@ -242,7 +242,7 @@ export function TicketsPeople({ data, onCsv, csvBusy, csvError }: { data: Ticket
             {(hidden.length > 0 || notListed) && (
               <tr className={tx('tot')}>
                 <td colSpan={2}>Total, as on the cards</td>
-                <td className={tx('n')}>{dash(k.hoursTracked.hours)}</td>
+                <td className={tx('n')}>{dash(k.hoursTracked.hours, HRS)}</td>
                 <td className={tx('n')}>{k.finished.finished == null ? DASH : IN(k.finished.finished)}</td>
                 <td className={tx('n')}>{k.openNow.total}</td>
                 <td className={tx('n')}>{sum(all, (r) => r.waitingForReview) + (notListed?.waitingForReview ?? 0)}</td>
