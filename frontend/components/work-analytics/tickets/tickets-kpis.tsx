@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { tipText } from '@/components/hr-management/people/people-ui';
 import type { OpenStatus, TicketsKpis } from './tickets-types';
-import { IN, dash } from './tickets-query';
+import { HRS, IN, dash } from './tickets-query';
 import { Count, KpiCard, KpiGroup, tx } from './tickets-ui';
 
 export const OPEN_PARTS: Array<[OpenStatus, string, string]> = [
@@ -57,9 +57,9 @@ export function TicketsKpis({ kpis }: { kpis: TicketsKpis | undefined }) {
         <KpiCard
           label="Hours tracked"
           tip={tipText('Hours tracked', <>Time logged with the ticket timer in the dates picked. Only timer minutes count; typed-in guesses do not.<br />Bars = last 6 months.</>)}
-          value={<Count value={k?.hoursTracked.hours} format={IN} />}
+          value={<Count value={k?.hoursTracked.hours} format={HRS} />}
           viz={<div className={tx('mb5')}>{h6.map((v, i) => <i key={i} style={{ height: `${Math.max(2, (v / m6) * 24)}px` }} />)}</div>}
-          sub={sub(k?.hoursTracked.hours == null ? NONE_IN_DATES : <><b>{dash(k.hoursTracked.perPersonMonth)} h</b> per person a month · <b>{k.hoursTracked.people}</b> people</>)}
+          sub={sub(k?.hoursTracked.hours == null ? NONE_IN_DATES : <><b>{dash(k.hoursTracked.perPersonMonth, HRS)} h</b> per person a month · over all <b>{k.hoursTracked.people}</b> people in view</>)}
         />
         <KpiCard
           label="Tickets finished"
@@ -118,7 +118,7 @@ export function TicketsKpis({ kpis }: { kpis: TicketsKpis | undefined }) {
           tip={tipText('Timers over 10 hours', <>Timer sessions in the dates picked that ran more than 10 hours. Usually a timer left running.<br />Line = last 6 months.</>)}
           value={<Count value={lt?.count} format={IN} />}
           viz={<Spark values={lt?.lastSix.map((m) => m.count) ?? []} />}
-          sub={sub(lt && (lt.count ? <><b>{lt.people}</b> {lt.people === 1 ? 'person' : 'people'} · <b>{IN(lt.hours)} h</b> on them</> : 'None in these dates'))}
+          sub={sub(lt && (lt.count ? <><b>{lt.people}</b> {lt.people === 1 ? 'person' : 'people'} · <b>{HRS(lt.hours)} h</b> on them</> : 'None in these dates'))}
         />
         <KpiCard
           label="Marked “General”"

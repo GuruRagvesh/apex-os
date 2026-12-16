@@ -8,7 +8,7 @@ import { rangeLabel } from '@/components/hr-management/people/people-range';
 import { TipBody, useTip } from '@/components/hr-management/people/people-ui';
 import { nice } from '@/components/hr-management/attendance/attendance-ui';
 import type { TicketsAnalyticsData, TicketsFilters } from './tickets-types';
-import { IN, STATUS_LABEL, axisMonth, longMonth } from './tickets-query';
+import { HRS, IN, STATUS_LABEL, axisMonth, hr, longMonth } from './tickets-query';
 import { Empty, Sec, tx } from './tickets-ui';
 
 const delay = (ms: number) => ({ animationDelay: `${ms}ms` });
@@ -196,7 +196,7 @@ export function TicketsAnalytics({ data, filters }: { data: TicketsAnalyticsData
       <Sec title="Work done" right={right} />
       <div className={tx('g2')}>
         <ChartCard title="Hours tracked by month" info="Timer hours on tickets each month. Faded bar = month not over." right={<span className={tx('sub')}>Hours</span>}>
-          {none ? <Empty h={200} /> : <ColsT label="Hours tracked by month" labels={labels} titles={titles} series={[c.hoursByMonth.map((m) => Math.round(m.hours))]} colors={['var(--s2)']} names={['hours tracked']} prov={prov} />}
+          {none ? <Empty h={200} /> : <ColsT label="Hours tracked by month" labels={labels} titles={titles} series={[c.hoursByMonth.map((m) => hr(m.hours))]} colors={['var(--s2)']} names={['hours tracked']} fmt={HRS} prov={prov} />}
         </ChartCard>
         <ChartCard title="Started and finished by month" info="Tickets started (created) and finished (reached Done) each month. Are we finishing as many as we start?" right={<Legend items={[['Started', 'var(--s5)'], ['Finished', 'var(--s1)']]} />}>
           {none ? <Empty h={200} /> : (
@@ -213,15 +213,15 @@ export function TicketsAnalytics({ data, filters }: { data: TicketsAnalyticsData
         </ChartCard>
       </div>
       <div className={tx('g2', 'mt')}>
-        <ChartCard title="Hours by department" info="Timer hours per department in the dates picked, with hours per person a month." right={<span className={tx('sub')}>Hours · per person a month</span>}>
+        <ChartCard title="Hours by department" info="Timer hours per department in the dates picked. Per person a month = hours ÷ everyone in that department (in view, logged time or not) ÷ months with ticket data." right={<span className={tx('sub')}>Hours · per person a month</span>}>
           {none || c.hoursByDepartment.length === 0 ? <Empty h={200} /> : (
             <Hb
               label="Hours by department"
-              rows={c.hoursByDepartment.map((d) => [d.department, [Math.round(d.hours)]])}
+              rows={c.hoursByDepartment.map((d) => [d.department, [hr(d.hours)]])}
               colors={['var(--s2)']}
               names={['hours']}
-              fmt={IN}
-              right={c.hoursByDepartment.map((d) => (d.perPersonMonth == null ? '' : `· ${IN(d.perPersonMonth)} h per person a month`))}
+              fmt={HRS}
+              right={c.hoursByDepartment.map((d) => (d.perPersonMonth == null ? '' : `· ${HRS(d.perPersonMonth)} h per person a month (${d.people} ${d.people === 1 ? 'person' : 'people'})`))}
             />
           )}
         </ChartCard>
@@ -229,10 +229,10 @@ export function TicketsAnalytics({ data, filters }: { data: TicketsAnalyticsData
           {none || c.hoursByWorkType.length === 0 ? <Empty h={200} /> : (
             <Hb
               label="Hours by work type"
-              rows={c.hoursByWorkType.map((w) => [w.workType, [Math.round(w.hours)]])}
+              rows={c.hoursByWorkType.map((w) => [w.workType, [hr(w.hours)]])}
               colors={['var(--s2)']}
               names={['hours']}
-              fmt={IN}
+              fmt={HRS}
               right={c.hoursByWorkType.map((w) => `· ${Math.round(w.share)}%`)}
               rowColors={c.hoursByWorkType.map((w) => [w.isGeneral ? 'var(--s6)' : 'var(--s2)'])}
             />

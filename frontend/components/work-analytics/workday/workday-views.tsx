@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { ChartCard } from '@/components/hr-management/people/people-charts';
 import { IconDownload } from '@/components/hr-management/people/people-ui';
-import { DASH, IN, dash } from '../tickets/tickets-query';
+import { DASH, HRS, IN, dash } from '../tickets/tickets-query';
 import type { AutoClosedPage, NeedsReviewKind, NeedsReviewRow, WorkdayAttentionData, WorkdayPeopleData, WorkdayPeopleTotals } from './workday-types';
 import { HOW_LABEL, NOW_COLOR, NOW_LABEL, dayLabel, hm, reviewDetail } from './workday-query';
 import { Who, wx } from './workday-ui';
@@ -122,10 +122,10 @@ function TotalRow({ t, of }: { t: WorkdayPeopleTotals; of: number }) {
     <tr className={wx('tot')}>
       <td colSpan={2}>{t.people} of {of} people</td>
       <td className={wx('n')}>{dash(t.workdays)}</td>
-      <td className={wx('n')}>{dash(t.hours)}</td>
+      <td className={wx('n')}>{dash(t.hours, HRS)}</td>
       <td className={wx('n')}>{hm(t.averageWorkdayMinutes)}</td>
-      <td className={wx('n')}>{dash(t.meetingHours)}</td>
-      <td className={wx('n')}>{dash(t.breakHours)}</td>
+      <td className={wx('n')}>{dash(t.meetingHours, HRS)}</td>
+      <td className={wx('n')}>{dash(t.breakHours, HRS)}</td>
       <td className={wx('n')}>{dash(t.autoClosed)}</td>
       <td />
       <td />
@@ -176,10 +176,10 @@ export function WorkdayPeople({ data, onCsv, csvBusy, csvError }: { data: Workda
                 <td><Who name={r.name} lead={r.isTeamLead} /></td>
                 <td>{r.department ?? DASH}</td>
                 <td className={wx('n')}>{dash(r.workdays)}</td>
-                <td className={wx('n')}>{dash(r.hours)}</td>
+                <td className={wx('n')}>{dash(r.hours, HRS)}</td>
                 <td className={wx('n')}>{hm(r.averageWorkdayMinutes)}</td>
-                <td className={wx('n')}>{dash(r.meetingHours)}</td>
-                <td className={wx('n')}>{dash(r.breakHours)}</td>
+                <td className={wx('n')}>{dash(r.meetingHours, HRS)}</td>
+                <td className={wx('n')}>{dash(r.breakHours, HRS)}</td>
                 <td className={wx('n')}><Z v={r.autoClosed} /></td>
                 <td>{r.now ? <span className={wx('stp')} style={{ ['--c' as string]: NOW_COLOR[r.now] }}>{NOW_LABEL[r.now]}</span> : DASH}</td>
                 <td style={{ whiteSpace: 'normal', minWidth: 170 }}>

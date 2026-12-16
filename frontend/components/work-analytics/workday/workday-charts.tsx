@@ -6,15 +6,15 @@
 import { ChartCard, Legend } from '@/components/hr-management/people/people-charts';
 import p from '@/components/hr-management/people/people.module.css';
 import { rangeLabel } from '@/components/hr-management/people/people-range';
-import { IN, axisMonth, longMonth } from '../tickets/tickets-query';
+import { HRS, IN, axisMonth, hr, longMonth } from '../tickets/tickets-query';
 import { Empty, Sec } from '../tickets/tickets-ui';
 import { ColsT, Hb } from '../tickets/tickets-charts';
 import type { NotRecorded, WorkdayFilters, WorkdayOverviewData } from './workday-types';
 import { grp, hm, weekdaysShown } from './workday-query';
 import { wx } from './workday-ui';
 
-/** Whole hours for a bar; null stays null (no bar, "—" in the tooltip). */
-const H = (v: number | null) => (v == null ? null : Math.round(v));
+/** Hours for a bar (one decimal under 10 h); null stays null (no bar, "—" in the tooltip). */
+const H = (v: number | null) => (v == null ? null : hr(v));
 
 /** The design's wording of what is not recorded yet, by the server's key. */
 const NOT_RECORDED: Record<NotRecorded['key'], [string, string]> = {
@@ -51,7 +51,7 @@ export function WorkdayOverview({ data, filters }: { data: WorkdayOverviewData; 
               series={[c.hoursByMonth.map((m) => H(m.hours)), c.hoursByMonth.map((m) => H(m.autoClosedHours)), c.hoursByMonth.map((m) => H(m.reviewHours))]}
               colors={['var(--s2)', 'var(--s4)', 'var(--s6)']}
               names={['workday hours', 'auto-closed, kept apart', 'needs review, kept apart']}
-              fmt={IN}
+              fmt={HRS}
               stack
               prov={prov}
             />
@@ -70,7 +70,7 @@ export function WorkdayOverview({ data, filters }: { data: WorkdayOverviewData; 
               series={[c.timeSplit.map((m) => H(m.workOutsideMeetings)), c.timeSplit.map((m) => H(m.meetings)), c.timeSplit.map((m) => H(m.breaksAndCalls))]}
               colors={['var(--s1)', 'var(--s3)', 'var(--s5)']}
               names={['work outside meetings', 'meetings', 'breaks and calls']}
-              fmt={IN}
+              fmt={HRS}
               stack
               prov={prov}
             />
@@ -86,10 +86,10 @@ export function WorkdayOverview({ data, filters }: { data: WorkdayOverviewData; 
           {none || c.hoursByDepartment.length === 0 ? empty : (
             <Hb
               label="Workday hours by department"
-              rows={c.hoursByDepartment.map((d) => [d.department, [Math.round(d.hours)]])}
+              rows={c.hoursByDepartment.map((d) => [d.department, [hr(d.hours)]])}
               colors={['var(--s2)']}
               names={['workday hours']}
-              fmt={IN}
+              fmt={HRS}
               right={c.hoursByDepartment.map((d) => (d.averageWorkdayMinutes == null ? '' : `· ${hm(d.averageWorkdayMinutes)} a workday`))}
             />
           )}
