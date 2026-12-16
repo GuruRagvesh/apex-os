@@ -17,7 +17,7 @@ import { WpHero } from '../work-shell';
 import { noDataNote } from '../no-data-note';
 import { useCsvDownload } from '../use-csv-download';
 import { workApi, workKeys, type TicketsView } from '../work-api';
-import { EMPTY_QUERY, fyStartMonthOf, hashForView, viewFromHash, type TicketsServerView, type TicketsUiQuery } from './tickets-query';
+import { EMPTY_QUERY, fyStartMonthOf, hashForView, personFromUrl, viewFromHash, type TicketsServerView, type TicketsUiQuery } from './tickets-query';
 import { TicketsKpis } from './tickets-kpis';
 import { TicketsAnalytics } from './tickets-charts';
 import { TicketsAttention, TicketsPeople, TicketsReviews } from './tickets-views';
@@ -59,7 +59,7 @@ export function TicketsTab(props: { fixture?: TicketsFixture } = {}) {
 }
 
 function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
-  const [filters, setFilters] = useState<TicketsUiQuery>(EMPTY_QUERY);
+  const [filters, setFilters] = useState<TicketsUiQuery>(() => ({ ...EMPTY_QUERY, personId: personFromUrl(window.location.search) }));
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState('');
   const csv = useCsvDownload();
@@ -103,11 +103,18 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
   const fy = opts ? fyStartMonthOf(opts) : 4;
   const shownPreset: Preset = preset ?? (range && opts ? pickOf(range.from, range.to, opts.currentMonth, fy) : 'thisFy');
   const showDepartments = res?.scope.kind === 'COMPANY' && (opts?.departments.length ?? 0) > 1;
+  /** Drop the one-person filter and its ?person= (the hash stays). */
+  const clearPerson = () => {
+    setFilters((f) => ({ ...f, personId: '' }));
+    if (window.location.search) window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+  };
   const reset = () => {
     setFilters(EMPTY_QUERY);
     setPreset(null);
     setSearchText('');
+    clearPerson();
   };
+  const personName = filters.personId && vd?.view === 'people' && vd.rows.length === 1 ? vd.rows[0].name : null;
   const downloadCsv = () => {
     if (fixture || !range) return;
     void csv.download(() => workApi.ticketsCsv({ ...filters, from: range.from, to: range.to }), `tickets-work-by-person-${range.from}-to-${range.to}.csv`);
@@ -167,6 +174,12 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
             <input placeholder="Person or ticket no." aria-label="Search by person or ticket number" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
           </div>
           <button type="button" className={tx('reset')} onClick={reset}>Reset</button>
+          {filters.personId && (
+            <span className={tx('one')} role="status">
+              Showing one person{personName ? `: ${personName}` : ''}
+              <button type="button" onClick={clearPerson} aria-label="Show everyone again">×</button>
+            </span>
+          )}
         </div>
         <TicketsKpis kpis={vd?.kpis} />
       </WpHero>

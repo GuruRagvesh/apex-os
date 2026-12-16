@@ -383,7 +383,7 @@ const reviewRows: ReviewRow[] = [
   { ticket: { id: 'fixture-2697', number: 'TK-2697', title: 'Follow-ups', workType: 'General' }, doneBy: 'Neel V.', reviewer: 'Tara S.', samePerson: false, department: 'Social Media Marketing', sentAt: '2026-12-01T08:30:43.273Z', waitingDays: -2, hoursTracked: 2.3 },
 ];
 
-const filters: TicketsFilters = { from: '2026-04', to: '2026-11', departmentId: null, workType: null, q: null };
+const filters: TicketsFilters = { from: '2026-04', to: '2026-11', departmentId: null, workType: null, q: null, personId: null };
 const options: TicketsOptions = {
   departments: DEPARTMENTS.map((name, i) => ({ id: `dept-${i + 1}`, name })),
   workTypes: WORK_TYPES,

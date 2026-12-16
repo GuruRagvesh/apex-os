@@ -327,6 +327,31 @@ section.tkg.tkg {
   }
 }
 
+/* Tickets for one person (Team "Open work"): a chip in the filter row (owner, 15 Dec). */
+.one {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.one button {
+  all: unset;
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+.one button:focus-visible {
+  outline: 2px solid #fff;
+  border-radius: 4px;
+}
+
 /* Work by person: the rows between the shown total and the cards' total (owner, 15 Dec). */
 tr.nl td {
   color: var(--muted, #5b6472);
