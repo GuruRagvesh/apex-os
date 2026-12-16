@@ -192,7 +192,7 @@ export function WorkdayPeople({ data, onCsv, csvBusy, csvError }: { data: Workda
         </table>
       </div>
       <div className={wx('scale')}>
-        Needs attention = 3 or more auto-closed workdays in the dates, or a workday that needs review now. Hours on this list leave out auto-closed workdays and workdays that need review <span className={wx('tc')}>To confirm</span>
+        Needs attention = 3 or more auto-closed workdays in the dates, or a workday that needs review now. Hours on this list leave out auto-closed workdays and workdays that need review.
       </div>
     </ChartCard>
   );

@@ -180,7 +180,7 @@ export function ProductivityPeople({ data, onCsv, csvBusy, csvError }: { data: P
         </table>
       </div>
       <div className={px('scale')}>
-        Needs attention = 5 or more days with no ticket work, more than 5 hours of timer overlap, or 5 or more days left out, in the dates picked <span className={px('tc')}>To confirm</span>
+        Needs attention = 5 or more days with no ticket work, more than 5 hours of timer overlap, or 5 or more days left out, in the dates picked.
       </div>
     </ChartCard>
   );
