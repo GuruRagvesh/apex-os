@@ -178,7 +178,10 @@ export const celebrationsApi = {
   getBirthdaysToday: () => r(api.get('/celebrations/birthdays/today')),
   getBirthdaysForMonth: (month: string) => r(api.get('/celebrations/birthdays/month', { params: { month } })),
   acknowledgeBirthdays: (celebrantIds: string[]) => r(api.post('/celebrations/birthdays/acknowledge', { celebrantIds })),
-  sendBirthdayWish: (celebrantId: string) => r(api.post(`/celebrations/birthdays/${encodeURIComponent(celebrantId)}/wish`, {})),
+  sendBirthdayWish: (celebrantId: string, card: { cardStyle?: string; message?: string } = {}) => r(api.post(`/celebrations/birthdays/${encodeURIComponent(celebrantId)}/wish`, card)),
   acknowledgeAnniversaries: (celebrantIds: string[]) => r(api.post('/celebrations/anniversaries/acknowledge', { celebrantIds })),
-  sendAnniversaryWish: (celebrantId: string) => r(api.post(`/celebrations/anniversaries/${encodeURIComponent(celebrantId)}/wish`, {})),
+  sendAnniversaryWish: (celebrantId: string, card: { cardStyle?: string; message?: string } = {}) => r(api.post(`/celebrations/anniversaries/${encodeURIComponent(celebrantId)}/wish`, card)),
+  /** Personal cards colleagues wrote to me today; only I can read them. */
+  getMyCards: () => r(api.get('/celebrations/cards/mine')),
+  markCardsSeen: (cardIds: string[]) => r(api.post('/celebrations/cards/seen', { cardIds })),
 };

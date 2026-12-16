@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { COMPANY_CRON_TIMEZONE } from '../../../common/constants/company-time.constants';
 import { NotificationType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
@@ -24,6 +26,12 @@ const BIRTHDAY_CARDS_UNDER_35 = ['beige-blue', 'watercolour-floral'] as const;
 const BIRTHDAY_CARDS_35_AND_UP = ['sage-gold', 'brown-typographic'] as const;
 const ANNIVERSARY_CARDS = ['brown-watercolour', 'purple-floral'] as const;
 
+/** Colours a colleague can pick for a personal card (drawn by the frontend). */
+export const WISH_CARD_STYLES = ['beige', 'mint', 'amber', 'lilac'] as const;
+export const WISH_MESSAGE_MAX = 200;
+
+export type WishInput = { cardStyle?: string; message?: string };
+
 function pick<T>(options: readonly T[], seed: string): T {
   let hash = 0;
   for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -32,6 +40,8 @@ function pick<T>(options: readonly T[], seed: string): T {
 
 @Injectable()
 export class CelebrationsService {
+  private readonly logger = new Logger(CelebrationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tva: TVAService,
@@ -47,6 +57,10 @@ export class CelebrationsService {
       },
       orderBy: { name: 'asc' },
     });
+  }
+
+  private dateOnly(businessDate: string) {
+    return new Date(`${businessDate}T00:00:00.000Z`);
   }
 
   private sameDay(date: Date | null, month: number, day?: number) {
@@ -124,6 +138,11 @@ export class CelebrationsService {
       select: { dedupeKey: true, isRead: true },
     }) : [];
     const readByKey = new Map(notifications.map((notification) => [notification.dedupeKey, notification.isRead]));
+    const sentCards = await this.prisma.celebrationWish.findMany({
+      where: { senderId: viewerId, businessDate: this.dateOnly(businessDate) },
+      select: { kind: true, celebrantId: true },
+    });
+    const sent = new Set(sentCards.map((card) => `${card.kind}:${card.celebrantId}`));
 
     const birthdayEntries = birthdays.map((person) => {
       const isViewer = person.id === viewerId;
@@ -133,6 +152,7 @@ export class CelebrationsService {
         kind: 'BIRTHDAY' as const,
         isViewer,
         acknowledged: readByKey.get(this.dedupeKey('BIRTHDAY', businessDate, person.id)) === true,
+        wishSent: sent.has(`BIRTHDAY:${person.id}`),
         // Only the birthday person's own card is chosen by age; others see the reminder card.
         card: isViewer ? pick(age >= 35 ? BIRTHDAY_CARDS_35_AND_UP : BIRTHDAY_CARDS_UNDER_35, `${person.id}:${year}`) : 'reminder',
       };
@@ -145,6 +165,7 @@ export class CelebrationsService {
         isViewer,
         years,
         acknowledged: readByKey.get(this.dedupeKey('WORK_ANNIVERSARY', businessDate, person.id)) === true,
+        wishSent: sent.has(`WORK_ANNIVERSARY:${person.id}`),
         card: isViewer ? pick(ANNIVERSARY_CARDS, `${person.id}:${year}`) : 'reminder',
       };
     });
@@ -176,7 +197,7 @@ export class CelebrationsService {
     return { acknowledged: allowed.length };
   }
 
-  async sendWish(viewerId: string, celebrantId: string, kind: CelebrationKind = 'BIRTHDAY') {
+  async sendWish(viewerId: string, celebrantId: string, kind: CelebrationKind = 'BIRTHDAY', input: WishInput = {}) {
     const businessDate = this.tva.companyBusinessDate();
     const { birthdays, anniversaries } = await this.celebrationsOn(businessDate);
     const celebrant = kind === 'BIRTHDAY'
@@ -193,14 +214,31 @@ export class CelebrationsService {
     });
     if (!sender) throw new BadRequestException('Active sender profile not found');
     const senderName = sender.name.trim();
+    const celebrantName = celebrant.name.trim();
+
+    const cardStyle = (WISH_CARD_STYLES as readonly string[]).includes(input.cardStyle ?? '') ? input.cardStyle! : WISH_CARD_STYLES[0];
+    const typed = typeof input.message === 'string' ? input.message.replace(/\s+/g, ' ').trim() : '';
+    if (typed.length > WISH_MESSAGE_MAX) throw new BadRequestException(`Keep your message to ${WISH_MESSAGE_MAX} characters`);
+    // Same words as the frontend's defaultWish(); the card's heading already says "Happy birthday, <name>".
+    const message = typed || (kind === 'BIRTHDAY' ? 'Wishing you a wonderful day and a brilliant year ahead!' : 'Thank you for everything you bring to the team!');
+
+    const existing = await this.prisma.celebrationWish.findUnique({
+      where: { kind_businessDate_celebrantId_senderId: { kind, businessDate: this.dateOnly(businessDate), celebrantId: celebrant.id, senderId: viewerId } },
+      select: { id: true },
+    });
+    if (existing) throw new BadRequestException(`You already sent ${celebrantName} a card today`);
+    const card = await this.prisma.celebrationWish.create({
+      data: { kind, businessDate: this.dateOnly(businessDate), celebrantId: celebrant.id, senderId: viewerId, cardStyle, message },
+      select: { id: true },
+    });
 
     await this.notifications.sendNotification(celebrant.id, kind === 'BIRTHDAY' ? 'birthdayWish' : 'workAnniversary', {
-      title: kind === 'BIRTHDAY' ? `A birthday wish from ${senderName}` : `A work anniversary wish from ${senderName}`,
-      message: kind === 'BIRTHDAY' ? `${senderName} wished you a happy birthday.` : `${senderName} wished you a happy work anniversary.`,
+      title: kind === 'BIRTHDAY' ? `${senderName} sent you a birthday card` : `${senderName} sent you a work anniversary card`,
+      message: 'Open it to read their message.',
       type: NotificationType.INFO,
-      link: '/dashboard',
+      link: '/dashboard?celebration-cards=open',
       entityType: kind === 'BIRTHDAY' ? 'BIRTHDAY_WISH' : 'WORK_ANNIVERSARY',
-      entityId: viewerId,
+      entityId: card.id,
       dedupeKey: kind === 'BIRTHDAY'
         ? `birthday-wish:${businessDate}:${celebrant.id}:${viewerId}`
         : `work-anniversary-wish:${businessDate}:${celebrant.id}:${viewerId}`,
@@ -209,6 +247,59 @@ export class CelebrationsService {
       where: { userId: viewerId, dedupeKey: this.dedupeKey(kind, businessDate, celebrant.id) },
       data: { isRead: true },
     });
-    return { sent: true };
+    return { sent: true, id: card.id };
+  }
+
+  /**
+   * Wish cards are kept for their celebration day only (owner, 15 Dec): just after midnight
+   * company time, every card from an earlier day is deleted. myCards() also clears them, in case
+   * the server was asleep at midnight.
+   */
+  @Cron('5 0 * * *', { name: 'celebration-cards-cleanup', timeZone: COMPANY_CRON_TIMEZONE })
+  async deleteOldCards() {
+    const today = this.dateOnly(this.tva.companyBusinessDate());
+    const { count } = await this.prisma.celebrationWish.deleteMany({ where: { businessDate: { lt: today } } });
+    if (count) this.logger.log(`Deleted ${count} wish card(s) from earlier days`);
+    return { deleted: count };
+  }
+
+  /** Cards colleagues wrote to the viewer today. Only the person they are for can read them. */
+  async myCards(viewerId: string) {
+    const businessDate = this.tva.companyBusinessDate();
+    await this.deleteOldCards().catch(() => undefined);
+    const cards = await this.prisma.celebrationWish.findMany({
+      where: { celebrantId: viewerId, businessDate: this.dateOnly(businessDate) },
+      orderBy: { createdAt: 'asc' },
+    });
+    const senders = cards.length ? await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(cards.map((card) => card.senderId))] } },
+      select: { id: true, name: true, avatar: true, photoUrl: true },
+    }) : [];
+    const byId = new Map(senders.map((sender) => [sender.id, sender]));
+    return {
+      businessDate,
+      cards: cards.map((card) => {
+        const sender = byId.get(card.senderId);
+        return {
+          id: card.id,
+          kind: card.kind as CelebrationKind,
+          cardStyle: card.cardStyle,
+          message: card.message,
+          sender: { id: card.senderId, name: sender?.name.trim() ?? 'A colleague', photoUrl: sender?.photoUrl || sender?.avatar || null },
+          seen: !!card.seenAt,
+          sentAt: card.createdAt.toISOString(),
+        };
+      }),
+    };
+  }
+
+  async markCardsSeen(viewerId: string, requestedIds: string[]) {
+    const ids = [...new Set((requestedIds ?? []).filter((id) => typeof id === 'string' && id.length > 0))].slice(0, 200);
+    if (!ids.length) return { seen: 0 };
+    const result = await this.prisma.celebrationWish.updateMany({
+      where: { id: { in: ids }, celebrantId: viewerId, seenAt: null },
+      data: { seenAt: new Date() },
+    });
+    return { seen: result.count };
   }
 }

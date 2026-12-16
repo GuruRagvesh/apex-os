@@ -12,9 +12,12 @@
 //   white and green; Blue keeps its navy. The page you are on is marked, as in the sidebar.
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { LogOut } from 'lucide-react';
+import { Building2, CircleUserRound, LogOut, Settings, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import type { ProfileMenuGroup } from './profile-menu-groups';
+
+// One icon per button, like Sign out (owner, 15 Dec 2026).
+const GROUP_ICONS: Record<ProfileMenuGroup['id'], LucideIcon> = { profile: CircleUserRound, general: Settings, team: Users, organization: Building2 };
 
 export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, children, placement = 'above' }: {
   groups: ProfileMenuGroup[];
@@ -87,7 +90,7 @@ export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, c
           {/* One button per group (owner, 14 Dec 2026); its settings page lists the group's own settings in a side box. */}
           {shown.map((group, index) => (
             <div key={group.id} className={cn(index > 0 && 'mt-1 border-t border-white/10 pt-1')}>
-              <MenuLink href={group.items[0].href} label={group.label} hint={group.hint} current={group.items.some((item) => item.href === here)} onPick={() => setOpen(false)} />
+              <MenuLink href={group.items[0].href} icon={GROUP_ICONS[group.id]} label={group.label} hint={group.hint} current={group.items.some((item) => item.href === here)} onPick={() => setOpen(false)} />
             </div>
           ))}
           <div className={cn(shown.length > 0 && 'mt-1 border-t border-white/10 pt-1')}>
@@ -106,20 +109,22 @@ export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, c
   );
 }
 
-function MenuLink({ href, label, hint, onPick, nested = false, current = false }: { href: string; label: string; hint?: string; onPick: () => void; nested?: boolean; current?: boolean }) {
+function MenuLink({ href, icon: Icon, label, hint, onPick, current = false }: { href: string; icon: LucideIcon; label: string; hint?: string; onPick: () => void; current?: boolean }) {
   return (
     <Link
       href={href}
       onClick={onPick}
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'block rounded-[10px] py-2 text-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white',
+        'flex items-start gap-2.5 rounded-[10px] px-3 py-2 text-[14px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white',
         current ? 'bg-[var(--apex-nav-active-bg,#FFFFFF)] font-bold text-[var(--apex-nav-active-text,#0A1B42)]' : 'text-white/85 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
-        nested ? 'pl-5 pr-3' : 'px-3 font-medium',
       )}
     >
-      {label}
-      {hint && <span className="block text-[12px] text-white/55">{hint}</span>}
+      <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+      <span className="min-w-0">
+        {label}
+        {hint && <span className="block text-[12px] font-normal text-white/55">{hint}</span>}
+      </span>
     </Link>
   );
 }
