@@ -214,7 +214,8 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     expect(row(E1)).toMatchObject({ attendance: 'in', firstIn: '09:30', workdayNow: 'WORKING', open: 2, overdue: 1, waitingForReview: 0, reviewOverTwoDays: 0, nextLeave: { from: '2026-11-25', to: '2026-11-26' }, reasons: [] });
     expect(row(E2)).toMatchObject({ attendance: 'lt', firstIn: '09:50', open: 1, overdue: 1, waitingForReview: 1, reviewOverTwoDays: 1, nextLeave: null, reasons: ['noWorkday', 'reviewOverTwoDays'] });
     expect(row(E3)).toMatchObject({ attendance: 'lv', nextLeave: { from: '2026-11-20', to: '2026-11-21' }, reasons: [] });
-    expect(row(MGR)).toMatchObject({ attendance: null, reasons: ['notInYet'] });
+    // No attendance record is "Attendance not recorded" (grey), never Not in yet (owner, 15 Dec).
+    expect(row(MGR)).toMatchObject({ attendance: null, reasons: [] });
     expect(data.kpis.onLeave).toEqual({ total: 1, names: ['Harper Sample'] });
     expect(data.kpis.reviewOverTwoDays).toEqual({ total: 1, oldestDays: 4 });
     expect(data.kpis.myTicketDecisions).toBeNull();
