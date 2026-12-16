@@ -108,7 +108,7 @@ export function WorkPauseOverlay({ kind, elapsedMinutes, plannedMinutes, resumin
         <div className={styles.content}>
           {/* No icon above the word for meetings (owner, 2026-11-26); the break keeps its cup. */}
           {!isMeeting && <span className={styles.icon} aria-hidden="true">{kind === 'call' ? <Phone size={25} /> : <Coffee size={25} />}</span>}
-          <h2 ref={wordRef} id="work-pause-title" className={`${styles.word} ${isMeeting ? styles.meetingWord : ''}`}>
+          <h2 key={kind} ref={wordRef} id="work-pause-title" className={`${styles.word} ${isMeeting ? styles.meetingWord : ''}`}>
             {isMeeting ? 'MEETING' : kind === 'call' ? 'CALL' : 'BREAK'}
           </h2>
           <p id="work-pause-status" className={styles.status}>

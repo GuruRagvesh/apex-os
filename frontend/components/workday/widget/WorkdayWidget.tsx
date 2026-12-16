@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Coffee, LogIn, LogOut, Maximize2, Minus, Phone, PictureInPicture2, SquareArrowDownLeft, UsersRound, X } from 'lucide-react';
+import { Coffee, LogOut, Maximize2, Minus, Phone, PictureInPicture2, Play, SquareArrowDownLeft, UsersRound, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useIsPhone } from '@apex/shared-utilities';
 import { useAuthStore } from '@apex/core-identity';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
@@ -20,13 +21,16 @@ import { useStartCall } from '../start-call';
 import { showMeetingOverlay } from '../meeting-overlay-store';
 import { readWorkdayView } from '../workday-offer';
 import { readWorkStatus } from '../work-status';
+import { requestWorkdayAction } from '../workday-action-request';
+import device from '../workday-device.module.css';
+import { workdayDotsFontClass } from '../workday-dots-font';
 import type { DesktopBridge } from './desktop-bridge';
 import { canPopOut, usePopOut } from './pop-out';
 import { SmokeTimer } from './SmokeTimer';
 import { SMOKE_STYLE } from './smoke-renderer';
 import { useWorkdayClock } from './useWorkdayClock';
 import { SMOKE_WIDTH, WIDGET_WIDTH, useWidgetAppearance, useWidgetLayout, type WidgetLayout } from './widget-preferences';
-import { attendanceLook, formatBreak, formatClock, widgetFace } from './workday-time';
+import { attendanceLook, formatBreak, formatClock, formatShort, openPause, widgetFace } from './workday-time';
 import styles from './workday-widget.module.css';
 
 const EDGE = 8;
@@ -249,7 +253,14 @@ function Minimized({ layout, setLayout, onClose, appearance, pop }: ViewProps & 
         <div className={styles.spill} style={{ width: pop.popped && !pop.desktop ? `min(100vw, ${aspect * 100}vh)` : spill }}>
           <SmokeTimer text={text} appearance={appearance} />
         </div>
-      ) : <span aria-hidden="true" className={styles.plainStatus} style={{ color: face.color ?? undefined }}>{text}</span>}
+      ) : (
+        // No time running: a small 3D pill with the day's status (owner, 15 Dec 2026).
+        <span aria-hidden="true" className={`${device.device} ${styles.plainStatus}`}>
+          <span className={device.screen} data-tone={face.text === 'Not started' ? 'working' : 'idle'}>
+            <span className={device.pulse} data-still="true" />{text}
+          </span>
+        </span>
+      )}
       <button type="button" className={styles.restore} aria-label={`${text}. Open the workday widget`} {...(pop.popped ? {} : handlers)}
         onClick={() => { if (!endedDrag()) setLayout({ view: 'expanded' }); }} />
       <button type="button" className={styles.hoverClose} aria-label="Close workday timer" onClick={onClose}><X size={12} /></button>
@@ -267,6 +278,8 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   const { box, handlers, position } = useDrag(layout, setLayout);
   const { punchEnabled, isLoading: punchStatusLoading } = useAttendanceV2();
   const [dialog, setDialog] = useState<'break' | 'meeting' | 'endDay' | 'punchOut' | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
 
   const { session, startWorkAt, isStaleSession } = readWorkdayView(today);
   const status = readWorkStatus(today);
@@ -290,7 +303,7 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   };
 
   // In the desktop app a dialog needs room, so the window grows while one is open.
-  useFitWindow(pop, box, pop.desktop && dialog ? 560 : layout.width, pop.desktop ? (dialog ? 760 : 0) : layout.width * 0.82);
+  useFitWindow(pop, box, pop.desktop && dialog ? 560 : layout.width, pop.desktop ? (dialog ? 760 : 0) : layout.width * 1.09);
   const dialogs = (
     <>
       {dialog === 'break' && <BreakModal onClose={() => setDialog(null)} onBreakStarted={done} />}
@@ -301,45 +314,92 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
     </>
   );
 
+  // What the screen shows (owner, 15 Dec 2026, canvas page 36 board 4).
+  const pause = openPause(today, Date.now());
+  const workedMinutes = Math.floor(seconds / 60);
+  const lateNote = look && look.label !== 'Present' ? ` · ${look.label}` : '';
+  const breakNote = `${formatBreak(breaks)} break`;
+  const meetingOpen = () => { showMeetingOverlay(); if (pop.popped) window.focus(); };
+  // Starting the day stays with Home's workday bar, the one place that starts a day:
+  // the widget leaves it a request and opens Home, as the phone prompt does.
+  const startDay = () => {
+    requestWorkdayAction('start');
+    if (pathname !== '/dashboard') router.push('/dashboard');
+    if (pop.popped) window.focus();
+  };
+  let screen: { tone: 'working' | 'break' | 'meeting' | 'call' | 'idle'; label: string; labelTime?: string; body: ReactNode; sub?: string };
+  if (face.kind === 'timer' && pause) {
+    screen = {
+      tone: pause.kind,
+      label: PAUSE_LABEL[pause.kind],
+      labelTime: formatShort(pause.minutes),
+      body: <Dots text={PAUSE_WORD[pause.kind]} />,
+      sub: `Work held at ${formatShort(workedMinutes)}`,
+    };
+  } else if (face.kind === 'timer') {
+    const ended = !working && !isStaleSession && session?.logoutAt;
+    screen = {
+      tone: working || isStaleSession ? 'working' : 'idle',
+      label: status.label ?? 'Working',
+      body: <Dots text={formatClock(seconds)} timer />,
+      sub: ended ? `${formatTime(startWorkAt)} – ${formatTime(session.logoutAt)} · ${breakNote}` : `Since ${formatTime(startWorkAt)} · ${breakNote}${lateNote}`,
+    };
+  } else if (face.text === 'Not started') {
+    screen = {
+      tone: 'working',
+      label: status.label ?? 'Not started',
+      body: pop.desktop
+        // The desktop app's window has no Home to start from.
+        ? <button type="button" className={device.startDay} disabled title="Start your day in Apex OS"><Play aria-hidden="true" fill="currentColor" />Start your day in Apex OS</button>
+        : <button type="button" className={device.startDay} onClick={startDay}><Play aria-hidden="true" fill="currentColor" />Start your day</button>,
+    };
+  } else {
+    screen = { tone: 'idle', label: DAY_OFF_LABEL[face.text] ?? face.text, body: <Dots text={face.text === 'Loading…' ? '--:--:--' : face.text.toUpperCase()} dim={face.text === 'Loading…'} /> };
+  }
+  const primary = pause?.kind === 'meeting'
+    ? { icon: <UsersRound />, label: 'Open meeting', disabled: false, onClick: meetingOpen }
+    : pause
+      // The pause screen in the Apex tab holds Resume work; this brings it forward.
+      ? { icon: <Play fill="currentColor" />, label: 'Resume work', disabled: false, onClick: () => window.focus(), note: 'Resume from the pause screen in Apex OS' }
+      : { icon: <Coffee />, label: 'Take a break', disabled: !working, onClick: () => show('break') };
+
   return (
-    <section ref={box} aria-label="Workday widget" className={styles.card} style={{ ...position, '--w': pop.popped && !pop.desktop ? 'min(100vw, 112vh)' : `${layout.width}px` } as React.CSSProperties}>
+    <section ref={box} aria-label="Workday widget" className={`${styles.card} ${device.device} ${workdayDotsFontClass}`} style={{ ...position, '--w': pop.popped && !pop.desktop ? 'min(100vw, 90vh)' : `${layout.width}px` } as React.CSSProperties}>
       {!pop.popped && <ResizeGrip value={layout.width} range={WIDGET_WIDTH} onChange={(width) => setLayout({ width })} />}
-      <header className={styles.header} {...(pop.popped ? {} : handlers)}>
-        <span className={styles.logos}>
-          <span className={styles.apex} role="img" aria-label="Apex">A</span>
-          <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={56} height={56} draggable={false} />
-        </span>
-        <span className={styles.controls} data-no-drag>
-          {/* The bell's panel needs the page; the floating window is too small for it. */}
-          {!pop.popped && <span className={styles.bell} data-up={layout.bottom < 420} data-open-right={layout.right > 420}><NotificationBell /></span>}
-          <PopOutButton pop={pop} box={box} />
-          <button type="button" aria-label="Minimize to smoke timer" onClick={() => setLayout({ view: 'minimized' })}><Minus /></button>
-          <button type="button" aria-label="Close workday widget" onClick={onClose}><X /></button>
-        </span>
-      </header>
-
-      <div className={styles.face}>
-        {face.kind === 'timer'
-          ? <span role="timer" aria-label="Time worked today" className={styles.time}>{formatClock(seconds)}</span>
-          : <span className={styles.status} style={{ color: face.color ?? undefined }}>{face.text}</span>}
+      <div className={device.screen} data-tone={screen.tone}>
+        <header className={styles.header} {...(pop.popped ? {} : handlers)}>
+          <span className={styles.logos}>
+            <span className={styles.apex} role="img" aria-label="Apex">A</span>
+            <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={56} height={56} draggable={false} />
+          </span>
+          <span className={styles.controls} data-no-drag>
+            {/* The bell's panel needs the page; the floating window is too small for it. */}
+            {!pop.popped && <span className={styles.bell} data-up={layout.bottom < 420} data-open-right={layout.right > 420}><NotificationBell /></span>}
+            <PopOutButton pop={pop} box={box} />
+            <button type="button" aria-label="Minimize to smoke timer" onClick={() => setLayout({ view: 'minimized' })}><Minus /></button>
+            <button type="button" aria-label="Close workday widget" onClick={onClose}><X /></button>
+          </span>
+        </header>
+        <p className={device.label}>
+          <span className={device.pulse} data-still={face.kind !== 'timer' || screen.tone === 'idle' || undefined} aria-hidden="true" />
+          {screen.label}
+          {screen.labelTime && <span className={device.labelTime}><span className="sr-only">for </span>{screen.labelTime}</span>}
+        </p>
+        <div className={device.face}>{screen.body}</div>
+        {screen.sub && <p className={device.sub}>{screen.sub}</p>}
       </div>
 
-      <div className={styles.facts}>
-        <span style={{ '--tone': look?.color ?? 'var(--text-secondary)' } as React.CSSProperties} title={look ? `Punch in · ${look.label}` : 'Punch in'}>
-          <LogIn aria-hidden="true" /><span className="sr-only">Punched in{look ? `, ${look.label}` : ''}: </span>{formatTime(startWorkAt)}
-        </span>
-        <span style={{ '--tone': '#FF6A13' } as React.CSSProperties} title="Total break today">
-          <Coffee aria-hidden="true" /><span className="sr-only">Total break: </span>{formatBreak(breaks)}
-        </span>
-      </div>
-
-      <div className={styles.actions}>
-        {/* Same colours as the Home header buttons (owner, 8 Dec 2026): green Break, orange Meeting, red Call. */}
-        <Action icon={<Coffee />} label="Break" tone="#168763" disabled={!working} onClick={() => show('break')} />
-        <Action icon={<UsersRound />} label="Meeting" tone="#D98A00" disabled={!working && status.kind !== 'meeting'}
-          onClick={() => (status.kind === 'meeting' ? showMeetingOverlay() : show('meeting'))} />
-        <Action icon={<Phone />} label="Call" tone="#B54848" disabled={!working || startingCall} onClick={() => void startCall()} />
-        <Action icon={<LogOut />} label="End Day" disabled={!working && !isStaleSession} onClick={endDay} />
+      <div className={device.keys}>
+        <button type="button" className={device.primaryKey} aria-disabled={primary.disabled || undefined} title={primary.note}
+          onClick={primary.disabled ? undefined : primary.onClick}>
+          {primary.icon}<span>{primary.label}</span>
+        </button>
+        <div className={device.keyRow}>
+          <Action icon={<UsersRound />} label="Meeting" tone="meeting" disabled={!working && status.kind !== 'meeting'}
+            onClick={() => (status.kind === 'meeting' ? meetingOpen() : show('meeting'))} />
+          <Action icon={<Phone />} label="Call" tone="call" disabled={!working || startingCall} onClick={() => void startCall()} />
+          <Action icon={<LogOut />} label="End Day" disabled={!working && !isStaleSession} onClick={endDay} />
+        </div>
       </div>
 
       {pop.popped ? createPortal(dialogs, document.body) : dialogs}
@@ -347,11 +407,21 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
   );
 }
 
+const PAUSE_LABEL = { break: 'On a break', meeting: 'In a meeting', call: 'On a call' } as const;
+const PAUSE_WORD = { break: 'BREAK', meeting: 'MEETING', call: 'CALL' } as const;
+const DAY_OFF_LABEL: Record<string, string> = { Leave: 'On leave', Holiday: 'Holiday', 'Weekly Off': 'Weekly off', Absent: 'Absent', 'Loading…': 'Loading' };
+
+/** The dot-matrix panel: the running time, or one word. */
+function Dots({ text, timer, dim }: { text: string; timer?: boolean; dim?: boolean }) {
+  return timer
+    ? <span role="timer" aria-label="Time worked today" className={`${device.dots} ${styles.dots}`}>{text}</span>
+    : <span className={`${device.dots} ${styles.dots}`} data-dim={dim || undefined}>{text}</span>;
+}
+
 /** A disabled action stays focusable so its reason can be read. */
-function Action({ icon, label, tone, disabled, note, onClick }: { icon: ReactNode; label: string; tone?: string; disabled?: boolean; note?: string; onClick?: () => void }) {
+function Action({ icon, label, tone, disabled, note, onClick }: { icon: ReactNode; label: string; tone?: 'meeting' | 'call'; disabled?: boolean; note?: string; onClick?: () => void }) {
   return (
-    <button type="button" aria-disabled={disabled || undefined} title={note} onClick={disabled ? undefined : onClick}
-      style={{ '--tone': tone ?? 'var(--text-secondary)' } as React.CSSProperties}>
+    <button type="button" className={device.key} data-tone={tone} aria-disabled={disabled || undefined} title={note} onClick={disabled ? undefined : onClick}>
       {icon}<span>{label}</span>{note && <span className="sr-only">. {note}</span>}
     </button>
   );

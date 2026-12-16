@@ -2539,6 +2539,7 @@
       "frontend/components/attendance/useAttendanceV2.ts#useAttendanceV2",
       "frontend/components/attendance/useLocationAcquisition.ts#useLocationAcquisition",
       "frontend/components/celebrations/celebration-fonts.ts#CARD_FONTS",
+      "frontend/components/celebrations/celebration-fonts.ts#celebrationFontClasses",
       "frontend/components/hr-management/assets/assets-api.ts#EMPTY_FILTERS",
       "frontend/components/hr-management/assets/assets-api.ts#PHOTO_MAX_COUNT",
       "frontend/components/hr-management/assets/assets-api.ts#PHOTO_TYPES",
@@ -2645,8 +2646,10 @@
       "frontend/components/work-analytics/team/team-ui.tsx#nameMatches",
       "frontend/components/work-analytics/team/team-ui.tsx#tm",
       "frontend/components/work-analytics/tickets/tickets-query.ts#DASH",
+      "frontend/components/work-analytics/tickets/tickets-query.ts#HRS",
       "frontend/components/work-analytics/tickets/tickets-query.ts#IN",
       "frontend/components/work-analytics/tickets/tickets-query.ts#fyStartMonthOf",
+      "frontend/components/work-analytics/tickets/tickets-query.ts#hr",
       "frontend/components/work-analytics/tickets/tickets-query.ts#longMonth",
       "frontend/components/work-analytics/tickets/tickets-tab.tsx#TicketsTab",
       "frontend/components/work-analytics/tickets/tickets-ui.tsx#IconBars",
@@ -2689,6 +2692,7 @@
       "frontend/components/workday/widget/workday-time.ts#formatClock",
       "frontend/components/workday/widget/workday-time.ts#widgetFace",
       "frontend/components/workday/work-status.ts#readWorkStatus",
+      "frontend/components/workday/workday-action-request.ts#requestWorkdayAction",
       "frontend/components/workday/workday-offer.ts#readWorkdayView"
     ],
     "frontend-hooks": [

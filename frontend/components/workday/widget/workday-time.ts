@@ -60,6 +60,25 @@ export function formatBreak(minutes: number): string {
   return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
 }
 
+/** Hours and minutes only, for a break, meeting or call and the work held during it (owner, 15 Dec 2026): 6m, 1h 05m. */
+export function formatShort(minutes: number): string {
+  const whole = Math.max(0, Math.floor(minutes));
+  return whole >= 60 ? `${Math.floor(whole / 60)}h ${String(whole % 60).padStart(2, '0')}m` : `${whole}m`;
+}
+
+export type PauseKind = 'break' | 'meeting' | 'call';
+
+/** The break, meeting or call running now, and how long it has run at `now`. */
+export function openPause(today: any, now: number): { kind: PauseKind; minutes: number } | null {
+  const session = today?.session;
+  if (session?.status !== 'ON_BREAK') return null;
+  const pause = session.breakLogs?.find((b: any) => !b.endAt);
+  if (!pause) return null;
+  const kind: PauseKind = pause.breakType === 'MEETING' ? 'meeting' : pause.breakType === 'CALL' ? 'call' : 'break';
+  const started = ms(pause.startAt);
+  return { kind, minutes: Number.isNaN(started) ? 0 : Math.max(0, Math.floor((now - started) / 60000)) };
+}
+
 const DAY_OFF: Record<string, string> = { ABSENT: 'Absent', LEAVE: 'Leave', LWP: 'Leave', HOLIDAY: 'Holiday', WEEKLY_OFF: 'Weekly Off' };
 
 /**

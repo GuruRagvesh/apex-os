@@ -455,6 +455,16 @@
   background: #096b4d;
 }
 
+/* A button that cannot be used yet looks it (e.g. Import when nothing would change). */
+.btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.btn.p:disabled:hover {
+  background: var(--brand);
+}
+
 /* ── KPI cards (inside the green header) ────────────────────────────────── */
 .kpis {
   margin: 14px 0 0;

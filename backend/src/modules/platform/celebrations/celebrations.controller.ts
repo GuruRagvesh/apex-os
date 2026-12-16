@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, Request, UseGuards } from '@
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { CelebrationsService } from './celebrations.service';
+import { SendWishDto } from './send-wish.dto';
 
 @ApiTags('Celebrations')
 @Controller('celebrations')
@@ -26,8 +27,8 @@ export class CelebrationsController {
   }
 
   @Post('birthdays/:celebrantId/wish')
-  sendWish(@Request() req: any, @Param('celebrantId') celebrantId: string) {
-    return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId);
+  sendWish(@Request() req: any, @Param('celebrantId') celebrantId: string, @Body() body: SendWishDto) {
+    return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId, 'BIRTHDAY', body ?? {});
   }
 
   @Post('anniversaries/acknowledge')
@@ -36,7 +37,18 @@ export class CelebrationsController {
   }
 
   @Post('anniversaries/:celebrantId/wish')
-  sendAnniversaryWish(@Request() req: any, @Param('celebrantId') celebrantId: string) {
-    return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId, 'WORK_ANNIVERSARY');
+  sendAnniversaryWish(@Request() req: any, @Param('celebrantId') celebrantId: string, @Body() body: SendWishDto) {
+    return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId, 'WORK_ANNIVERSARY', body ?? {});
+  }
+
+  /** Personal cards colleagues wrote to me today (only I can read them). */
+  @Get('cards/mine')
+  myCards(@Request() req: any) {
+    return this.celebrations.myCards(req.user.id ?? req.user.sub);
+  }
+
+  @Post('cards/seen')
+  markCardsSeen(@Request() req: any, @Body() body: { cardIds?: string[] }) {
+    return this.celebrations.markCardsSeen(req.user.id ?? req.user.sub, body?.cardIds ?? []);
   }
 }

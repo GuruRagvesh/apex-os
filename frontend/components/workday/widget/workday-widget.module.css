@@ -9,41 +9,35 @@
 }
 
 .card {
-  --space-edge: .8em;
-  --space-row: .55em;
-  --space-timer: 1.15em;
-  bottom: max(8px, min(var(--bottom), 100vh - var(--w) * .82));
+  /* The 3D device (../workday-device.module.css) at widget size: 16px at the default 300px width. */
+  bottom: max(8px, min(var(--bottom), 100vh - var(--w) * 1.09));
   font-size: calc(var(--w) / 18.75);
-  color: var(--text-primary);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-primary);
-  border-radius: 1em;
-  box-shadow: 0 .75em 2.2em rgba(2, 8, 23, .2);
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-row) var(--space-edge) 0;
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
 .header:active { cursor: grabbing; }
 
-.logos { display: flex; align-items: center; gap: .5em; opacity: .72; }
-.logos img { width: 1.5em; height: 1.5em; padding: .08em; object-fit: contain; border-radius: .4em; background: #fff; }
+/* Apex and TechnoEdge marks, 26px at the default size (owner, 15 Dec 2026). */
+.logos { display: flex; align-items: center; gap: .5em; }
+.logos img { width: 1.625em; height: 1.625em; padding: .12em; box-sizing: border-box; object-fit: contain; border-radius: .45em; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
 .apex {
   display: grid;
   place-items: center;
-  width: 1.45em;
-  height: 1.45em;
-  border-radius: .4em;
+  width: 1.625em;
+  height: 1.625em;
+  border-radius: .45em;
   color: #fff;
   font-weight: 700;
   line-height: 1;
   background: linear-gradient(135deg, #1e40af 0%, #4f46e5 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
 }
 
 .controls { display: flex; align-items: center; gap: .15em; cursor: default; }
@@ -53,56 +47,22 @@
   width: 1.75em;
   height: 1.75em;
   border-radius: .5em;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, .82);
 }
-.controls > button:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.controls > button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 .controls > button svg { width: 1em; height: 1em; }
 
-/* The shared bell, at widget size. Its panel opens towards the room there is. */
+/* The shared bell, at widget size and in white on the screen. Its panel opens towards the room there is. */
 .bell { font-size: 1rem; }
-.bell > div > button { width: 2rem; height: 2rem; opacity: .82; }
-.bell > div > button:hover, .bell > div > button[aria-expanded='true'] { opacity: 1; }
+.bell > div > button { width: 2rem; height: 2rem; opacity: .9; color: rgba(255, 255, 255, .85) !important; background: transparent !important; }
+.bell > div > button:hover, .bell > div > button[aria-expanded='true'] { opacity: 1; color: #fff !important; background: rgba(255, 255, 255, .12) !important; }
 .bell > div > button > span { transform: scale(.78); }
+.bell [role='dialog'] { color: var(--text-primary); }
 .bell[data-up='true'] [role='dialog'] { top: auto; bottom: 2.5rem; }
 .bell[data-open-right='true'] [role='dialog'] { right: auto; left: 0; }
 
-.face {
-  display: grid;
-  place-items: center;
-  padding: var(--space-timer) var(--space-edge);
-  background: radial-gradient(ellipse 46% 48% at 50% 50%, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent);
-}
-.time, .status { height: 1em; font-size: 3.1em; font-weight: 600; line-height: 1; }
-.time { font-variant-numeric: tabular-nums; letter-spacing: -.02em; transform: scaleY(1.16); }
-.status { font-size: 2.2em; height: 1.41em; line-height: 1.41; }
-
-.facts { display: flex; justify-content: space-between; padding: 0 var(--space-edge); }
-.facts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: .4em;
-  font-size: .82em;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--tone) 72%, var(--text-secondary));
-}
-.facts svg { width: 1.15em; height: 1.15em; }
-
-.actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; padding: var(--space-edge); }
-.actions button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .25em;
-  padding: .5em 0 .4em;
-  border: 1px solid var(--border-subtle);
-  border-radius: .6em;
-  color: var(--text-secondary);
-}
-.actions button > span { font-size: .7em; font-weight: 600; white-space: nowrap; }
-.actions svg { width: 1.05em; height: 1.05em; color: var(--tone); }
-.actions button:not([aria-disabled]):hover { background: var(--bg-tertiary); color: var(--text-primary); }
-.actions button[aria-disabled] { opacity: .48; cursor: not-allowed; }
+/* The dot-matrix time: 2.6em fits 00:00:00 inside the screen at every widget size. */
+.dots { font-size: 2.6em; }
 
 /* ── Smoke timer ─────────────────────────────────────────────────────────── */
 .minimized {
@@ -133,15 +93,20 @@
    smoke-sized text, which read as a large unstyled label over every page. */
 .plainStatus {
   font-size: clamp(.75rem, calc(var(--w) / 16), 1rem);
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  color: var(--text-secondary);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-primary);
+  padding: .3em;
   border-radius: 999px;
-  padding: .35em .9em;
-  box-shadow: 0 .4em 1.2em rgba(2, 8, 23, .15);
+  white-space: nowrap;
+}
+.plainStatus > span {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  padding: .45em 1em;
+  border-radius: 999px;
+  font-size: .85em;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
 }
 
 .restore { position: absolute; inset: 0; border-radius: .75rem; cursor: grab; touch-action: none; pointer-events: auto; }
