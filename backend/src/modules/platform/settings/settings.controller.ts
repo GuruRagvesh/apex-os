@@ -9,6 +9,17 @@ import { EmailService } from '../email/email.service';
 import { PolicyCenterService } from './policy-center.service';
 
 
+/** Read by the signed-out home page, so no session is needed. Returns the theme and nothing else. */
+@ApiTags('Public')
+@Controller('public/home-theme')
+export class HomeThemePublicController {
+  constructor(private readonly settings: SettingsService) {}
+
+  @Get()
+  getHomeTheme() {
+    return this.settings.getHomeTheme();
+  }
+}
 
 @ApiTags('Settings')
 @ApiBearerAuth()
@@ -113,6 +124,13 @@ export class SettingsController {
       await this.settings.set('company', { ...current, ...normalized }, req.user?.sub);
     }
     return this.settings.getCompanyWithTheme();
+  }
+
+  @Patch('home-theme')
+  @UseGuards(RolesGuard)
+  @Roles(ROLES.SUPER_ADMIN)
+  updateHomeTheme(@Body() body: any, @Request() req: any) {
+    return this.settings.setHomeTheme(body?.theme, req.user?.sub);
   }
 
   @Get('leave-policy')

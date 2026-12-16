@@ -1548,6 +1548,52 @@ type DisplayDraft = {
   sidebarDensity: 'comfortable' | 'compact';
 };
 
+const HOME_THEME_OPTIONS = [
+  { id: 'blue', name: 'TechnoEdge Blue', desc: 'Blue glass home page', kind: 'light' },
+  { id: 'green', name: 'TechnoEdge Green', desc: 'Green glass home page', kind: 'green' },
+] as const;
+type HomeTheme = (typeof HOME_THEME_OPTIONS)[number]['id'];
+
+/** Super Admin only: the public home page theme. Saves on click, separately from the display draft above it. */
+function DefaultHomeThemeSetting() {
+  const [value, setValue] = useState<HomeTheme | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    settingsApi.getHomeTheme()
+      .then(({ theme }) => { if (active) setValue(theme); })
+      .catch(() => { if (active) toast.error('Could not load the default home theme'); });
+    return () => { active = false; };
+  }, []);
+
+  const choose = async (theme: HomeTheme) => {
+    if (theme === value) return;
+    setSaving(true);
+    try {
+      const saved = await settingsApi.updateHomeTheme(theme);
+      setValue(saved.theme);
+      toast.success('Default home theme saved');
+    } catch {
+      toast.error('Could not save the default home theme');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div role="group" aria-labelledby="default-home-theme">
+      <h3 id="default-home-theme" className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Default home theme</h3>
+      <p className="mb-3 mt-0.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>Shown on the public home page to visitors and to anyone who hasn&apos;t picked a theme.</p>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {HOME_THEME_OPTIONS.map((t) => (
+          <ThemeCard key={t.id} name={t.name} desc={t.desc} kind={t.kind} selected={value === t.id} disabled={saving} onSelect={() => choose(t.id)} ariaLabel={`Default home theme: ${t.name}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
   const { user } = useAuthStore();
   const userId = user?.id;
@@ -1657,6 +1703,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
               ))}
             </div>
           </div>
+
+          {roleName === 'SUPER_ADMIN' && <DefaultHomeThemeSetting />}
 
           {/* Accent colour (hidden 10 Dec; see ACCENT_PICKER_ENABLED) */}
           {ACCENT_PICKER_ENABLED && <div>
@@ -1772,8 +1820,8 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
  * two tiles, a ticket row and a button). The selected card's button uses the
  * accent being previewed.
  */
-function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName }: {
-  name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
+function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName, ariaLabel }: {
+  ariaLabel?: string; name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
 }) {
   const pane = (dark: boolean, green = false) => {
     const c = dark
@@ -1802,7 +1850,7 @@ function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, acc
   };
   return (
     <button type="button" aria-pressed={selected} disabled={disabled} onClick={onSelect}
-      aria-label={`${name} theme${selected && accentName ? `, ${accentName} accent` : ''}`}
+      aria-label={ariaLabel ?? `${name} theme${selected && accentName ? `, ${accentName} accent` : ''}`}
       className="relative rounded-[14px] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
       style={{ borderColor: selected ? 'var(--accent)' : 'var(--border-primary)', boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined, backgroundColor: 'var(--surface-card)' }}>
       <div className="flex h-[132px] overflow-hidden rounded-[12px] border" style={{ borderColor: 'var(--border-primary)' }}>

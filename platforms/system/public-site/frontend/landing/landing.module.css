@@ -1,0 +1,511 @@
+/* Keyframes and the few effects Tailwind can't express. Every loop stops when
+   the visitor asks for reduced motion. */
+
+.glowPulse { animation: glowPulse 2.2s ease-in-out infinite; }
+@keyframes glowPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.ping { animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@keyframes ping {
+  75%, 100% { transform: scale(2.2); opacity: 0; }
+}
+
+
+.rise { animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.burst { animation: burst 900ms ease-out both; }
+@keyframes burst {
+  0% { box-shadow: 0 0 0 0 rgb(var(--apx-glow-rgb) / 0.55); }
+  100% { box-shadow: 0 0 0 22px rgb(var(--apx-glow-rgb) / 0); }
+}
+
+.dash { stroke-dasharray: 6 8; animation: dash 1.2s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -28; } }
+
+
+.swingIn { animation: swingIn 620ms cubic-bezier(0.2, 0.9, 0.25, 1.05) both; transform-origin: 50% 0; }
+@keyframes swingIn {
+  from { opacity: 0; transform: perspective(1200px) rotateX(-14deg) translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.typeIn { animation: typeIn 1.2s steps(28, end) both; }
+@keyframes typeIn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .glowPulse, .ping, .rise, .burst, .dash, .swingIn, .typeIn { animation: none !important; }
+}
+:global(html[data-motion='reduce']) .glowPulse,
+:global(html[data-motion='reduce']) .ping,
+:global(html[data-motion='reduce']) .rise,
+:global(html[data-motion='reduce']) .burst,
+:global(html[data-motion='reduce']) .dash,
+:global(html[data-motion='reduce']) .swingIn,
+:global(html[data-motion='reduce']) .typeIn { animation: none !important; }
+
+/* No backdrop blur on buttons: their tint is opaque, and blur made some paint blank.
+   The only button styles on the page: .btnPrimary (also any selected tab or chip),
+   .btnGlass (secondary) and .btnIdle (unselected tab).
+   Liquid glass: the header and every button. Cards stay solid: these set a pill radius. */
+.glassBar {
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.6), 0 8px 24px -12px rgba(40, 36, 28, 0.18);
+}
+/* The trough behind a set of pills (demo tabs, week). */
+.glassTrack {
+  background: var(--apx-surface, #eef4ff);
+  border: 1px solid var(--apx-line, #c9d8f0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 2px 6px rgba(40, 36, 28, 0.06);
+}
+.btnGlass, .btnPrimary {
+  border-radius: 9999px;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+.btnGlass {
+  color: var(--apx-ink, #0a1b42);
+  background-color: var(--apx-glass, #e8f0fd);
+  border: 1px solid var(--apx-line, #c9d8f0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 16px -4px rgb(var(--apx-brand-rgb, 24 70 139) / 0.2);
+}
+/* Primary and selected: the same light glass, a little stronger, with a brand ring.
+   The text is brand colour, never white: there is no dark fill behind it. */
+.btnPrimary {
+  color: var(--apx-brand, #18468b);
+  background-color: var(--apx-glass-on, #d6e4fa);
+  border: 1.5px solid var(--apx-brand, #18468b);
+  box-shadow: inset 0 1px 0 #ffffff, 0 8px 24px -8px rgb(var(--apx-brand-rgb, 24 70 139) / 0.35);
+}
+/* An unselected tab. */
+.btnIdle {
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  color: var(--apx-ink, #0a1b42);
+  background-color: transparent;
+}
+.btnIdle:hover { background-color: var(--apx-glass-on, #d6e4fa); }
+.btnIdle:focus-visible, .btnGlass:focus-visible, .btnPrimary:focus-visible { outline: 2px solid var(--apx-brand); outline-offset: 2px; }
+@media (hover: hover) {
+  .btnGlass:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 #ffffff, 0 8px 24px -6px rgb(var(--apx-brand-rgb, 24 70 139) / 0.28); }
+  .btnPrimary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 #ffffff, 0 0 0 3px rgb(var(--apx-brand-rgb, 24 70 139) / 0.18), 0 12px 28px -8px rgb(var(--apx-brand-rgb, 24 70 139) / 0.42); }
+}
+.btnGlass:active:not(:disabled), .btnPrimary:active:not(:disabled) { transform: scale(0.98); }
+.btnGlass:disabled { opacity: 0.75; }
+
+/* Hero wheel */
+.wheelCard { cursor: pointer; outline: none; transition: transform 300ms ease; }
+.wheelFill { opacity: 0; transition: opacity 300ms ease; }
+.wheelText { color: var(--apx-brand); pointer-events: none; transition: color 300ms ease; }
+.wheelBadge { fill: #ffffff; stroke: rgb(var(--apx-brand-rgb) / 0.35); pointer-events: none; }
+.wheelBadgeText { fill: var(--apx-brand); pointer-events: none; }
+.wheelCardOn .wheelFill { opacity: 1; }
+.wheelCardOn .wheelText { color: #ffffff; }
+.wheelCardOn .wheelText text { paint-order: stroke; stroke: rgb(var(--apx-ink-rgb) / 0.5); stroke-width: 3px; stroke-linejoin: round; }
+.wheelCard:focus-visible .wheelFill { stroke: var(--apx-brand-dark); stroke-width: 3; }
+/* A light running round the border line. IntroWheel sets how long a lap takes. */
+.comet { pointer-events: none; animation: comet 10.5s linear infinite; }
+@keyframes comet { to { transform: rotate(360deg); } }
+/* A flash from the avatar, through the card it has just turned to. It plays once and is gone. */
+.sparks { pointer-events: none; }
+.beam { animation: beam 600ms ease-out both; }
+@keyframes beam {
+  0% { opacity: 0; transform: scaleY(0.4); }
+  30% { opacity: 0.85; transform: none; }
+  100% { opacity: 0; transform: none; }
+}
+.shot { animation: shot 600ms cubic-bezier(0.3, 0.1, 0.5, 1) both; }
+@keyframes shot {
+  0% { opacity: 0; transform: translateY(var(--from)); }
+  20% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(var(--to)); }
+}
+.spark { animation: spark 600ms cubic-bezier(0.15, 0.6, 0.4, 1) both; }
+@keyframes spark {
+  0% { opacity: 0; transform: translate(0, var(--from)); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--to)) scale(0.6); }
+}
+.wheelPose { transition: opacity 220ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .btnGlass, .btnPrimary, .wheelCard, .wheelFill, .wheelText, .wheelPose { transition: none; }
+  .sparks, .comet { display: none; }
+}
+:global(html[data-motion='reduce']) .sparks,
+:global(html[data-motion='reduce']) .comet { display: none; }
+:global(html[data-motion='reduce']) .btnGlass,
+:global(html[data-motion='reduce']) .btnPrimary { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .btnGlass:hover:not(:disabled), .btnPrimary:hover:not(:disabled), .btnGlass:active:not(:disabled), .btnPrimary:active:not(:disabled) { transform: none; }
+}
+:global(html[data-motion='reduce']) .btnGlass:is(:hover, :active):not(:disabled),
+:global(html[data-motion='reduce']) .btnPrimary:is(:hover, :active):not(:disabled) { transform: none; }
+
+/* Glow button: a light spark, like the light of the wheel, crosses the dark pill once every
+   two seconds. */
+.glowBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 32px;
+  border: 0.8px solid transparent;
+  border-radius: 160px;
+  background: var(--apx-card-on-deep) radial-gradient(circle closest-side, color-mix(in srgb, var(--apx-card-on-line) 80%, transparent) 0%, rgb(var(--apx-glow-rgb) / 0.75) 45%, transparent 100%) no-repeat calc(100% + 160px) center / 150px 150px;
+  background-origin: border-box;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  text-shadow: 0 1px 3px rgb(var(--apx-ink-rgb) / 0.7);
+  animation: glowSweep 2s linear infinite;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+.glowBtn:focus-visible { outline: 2px solid var(--apx-card-on-deep); outline-offset: 3px; }
+@media (hover: hover) {
+  .glowBtn:hover { transform: translateY(-1px); box-shadow: 0 12px 28px -8px color-mix(in srgb, var(--apx-card-on-deep) 55%, transparent); }
+}
+@keyframes glowSweep {
+  from { background-position: -150px center; }
+  to { background-position: calc(100% + 150px) center; }
+}
+/* Reduced motion: the plain dark pill, the spark stays out of sight. */
+@media (prefers-reduced-motion: reduce) {
+  .glowBtn { animation: none; transition: none; }
+  .glowBtn:hover { transform: none; }
+}
+:global(html[data-motion='reduce']) .glowBtn { animation: none; }
+:global(html[data-motion='reduce']) .glowBtn:hover { transform: none; }
+
+/* Hero: the headline and the wheel are both sized from the width of the page column (cqw),
+   so together they fill it at every screen size and the space between them stays small. */
+.heroBox { container-type: inline-size; }
+.hero { display: grid; align-items: center; gap: 40px; }
+.heroTitle { font-size: clamp(2rem, 9.4cqw, 4.25rem); line-height: 1.2; }
+.heroSub { max-width: 26em; font-size: 1.125rem; }
+.heroWheel { width: min(100%, 480px); }
+@media (min-width: 1024px) {
+  .hero { grid-template-columns: minmax(0, 1fr) auto; gap: 32px; }
+  .heroTitle { font-size: 5.5cqw; }
+  .heroSub { font-size: clamp(1rem, 1.5cqw, 1.5rem); }
+  /* Also kept short enough to be seen whole under the header. */
+  .heroWheel { width: max(340px, min(41cqw, calc(100svh - 170px))); }
+}
+
+/* Explore: title */
+.flowTitle { margin-top: 12px; font-size: clamp(2.75rem, 7vw, 6.25rem); font-weight: 800; line-height: 1.02; letter-spacing: -0.045em; text-wrap: balance; }
+.flowSub { max-width: 44em; margin: 20px auto 0; font-size: clamp(1.0625rem, 1.4vw, 1.375rem); line-height: 1.5; text-wrap: balance; }
+
+/* The ring of cards. --card is the front card's width: from lg up all seven fit, below that
+   the ones at the back run off the sides. Everything on a card is sized in em from it. */
+.ringWrap { position: relative; margin-top: 40px; container-type: inline-size; }
+.ring { --card: min(72cqw, 400px); position: relative; touch-action: pan-y; user-select: none; overflow: hidden; height: calc(var(--card) * 1.2); margin: 0 -16px; }
+.ringCard { position: absolute; left: 50%; top: 48%; width: var(--card); aspect-ratio: 1; border-radius: calc(var(--card) * 0.06); color: #ffffff; font-size: calc(var(--card) * 0.037); box-shadow: 0 0 0 0.25em var(--apx-page), 0 1.6em 3em -1.4em rgb(var(--apx-brand-rgb) / 0.6); will-change: transform; }
+.ringPhotoBox { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.ringPhoto { width: 100%; height: 100%; object-fit: cover; animation: photoDrift 9s ease-in-out infinite alternate; }
+.ringFace { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: linear-gradient(to bottom, rgb(var(--apx-ink-rgb) / 0.15), rgb(var(--apx-ink-rgb) / 0.65)); }
+.ringText { display: flex; flex-direction: column; justify-content: space-between; height: 100%; padding: 2.4em; }
+.ringTop { display: flex; align-items: flex-start; justify-content: space-between; }
+.ringIcon { display: inline-flex; flex-shrink: 0; padding: 0.7em; border-radius: 0.9em; font-size: 1.5em; }
+.ringName { display: block; font-size: 3.6em; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
+.ringLine { display: block; margin-top: 0.35em; font-size: 1.6em; line-height: 1.3; }
+.ringStatus { padding: 0.45em 1em; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 9999px; background: rgb(var(--apx-ink-rgb) / 0.5); font-size: 1.4em; font-weight: 600; white-space: nowrap; }
+.ringDim { position: absolute; inset: 0; }
+.ringDone { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 1.4em; white-space: nowrap; }
+.ringOutcome { font-size: 2em; font-weight: 600; }
+.ringBadge { position: relative; display: inline-flex; align-items: center; gap: 0.35em; padding: 0.35em 0.6em; border-radius: 0.4em; background: rgba(255, 255, 255, 0.2); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 3.5em; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; }
+.ringEdge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ringEdge rect { stroke-width: 0.09em; stroke-dasharray: 1; stroke-dashoffset: var(--edge); }
+.ringCheck { width: 1.05em; height: 1.05em; }
+.ringDraw { stroke-dasharray: 1; stroke-dashoffset: var(--draw); }
+.ringSteps { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 0 48px; }
+.ringPill { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid rgb(var(--apx-brand-rgb) / 0.18); border-radius: 9999px; font-size: 0.875rem; font-weight: 600; }
+.ringPill:focus-visible { outline: 2px solid var(--apx-brand); outline-offset: 2px; }
+.ringPill span { position: absolute; inset: -1px; z-index: -1; border: 1px solid var(--apx-brand); border-radius: inherit; background: rgb(var(--apx-brand-rgb) / 0.12); transition: opacity 300ms ease; }
+.ringButton { position: absolute; right: 0; bottom: 0; display: inline-flex; padding: 10px; }
+@media (min-width: 1024px) {
+  .ringWrap { margin-top: 48px; }
+  .ring { --card: min(28cqw, 43svh); margin: 0; }
+}
+
+/* Follow one deal: steps, words, and the window the story plays in */
+.deal { display: grid; gap: 32px; }
+/* Below 1024px the steps are two rows of tabs; from 1024px a list beside the window. */
+.dealSteps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; max-width: 560px; margin: 0 auto 28px; padding: 6px; border-radius: 28px; background: #ffffff; box-shadow: 0 0 0 1px rgb(var(--apx-brand-rgb) / 0.08), 0 12px 32px -18px rgb(var(--apx-brand-rgb) / 0.45); }
+.dealSteps li { position: relative; overflow: hidden; border-radius: 9999px; }
+.dealSteps li[data-on='true'] { background: rgb(var(--apx-brand-rgb) / 0.14); }
+.dealSteps button { width: 100%; min-height: 40px; border-radius: 9999px; color: var(--apx-ink); font-size: 0.8125rem; font-weight: 600; }
+.dealSteps button:focus-visible { outline: 2px solid var(--apx-brand); outline-offset: -2px; }
+.dealDot, .dealNote, .dealZig { display: none; }
+/* Its animation is also the clock: when it ends, the next scene begins. */
+.dealTimer { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--apx-brand); transform-origin: 0 50%; animation: dealGrow var(--len) linear both; }
+.dealBody { display: grid; gap: 32px; }
+.dealText { min-width: 0; text-align: center; }
+.dealTitle { margin-top: 12px; font-size: clamp(2.25rem, 9vw, 3rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.04em; text-wrap: balance; }
+.dealCaption { min-height: 7.5rem; animation: dealRise 600ms ease both; }
+.dealStep { font-size: 0.875rem; font-weight: 600; }
+.dealStepTitle { margin-top: 4px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+.dealLine { margin-top: 6px; font-size: 1.0625rem; line-height: 1.5; text-wrap: balance; }
+.dealStart { display: inline-flex; align-items: center; justify-self: center; gap: 8px; min-height: 46px; padding: 0 24px; border-radius: 9999px; background: var(--apx-brand); color: #ffffff; font-weight: 600; transition: background-color 200ms ease; }
+.dealStart:hover { background: var(--apx-brand-hover); }
+.dealStart:focus-visible { outline: 2px solid var(--apx-brand); outline-offset: 3px; }
+
+/* The window never moves; only what is in it does. Everything inside is sized in em from its
+   width, so it scales as a whole, like a video. */
+.dealStage { position: relative; width: 100%; max-width: 560px; margin: 0 auto; padding-bottom: 28px; }
+.dealWindow { display: flex; overflow: hidden; container-type: inline-size; aspect-ratio: 1 / 1.52; border-radius: 16px; background: #ffffff; box-shadow: 0 0 0 1px rgb(var(--apx-brand-rgb) / 0.14), 0 0 0 8px rgb(var(--apx-brand-rgb) / 0.07), 0 24px 60px -28px rgb(var(--apx-brand-rgb) / 0.45); }
+.dealRail { display: none; }
+.dealMain { display: flex; flex: 1; min-width: 0; flex-direction: column; font-size: 4.1cqw; line-height: 1.35; }
+.dealBar { display: flex; align-items: center; gap: 0.6em; padding: 0.9em 1.2em; border-bottom: 1px solid; }
+.dealName { flex: 1; min-width: 0; font-weight: 700; letter-spacing: -0.01em; }
+.dealViews { display: flex; align-items: center; gap: 1.3em; padding: 0 1.2em; border-bottom: 1px solid; font-size: 0.9em; font-weight: 500; }
+.dealViews > span { padding: 0.5em 0; border-bottom: 2px solid transparent; }
+.dealViews > [data-on='true'] { border-color: var(--apx-brand); color: var(--apx-ink); font-weight: 600; }
+.dealViews > .dealTeam { display: flex; margin-left: auto; }
+.dealTeam svg { margin-left: -0.4em; box-shadow: 0 0 0 2px #ffffff; }
+.dealBoard { overflow: hidden; width: 100%; border: 1px solid; border-radius: 0.8em; background: #ffffff; }
+.dealBoard > div { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 6em; align-items: center; min-height: 2.5em; border-top: 1px solid; }
+.dealBoard > .dealBoardHead { min-height: 2em; border-top: 0; font-size: 0.9em; grid-template-columns: minmax(0, 1fr) 6.11em 6.67em; }
+.dealBoard > div > :first-child { padding-left: 0.8em; }
+.dealBoardHead > :last-child { text-align: center; }
+.dealBoard .dealCell { position: relative; overflow: hidden; display: grid; place-items: center; align-self: stretch; color: #ffffff; font-weight: 600; }
+.dealCellFrom { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; animation: dealGone 400ms ease var(--d) both; }
+.dealCanvas { position: relative; flex: 1; overflow: hidden; background: linear-gradient(#ffffff, var(--apx-page)); }
+.dealScene { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.9em; padding: 1.2em; transform-origin: 20% 30%; animation: dealFade 500ms ease both, dealDrift 8s linear both; }
+.dealScene[data-on='false'] { opacity: 0; animation: dealGone 350ms ease both; }
+.dealHead { font-size: 1.5em; font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; }
+.dealBig { font-size: 1.3em; line-height: 1.25; letter-spacing: -0.02em; }
+.dealRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7em; }
+.dealBetween { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; width: 100%; }
+.dealStatus { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.3em 0.8em; border-radius: 9999px; font-size: 0.95em; font-weight: 600; white-space: nowrap; }
+.dealFields { display: grid; gap: 0.7em; width: 100%; }
+.dealField { width: 100%; font-weight: 600; }
+/* On a phone the photo needs the room of the last field. */
+@media (max-width: 1023px) { .dealFields > :last-child { display: none; } }
+.dealField > span { display: block; font-size: 0.9em; font-weight: 500; }
+.dealField > div { display: flex; align-items: center; min-height: 2.5em; margin-top: 0.2em; padding: 0.3em 0.9em; border: 1px solid; border-radius: 0.7em; background: #ffffff; }
+.dealCard { display: flex; flex-direction: column; align-items: flex-start; gap: 0.7em; width: 100%; padding: 1.2em; border: 1px solid; border-radius: 1em; background: #ffffff; }
+.dealLift { box-shadow: 0 1.6em 3em -1.2em rgb(var(--apx-brand-rgb) / 0.5); }
+.dealMenu { position: absolute; z-index: 1; left: 0; right: 0; top: 100%; display: grid; gap: 0.2em; margin-top: 0.3em; padding: 0.4em; border: 1px solid; border-radius: 0.8em; background: #ffffff; box-shadow: 0 1.4em 2.6em -1em rgb(var(--apx-brand-rgb) / 0.5); opacity: 0; animation: dealMenu 1.4s ease var(--d) both; }
+.dealMenu span { display: flex; align-items: center; justify-content: space-between; padding: 0.45em 0.8em; border-radius: 0.5em; }
+.dealMenu .dealPicked { background: rgb(var(--apx-brand-rgb) / 0.12); color: var(--apx-brand); font-weight: 700; }
+.dealNumbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6em; width: 100%; }
+.dealNumbers .dealCard { gap: 0.2em; padding: 0.8em; }
+.dealNumbers .dealCard > span { font-size: 0.9em; line-height: 1.2; }
+.dealNumber { margin-top: auto; font-size: 1.8em; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.dealBars { display: flex; align-items: flex-end; gap: 0.7em; width: 100%; height: 8em; border-bottom: 1px solid; }
+.dealBars span { flex: 1; border-radius: 0.4em 0.4em 0 0; transform-origin: 50% 100%; animation: dealBar 900ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--d) both; }
+.dealTrack { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; margin-top: 0.8em; }
+.dealTrackLine { position: absolute; left: 12.5%; right: 12.5%; top: 1em; height: 0.2em; margin-top: -0.1em; }
+.dealTrackLine > span { position: absolute; inset: 0; transform-origin: 0 50%; animation: dealTrack 900ms ease-in-out var(--d) both; }
+.dealStop { position: relative; display: grid; justify-items: center; gap: 0.4em; font-size: 0.95em; font-weight: 600; text-align: center; }
+.dealStop > span { display: inline-flex; align-items: center; justify-content: center; width: 2.1em; height: 2.1em; border-radius: 50%; color: #ffffff; }
+.dealSoft { display: contents; }
+.dealSoft > * { filter: blur(0.3em); opacity: 0.4; animation: none; }
+.dealPopUp { position: absolute; left: 50%; top: 42%; width: 17em; align-items: center; padding: 1.8em 1.2em; text-align: center; transform: translate(-50%, -50%); animation: dealPopUp 600ms cubic-bezier(0.2, 1.3, 0.4, 1) var(--d) both; }
+.dealTick { width: 6em; height: 6em; }
+.dealTick > * { stroke-dasharray: 1; animation: dealDraw 600ms ease-in-out var(--d) both; }
+
+/* The cursor glides to a button and clicks it at --d. */
+.dealPress { position: relative; display: inline-flex; }
+.dealButton { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.65em 1.3em; border-radius: 0.8em; background: var(--apx-card-on); color: #ffffff; font-weight: 600; white-space: nowrap; animation: dealClick 350ms ease var(--d) both; }
+.dealCursor { position: absolute; z-index: 2; left: calc(100% - 1em); top: 1.5em; opacity: 0; animation: dealCursor 1.8s linear calc(var(--d) - 0.9s) both; }
+.dealCursor img { position: absolute; left: 1.3em; top: 1.2em; width: 3em; max-width: none; height: 3em; border: 2px solid #ffffff; border-radius: 0.7em; object-fit: cover; object-position: top; }
+.dealTyped { white-space: nowrap; animation: dealType 800ms steps(18) var(--d) both; }
+.dealRise { animation: dealRise 600ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--d) both; }
+.dealPop { animation: dealPop 500ms cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+
+/* The square photo of the moment, over the window's corner. */
+.dealPhoto { position: absolute; right: -6px; bottom: 0; overflow: hidden; width: 42%; aspect-ratio: 1; border: 5px solid; border-radius: 24px; background: var(--apx-surface); box-shadow: 0 24px 50px -20px rgb(var(--apx-brand-rgb) / 0.6); animation: dealFloat 5s ease-in-out infinite alternate; }
+.dealPhoto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 700ms ease; }
+.dealPhoto img[data-on='true'] { opacity: 1; }
+.dealPhoto img:is([data-on='true'], [data-was='true']) { animation: photoDrift 9s ease-out both; }
+.dealPause { position: absolute; left: 10px; bottom: 38px; display: inline-flex; padding: 9px; }
+@media (min-width: 1024px) {
+  .deal { gap: 60px; }
+  .dealBody { grid-template-columns: minmax(0, 1fr) min(60%, (100svh - 110px) * 1.4); align-items: center; gap: var(--gap); --gap: 4.2vw; --in: clamp(12px, 12px + (100vw - 1440px) * 0.07, 44px); --row: clamp(44px, min(3.8vw, (100svh - 200px) / 9), 72px); }
+  .dealCaption { display: none; }
+  .dealSteps { --zig: 56px; display: block; max-width: none; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .dealSteps li { overflow: visible; border-radius: 0; }
+  .dealSteps li:nth-child(even) { padding-left: var(--zig); }
+  .dealSteps li[data-on='true'] { background: none; }
+  .dealSteps button { display: flex; align-items: center; gap: 16px; min-height: var(--row); border-radius: 12px; color: var(--apx-ink-soft); font-size: clamp(1.0625rem, 1.3vw, 1.5rem); text-align: left; transition: color 300ms ease; }
+  .dealSteps button:hover, .dealSteps [data-done='true'] button { color: var(--apx-ink); }
+  .dealSteps [data-on='true'] button { color: var(--apx-ink); font-size: clamp(1.375rem, 1.9vw, 2.25rem); font-weight: 700; letter-spacing: -0.02em; }
+  .dealDot { position: relative; z-index: 1; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: #ffffff; box-shadow: inset 0 0 0 1px var(--apx-line); color: var(--apx-ink-soft); font-size: 1rem; letter-spacing: 0; transition: background-color 300ms ease, color 300ms ease; }
+  .dealSteps [data-done='true'] .dealDot { box-shadow: inset 0 0 0 2px var(--apx-brand); color: var(--apx-brand); }
+  .dealSteps [data-on='true'] .dealDot { background: var(--apx-brand); box-shadow: 0 0 0 5px rgb(var(--apx-brand-rgb) / 0.14); color: #ffffff; }
+  .dealNote { display: block; margin-right: calc(-1 * var(--in)); padding: 0 0 12px 54px; font-size: clamp(0.9375rem, 1.1vw, 1.25rem); line-height: 1.4; animation: dealRise 500ms ease both; }
+  /* The thread: straight down past the sentence, then a bend across to the next step. */
+  .dealZig { position: absolute; left: 19px; top: calc(var(--row) / 2); bottom: calc(var(--row) / -2); display: block; width: var(--zig); color: var(--apx-line); pointer-events: none; }
+  .dealZig::before { content: ''; position: absolute; left: -1.5px; top: 0; bottom: var(--row); width: 3px; background: currentColor; }
+  .dealZig svg { position: absolute; left: 0; bottom: 0; overflow: visible; width: 100%; height: var(--row); }
+  .dealSteps li:nth-child(even) .dealZig { transform: scaleX(-1); }
+  .dealZig[data-filled='true'] { color: var(--apx-brand); }
+  .dealSteps [data-on='true'] .dealZig[data-filled='true'] { animation: dealPour var(--len) linear both; }
+  /* Here the line shows the time, so the clock itself is out of sight. */
+  .dealTimer { opacity: 0; }
+  .dealText { grid-area: 1 / 1; padding-left: var(--in); text-align: left; }
+  .dealTitle { font-size: clamp(2.5rem, 4vw, 4.5rem); }
+  /* Between the steps and the window; its bottom is the bottom of the photo. */
+  .dealStart { z-index: 1; grid-area: 1 / 1; align-self: end; margin: 0 calc(-1 * var(--gap)) 0 calc(var(--in) + 110px + max(140px, 10.3vw)); white-space: nowrap; }
+  /* 16px on each side for the frame, so its outer edge meets the page's edge. */
+  .dealStage { grid-area: 1 / 2; width: auto; max-width: none; margin: 0 16px; }
+  .dealWindow { aspect-ratio: 1.4; }
+  .dealRail { display: flex; flex-direction: column; align-items: center; gap: 0.7em; width: 7cqw; padding-top: 1.1em; border-right: 1px solid; font-size: 1.9cqw; }
+  .dealRailItem { display: inline-flex; padding: 0.5em; border-radius: 0.6em; transition: background-color 400ms ease, color 400ms ease; }
+  .dealRailItem[data-on='true'] { background: var(--apx-brand); color: #ffffff; }
+  .dealMain { font-size: 2.55cqw; }
+  .dealWindow { box-shadow: 0 0 0 1px rgb(var(--apx-brand-rgb) / 0.14), 0 0 0 16px rgb(var(--apx-brand-rgb) / 0.07), 0 30px 70px -30px rgb(var(--apx-brand-rgb) / 0.45); }
+  .dealBar { padding: 0.8em 1.5em 0.5em; border-bottom: 0; }
+  .dealViews { padding: 0 1.6em; }
+  .dealName { flex: none; }
+  .dealScene { right: 32%; gap: 0.7em; padding: 1.1em 1.6em; }
+  .dealField > div { min-height: 2.3em; }
+  .dealFields { grid-template-columns: 1fr 1fr; }
+  .dealPhoto { right: -16px; width: 33%; }
+  .dealPopUp { top: 48%; width: 20em; }
+  .dealPause { left: 3.5%; bottom: 44px; transform: translateX(-50%); }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) { .dealBody { --in: 0px; } .dealStart { gap: 4px; min-height: 40px; padding: 0 12px; font-size: 0.8125rem; } }
+
+.deal[data-run='false'] *, .ringWrap[data-run='false'] .ringPhoto { animation-play-state: paused !important; }
+.deal[data-still='true'] * { animation: none !important; transition: none !important; }
+
+@media (prefers-reduced-motion: reduce) { .ringPhoto { animation: none; } }
+:global(html[data-motion='reduce']) .ringPhoto { animation: none; }
+
+@keyframes dealGrow { from { transform: scaleX(0); } }
+@keyframes dealPour { from { clip-path: inset(0 -4px 100%); } to { clip-path: inset(0 -4px 0); } }
+@keyframes dealFade { from { opacity: 0; } }
+@keyframes dealGone { from { opacity: 1; } to { opacity: 0; } }
+/* The camera starts close, eases out to the whole screen, then drifts. */
+@keyframes dealDrift { 0% { transform: scale(1.16); animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1); } 18% { transform: none; animation-timing-function: ease-in-out; } 100% { transform: scale(1.03); } }
+@keyframes dealRise { from { opacity: 0; transform: translateY(1.2em); } }
+@keyframes dealPop { from { opacity: 0; transform: scale(0.7); } }
+@keyframes dealPopUp { from { opacity: 0; transform: translate(-50%, -40%) scale(0.8); } }
+@keyframes dealMenu { 0% { opacity: 0; transform: translateY(-0.6em); } 20%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes dealType { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes dealClick { 50% { transform: scale(0.94); } }
+@keyframes dealCursor { 0% { opacity: 0; transform: translate(7em, 5em); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); } 50%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes dealBar { from { transform: scaleY(0); } }
+@keyframes dealTrack { from { transform: scaleX(0.667); } }
+@keyframes dealDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dealFloat { to { transform: translateY(-8px); } }
+/* A slow zoom with a slight pan, as in a documentary. */
+@keyframes photoDrift { from { transform: scale(1); } to { transform: scale(1.08) translate(-1.5%, -1%); } }
+
+/* Demos: four photo cards that run in, take turns while scrolling, and open a demo */
+.demoTrack { height: calc(100svh - 64px + 110svh); }
+.demoPin { position: sticky; top: 64px; display: flex; flex-direction: column; justify-content: center; gap: clamp(20px, 4svh, 44px); min-height: calc(100svh - 64px); padding: 20px 0; }
+.demoTitle { margin-top: 10px; font-size: clamp(1.875rem, 4vw, 4.5rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.04em; text-wrap: balance; }
+.demoCards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.demoCards li { height: clamp(190px, (100svh - 310px) / 2, 300px); opacity: 0; }
+/* They all start off the left edge; the one that goes furthest leaves first. */
+.demoCards[data-in='true'] li { opacity: 1; animation: demoRun 1100ms cubic-bezier(0.3, 0.65, 0.35, 1) calc((3 - var(--i)) * 180ms) both; }
+.demoCard { position: relative; display: block; width: 100%; height: 100%; border-radius: 20px; text-align: left; perspective: 1200px; transition: transform 500ms ease-out, filter 500ms ease-out; }
+.demoFlip { position: absolute; inset: 0; border-radius: inherit; transform-style: preserve-3d; transition: transform 800ms cubic-bezier(0.35, 0.3, 0.3, 1); }
+.demoCards li[data-flipped='true'] .demoFlip { transform: rotateY(180deg); }
+.demoCards[data-any='true'] .demoCard { filter: saturate(0.75) brightness(0.96); }
+.demoCards li[data-on='true'] { z-index: 1; }
+.demoCards li[data-on='true'] .demoCard { filter: none; transform: translateY(-8px) scale(1.03); }
+.demoCards li[data-on='true'] .demoFront { box-shadow: 0 0 0 3px var(--apx-brand), 0 30px 60px -24px rgb(var(--apx-brand-rgb) / 0.75); }
+.demoFront, .demoBack { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; backface-visibility: hidden; box-shadow: 0 18px 44px -22px rgb(var(--apx-brand-rgb) / 0.6); transition: box-shadow 500ms ease-out; }
+.demoCard img { width: 100%; height: 100%; object-fit: cover; }
+.demoFront::after { content: ''; position: absolute; inset: 35% 0 0; background: linear-gradient(transparent, rgb(var(--apx-shade-rgb) / 0.9)); }
+.demoIcon { position: absolute; left: 14px; top: 14px; display: inline-flex; padding: 10px; border-radius: 12px; background: #ffffff; color: var(--apx-brand); }
+.demoWords { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 14px; display: grid; gap: 2px; color: #ffffff; font-size: 0.8125rem; line-height: 1.35; }
+.demoWords b { font-size: 1.25rem; line-height: 1.2; letter-spacing: -0.02em; }
+.demoBack { display: flex; flex-direction: column; background: #ffffff; transform: rotateY(180deg); box-shadow: 0 0 0 3px var(--apx-brand), 0 30px 60px -24px rgb(var(--apx-brand-rgb) / 0.75); }
+.demoBack > img { display: none; }
+.demoFacts { display: flex; flex: 1; flex-direction: column; gap: 5px; padding: 14px; font-size: 0.875rem; }
+.demoFacts > b { font-size: 1.125rem; line-height: 1.2; letter-spacing: -0.02em; }
+.demoLine { display: none; }
+.demoFact { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.demoTry { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: auto; padding: 8px 10px; border-radius: 9999px; background: var(--apx-brand); color: #ffffff; font-weight: 600; white-space: nowrap; }
+.demoCard:focus-visible { outline: none; }
+.demoCard:focus-visible :is(.demoFront, .demoBack) { outline: 3px solid var(--apx-accent); outline-offset: 3px; }
+
+.demoDialog { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain; border: 0; }
+.demoDialog[open] { animation: demoOpen 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.demoDialog::backdrop { background: rgb(var(--apx-shade-rgb) / 0.5); backdrop-filter: blur(8px); animation: dealFade 300ms ease both; }
+.demoInside { position: relative; padding: 68px 16px 32px; }
+.demoClose { position: absolute; z-index: 1; right: 16px; top: 14px; display: inline-flex; padding: 10px; }
+
+@media (min-width: 768px) {
+  .demoDialog { width: min(1320px, 100vw - 64px); height: fit-content; max-height: calc(100dvh - 48px); border-radius: 24px; box-shadow: 0 40px 100px -30px rgb(var(--apx-shade-rgb) / 0.7); }
+  .demoInside { padding: 32px 40px 44px; }
+  .demoClose { right: 24px; top: 24px; }
+}
+@media (min-width: 1024px) {
+  .demoCards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(16px, 1.6vw, 28px); }
+  .demoCards li { height: clamp(300px, 100svh - 360px, 33vw); }
+  .demoCard { border-radius: 24px; }
+  .demoIcon { left: 20px; top: 20px; }
+  .demoWords { left: 22px; right: 22px; bottom: 22px; gap: 6px; font-size: clamp(0.9375rem, 1.05vw, 1.25rem); }
+  .demoWords b { font-size: clamp(1.625rem, 2vw, 2.25rem); }
+  .demoBack > img { display: block; flex: 1 1 0; min-height: 0; object-position: 50% 22%; }
+  .demoFacts { flex: none; gap: 8px; padding: 18px 22px 22px; font-size: 1rem; }
+  .demoFacts > b { font-size: clamp(1.375rem, 1.6vw, 1.75rem); }
+  .demoTry { margin-top: 8px; padding: 11px 16px; }
+}
+/* Where there is room, the back also says what the demo is about. */
+@media (min-width: 1440px) and (min-height: 880px) { .demoLine { display: block; font-size: 0.9375rem; line-height: 1.4; } }
+
+/* No room to stay in place, or no wish for movement: an ordinary section. */
+.demoTrack[data-still='true'] { height: auto; }
+.demoTrack[data-still='true'] .demoPin { position: static; min-height: 0; padding: 80px 0; }
+.demoTrack[data-still='true'] .demoCards li { opacity: 1; animation: none; }
+.demoTrack[data-still='true'] :is(.demoCard, .demoFlip, .demoFront) { transition: none; }
+.demoTrack[data-still='true'] .demoDialog { animation: none; }
+@media (max-height: 559px) {
+  .demoTrack { height: auto; }
+  .demoPin { position: static; min-height: 0; padding: 64px 0; }
+}
+
+@keyframes demoRun { from { opacity: 0; transform: translateX(-100vw) rotate(-10deg); } 30% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes demoOpen { from { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 0)) scale(0.25); } }
+
+/* The contact form: frosted glass on the closing panel. White enough for dark text even where the panel is darkest. */
+.glassCard {
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.46));
+  border: 1px solid rgb(255 255 255 / 0.75);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 24px 60px -20px rgb(var(--apx-brand-rgb) / 0.55);
+}
+.glassCard ::placeholder { color: var(--apx-ink-soft); opacity: 1; }
+
+/* Role cards: the Workspace deck, but taller, half photo and half blue, and running in from the right. */
+.roleDeck .demoPin { gap: clamp(18px, 3.4svh, 36px); }
+.roleDeck .demoCards li { height: clamp(360px, 100svh - 250px, 44vw); }
+.roleDeck .demoCards[data-in='true'] li { animation-name: roleRun; animation-delay: calc(var(--i) * 180ms); }
+.roleDeck .roleFront { display: flex; flex-direction: column; }
+.roleFront::after { display: none; }
+.roleDeck .roleFront > img { flex: 1 1 0; min-height: 0; object-position: top; }
+.roleDeck .demoBack > img { object-position: top; }
+.roleWords { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 50%; padding: 18px 20px 20px; color: #ffffff; }
+.roleWords > b { font-size: clamp(1.0625rem, min(1.8vw, 2.9svh), 2rem); font-weight: 800; line-height: 1.25; letter-spacing: -0.02em; }
+.roleLabel { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.roleWords .demoTry { margin-top: auto; padding: 10px 18px; background: #ffffff; color: var(--apx-brand-dark); font-size: 0.875rem; }
+/* Two by two, the cards are too tall to stay in place: an ordinary section. */
+@media (max-width: 1023px) {
+  .roleDeck { height: auto; }
+  .roleDeck .demoPin { position: static; min-height: 0; padding: 64px 0; }
+  .roleDeck .demoCards li { height: clamp(350px, 52vw, 460px); }
+}
+@media (max-width: 639px) {
+  .roleWords { gap: 8px; padding: 12px; }
+  .roleWords > b { font-size: 0.9375rem; }
+  .roleLabel { font-size: 10px; letter-spacing: 0.06em; }
+  .roleWords .demoTry { padding: 8px 14px; font-size: 0.8125rem; }
+}
+@keyframes roleRun { from { opacity: 0; transform: translateX(100vw) rotate(10deg); } 30% { opacity: 1; } to { opacity: 1; transform: none; } }
