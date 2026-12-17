@@ -3,7 +3,9 @@
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
+import type { ReactElement } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { TipProvider } from '@/components/hr-management/people/people-ui';
 import { FixturePage } from '../fixtures';
 import { WorkdayKpis } from '../workday/workday-kpis';
 import { WorkdayAttention } from '../workday/workday-views';
@@ -18,6 +20,16 @@ beforeAll(() => {
 });
 beforeEach(() => window.history.replaceState(null, '', '/dev/wp-fixture/workday'));
 
+// 17 Dec 2026: a KPI card shows its name and number only; its figures line is in its hover box
+// (as on Assets and Attendance). Each card's figures line, read by focusing the card.
+const kpiSubs = () => Array.from(document.querySelectorAll('section[aria-label="Key numbers"] [tabindex]')).map((c) => {
+  fireEvent.focus(c);
+  const t = screen.getByRole('tooltip', { hidden: true }).querySelector('[data-kpi-sub]')?.textContent ?? '';
+  fireEvent.blur(c);
+  return t;
+});
+const withTips = (ui: ReactElement) => <TipProvider>{ui}</TipProvider>;
+
 describe('Workday page (design fixture)', () => {
   it('renders the header, the three view cards, the KPI cards and the overview charts', () => {
     render(<FixturePage tab="workday" />);
@@ -25,7 +37,7 @@ describe('Workday page (design fixture)', () => {
     expect(screen.getByRole('button', { name: /needs attention/i })).toBeInTheDocument();
     expect(screen.getByText('Recorded hours by month')).toBeInTheDocument();
     expect(screen.getByText('Workdays by how they ended')).toBeInTheDocument();
-    expect(screen.getByText('people with a workday', { exact: false })).toBeInTheDocument();
+    expect(kpiSubs().some((t) => t.includes('people with a workday'))).toBe(true);
     expect(screen.queryByText(/sample/i)).not.toBeInTheDocument();
   });
 
@@ -77,7 +89,7 @@ describe('the auto-closed list pages on the server', () => {
 
 describe('Workday KPI cards', () => {
   it('while loading every value is "—"', () => {
-    render(<WorkdayKpis kpis={undefined} />);
+    render(withTips(<WorkdayKpis kpis={undefined} />));
     expect(screen.getAllByText('—')).toHaveLength(8);
   });
 
@@ -88,8 +100,8 @@ describe('Workday KPI cards', () => {
       workdaysRecorded: { state: 'available', count: null, sessions: null },
       averageWorkday: { state: 'available', minutes: null, workdays: null, lastSix: [] },
     };
-    render(<WorkdayKpis kpis={k} />);
-    expect(screen.getAllByText('No data for these dates')).toHaveLength(6);
+    render(withTips(<WorkdayKpis kpis={k} />));
+    expect(kpiSubs().filter((t) => t === 'No data for these dates')).toHaveLength(6);
     expect(screen.getAllByText('—')).toHaveLength(6);
     expect(screen.queryByText('0h 00m')).not.toBeInTheDocument();
   });

@@ -10,7 +10,7 @@ describe('asset requests for HR', () => {
       assertCanRegister: jest.fn(async (user: any) => ({ ...user, name: 'Shubham' })),
       overview: jest.fn(async () => ({ requests: [{ id: 'r-1' }] })),
     };
-    const controller = new AssetRegistryController(assets, {} as any);
+    const controller = new AssetRegistryController(assets, {} as any, {} as any);
     await expect(controller.requests({ id: 'hr-1' })).resolves.toEqual({ requests: [{ id: 'r-1' }] });
     expect(assets.assertCanRegister).toHaveBeenCalledWith({ id: 'hr-1' }, 'view asset requests');
     expect(assets.overview).toHaveBeenCalledWith('requests', { id: 'hr-1', name: 'Shubham' });
@@ -21,7 +21,7 @@ describe('asset requests for HR', () => {
       assertCanRegister: jest.fn(async () => { throw new Error('Only HR and admins can view asset requests.'); }),
       overview: jest.fn(),
     };
-    const controller = new AssetRegistryController(assets, {} as any);
+    const controller = new AssetRegistryController(assets, {} as any, {} as any);
     await expect(controller.requests({ id: 'emp-1' })).rejects.toThrow('Only HR and admins');
     expect(assets.overview).not.toHaveBeenCalled();
   });

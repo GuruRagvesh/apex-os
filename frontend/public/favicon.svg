@@ -1,11 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1e40af"/>
-      <stop offset="100%" stop-color="#4f46e5"/>
-    </linearGradient>
-  </defs>
-  <rect width="32" height="32" rx="8" fill="url(#g)"/>
-  <text x="16" y="22" font-family="Arial, sans-serif" font-size="18" font-weight="bold"
-        fill="white" text-anchor="middle">N</text>
+  <!-- Apex mark, stencil monogram (owner, 17 Dec 2026): one A in 3 pieces = Operations, CRM and HRMS in one system. All white on logo blue. -->
+  <rect width="32" height="32" rx="8" fill="#18468B"/>
+  <path d="M13.5 5 H15.4 V10.8 L11.2 26 H6 Z" fill="#FFFFFF"/>
+  <path d="M16.6 5 H18.5 L26 26 H20.8 L16.6 10.8 Z" fill="#FFFFFF"/>
+  <path d="M14.2 18 H17.8 L18.7 21.2 H13.3 Z" fill="#FFFFFF"/>
 </svg>

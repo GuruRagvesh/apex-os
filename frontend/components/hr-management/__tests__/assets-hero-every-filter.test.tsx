@@ -61,14 +61,10 @@ describe('every hero filter', () => {
   const picks: Array<[string, string, string, string]> = [
     ['Department', 'Dept B', 'departmentId', 'dep-b'],
     ['Asset type', 'Mouse', 'typeId', 'type-b'],
-    ['Category', 'Computers', 'category', 'Computers'],
-    ['Company', 'VRN', 'entity', 'VRN'],
     ['Model', 'HP 840', 'model', 'HP 840'],
     ['Status', 'Spare', 'status', 'SPARE'],
     ['Owned or rented', 'Rented', 'ownership', 'RENTED'],
-    ['Year added', 'Added FY 25–26', 'year', 'fy2025'],
     ['Warranty', 'Warranty active', 'warranty', 'active'],
-    ['Age', 'Age not recorded', 'age', 'unk'],
   ];
   it.each(picks)('%s → %s is sent to the server', async (label, option, key, value) => {
     renderTab();
@@ -93,6 +89,19 @@ describe('every hero filter', () => {
     await waitFor(() => expect(get.mock.calls.filter((c) => c[0] === '/hr-analytics/assets/register').at(-1)?.[1]?.params).toMatchObject({ from: '2025-04', to: '2025-06' }));
   });
 
+  it('the calendar offers age picks: 1–2 years old sends the months bought 1 to 2 years ago', async () => {
+    renderTab();
+    const bar = await screen.findByRole('search', { name: 'Assets filters' });
+    fireEvent.click(bar.querySelector('button[aria-haspopup="dialog"]') as HTMLElement);
+    const dialog = screen.getByRole('dialog', { name: 'Choose dates' });
+    expect(dialog.textContent).toContain('By age');
+    fireEvent.click(within(dialog).getByRole('button', { name: /1–2 years old/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    const today = answerWith.range.today.slice(0, 7);
+    const back = (n: number) => new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1 - n, 1)).toISOString().slice(0, 7);
+    await waitFor(() => expect(lastParams()).toMatchObject({ from: back(23), to: back(12) }));
+  });
+
   it('search is sent to the server', async () => {
     renderTab();
     await screen.findByRole('search', { name: 'Assets filters' });
@@ -101,12 +110,12 @@ describe('every hero filter', () => {
   });
 
   it('a filter with one choice is greyed out and says why', async () => {
-    answerWith = data({ categories: [{ id: 'none', label: 'No category' }], entities: [] });
+    answerWith = data({ ownerships: [{ id: 'OWNED', label: 'Owned' }], warranties: [] });
     renderTab();
     await screen.findByRole('search', { name: 'Assets filters' });
-    expect(getSelect('Category')).toBeDisabled();
-    expect(getSelect('Category')).toHaveAttribute('title', 'Every item is "No category" today, so there is nothing to narrow.');
-    expect(getSelect('Company')).toBeDisabled();
+    expect(getSelect('Owned or rented')).toBeDisabled();
+    expect(getSelect('Owned or rented')).toHaveAttribute('title', 'Every item is "Owned" today, so there is nothing to narrow.');
+    expect(getSelect('Warranty')).toBeDisabled();
     expect(getSelect('Model')).toBeEnabled();
   });
 });
@@ -134,6 +143,8 @@ describe('laptops ready', () => {
   it('adds every type named laptop', async () => {
     renderTab();
     const kpis = await screen.findByRole('region', { name: 'Key numbers' });
-    expect(kpis.textContent).toContain('4 laptops ready');
+    // The figures line is in the Spare card's hover box.
+    fireEvent.focus(within(kpis).getByText('Spare', { selector: 'div' }).closest('[tabindex]')!);
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toContain('4 laptops ready');
   });
 });

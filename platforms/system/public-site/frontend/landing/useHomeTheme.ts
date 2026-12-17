@@ -30,7 +30,7 @@ function subscribe(callback: () => void) {
 
 /**
  * Which theme the home page wears: the person's own choice, then the default a
- * super admin set, then blue (also while loading, or if the request fails).
+ * super admin set, then green (also while loading, or if the request fails).
  */
 export function useHomeTheme(): LandingTheme {
   const own = useSyncExternalStore(subscribe, readOwnTheme, () => null);

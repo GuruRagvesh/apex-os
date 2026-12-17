@@ -5,21 +5,23 @@
 // daily records the cards say "No processed days yet", never 0.
 import type { ReactNode } from 'react';
 import type { AttendanceTabData } from './attendance-types';
-import { DASH, IN, NO_MATCH, NOT_PROCESSED, TERMS, attP, cx, hm, leaveDays } from './attendance-ui';
+import { DASH, IN, NO_MATCH, NOT_PROCESSED, attP, cx, hm, leaveDays } from './attendance-ui';
 import { tipText, useCountUp, useTip } from '../people/people-ui';
 
 const PC = (v: number) => `${v.toFixed(1)}%`;
 
-function Card({ label, tip, bad, value, viz, sub }: { label: string; tip: ReactNode; bad?: boolean; value: ReactNode; viz?: ReactNode; sub: ReactNode }) {
+/** A card's hover box: its title, then the figures (once the small line under the number), then what it means. */
+const tipOf = (title: string, text: ReactNode) => ({ title, text });
+
+function Card({ label, tip, bad, value, viz, sub }: { label: string; tip: { title: string; text: ReactNode }; bad?: boolean; value: ReactNode; viz?: ReactNode; sub: ReactNode }) {
   const tipProps = useTip();
   return (
-    <div className={cx('kc', 'k2', bad && 'bad')} tabIndex={0} {...tipProps(tip)}>
+    <div className={cx('kc', 'k2', bad && 'bad')} tabIndex={0} {...tipProps(tipText(tip.title, <><span data-kpi-sub="">{sub}</span><br />{tip.text}</>))}>
       <div className={cx('kl')}>{label}</div>
       <div className={cx('kr')}>
         <div className={cx('kv', 'num')}>{value}</div>
         <div className={cx('kvz')}>{viz}</div>
       </div>
-      <div className={cx('ks')}>{sub}</div>
     </div>
   );
 }
@@ -36,12 +38,6 @@ function Group({ title, d, children }: { title: string; d: number; children: Rea
       <div className={cx('kgi')}>{children}</div>
     </div>
   );
-}
-
-function Term({ name, children }: { name: keyof typeof TERMS; children: ReactNode }) {
-  const tipProps = useTip();
-  const [t, text] = TERMS[name];
-  return <span className={cx('term')} {...tipProps(tipText(t, text))}>{children}</span>;
 }
 
 export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
@@ -89,7 +85,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
         <Card
           label="Attendance"
           bad={att != null && att < target}
-          tip={tipText('Attendance', <>Share of days people came in, counted as the monthly attendance report does. A half day counts as half. Approved leave, holidays, weekly offs and days still to check are not counted.<br /><b>Target {target}%</b> (tick on the ring), to confirm.</>)}
+          tip={tipOf('Attendance', <>Share of workdays people came in.<br />Target {target}%.</>)}
           value={<Count value={att} format={PC} />}
           viz={
             <svg className={cx('ring')} viewBox="0 0 40 40" aria-hidden="true">
@@ -102,14 +98,14 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
         />
         <Card
           label="On time"
-          tip={tipText('On time', <>Share of days in where the person punched in before their shift start plus grace.<br />Each dot = 10% of days.</>)}
+          tip={tipOf('On time', 'Days people came in on time.')}
           value={<Count value={ot} format={PC} />}
           viz={<div className={cx('dots')}>{ok && Array.from({ length: 10 }, (_, i) => <i key={i} style={{ ['--i' as string]: i }} className={cx(i < on ? 'on' : 'lt')} />)}</div>}
           sub={ok ? <><b>{IN(a.late)}</b> late days · <b>{k.peopleLate5}</b> people late {data.assumptions.lateDaysFlag}+ in a month</> : none}
         />
         <Card
           label="Short hours"
-          tip={tipText('Short hours', <>Share of closed days in (punch-in and punch-out) with less than 9 hours worked.<br />The bar shows average hours a day against the 9-hour mark.</>)}
+          tip={tipOf('Short hours', 'Days people worked less than 9 hours.')}
           value={<Count value={sh} format={PC} />}
           viz={<div className={cx('hbar')}><i style={{ width: ok ? `${Math.min(100, (avg / 540) * 100)}%` : 0 }} /><b /></div>}
           sub={ok ? <><b>{IN(a.shortDays)}</b> days under 9h · avg <b>{hm(avg)}</b> a day</> : none}
@@ -118,7 +114,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
       <Group title="Away" d={1}>
         <Card
           label="Leave days per person"
-          tip={tipText('Leave per person', <>Approved leave days ÷ people.<br /><b>Paid leave</b>: approved, salary not cut.<br /><b>Unpaid leave</b>: approved, salary cut.{a.unsettledLeave > 0 && <><br />{a.unsettledLeave} days are not split into paid and unpaid yet.</>}</>)}
+          tip={tipOf('Leave per person', 'Approved leave days per person.')}
           value={<Count value={lv} format={(v) => v.toFixed(1)} />}
           viz={
             <div className={cx('seg2')}>
@@ -126,11 +122,11 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
               <i className={cx('ul')} style={{ width: ok ? `${(a.unpaidLeave / lt) * 100}%` : 0 }} />
             </div>
           }
-          sub={ok && n ? <><Term name="Paid leave">Paid</Term> <b>{((a.paidLeave + a.unsettledLeave) / n).toFixed(1)}</b> · <Term name="Unpaid leave">Unpaid</Term> <b>{(a.unpaidLeave / n).toFixed(1)}</b></> : none}
+          sub={ok && n ? <>Paid <b>{((a.paidLeave + a.unsettledLeave) / n).toFixed(1)}</b> · Unpaid <b>{(a.unpaidLeave / n).toFixed(1)}</b></> : none}
         />
         <Card
           label="No-shows"
-          tip={tipText('No-shows', <>Share of working days where a person did not come and had no approved leave. Salary is cut for these days.<br />Line = last 6 months.</>)}
+          tip={tipOf('No-shows', 'Absent with no approved leave.')}
           value={<Count value={ns} format={PC} />}
           viz={<svg className={cx('spk')} viewBox="0 0 64 26" aria-hidden="true">{sparkEl}</svg>}
           sub={ok ? <><b>{IN(a.noShow)}</b> days · <b>{k.peopleWithNoShow}</b> people</> : none}
@@ -139,7 +135,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
       <Group title="Process" d={2}>
         <Card
           label="Unresolved attendance"
-          tip={tipText('Unresolved attendance', <>Share of days in whose record is not final: missing punch-in or punch-out.<br />Bars: punch-in and punch-out.</>)}
+          tip={tipOf('Unresolved attendance', 'Days where someone forgot to punch in or out.')}
           value={<Count value={urp} format={PC} />}
           viz={
             <div className={cx('mb2')}>
@@ -152,10 +148,8 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
         <Card
           label="Decisions waiting"
           bad={old > data.assumptions.waitingAlertDays}
-          tip={tipText(
-            'Decisions waiting',
-            <>Requests still waiting for HR or a manager.<br />Attendance correction: <b>{dw.byKind.corrections}</b><br />Leave: <b>{dw.byKind.leave}</b><br />Red when the oldest has waited more than {data.assumptions.waitingAlertDays} days.</>,
-          )}
+          tip={tipOf(
+            'Decisions waiting', <>Requests waiting for HR or a manager.<br />Red after {data.assumptions.waitingAlertDays} days.</>)}
           value={<Count value={dw.waiting} format={(v) => String(Math.round(v))} />}
           viz={
             <svg className={cx('clk')} viewBox="0 0 24 24" aria-hidden="true">
@@ -168,7 +162,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
         />
         <Card
           label="Days final this month"
-          tip={tipText('Days final this month', 'Share of this month’s working days that are final.')}
+          tip={tipOf('Days final this month', 'This month’s days that are checked and done.')}
           value={<Count value={rd} format={(v) => `${Math.floor(v)}%`} />}
           viz={<div className={cx('pbar')}><i style={{ width: rd == null ? 0 : `${rd}%` }} /></div>}
           sub={rd == null ? NOT_PROCESSED : <>{k.ready.monthLabel.split(' ')[0]} · <b>{k.ready.toCheck}</b> days to resolve</>}

@@ -23,21 +23,28 @@ import { MAX_IMPORT_BYTES } from './import-rows';
 import type { ImportMode } from './import-normalize';
 import { parseUploadMode } from './import-mode';
 import { parseSetup } from './sheet-layout';
+import { csvTemplate, formatOf, jsonTemplate, xlsxTemplate, type ImportFormat } from './template-upload';
+import { ATTENDANCE_SPEC, attendanceImportPrompt } from './attendance-import-formats';
 
+/** HR's own sheet, or the template an AI filled: .xlsx, .csv or .json (decided by the name, read by content). */
 const SHEET_UPLOAD = FileInterceptor('file', {
   limits: { fileSize: MAX_IMPORT_BYTES },
   fileFilter: (_req, file, cb) => {
-    const ALLOWED = [
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'text/csv',
-      'application/csv',
-      'application/vnd.ms-excel',
-      'application/octet-stream',
-    ];
-    if (ALLOWED.includes(file.mimetype)) cb(null, true);
-    else cb(new BadRequestException('Upload an .xlsx or .csv file.'), false);
+    if (formatOf(file.originalname)) cb(null, true);
+    else cb(new BadRequestException('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.'), false);
   },
 });
+
+/** The attendance template in one format, as a download. */
+async function sendSheetTemplate(imports: AttendanceImportService, user: any, format: ImportFormat, res: Response) {
+  imports.assertMayImportSheet(user);
+  const body = format === 'csv' ? csvTemplate(ATTENDANCE_SPEC) : format === 'json' ? jsonTemplate(ATTENDANCE_SPEC) : Buffer.from(await xlsxTemplate(ATTENDANCE_SPEC).xlsx.writeBuffer());
+  const type = format === 'csv' ? 'text/csv; charset=utf-8' : format === 'json' ? 'application/json; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  res.setHeader('Content-Type', type);
+  res.setHeader('Content-Disposition', `attachment; filename="apex-attendance-template.${format}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(body);
+}
 
 function setupOf(raw: unknown, partial: boolean) {
   try {
@@ -84,6 +91,31 @@ export class AttendanceImportController {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${IMPORT_TEMPLATE_FILENAME}"`);
     res.send(buffer);
+  }
+
+  /**
+   * The template for HR's sheet in three formats (one row per person per day,
+   * no employee data) and the AI prompt for each. Admin or Super Admin only.
+   */
+  @Get('sheet-template.xlsx')
+  sheetXlsx(@CurrentUser() user: any, @Res() res: Response) {
+    return sendSheetTemplate(this.imports, user, 'xlsx', res);
+  }
+
+  @Get('sheet-template.csv')
+  sheetCsv(@CurrentUser() user: any, @Res() res: Response) {
+    return sendSheetTemplate(this.imports, user, 'csv', res);
+  }
+
+  @Get('sheet-template.json')
+  sheetJson(@CurrentUser() user: any, @Res() res: Response) {
+    return sendSheetTemplate(this.imports, user, 'json', res);
+  }
+
+  @Get('sheet-prompts')
+  sheetPrompts(@CurrentUser() user: any) {
+    this.imports.assertMayImportSheet(user);
+    return { xlsx: attendanceImportPrompt('xlsx'), csv: attendanceImportPrompt('csv'), json: attendanceImportPrompt('json') };
   }
 
   /**

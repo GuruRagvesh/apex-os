@@ -25,8 +25,8 @@ describe('Default Tickets Create Ticket surface', () => {
   });
 
   it('places Create Default Tickets before the Excel actions and removes helper copy', () => {
-    expect(page.indexOf('Create Default Tickets')).toBeLessThan(page.indexOf('Download Excel Template'));
-    expect(page.indexOf('Download Excel Template')).toBeLessThan(page.indexOf('Import from Excel'));
+    expect(page.indexOf('Create Default Tickets')).toBeLessThan(page.indexOf('Import tickets'));
+    expect(page).not.toContain('Import from Excel');
     expect(page).not.toContain('Add one or many tickets');
     expect(component).not.toContain('Your private reusable ticket templates');
     expect(component).not.toContain('Create a Quick Tag to reuse ticket details in one click.');
@@ -34,7 +34,9 @@ describe('Default Tickets Create Ticket surface', () => {
   });
 
   it('keeps the requested responsive page margins', () => {
-    expect(page).toContain('max-w-5xl pb-10'); // the shared page frame sets the side margins
+    // Fills the page width (owner, 17 Dec 2026); the shared page frame sets the side margins.
+    expect(page).toContain('apex-tickets apex-green-section w-full min-w-0 pb-10');
+    expect(page).not.toContain('max-w-5xl pb-10');
   });
 
   it('keeps duplicate-ticket inheritance and does not reintroduce global defaults', () => {

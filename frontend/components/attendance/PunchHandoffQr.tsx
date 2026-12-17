@@ -97,7 +97,8 @@ export function PunchHandoffQr({
         const url = mobilePunchUrl(window.location.origin, created.handoffId, created.token);
         // Rendered from the string in memory; the token is never sent anywhere
         // to produce this image.
-        const png = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+        // Drawn large so it stays sharp when the box grows on a big monitor.
+        const png = await QRCode.toDataURL(url, { width: 640, margin: 1 });
         if (cancelled) return;
 
         setDataUrl(png);
@@ -184,7 +185,8 @@ export function PunchHandoffQr({
         <span className="apex-text text-lg font-semibold">Use your phone</span>
       </div>
 
-      <div className="mx-auto flex h-[220px] w-[220px] items-center justify-center rounded-xl bg-white p-2">
+      {/* Grows on big monitors (easier to scan from a distance) but is never taller than a little under half the screen, so a phone held sideways still fits it without scrolling. */}
+      <div className="mx-auto flex h-[min(max(220px,16vw),44dvh)] w-[min(max(220px,16vw),44dvh)] items-center justify-center rounded-xl bg-white p-2">
         {dataUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={dataUrl} alt="Scan to complete your punch on your phone" className="h-full w-full" />

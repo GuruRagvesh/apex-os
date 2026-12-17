@@ -13,7 +13,7 @@ import { ResolveRecordDialog, SetHolderDialog } from '@/app/(dashboard)/(operati
 import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, FoundDialog, IssueDialog, MissingDialog, RepairDialog, RetireDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
-import { DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
+import { ActionsMenu, DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
 
 export const ADMIN_ONLY = 'Admins only';
 const REGISTER_ONLY = 'HR or admins only';
@@ -86,7 +86,7 @@ function whyTags(r: RegisterAssetRow): Array<[string, boolean]> {
   return w;
 }
 
-function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
+export function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
   return (
     <div className={cx('tg')} role="group" aria-label={label}>
       {options.map(([k, l]) => (
@@ -116,7 +116,7 @@ function ageOf(acquiredOn: string | null, today: string): string {
 }
 
 export function AssetsRegister({
-  data, view, attention, retired = false, onView, onAttention, onRetired, onDownload, downloading, onDone,
+  data, view, attention, retired = false, onView, onAttention, onRetired, onDownload, downloading, onDone, toCheck,
 }: {
   data: AssetsRegisterData;
   view: 'asset' | 'person';
@@ -129,6 +129,8 @@ export function AssetsRegister({
   onDownload: () => void;
   downloading: boolean;
   onDone: (msg: string) => void;
+  /** Asset IDs (upper case) with an open item on the To check list. */
+  toCheck?: Set<string>;
 }) {
   const [act, setAct] = useState<Act | null>(null);
   const [sending, setSending] = useState<SendFormPreset | null>(null);
@@ -227,7 +229,7 @@ export function AssetsRegister({
                   const rented = r.ownership.toUpperCase() === 'RENTED';
                   return (
                     <tr key={r.id}>
-                      <td><b>{r.code}</b></td>
+                      <td><b>{r.code}</b>{toCheck?.has(r.code.toUpperCase()) ? <> <span className={cx('why', 'r')} title="Something from an imported sheet: see To check">To check</span></> : null}</td>
                       <td>{r.type}</td>
                       <td>{r.brandModel || DASH}{r.serial ? sub(`S/N ${r.serial}`) : null}</td>
                       <td>{specsLine(r.specs) ?? r.specification ?? DASH}</td>
@@ -241,16 +243,15 @@ export function AssetsRegister({
                       <td>{r.vendor ?? DASH}</td>
                       <td className={cx('n')}>{ageOf(r.acquiredOn, today)}</td>
                       <td className={cx('num')}>{day(r.warrantyEndsOn)}{r.warrantyEndsOn && r.warrantyEndsOn < today ? sub('ended') : null}</td>
-                      {attention && <td style={{ whiteSpace: 'normal' }}>{whyTags(r).map(([t, red], k) => <span key={t}>{k > 0 && ' '}<span className={cx('why', red && 'r')}>{t}</span></span>)}</td>}
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        {rowActions(r, data.can).map((a, k) => (
-                          <span key={a.kind}>
-                            {k > 0 && ' '}
-                            {a.locked ? <Locked label={a.label} why={a.locked} /> : (
-                              <button type="button" className={cx('afb')} disabled={a.kind === 'confirm' && confirm.isPending} onClick={() => (a.kind === 'confirm' ? confirm.mutate(r) : setAct({ kind: a.kind, row: r }))} aria-label={a.kind === 'confirm' ? `Confirm ${r.holder?.name ?? 'holder'} for ${r.code}` : `${a.label} ${r.code}`}>{a.label}</button>
-                            )}
-                          </span>
-                        ))}
+                      {attention && <td className={cx('whycell')}><div className={cx('whys')}>{whyTags(r).map(([t, red]) => <span key={t} className={cx('why', red && 'r')}>{t}</span>)}</div></td>}
+                      <td className={cx('rowact')}>
+                        <ActionsMenu label={`Actions for ${r.code}`} actions={rowActions(r, data.can).map((a) => ({
+                          key: a.kind,
+                          label: a.kind === 'confirm' ? `Confirm ${r.holder?.name ?? 'holder'}` : a.label,
+                          locked: a.locked,
+                          busy: a.kind === 'confirm' && confirm.isPending,
+                          onPick: () => (a.kind === 'confirm' ? confirm.mutate(r) : setAct({ kind: a.kind, row: r })),
+                        }))} />
                       </td>
                     </tr>
                   );

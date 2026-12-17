@@ -1,87 +1,57 @@
-/* The 3D workday "device" (owner, 15 Dec 2026; canvas page 36, board 4): a light bezel,
-   a dark screen set into it, raised keys and a dot-matrix time. Used by the workday
-   widget card and its minimized pill. Sizes are in em, so the widget can scale it.
+/* The workday widget card (owner, 17 Dec 2026; canvas page 36, boards 9–10, "T2", Sora strip):
+   a glass card in the theme colour, the time in bold Sora on a light strip,
+   a white main key and see-through small keys. Used by the widget card and its
+   minimized pill. Sizes are in em, so the widget can scale it.
    Colours: TechnoEdge Blue by default, TechnoEdge Green under data-palette="green".
    Break, meeting and call are shades of the theme colour only. */
 
 .device {
-  --wd-screen: linear-gradient(115deg, #05101F 0%, #0C2A55 45%, #18468B 80%, #4C7BC4 100%);
-  --wd-break: linear-gradient(115deg, #071B36 0%, #1A4F8F 50%, #3F78C2 85%, #8DB3E6 100%);
-  --wd-meeting: linear-gradient(115deg, #02070F 0%, #081A36 50%, #123A70 100%);
-  --wd-call: linear-gradient(115deg, #0B1420 0%, #233A57 55%, #47658A 100%);
-  --wd-idle: linear-gradient(115deg, #0A0D12 0%, #18243A 55%, #33445E 100%);
-  --wd-key-top: #3D6FB8;
-  --wd-key-bottom: #18468B;
-  --wd-key-edge: #0E2A55;
-  --wd-start-top: #6A98DA;
-  --wd-dot: #D6E5FB;
-  --wd-glow: rgba(76, 123, 196, 0.95);
-  --wd-glow-soft: rgba(76, 123, 196, 0.6);
+  --wd-screen: linear-gradient(135deg, #05101F 0%, #0C2A55 45%, #18468B 80%, #4C7BC4 100%);
+  --wd-break: linear-gradient(135deg, #1A4F8F 0%, #3F78C2 70%, #8DB3E6 100%);
+  --wd-meeting: linear-gradient(135deg, #02070F 0%, #081A36 50%, #123A70 100%);
+  --wd-call: linear-gradient(135deg, #0B1420 0%, #233A57 55%, #47658A 100%);
+  --wd-idle: linear-gradient(135deg, #0A0D12 0%, #18243A 60%, #33445E 100%);
+  --wd-strip: #F0F7FF;
+  --wd-strip-ink: #03276B;
+  --wd-key-ink: #03276B;
   --wd-pulse: #9CC0F0;
-  --wd-ink: #0C0F0E;
-  --wd-muted: #565E5A;
-  --wd-tone-meeting: #2F5FA3;
-  --wd-tone-call: #0E2A55;
+  --wd-apex: linear-gradient(135deg, #1e40af 0%, #4f46e5 100%);
 
+  position: relative;
   box-sizing: border-box;
-  padding: 0.5em;
-  border-radius: 1.75em;
+  padding: 0.875em 1em 1em;
+  border-radius: 1.375em;
   color: #fff;
-  background: linear-gradient(160deg, #FBFCFB 0%, #E2E8E4 45%, #C3CCC7 100%);
-  box-shadow:
-    inset 0 1px 0 #fff,
-    inset 0 -0.2em 0.4em rgba(0, 0, 0, 0.1),
-    0 2px 0 #AEB8B2,
-    0 1.6em 2.75em rgba(2, 8, 23, 0.28),
-    0 0.5em 0.9em rgba(2, 8, 23, 0.16);
+  background: var(--wd-screen);
+  box-shadow: 0 1.1em 2.5em rgba(2, 8, 23, 0.28);
   font-family: 'Hyperlegible Sans', 'Atkinson Hyperlegible Next', Arial, sans-serif;
 }
+.device[data-tone='break'] { background: var(--wd-break); }
+.device[data-tone='meeting'] { background: var(--wd-meeting); }
+.device[data-tone='call'] { background: var(--wd-call); }
+.device[data-tone='idle'] { background: var(--wd-idle); }
 
 :global(html[data-palette='green']) .device {
-  --wd-screen: linear-gradient(115deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%);
-  --wd-break: linear-gradient(115deg, #04241B 0%, #0B6B4F 50%, #2FA37C 85%, #7FD3B1 100%);
-  --wd-meeting: linear-gradient(115deg, #020B08 0%, #03261C 50%, #075C43 100%);
-  --wd-call: linear-gradient(115deg, #0A1A15 0%, #1C4A3B 55%, #3C7D66 100%);
-  --wd-idle: linear-gradient(115deg, #0A0F0D 0%, #142A22 55%, #2D4A3F 100%);
-  --wd-key-top: #1BA578;
-  --wd-key-bottom: #0B7A58;
-  --wd-key-edge: #054A37;
-  --wd-start-top: #3FB58C;
-  --wd-dot: #C9F7E3;
-  --wd-glow: rgba(63, 181, 140, 0.95);
-  --wd-glow-soft: rgba(63, 181, 140, 0.6);
+  --wd-screen: linear-gradient(135deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%);
+  --wd-break: linear-gradient(135deg, #0B6B4F 0%, #2FA37C 70%, #7FD3B1 100%);
+  --wd-meeting: linear-gradient(135deg, #020B08 0%, #03261C 50%, #075C43 100%);
+  --wd-call: linear-gradient(135deg, #0A1A15 0%, #1C4A3B 55%, #3C7D66 100%);
+  --wd-idle: linear-gradient(135deg, #0A0F0D 0%, #142A22 60%, #2D4A3F 100%);
+  --wd-strip: #E7F4EE;
+  --wd-strip-ink: #054A37;
+  --wd-key-ink: #054A37;
   --wd-pulse: #7FE0B8;
-  --wd-tone-meeting: #0F8A63;
-  --wd-tone-call: #054A37;
+  --wd-apex: linear-gradient(135deg, #0B7A58 0%, #3FB58C 100%);
 }
 
-/* ── Screen ─────────────────────────────────────────────────────────────── */
-.screen {
-  position: relative;
-  overflow: hidden;
-  border-radius: 1.25em;
-  padding: 0.75em 0.875em 1em;
-  background: var(--wd-screen);
-  box-shadow: inset 0 0.2em 0.5em rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.4);
-}
-.screen[data-tone='break'] { background: var(--wd-break); }
-.screen[data-tone='meeting'] { background: var(--wd-meeting); }
-.screen[data-tone='call'] { background: var(--wd-call); }
-.screen[data-tone='idle'] { background: var(--wd-idle); }
-.screen::before {
-  position: absolute;
-  inset: 0;
-  content: '';
-  pointer-events: none;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 38%);
-}
-.screen > * { position: relative; }
+/* ── Top part: header, status line, time strip ─────────────────────────── */
+.screen { position: relative; }
 
 .label {
   display: flex;
   align-items: center;
   gap: 0.5em;
-  margin: 0.75em 0 0;
+  margin: 0.875em 0 0;
   font-size: 0.75em;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -94,7 +64,7 @@
   height: 0.67em;
   border-radius: 50%;
   background: var(--wd-pulse);
-  box-shadow: 0 0 0 0.33em color-mix(in srgb, var(--wd-pulse) 28%, transparent), 0 0 0.8em var(--wd-pulse);
+  box-shadow: 0 0 0 0.33em color-mix(in srgb, var(--wd-pulse) 25%, transparent);
 }
 .pulse[data-still='true'] { background: #8FA39A; box-shadow: none; }
 .labelTime {
@@ -106,66 +76,65 @@
   color: #fff;
 }
 
-.face { display: flex; justify-content: center; margin: 0.75em 0 0; }
-.dots {
-  display: inline-block;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 0.13em 0.26em;
-  border-radius: 0.26em;
-  font-family: var(--workday-dots), 'Courier New', monospace;
-  font-weight: 900;
+/* The light strip: the time (or one word) in bold, the line under it in medium, both in Sora
+   (owner, 17 Dec 2026, board 10 F3); the rest of the card keeps the app font. */
+.strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125em;
+  margin: 0.75em 0 0;
+  padding: 0.75em 0.5em 0.625em;
+  border-radius: 0.875em;
+  background: var(--wd-strip);
+  color: var(--wd-strip-ink);
+  box-shadow: inset 0 0.125em 0.375em color-mix(in srgb, var(--wd-strip-ink) 25%, transparent);
+  text-align: center;
+  font-family: var(--workday-strip), 'Hyperlegible Sans', Arial, sans-serif;
+}
+/* The app gives every element its own font; the strip's text keeps Sora. */
+.strip * { font-family: inherit; }
+.time {
+  font-size: 2.875em;
+  font-weight: 700;
   line-height: 1.1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  color: var(--wd-dot);
-  text-shadow: 0 0 0.13em var(--wd-glow), 0 0 0.35em var(--wd-glow-soft);
-  background-color: rgba(2, 10, 7, 0.55);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1.2px);
-  background-size: 5px 5px;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
   font-variant-numeric: tabular-nums;
 }
-/* The app gives every element its sans font; letters split for animation keep the dots. */
-.dots * { font-family: inherit; }
-.dots[data-dim='true'] { color: #5E7369; text-shadow: none; }
+.time[data-word='true'] { letter-spacing: 0.06em; }
+.time[data-long='true'] { font-size: 2em; }
+.time[data-dim='true'] { opacity: 0.4; }
 .sub {
-  margin: 0.7em 0 0;
-  text-align: center;
-  font-size: 0.875em;
+  margin: 0;
+  font-size: 0.8125em;
+  font-weight: 500;
   line-height: 1.35;
-  color: rgba(255, 255, 255, 0.86);
+  color: #3A3F3C;
 }
 
 /* ── Keys ───────────────────────────────────────────────────────────────── */
-.keys { display: flex; flex-direction: column; gap: 0.625em; padding: 0.75em 0.375em 0.5em; }
+.keys { display: flex; flex-direction: column; gap: 0.5em; margin-top: 1em; }
 .keyRow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; }
 
-.primaryKey,
-.startDay {
+.primaryKey {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.5em;
   width: 100%;
-  min-height: 3em;
+  min-height: 2.875em;
   border: 0;
-  border-radius: 0.875em;
-  color: #fff;
+  border-radius: 0.75em;
+  color: var(--wd-key-ink);
   font-size: 1em;
   font-weight: 700;
-  background: linear-gradient(180deg, var(--wd-key-top) 0%, var(--wd-key-bottom) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 var(--wd-key-edge), 0 0.45em 0.75em color-mix(in srgb, var(--wd-key-edge) 35%, transparent);
+  background: #fff;
   cursor: pointer;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
-.startDay {
-  min-height: 3.25em;
-  margin: 0.4em 0 0.25em;
-  background: linear-gradient(180deg, var(--wd-start-top) 0%, var(--wd-key-bottom) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 3px 0 var(--wd-key-edge), 0 0.5em 1em rgba(0, 0, 0, 0.35);
-}
-.primaryKey svg, .startDay svg { width: 1.125em; height: 1.125em; }
+.primaryKey:hover:not([aria-disabled]):not(:disabled) { background: color-mix(in srgb, #fff 88%, var(--wd-strip-ink)); }
+.primaryKey svg { width: 1.125em; height: 1.125em; }
 
 .key {
   display: flex;
@@ -173,36 +142,31 @@
   align-items: center;
   justify-content: center;
   gap: 0.33em;
-  /* 12px text in a 56px key at the default size. */
-  min-height: 4.67em;
-  border: 0;
-  border-radius: 1.17em;
-  color: var(--wd-ink);
+  /* 12px text in a 54px key at the default size. */
+  min-height: 4.5em;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 1em;
+  color: #fff;
   font-size: 0.75em;
   font-weight: 700;
-  background: linear-gradient(180deg, #FFFFFF 0%, #EDF1EE 100%);
-  box-shadow: inset 0 1px 0 #fff, 0 3px 0 #B4BEB8, 0 0.4em 0.65em rgba(2, 8, 23, 0.14);
+  background: rgba(255, 255, 255, 0.08);
   cursor: pointer;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
-.key svg { width: 1.5em; height: 1.5em; color: var(--tone, var(--wd-muted)); }
-.key[data-tone='break'] { --tone: var(--wd-key-bottom); }
-.key[data-tone='meeting'] { --tone: var(--wd-tone-meeting); }
-.key[data-tone='call'] { --tone: var(--wd-tone-call); }
+.key:hover:not([aria-disabled]) { background: rgba(255, 255, 255, 0.16); }
+.key svg { width: 1.5em; height: 1.5em; }
 
 .primaryKey:active:not([aria-disabled]):not(:disabled),
-.startDay:active:not(:disabled),
-.key:active:not([aria-disabled]) { transform: translateY(2px); box-shadow: 0 1px 0 #B4BEB8; }
+.key:active:not([aria-disabled]) { transform: translateY(1px); }
 
 .primaryKey[aria-disabled], .primaryKey:disabled,
-.key[aria-disabled], .key:disabled,
-.startDay:disabled { opacity: 0.45; cursor: not-allowed; }
+.key[aria-disabled], .key:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.primaryKey:focus-visible, .startDay:focus-visible, .key:focus-visible {
+.primaryKey:focus-visible, .key:focus-visible {
   outline: 2px solid var(--wd-pulse);
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .primaryKey, .startDay, .key { transition: none; }
+  .primaryKey, .key { transition: none; }
 }

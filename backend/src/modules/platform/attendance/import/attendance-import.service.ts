@@ -38,7 +38,9 @@ import {
 } from './import-classify';
 import { importContentType, importExtensionOf, importObjectKey } from './import-object-key';
 import { mayImportWithoutArchive } from './local-archive';
-import { readCsvGrid, readWorkbookSheets } from './read-workbook';
+import { readCsvGrid } from './read-workbook';
+import { readTemplateUpload, type UploadIssue } from './template-upload';
+import { ATTENDANCE_SPEC } from './attendance-import-formats';
 import {
   KEPT_MESSAGE,
   codesIn,
@@ -207,8 +209,16 @@ export class AttendanceImportService {
    * index is the sheet's own line number minus one, so "row 12" means line 12.
    * Formula cells give their cached result and are never run.
    */
-  readAllSheets(buffer: Buffer, fileName: string): Promise<Array<{ name: string; grid: Cell[][] }>> {
-    return readWorkbookSheets(buffer, fileName);
+  async readAllSheets(buffer: Buffer, fileName: string): Promise<Array<{ name: string; grid: Cell[][] }>> {
+    return (await this.readUpload(buffer, fileName)).sheets;
+  }
+
+  /**
+   * HR's sheet, or Apex's template filled by an AI (.xlsx, .csv or .json).
+   * The AI's doubts (its ISSUES) come back apart and are never imported.
+   */
+  readUpload(buffer: Buffer, fileName: string): Promise<{ sheets: Array<{ name: string; grid: Cell[][] }>; issues: UploadIssue[] }> {
+    return readTemplateUpload(buffer, fileName, ATTENDANCE_SPEC);
   }
 
   // ───────────────────────────────────────────────────────────────────────
@@ -262,11 +272,11 @@ export class AttendanceImportService {
   }
 
   private async pickSheet(buffer: Buffer, fileName: string, name?: string) {
-    const sheets = await this.readAllSheets(buffer, fileName);
+    const { sheets, issues } = await this.readUpload(buffer, fileName);
     const filled = (g: Cell[][]) => g.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== '')).length;
     const chosen = name ? sheets.find((s) => s.name === name) : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
     if (!chosen) throw new BadRequestException(`There is no sheet called "${name}" in this file.`);
-    return { sheets: sheets.map((s) => ({ name: s.name, rows: filled(s.grid) })), chosen };
+    return { sheets: sheets.map((s) => ({ name: s.name, rows: filled(s.grid) })), chosen, issues };
   }
 
   /**
@@ -277,7 +287,7 @@ export class AttendanceImportService {
   async readSheet(actor: any, input: { buffer: Buffer; fileName: string; setup?: Partial<SheetSetup> }) {
     this.assertMayImportSheet(actor);
     const setup = input.setup ?? {};
-    const { sheets, chosen } = await this.pickSheet(input.buffer, input.fileName, setup.sheet);
+    const { sheets, chosen, issues } = await this.pickSheet(input.buffer, input.fileName, setup.sheet);
     const grid = chosen.grid;
     const today = this.tva.companyToday();
 
@@ -305,6 +315,9 @@ export class AttendanceImportService {
       codes: codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes }),
       people,
       directory: directory.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })),
+      /** Rows the AI that filled the template was unsure about: shown, never imported. */
+      issueCount: issues.length,
+      issues: issues.slice(0, 100),
     };
   }
 

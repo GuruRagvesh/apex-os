@@ -571,7 +571,7 @@ describe('nothing here writes attendance directly', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
     expect(surface).toEqual([
       'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'template', 'upload', 'uploadSheet',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
     ]);
 
     const controller = readFileSync(

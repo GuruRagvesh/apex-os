@@ -21,7 +21,15 @@
  */
 import { holderKey } from './asset-holder-match';
 
-export type MasterStatus = 'ACTIVE' | 'NOT_ACTIVE' | 'RETURNED_TO_VENDOR' | 'UNKNOWN';
+export type MasterStatus = 'ACTIVE' | 'NOT_ACTIVE' | 'RETURNED_TO_VENDOR' | AssetState | 'EMPTY' | 'UNKNOWN';
+/** What the asset itself is doing when nobody holds it (Current Status in the template). */
+export type AssetState = 'AVAILABLE' | 'IN_REPAIR' | 'RESERVED' | 'SCRAPPED';
+export const ASSET_STATES: readonly MasterStatus[] = ['AVAILABLE', 'IN_REPAIR', 'RESERVED', 'SCRAPPED'];
+/**
+ * The template's Current Status choices (the Excel drop-down and the prompt), in Apex's own words.
+ * HR's older words still work: Active = With employee, Not Active = a past holder (history).
+ */
+export const CURRENT_STATUS_CHOICES = ['With employee', 'Available', 'In repair', 'Reserved', 'Returned to vendor', 'Scrapped'] as const;
 export type MasterRow = { code: string; person: string; status: MasterStatus; issueDate: Date | null; returnDate: Date | null; row?: number; employeeCode?: string | null };
 export type SheetRow = {
   code: string; person: string; from: Date | null; to: Date | null; returned: boolean;
@@ -41,7 +49,9 @@ export type PlannedRow = {
 };
 export type AssetPlan = {
   code: string;
-  status: 'ALLOCATED' | 'AVAILABLE' | 'RETURNED_TO_VENDOR';
+  status: 'ALLOCATED' | 'RETURNED_TO_VENDOR' | AssetState;
+  /** The sheet said this status in words (Available, In repair...), rather than Apex working it out. */
+  explicit?: boolean;
   holder: string | null;
   vendorReturnDate: Date | null;
   rows: PlannedRow[];
@@ -50,7 +60,12 @@ export type AssetPlan = {
 
 export const masterStatus = (value: string | null | undefined): MasterStatus => {
   const v = String(value ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-  if (v === 'ACTIVE') return 'ACTIVE';
+  if (!v) return 'EMPTY';
+  if (['ACTIVE', 'WITHEMPLOYEE', 'INUSE', 'ALLOCATED', 'ASSIGNED'].includes(v)) return 'ACTIVE';
+  if (['AVAILABLE', 'SPARE', 'INSTOCK'].includes(v)) return 'AVAILABLE';
+  if (['INREPAIR', 'REPAIR', 'UNDERREPAIR'].includes(v)) return 'IN_REPAIR';
+  if (v === 'RESERVED') return 'RESERVED';
+  if (['SCRAPPED', 'SCRAP'].includes(v)) return 'SCRAPPED';
   if (v === 'NOTACTIVE' || v === 'NONACTIVE' || v === 'INACTIVE') return 'NOT_ACTIVE';
   if (v.startsWith('RETURNEDTOVENDOR') || v === 'VENDORRETURN') return 'RETURNED_TO_VENDOR';
   return 'UNKNOWN';
@@ -98,8 +113,11 @@ export function planAssets(master: MasterRow[], sheet: SheetRow[], opts: { fallb
 
   for (const [key, code] of codes) {
     const notes: string[] = [];
-    const m = master.filter((r) => codeKey(r.code) === key && holderKey(r.person));
-    const vendorRow = m.find((r) => r.status === 'RETURNED_TO_VENDOR');
+    const all = master.filter((r) => codeKey(r.code) === key);
+    const m = all.filter((r) => holderKey(r.person));
+    const vendorRow = all.find((r) => r.status === 'RETURNED_TO_VENDOR');
+    // Available, In repair, Reserved or Scrapped: the asset's own state (a person on that row does not hold it).
+    const stateRow = all.find((r) => ASSET_STATES.includes(r.status));
     // Active people, one spelling per person (prefer the spelling the Allocation sheet uses).
     const sheetNames = sheet.filter((r) => codeKey(r.code) === key).map((r) => r.person);
     const active: MasterRow[] = [];
@@ -107,6 +125,12 @@ export function planAssets(master: MasterRow[], sheet: SheetRow[], opts: { fallb
       const same = active.findIndex((a) => samePerson(a, r));
       if (same < 0) active.push(r);
       else if (sheetNames.some((n) => holderKey(n) === holderKey(r.person))) active[same] = r;
+    }
+    // A Current Employee with an empty Current Status holds the asset when nothing else says
+    // otherwise: no Active row, no vendor return and no Allocation sheet rows for this asset.
+    // (With Allocation rows, those rows decide, as before.)
+    if (!active.length && !vendorRow && !stateRow && !sheetNames.length) {
+      for (const r of m.filter((x) => x.status === 'EMPTY')) if (!active.some((a) => samePerson(a, r))) active.push(r);
     }
 
     // Allocation sheet rows, a row typed twice counted once.
@@ -171,8 +195,10 @@ export function planAssets(master: MasterRow[], sheet: SheetRow[], opts: { fallb
     }
 
     rows.sort((a, b) => a.from.getTime() - b.from.getTime());
-    const status: AssetPlan['status'] = vendorRow && !active.length && !open().length ? 'RETURNED_TO_VENDOR' : open().length ? 'ALLOCATED' : 'AVAILABLE';
-    plans.push({ code, status, holder, vendorReturnDate: status === 'RETURNED_TO_VENDOR' ? vendorRow?.returnDate ?? null : null, rows, notes });
+    const status: AssetPlan['status'] = vendorRow && !active.length && !open().length ? 'RETURNED_TO_VENDOR' : open().length ? 'ALLOCATED' : (stateRow?.status as AssetState) ?? 'AVAILABLE';
+    const explicit = !!stateRow && status === stateRow.status;
+    if (stateRow && !explicit) notes.push(`the Asset Master says ${stateRow.status.toLowerCase().replace(/_/g, ' ')}, but someone holds it`);
+    plans.push({ code, status, explicit, holder, vendorReturnDate: status === 'RETURNED_TO_VENDOR' ? vendorRow?.returnDate ?? null : null, rows, notes });
   }
   return plans;
 }

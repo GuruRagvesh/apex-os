@@ -195,10 +195,6 @@ function TicketsTabView({ fixture }: { fixture?: TicketsFixture } = {}) {
         </nav>
 
         {body()}
-
-        <div className={tx('foot')}>
-          The date picker drives Ticket analytics and the date-based cards; “now” cards, Needs attention and Reviews waiting are live. Raising, approving and closing tickets stay in Tickets.
-        </div>
       </div>
     </TipProvider>
   );

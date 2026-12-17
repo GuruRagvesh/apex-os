@@ -3,7 +3,9 @@ import { createHash } from 'crypto';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { mergeWorkbookPlans, MergeReport } from './asset-workbook-merge';
-import { MasterRow, masterStatus, planAssets, SheetRow } from './asset-workbook-plan';
+import { buildChecks, nameChecks, type CheckItem } from './asset-checks';
+import { asDate, money } from './asset-sheet-values';
+import { ASSET_STATES, CURRENT_STATUS_CHOICES, MasterRow, masterStatus, planAssets, SheetRow } from './asset-workbook-plan';
 import { assetImportPrompt, csvTemplate, csvToWorkbook, formatOf, ISSUE_COLUMNS, ISSUES_SHEET, issuesFromWorksheet, jsonTemplate, jsonToWorkbook, SOURCE_COLUMNS, type ConvertedUpload, type ImportFormat, type TemplateSheet } from './asset-import-formats';
 
 const SHEETS = {
@@ -27,6 +29,20 @@ const HEADERS: Record<keyof typeof SHEETS, string[]> = {
 };
 
 type SheetKey = keyof typeof SHEETS;
+
+/** Template columns with fixed choices: a drop-down in the Excel template, listed in the prompts. */
+export const TEMPLATE_CHOICES: Record<string, readonly string[]> = {
+  'Current Status': CURRENT_STATUS_CHOICES,
+  'Owned/Rent': ['Owned', 'Rent'],
+  'Returned?': ['Yes', 'No'],
+  'Paid?': ['Yes', 'No'],
+  'Charger': ['Yes', 'No'],
+};
+/** Rows of the Excel template that carry the drop-downs. */
+const TEMPLATE_ROWS = 2000;
+
+/** An empty template (any format), or a file whose tables have no rows. */
+const NO_RECORDS = 'The file has headings but no asset rows. Nothing was imported.';
 
 const HEADER_ALIASES: Partial<Record<SheetKey, Record<string, string[]>>> = {
   MASTER: {
@@ -113,34 +129,22 @@ const norm = (v: unknown) => String(v ?? '').trim().replace(/\s+/g, ' ').replace
 const text = (v: unknown) => String(v ?? '').trim();
 const assetLookupKey = (v: unknown) => text(v).toUpperCase().replace(/\s+/g, '').replace(/-0+(\d+)$/, '-$1');
 const yes = (v: unknown) => ['YES', 'Y', 'TRUE', '1', 'PAID', 'RETURNED'].includes(norm(v));
-const money = (v: unknown): number | null => {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(/[₹,$,]/g, '').trim());
-  return Number.isFinite(n) ? n : null;
-};
-const asDate = (v: unknown): Date | null => {
-  if (!v) return null;
-  if (v instanceof Date && !Number.isNaN(v.getTime())) return new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate()));
-  if (typeof v === 'number') {
-    const d = new Date(Date.UTC(1899, 11, 30) + v * 86400000);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  const raw = text(v);
-  const month = raw.match(/^([A-Za-z]{3,9})[- /](\d{2,4})$/);
-  if (month) {
-    const year = Number(month[2]) < 100 ? 2000 + Number(month[2]) : Number(month[2]);
-    const d = new Date(`${month[1]} 1, ${year} UTC`);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? null : d;
-};
 const monthStart = (v: unknown, fallback?: unknown) => {
   const d = asDate(v) ?? asDate(fallback);
   return d ? new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)) : null;
 };
 
-type ParsedSheet = { key: keyof typeof SHEETS; name: string; rows: Array<Record<string, unknown> & { __row: number }> };
+/** __srcSheet / __srcRow: where an AI-filled row came from in HR's own sheet (the Source columns). */
+type ParsedSheet = {
+  key: keyof typeof SHEETS; name: string;
+  rows: Array<Record<string, unknown> & { __row: number; __srcSheet?: string; __srcRow?: string; __notes?: string[] }>;
+  /** Headed columns Apex does not know: left out, listed in To check. */
+  unknownColumns?: Array<{ heading: string; row: number; values: number }>;
+};
+/** "TOTAL", "Grand total", "Sub-total": a report line, not a record. */
+const TOTAL_WORD = /^(GRAND |SUB[- ]?)?TOTALS?( AMOUNT)?$/;
+/** Serial-number columns (S.No, Sr No): layout, not worth listing. */
+const SERIAL = /^(S|SR|SL)\.? ?NO\.?$|^#$|^NO\.?$/;
 
 const safeCellValue = (cell: ExcelJS.Cell): unknown => {
   try {
@@ -179,6 +183,16 @@ export class AssetWorkbookService {
       header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
       ws.views = [{ state: 'frozen', ySplit: 1 }];
       headings.forEach((h, i) => ws.getColumn(i + 1).width = Math.max(16, h.length + 3));
+      // Columns with fixed choices get a drop-down, so HR picks a word Apex reads.
+      headings.forEach((h, i) => {
+        const choices = TEMPLATE_CHOICES[h];
+        if (!choices) return;
+        const col = ws.getColumn(i + 1).letter;
+        (ws as any).dataValidations.add(`${col}2:${col}${TEMPLATE_ROWS}`, {
+          type: 'list', allowBlank: true, formulae: [`"${choices.join(',')}"`],
+          showErrorMessage: true, errorStyle: 'stop', errorTitle: h, error: `Pick one: ${choices.join(', ')}`,
+        });
+      });
     };
     for (const key of Object.keys(SHEETS) as Array<keyof typeof SHEETS>) add(SHEETS[key][0], [...HEADERS[key], ...SOURCE_COLUMNS]);
     add(ISSUES_SHEET, [...ISSUE_COLUMNS]);
@@ -259,11 +273,19 @@ export class AssetWorkbookService {
     const sourceCols = new Set<number>();
     for (let col = 1; col <= Math.min(Math.max(ws.columnCount, 1), 80); col++) if (SOURCE_COLUMNS.some(h => norm(h) === norm(safeCellValue(ws.getRow(headerRow).getCell(col))))) sourceCols.add(col);
     const rows: ParsedSheet['rows'] = [];
+    const lastCol = Math.min(Math.max(ws.columnCount, 1), 80);
+    let headingRow = headerRow;
+    const unknown = new Map<string, { heading: string; row: number; values: number }>();
     for (let rowNo = headerRow + 1; rowNo <= ws.rowCount; rowNo++) {
       // A row's own "Source sheet" value (such as "List of Assets") is data, never a heading.
       const repeatedHeader = this.columnsForRow(ws, rowNo, key, sourceCols);
-      if (repeatedHeader.size >= minimum) { columns = repeatedHeader; continue; }
-      const result: Record<string, unknown> & { __row: number } = { __row: rowNo };
+      if (repeatedHeader.size >= minimum) { columns = repeatedHeader; headingRow = rowNo; continue; }
+      const result: ParsedSheet['rows'][number] = { __row: rowNo };
+      for (const col of sourceCols) {
+        const which = norm(safeCellValue(ws.getRow(headerRow).getCell(col)));
+        const value = text(safeCellValue(ws.getRow(rowNo).getCell(col)));
+        if (value) result[which === norm(SOURCE_COLUMNS[0]) ? '__srcSheet' : '__srcRow'] = value;
+      }
       const populatedValues: string[] = [];
       for (const [col, header] of columns) {
         const value = safeCellValue(ws.getRow(rowNo).getCell(col));
@@ -279,9 +301,31 @@ export class AssetWorkbookService {
       if (allSame && populatedValues.length >= 3) continue;
       const anchor = ({ MASTER: 'Asset ID', LAPTOPS: 'Asset ID', ALLOCATION: 'Asset ID', RENT: 'Asset ID', RECHARGE: 'Number', REPAIRS: 'Issues', TYPES: 'Asset Type' } as Record<SheetKey, string>)[key];
       if (!text(result[anchor]) && (populatedValues.length <= 2 || allSame)) continue;
+      // A "TOTAL" line under the table (Asset ID empty) is a report total, not an asset.
+      if (!text(result[anchor]) && populatedValues.some(v => TOTAL_WORD.test(v))) continue;
+      // Cells outside Apex's columns: under a heading Apex does not know (listed once per
+      // column), or under no heading at all (a note written beside the row).
+      const known = new Set(populatedValues);
+      const notes: string[] = [];
+      const heading = (col: number) => text(safeCellValue(ws.getRow(headingRow).getCell(col)));
+      for (let col = 1; col <= lastCol; col++) {
+        if (columns.has(col) || sourceCols.has(col)) continue;
+        const raw = safeCellValue(ws.getRow(rowNo).getCell(col));
+        const value = text(raw);
+        if (!value || known.has(norm(value))) continue;
+        // A bare date or number beside a row (a handover date, a total) is not a note.
+        if (!heading(col) && (raw instanceof Date || typeof raw === 'number')) continue;
+        const title = heading(col);
+        if (!title) { notes.push(value); continue; }
+        if (SERIAL.test(norm(title))) continue;
+        const seen = unknown.get(norm(title)) ?? { heading: title, row: headingRow, values: 0 };
+        seen.values++;
+        unknown.set(norm(title), seen);
+      }
+      if (notes.length) result.__notes = notes;
       rows.push(result);
     }
-    return { key, name: ws.name, rows };
+    return { key, name: ws.name, rows, ...(unknown.size && { unknownColumns: [...unknown.values()] }) };
   }
 
   private async read(file: Express.Multer.File) {
@@ -306,8 +350,11 @@ export class AssetWorkbookService {
       if (!key) { ignoredSheets.push(ws.name); continue; }
       parsed.push(this.parseSheet(ws, key));
     }
+    // A CSV or JSON with only headings (an empty template) has no tables at all: say so, as for Excel.
+    const noRows = wb.worksheets.every((ws) => ws.actualRowCount <= 1);
+    if (!parsed.length && format !== 'xlsx' && noRows && !issues.length) throw new BadRequestException(NO_RECORDS);
     if (!parsed.length) throw new BadRequestException(`No inventory data table was recognized. Expected columns such as Asset ID, Employee Name, Monthly Rent, SIM/Number, or Issues.`);
-    if (parsed.every(sheet => sheet.rows.length === 0)) throw new BadRequestException('The workbook contains recognizable headings but no inventory records. Nothing was imported.');
+    if (parsed.every(sheet => sheet.rows.length === 0)) throw new BadRequestException(NO_RECORDS);
     return { parsed, ignoredSheets, issues };
   }
 
@@ -330,8 +377,9 @@ export class AssetWorkbookService {
    * New Laptop List rows (status per person) plus the Allocation sheet.
    */
   private plan(parsed: ParsedSheet[]) {
+    // Rows with a person, and rows with no person that say what the asset is doing (In repair, Available...).
     const master: MasterRow[] = parsed.filter(s => s.key === 'MASTER' || s.key === 'LAPTOPS').flatMap(s => s.rows)
-      .filter(row => text(row['Asset ID']) && text(row['Current Employee']))
+      .filter(row => text(row['Asset ID']) && (text(row['Current Employee']) || [...ASSET_STATES, 'RETURNED_TO_VENDOR'].includes(masterStatus(text(row['Current Status'])))))
       .map(row => ({ code: text(row['Asset ID']), person: text(row['Current Employee']), status: masterStatus(text(row['Current Status'])), issueDate: asDate(row['Purchase/Issue Date']), returnDate: asDate(row['Date of Return']), row: row.__row, employeeCode: text(row['Employee ID']) || null }));
     const sheet: SheetRow[] = parsed.filter(s => s.key === 'ALLOCATION').flatMap(s => s.rows)
       .filter(row => text(row['Asset ID']) && text(row['Employee Name']))
@@ -346,8 +394,11 @@ export class AssetWorkbookService {
   async analyze(file: Express.Multer.File) {
     const { parsed, ignoredSheets, issues } = await this.read(file);
     const errors = this.validate(parsed);
+    const checks = this.checks(parsed, issues);
     // What the import would do to assignments, worked out without saving anything.
     const assignments = errors.length ? null : await mergeWorkbookPlans(this.prisma, this.plan(parsed), { apply: false, actor: { id: 'preview', name: 'Preview' } });
+    // Names Apex could not tie to one person go to "To check" too, on their own row.
+    checks.push(...nameChecks(parsed, assignments));
     return {
       canImport: errors.length === 0,
       sheets: parsed.map(sheet => ({ name: sheet.name, category: SHEETS[sheet.key][0], rows: sheet.rows.length })),
@@ -355,21 +406,47 @@ export class AssetWorkbookService {
       // Rows the AI listed as doubts (ISSUES): shown, never imported.
       issueCount: issues.length,
       issues: issues.slice(0, 100),
+      // What goes to Inventory's "To check" list after the import.
+      checkCount: checks.length,
+      checks: checks.slice(0, 100).map(({ key: _key, ...c }) => c),
       errorCount: errors.length,
       errors: errors.slice(0, 50),
       assignments,
     };
   }
 
+  /** The "To check" items for a workbook (asset-checks). */
+  private checks(parsed: ParsedSheet[], issues: ConvertedUpload['issues']): CheckItem[] {
+    return buildChecks(parsed, issues, { asDate, money });
+  }
+
+  /** Adds the workbook's "To check" items; one already listed (open or closed) is not added again. */
+  private async saveChecks(db: any, checks: CheckItem[], batchId: string | null) {
+    if (!checks.length) return 0;
+    // Items saved before the key included the asset (16 Dec): the same asset, row and words are not added again.
+    const listed = await db.assetCheckItem.findMany({
+      where: { OR: checks.map((c) => ({ sheet: c.sheet, row: c.row, text: c.text, assetCode: c.assetCode })) },
+      select: { sheet: true, row: true, text: true, assetCode: true },
+    });
+    const seen = new Set(listed.map((c: any) => [c.sheet, c.row, c.text, c.assetCode].join('|')));
+    const fresh = checks.filter((c) => !seen.has([c.sheet, c.row, c.text, c.assetCode].join('|')));
+    if (!fresh.length) return 0;
+    const made = await db.assetCheckItem.createMany({ data: fresh.map((c) => ({ ...c, batchId })), skipDuplicates: true });
+    return made.count as number;
+  }
+
   async import(file: Express.Multer.File, user: any) {
-    const { parsed, ignoredSheets } = await this.read(file);
+    const { parsed, ignoredSheets, issues } = await this.read(file);
     const errors = this.validate(parsed);
+    const checks = this.checks(parsed, issues);
     if (errors.length) throw new BadRequestException({ message: 'Nothing was imported. Correct the workbook errors and try again.', errors: errors.slice(0, 200), errorCount: errors.length });
 
     const summary: Record<string, number> = { assetTypes: 0, assets: 0, allocations: 0, rentals: 0, mobileSubscriptions: 0, recharges: 0, repairs: 0 };
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     const existingBatch = await this.prisma.assetImportBatch.findFirst({ where: { fileSha256: sha256 }, orderBy: { createdAt: 'desc' } });
     if (existingBatch) return {
+      // A file imported before the "To check" list existed still gets its items.
+      checksAdded: await this.saveChecks(this.prisma, checks, existingBatch.id),
       batchId: existingBatch.id,
       fileName: existingBatch.fileName,
       summary: existingBatch.summary,
@@ -439,20 +516,31 @@ export class AssetWorkbookService {
           monthlyRent: money(row['Monthly Rent'])!, approvedBy: text(row['Approved by']) || null, paid: yes(row['Paid?']),
         } }); summary.rentals++;
       }
+      // A row of 0 (or no amount) is "not recharged this month": it carries the last recharge's date
+      // and must never overwrite that recharge. One recharge per phone a month: the first row wins
+      // (a second one goes to the "To check" list).
+      const rechargedThisImport = new Set<string>();
+      const phones = new Set<string>();
       for (const sheet of parsed.filter(s => s.key === 'RECHARGE')) for (const row of sheet.rows) {
         const phoneNumber = text(row['Number']);
+        const recharged = !!money(row['Amount']);
         const subscription = await tx.assetMobileSubscription.upsert({ where: { phoneNumber }, update: {
           employeeName: text(row['Employee Name']), branch: text(row['Branch']) || null, model: text(row['Model']) || null,
-          simProvider: text(row['SIM']), plan: text(row['Plan']) || null, amount: money(row['Amount']),
-          lastRechargeDate: asDate(row['Last Recharge Date']), dueDate: asDate(row['Due Date']),
+          simProvider: text(row['SIM']),
+          ...(recharged && { plan: text(row['Plan']) || null, amount: money(row['Amount']), lastRechargeDate: asDate(row['Last Recharge Date']), dueDate: asDate(row['Due Date']) }),
         }, create: {
           employeeName: text(row['Employee Name']), branch: text(row['Branch']) || null, model: text(row['Model']) || null,
           simProvider: text(row['SIM']), phoneNumber, plan: text(row['Plan']) || null, amount: money(row['Amount']),
           lastRechargeDate: asDate(row['Last Recharge Date']), dueDate: asDate(row['Due Date']),
-        } }); summary.mobileSubscriptions++;
-        const billingMonth = monthStart(row['Month'], row['Last Recharge Date']);
+        } });
+        // A phone listed in two monthly tables is one phone.
+        if (!phones.has(phoneNumber)) { phones.add(phoneNumber); summary.mobileSubscriptions++; }
+        // The recharge date decides the month; the Month column is checked against it ("To check").
+        const billingMonth = monthStart(row['Last Recharge Date'], row['Month']);
         const rechargeAmount = money(row['Amount']);
-        if (billingMonth && rechargeAmount !== null) { await tx.assetMobileRecharge.upsert({ where: { subscriptionId_billingMonth: { subscriptionId: subscription.id, billingMonth } }, update: {
+        const monthKey = billingMonth ? `${phoneNumber}|${billingMonth.toISOString()}` : '';
+        if (billingMonth && recharged && rechargeAmount !== null && !rechargedThisImport.has(monthKey)) {
+          rechargedThisImport.add(monthKey); await tx.assetMobileRecharge.upsert({ where: { subscriptionId_billingMonth: { subscriptionId: subscription.id, billingMonth } }, update: {
           rechargeDate: asDate(row['Last Recharge Date']), dueDate: asDate(row['Due Date']), plan: text(row['Plan']) || null, amount: rechargeAmount,
         }, create: { subscription: { connect: { id: subscription.id } }, billingMonth, rechargeDate: asDate(row['Last Recharge Date']), dueDate: asDate(row['Due Date']), plan: text(row['Plan']) || null, amount: rechargeAmount } }); summary.recharges++; }
       }
@@ -464,6 +552,7 @@ export class AssetWorkbookService {
         await tx.assetRepair.create({ data: { ...(matches.length === 1 && { asset: { connect: { id: matches[0].id } } }), brand: text(row['Company']), specification: text(row['Specification']) || null, issues: text(row['Issues']) } }); summary.repairs++;
       }
       const batch = await tx.assetImportBatch.create({ data: { fileName: file.originalname, fileSha256: sha256, sheets: parsed.map(s => ({ name: s.name, rows: s.rows.length })), summary, importedById: user.id, importedByName: user.name } });
+      summary.checks = await this.saveChecks(tx, [...checks, ...nameChecks(parsed, mergeReport)], batch.id);
       await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType: 'IMPORT_BATCH', entityId: batch.id, action: 'WORKBOOK_IMPORTED', metadata: { fileName: file.originalname, summary } } });
       return { batchId: batch.id, fileName: file.originalname, summary, sheets: parsed.map(s => ({ name: s.name, category: SHEETS[s.key][0], rows: s.rows.length })), ignoredSheets, assignments: mergeReport };
     }, { timeout: 120000 });

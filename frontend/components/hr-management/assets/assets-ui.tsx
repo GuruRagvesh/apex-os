@@ -4,7 +4,8 @@
 // the dialog frame and the design's chart shapes (rows of bars, columns by
 // month). Looks come from the Assets design itself (assets.module.css, a port
 // of hr-assets.html); People pieces are reused for logic only (width, tips).
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Chart } from '../people/people-charts';
 import { TipBody, useTip } from '../people/people-ui';
 import s from './assets.module.css';
@@ -145,6 +146,72 @@ export function Field({ label, required, hint, children }: { label: string; requ
 /** A greyed-out action (the design's small .afb button) with the reason in its tooltip. */
 export function Locked({ label, why, del }: { label: string; why: string; del?: boolean }) {
   return <button type="button" className={cx('afb', del && 'del', 'locked')} disabled title={why} aria-label={`${label} (${why})`}>{label}</button>;
+}
+
+export type MenuAction = { key: string; label: string; onPick: () => void; locked?: string; red?: boolean; busy?: boolean };
+
+/**
+ * A row's actions behind one "⋯" button (owner, 17 Dec 2026): the list opens
+ * under the button, greyed-out actions keep their reason on hover, and it
+ * closes on a pick, Escape or a click outside. Drawn inside the Assets root so
+ * its styles apply, with a fixed position so a scrolling table never clips it.
+ */
+export function ActionsMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<{ top: number; left: number; up: boolean } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const close = (focus = true) => { setOpen(false); if (focus) btn.current?.focus(); };
+
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return;
+    const r = btn.current.getBoundingClientRect();
+    const height = actions.length * 34 + 12;
+    const up = r.bottom + height > window.innerHeight - 8 && r.top > height;
+    setAt({ top: up ? r.top - 4 : r.bottom + 4, left: r.right, up });
+  }, [open, actions.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const outside = (e: MouseEvent) => { if (!list.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) close(false); };
+    const gone = () => close(false);
+    document.addEventListener('mousedown', outside);
+    window.addEventListener('scroll', gone, true);
+    window.addEventListener('resize', gone);
+    return () => { document.removeEventListener('mousedown', outside); window.removeEventListener('scroll', gone, true); window.removeEventListener('resize', gone); };
+  }, [open]);
+
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+  };
+
+  const root = btn.current?.closest(`.${AS_ROOT}`) ?? (typeof document === 'undefined' ? null : document.body);
+  return (
+    <>
+      <button ref={btn} type="button" className={cx('afb', 'dots', open && 'on')} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+      </button>
+      {open && at && root && createPortal(
+        <div ref={list} role="menu" aria-label={label} className={cx('amenu')} onKeyDown={keys}
+          style={{ top: at.top, left: at.left, transform: at.up ? 'translate(-100%, -100%)' : 'translateX(-100%)' }}>
+          {actions.map((a) => (
+            <button key={a.key} type="button" role="menuitem" className={cx(a.red && 'del', a.locked && 'locked')} disabled={!!a.locked || a.busy}
+              title={a.locked} aria-label={a.locked ? `${a.label} (${a.locked})` : undefined}
+              onClick={() => { close(); a.onPick(); }}>
+              {a.label}
+            </button>
+          ))}
+        </div>,
+        root,
+      )}
+    </>
+  );
 }
 
 /** The design's dashed empty box. */

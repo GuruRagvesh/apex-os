@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assetsApi, type ImportFormat, type WorkbookAnalysis, type WorkbookAssignments, type WorkbookImportResult, type WorkbookItem } from './assets-api';
 import { Dialog, cx } from './assets-ui';
+import { ImportFormats } from '../../ui/import-formats';
 
 /** The sheet kind the server read each sheet as (its SHEETS names), in HR's words. */
 const SHEET_KIND: Record<string, string> = {
@@ -156,7 +157,7 @@ function Assignments({ a, done }: { a: WorkbookAssignments; done?: boolean }) {
       <Group title="Dates to check (joining / leaving)" items={of('DATES')} />
       <List title="Employee IDs not in Apex" items={named(a.employeeIdsNotInApex)} />
       <List title="Names not in Apex" items={named(a.namesNotInApex)} />
-      <List title="Names that match more than one account" items={named(a.ambiguousNames)} />
+      <List title="Names that fit more than one person (add the Employee ID)" items={named(a.ambiguousNames)} />
       <List title="New assets" items={a.newAssets} />
       <List title="Notes about the sheet" items={a.notes} />
     </section>
@@ -180,13 +181,14 @@ function Result({ result }: { result: WorkbookImportResult }) {
       <Box tone="ok">
         <b>This exact file was already imported{when ? ` on ${when}` : ''}{result.importedByName ? ` by ${result.importedByName}` : ''}.</b>
         <span style={{ display: 'block', marginTop: 4, color: 'var(--muted)' }}>Nothing was changed. To bring in new data, upload the updated workbook.</span>
+        {result.checksAdded ? <span style={{ display: 'block', marginTop: 4 }}>{result.checksAdded} item{result.checksAdded === 1 ? '' : 's'} added to <b>To check</b>.</span> : null}
       </Box>
     );
   }
   const s = result.summary ?? {};
   return (
     <>
-      <Box tone="ok"><b>Import finished.</b></Box>
+      <Box tone="ok"><b>Import finished.</b>{s.checks ? <> {s.checks} item{s.checks === 1 ? '' : 's'} added to <b>To check</b>.</> : null}</Box>
       <Tiles tiles={SAVED.map(([key, label]) => ({ label, n: Number(s[key] ?? 0) }))} />
       {result.assignments && <Assignments a={result.assignments} done />}
     </>
@@ -198,71 +200,9 @@ function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactN
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
-/** Copies text; falls back to a hidden text box where the clipboard API is not allowed. */
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  }
-}
-
-const FORMATS: Array<{ key: ImportFormat; label: string }> = [
-  { key: 'xlsx', label: 'Excel' },
-  { key: 'csv', label: 'CSV' },
-  { key: 'json', label: 'JSON' },
-];
-
-/**
- * One row per format: its template and its AI prompt. The prompt is copied,
- * never shown. HR gives the AI the prompt, the template and their own sheet.
- */
+/** The three formats, each with its template and AI prompt (shared with every HR import). */
 export function Formats({ busy, onFail }: { busy: boolean; onFail: (message: string) => void }) {
-  const [prompts, setPrompts] = useState<Record<ImportFormat, string> | null>(null);
-  const [copied, setCopied] = useState<ImportFormat | null>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.resolve().then(() => assetsApi.importPrompts()).then((p) => { if (live && p) setPrompts(p); }).catch(() => undefined);
-    return () => { live = false; };
-  }, []);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(null), 2000);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = async (format: ImportFormat) => {
-    const text = prompts?.[format] ?? (await Promise.resolve().then(() => assetsApi.importPrompts()).then((p) => { setPrompts(p); return p?.[format] ?? ''; }).catch(() => ''));
-    if (text && await copyText(text)) setCopied(format);
-    else onFail('The prompt could not be copied. Try again.');
-  };
-  const download = async (format: ImportFormat) => {
-    try {
-      await assetsApi.downloadWorkbookTemplate(format);
-    } catch {
-      onFail('The template did not download. Try again.');
-    }
-  };
-  return (
-    <div role="group" aria-label="Templates" style={{ border: '1px solid var(--line)', borderRadius: 12, marginBottom: 12 }}>
-      {FORMATS.map((f, i) => (
-        <div key={f.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderTop: i ? '1px solid var(--line)' : undefined, flexWrap: 'wrap' }}>
-          <b style={{ flex: 1, minWidth: 60, fontSize: 13 }}>{f.label}</b>
-          <button type="button" className={cx('btn')} disabled={busy} onClick={() => void download(f.key)} aria-label={`Download ${f.label} template`}>Download template</button>
-          <button type="button" className={cx('btn')} disabled={busy} onClick={() => void copy(f.key)} aria-label={`Copy ${f.label} prompt`} style={{ minWidth: 112 }}>{copied === f.key ? 'Copied' : 'Copy prompt'}</button>
-        </div>
-      ))}
-    </div>
-  );
+  return <ImportFormats busy={busy} onFail={onFail} loadPrompts={assetsApi.importPrompts} download={assetsApi.downloadWorkbookTemplate} buttonClass={cx('btn')} />;
 }
 
 const doneMessage = (result: WorkbookImportResult) => {
@@ -390,7 +330,8 @@ export function AssetsImportDialog({ onClose, onDone }: { onClose: () => void; o
             </details>
           )}
           {analysis && <List title="Sheets not read (Apex could not tell what they hold)" items={analysis.ignoredSheets} />}
-          {analysis && <List title="Doubts the AI listed (not imported; check them in the original sheet)" items={(analysis.issues ?? []).map((x) => [x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ') + (x.problem ? `: ${x.problem}` : ''))} />}
+          {analysis && <List title="Goes to To check after the import" items={(analysis.checks ?? []).map((x) => [x.assetCode, x.person, [x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ')].filter(Boolean).join(' · ') + `: ${x.text}`)} />}
+          {analysis && <List title="Everything the AI listed (headings and titles included)" items={(analysis.issues ?? []).map((x) => [x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ') + (x.problem ? `: ${x.problem}` : ''))} />}
         </>
       )}
     </Dialog>

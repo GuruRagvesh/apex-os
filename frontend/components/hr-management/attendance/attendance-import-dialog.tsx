@@ -13,6 +13,7 @@ import { displayStatus, displayTime, explainCode } from '../../attendance/import
 import { attendanceKeys } from './attendance-api';
 import { sheetApi, setupOf, type CodeMeaning, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
 import { cx, dayMonth } from './attendance-ui';
+import { ImportFormats } from '../../ui/import-formats';
 
 const FIELD_LABEL: Record<SheetField, string> = {
   employeeId: 'Employee ID',
@@ -211,14 +212,15 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
       <div className={cx('mbox')} ref={box} style={{ width: 'min(860px, calc(100vw - 24px))' }}>
         <div className={cx('ch')}><h3 id="att-import-title">Import attendance sheet</h3></div>
         <div className={cx('bd')} style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+          {!batch && <ImportFormats busy={!!busy} onFail={setErr} loadPrompts={sheetApi.prompts} download={sheetApi.downloadTemplate} buttonClass={cx('btn')} />}
           {!batch && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
               <span style={{ flex: 1, minWidth: 0 }}>
-                <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose an Excel or CSV file'}</b>
-                <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : '.xlsx or .csv · up to 5 MB · any layout'}</small>
+                <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose a file'}</b>
+                <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · up to 5 MB · any layout'}</small>
               </span>
               <span className={cx('btn')} style={{ display: 'inline-flex', alignItems: 'center' }}>Browse</span>
-              <input type="file" accept=".xlsx,.csv" className="sr-only" aria-label="Attendance sheet" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
+              <input type="file" accept=".xlsx,.csv,.json" className="sr-only" aria-label="Attendance file" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
             </label>
           )}
 
@@ -344,6 +346,11 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               {otherSheets.length > 0 && (
                 <Section title="Other sheets in this file (not read)" count={otherSheets.length}>
                   <ul style={{ margin: 0, paddingLeft: 18 }}>{otherSheets.map((s) => <li key={s.name}>{s.name} · {s.rows} rows</li>)}</ul>
+                </Section>
+              )}
+              {(reading.issueCount ?? 0) > 0 && (
+                <Section title="Doubts the AI listed · not imported; check them in the original sheet" count={reading.issueCount}>
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>{(reading.issues ?? []).map((x, i) => <li key={i}>{[x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ')}{x.problem ? `: ${x.problem}` : ''}</li>)}</ul>
                 </Section>
               )}
             </>

@@ -817,6 +817,8 @@ html[data-theme="technoedge-light"] body:has(.apex-tickets) {
 /* Green theme sidebar on every page (owner, 8 Dec 2026): green is the default theme, so the side menu is the green one
    everywhere, also on pages not yet redesigned. The rest of each page turns green page by page (.apex-green-section). */
 html[data-palette="green"] { --apex-sidebar: #000000; --apex-nav-active-bg: #0B7A58; --apex-nav-active-text: #FFFFFF; --apex-nav-hover-bg: rgba(134,214,178,.2); }
+/* Notes and alerts that float over any page (the sign-in unread note): green in the Green theme (owner, 17 Dec 2026). */
+html[data-palette="green"] { --apex-note-accent: #0B7A58; --apex-note-soft: #E7F4EE; --apex-note-border: #CFE6DB; --apex-note-ink: #0C0F0E; }
 /* Text that differs by theme: .apex-only-green shows only in the green theme, .apex-only-blue everywhere else. */
 .apex-only-green { display: none; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-only-green { display: inline; }
@@ -2110,13 +2112,17 @@ html[data-theme="john-wick-dark"] {
 /* The page's way back (canvas page 23, owner 3 Dec): one Back button where the grey trail was. */
 .apex-page-breadcrumb { min-height: 32px; margin-bottom: 12px; display: flex; align-items: center; }
 .apex-page-breadcrumb nav { margin-bottom: 0; }
+/* One size smaller (owner, 17 Dec 2026): 12px text, 28px tall, 14px arrow. Sales CRM keeps its size (hands off). */
 .apex-back-btn {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
-  height: 32px; padding: 0 12px; border-radius: 12px;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  height: 28px; padding: 0 10px; border-radius: 10px;
   border: 1px solid #18468B; background: var(--surface-card, #fff); color: #18468B;
-  font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; cursor: pointer;
   transition: background-color .15s ease;
 }
+.apex-back-btn > svg { width: 14px; height: 14px; }
+[data-salescrm-theme] .apex-back-btn { gap: 8px; height: 32px; padding: 0 12px; border-radius: 12px; font-size: 14px; line-height: 20px; }
+[data-salescrm-theme] .apex-back-btn > svg { width: 16px; height: 16px; }
 .apex-back-btn:hover { background: rgba(24,70,139,.08); }
 .apex-back-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(24,70,139,.35); }
 html[data-theme="john-wick-dark"] .apex-back-btn { border-color: #93C5FD; color: #93C5FD; background: transparent; }

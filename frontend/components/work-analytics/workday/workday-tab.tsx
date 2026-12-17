@@ -182,10 +182,6 @@ function WorkdayTabView({ fixture }: { fixture?: WorkdayFixture } = {}) {
         </nav>
 
         {body()}
-
-        <div className={wx('foot')}>
-          This page shows recorded working time; it is not attendance and not a measure of performance. Auto-closed workdays and workdays that need review are kept apart from every hours figure. Attendance, hours present and leave belong to HR Management → Attendance and are not counted here. The date picker drives the overview and the date-based cards; “Now” cards and Needs review are live. Starting, ending and correcting a workday stay in the existing screens.
-        </div>
       </div>
     </TipProvider>
   );

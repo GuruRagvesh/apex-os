@@ -3,7 +3,9 @@
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
+import type { ReactElement } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { TipProvider } from '@/components/hr-management/people/people-ui';
 import { FixturePage } from '../fixtures';
 import { TicketsKpis } from '../tickets/tickets-kpis';
 import { TICKETS_DESIGN_FIXTURE as FX } from '../tickets/tickets-design-fixture';
@@ -16,6 +18,16 @@ beforeAll(() => {
   };
 });
 beforeEach(() => window.history.replaceState(null, '', '/dev/wp-fixture/tickets'));
+
+// 17 Dec 2026: a KPI card shows its name and number only; its figures line is in its hover box
+// (as on Assets and Attendance). Each card's figures line, read by focusing the card.
+const kpiSubs = () => Array.from(document.querySelectorAll('section[aria-label="Key numbers"] [tabindex]')).map((c) => {
+  fireEvent.focus(c);
+  const t = screen.getByRole('tooltip', { hidden: true }).querySelector('[data-kpi-sub]')?.textContent ?? '';
+  fireEvent.blur(c);
+  return t;
+});
+const withTips = (ui: ReactElement) => <TipProvider>{ui}</TipProvider>;
 
 describe('Tickets page (design fixture)', () => {
   it('renders the header, the four view cards and the analytics charts', () => {
@@ -48,14 +60,14 @@ describe('Tickets page (design fixture)', () => {
     render(<FixturePage tab="tickets" />);
     expect(screen.getByRole('tab', { name: /needs attention/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByText('Team lead').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Under review/)).toBeInTheDocument();
+    expect(kpiSubs().some((t) => /Under review/.test(t))).toBe(true);
     expect(screen.queryByText(/To do/)).not.toBeInTheDocument();
   });
 });
 
 describe('Tickets KPI cards', () => {
   it('while loading every value is "—"', () => {
-    render(<TicketsKpis kpis={undefined} />);
+    render(withTips(<TicketsKpis kpis={undefined} />));
     expect(screen.getAllByText('—')).toHaveLength(8);
   });
 
@@ -68,9 +80,11 @@ describe('Tickets KPI cards', () => {
       general: { value: null, numerator: 0, denominator: 0 },
       waitingForReview: { total: 3, overTwoDays: 0, oldestDays: 1 },
     };
-    const { container } = render(<TicketsKpis kpis={k} />);
-    expect(screen.getAllByText('No tickets in these dates')).toHaveLength(3);
-    expect(screen.getByText('No approvals in these dates')).toBeInTheDocument();
+    const { container } = render(withTips(<TicketsKpis kpis={k} />));
+    const subs = kpiSubs();
+    expect(subs.filter((t) => t === 'No tickets in these dates')).toHaveLength(3);
+    expect(subs).toContain('No approvals in these dates');
+    expect(container.querySelector('[class*="ks"]')).toBeNull();
     expect(container.querySelectorAll('[class*="bad"]')).toHaveLength(0);
   });
 });

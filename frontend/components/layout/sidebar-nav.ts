@@ -5,7 +5,7 @@
 // HR Management existed. Switches on: the retired pages leave (their URLs redirect,
 // see hr-nav.ts) and HR Management / My assets appear. Leave is never retired.
 import {
-  ArrowLeftRight, BarChart3, Building2, CalendarCheck, CalendarDays, CalendarOff, ClipboardCheck, ClipboardList, Database,
+  ArrowLeftRight, BarChart3, BriefcaseBusiness, Building2, ChartPie, Clock, House, IdCard, Workflow, CalendarCheck, CalendarDays, CalendarOff, ClipboardCheck, ClipboardList, Database,
   DoorOpen, FileText, FolderKanban, GitBranch, GraduationCap, Handshake, History, Kanban, LayoutDashboard,
   NotebookPen, Package, Settings, ShieldCheck, Target, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
@@ -143,12 +143,24 @@ export interface SidebarGroupsInput extends SidebarNavInput {
   crmEntitlement?: CrmEntitlementLike | null;
 }
 
+/** A flat icon beside each section heading (owner, 17 Dec 2026). */
+export const GROUP_ICONS: Record<SidebarGroupId, LucideIcon> = {
+  home: House,
+  business: BriefcaseBusiness,
+  workforce: IdCard,
+  operations: Workflow,
+  intelligence: ChartPie,
+};
+
+/** Intelligence › Work and Productivity tabs, each with its own icon. */
+const WP_TAB_ICONS: Record<string, LucideIcon> = { tickets: Ticket, workday: Clock, productivity: ClipboardList };
+
 export const GROUP_LABELS: Record<SidebarGroupId, string> = {
-  home: 'APEX HOME',
-  business: 'APEX BUSINESS',
-  workforce: 'APEX WORKFORCE',
-  operations: 'APEX OPERATIONS',
-  intelligence: 'APEX INTELLIGENCE',
+  home: 'HOME',
+  business: 'BUSINESS',
+  workforce: 'WORKFORCE',
+  operations: 'OPERATIONS',
+  intelligence: 'INTELLIGENCE',
 };
 
 const heading = (key: string, label: string, icon: LucideIcon, children: SidebarItem[]): SidebarEntry[] =>
@@ -279,7 +291,8 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   // APEX INTELLIGENCE: analytics only. People, Attendance and Assets open on their analytics view.
   const intelligence: SidebarEntry[] = [
     ...tabs.map((tab) => ({ href: hrView(tab.key, ANALYTICS_VIEW), label: tab.label, icon: tab.key === 'people' ? Users : tab.key === 'attendance' ? CalendarCheck : Package })),
-    ...allowedWpTabs(workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: BarChart3 })),
+    // One icon each (owner, 17 Dec 2026): Tickets, Workday and Work records were all the same chart.
+    ...allowedWpTabs(workAccess).map((tab) => ({ href: tab.href, label: tab.label, icon: WP_TAB_ICONS[tab.key] ?? BarChart3 })),
     ...workNavItems(workAccess).filter((item) => item.href !== WP_BASE),
     // My Team, Insights and the old Analytics, for the roles that had them, until their retirement switch is on (rules from sidebarNav).
     ...(isTeamLead ? withoutRetired(TEAMLEAD_NAV, hrAccess) : []),

@@ -15,6 +15,7 @@
  */
 import { BadRequestException } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
+import { CURRENT_STATUS_CHOICES } from './asset-workbook-plan';
 
 export type ImportFormat = 'xlsx' | 'csv' | 'json';
 export interface TemplateSheet { name: string; headers: string[] }
@@ -250,7 +251,7 @@ export function assetImportPrompt(format: ImportFormat, sheets: TemplateSheet[])
     '7. Dates: write them as yyyy-mm-dd (for example 2026-04-15). If a date could be read two ways (such as 04/05/2026), keep it as written and list the row in the issues. Text that is not a date (such as NA) stays as written.',
     '8. Month columns (Month in RENT SHEET and RECHARGE SHEET) are not dates: keep them as written (for example AUGUST or Aug-26).',
     '9. Keep Employee IDs, asset IDs, phone and serial numbers exactly as written, including leading zeros, letters and dashes.',
-    '10. These values are fine as written in any capital letters, so do NOT list them as doubts: Owned/Rent = Owned, Rent or Rented; Returned? = Yes, No, Returned or Not Returned; Paid? = Yes, No, Paid or Not Paid; Charger = Yes or No.',
+    `10. Some columns have fixed choices. These values are fine as written in any capital letters, so do NOT list them as doubts: Current Status = ${CURRENT_STATUS_CHOICES.join(', ')}, Active (same as With employee) or Not Active (a person who had it before); Owned/Rent = Owned, Rent or Rented; Returned? = Yes, No, Returned or Not Returned; Paid? = Yes, No, Paid or Not Paid; Charger = Yes or No. Any other value in these columns: keep it as written and list the row in the issues.`,
     '11. For a cell with a formula, use the value the sheet shows. Do not list formulas as doubts.',
     '12. Leave out blank rows and do not list them. Leave out section titles, repeated heading rows and totals, and list each one in the issues (one line each) so nothing is lost silently.',
     '13. When you are unsure about anything else, do not decide: list it in the issues with the source sheet, source row and what the doubt is.',

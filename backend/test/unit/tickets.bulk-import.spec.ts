@@ -36,7 +36,10 @@ function makePrisma() {
   const prisma: any = {
     _created: created,
     department: { findFirst: jest.fn(async () => ({ id: 'dept-1', name: 'Marketing' })) },
-    user: { findFirst: jest.fn(async () => ({ id: 'user-1', name: 'Jane', email: 'jane@company.com' })) },
+    user: {
+      findFirst: jest.fn(async () => ({ id: 'user-1', name: 'Jane', email: 'jane@company.com', legalName: null })),
+      findMany: jest.fn(async () => [{ id: 'user-1', name: 'Jane', email: 'jane@company.com' }]),
+    },
     taskType: { findFirst: jest.fn(async () => ({ id: 'tt-1', name: 'Design' })) },
     taskSubtype: { findFirst: jest.fn(async () => null) },
     project: { findFirst: jest.fn(async () => null) },
@@ -211,7 +214,7 @@ describe('TicketsService.previewImport — Excel row mapping + validation', () =
   });
 
   const importWith = (rawRows: any[]) => ({
-    parseRows: jest.fn().mockResolvedValue(rawRows.map((raw, i) => ({ row: i + 1, raw }))),
+    parseUpload: jest.fn().mockResolvedValue({ rows: rawRows.map((raw, i) => ({ row: i + 1, raw })), issues: [] }),
   });
 
   it('resolves names + email to ids and marks a complete row valid', async () => {
@@ -288,6 +291,34 @@ describe('TicketsService.previewImport — Excel row mapping + validation', () =
     expect(out.rows[0].error).toMatch(/Scheduled End must be after Scheduled Start/);
   });
 
+  it('the name double-checks the email: a different name is flagged, the same name passes', async () => {
+    const { prisma } = makePrisma();
+    const service = makeService(prisma, importWith([baseRaw({ assigneeName: 'Ravi' }), baseRaw({ assigneeName: 'jane' })]));
+    const out = await service.previewImport(Buffer.from(''), 'creator-1', manager);
+    expect(out.rows[0].error).toMatch(/belongs to Jane, not "Ravi"/);
+    expect(out.rows[1].valid).toBe(true);
+  });
+
+  it('with no email, a name finds the person only when one active account has it', async () => {
+    const { prisma } = makePrisma();
+    const service = makeService(prisma, importWith([baseRaw({ assigneeEmail: '', assigneeName: 'Jane' })]));
+    const out = await service.previewImport(Buffer.from(''), 'creator-1', manager);
+    expect(out.rows[0].valid).toBe(true);
+    expect(out.rows[0].payload.assignedToId).toBe('user-1');
+
+    prisma.user.findMany.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
+    const twice = await makeService(prisma, importWith([baseRaw({ assigneeEmail: '', assigneeName: 'Jane' })])).previewImport(Buffer.from(''), 'creator-1', manager);
+    expect(twice.rows[0].error).toMatch(/More than one person is called "Jane". Add their email./);
+  });
+
+  it('returns the doubts an AI listed, apart from the rows', async () => {
+    const { prisma } = makePrisma();
+    const service = makeService(prisma, { parseUpload: jest.fn().mockResolvedValue({ rows: [{ row: 1, raw: baseRaw() }], issues: [{ sheet: 'Tasks', row: '9', problem: 'Total row' }] }) });
+    const out = await service.previewImport(Buffer.from(''), 'creator-1', manager, 'ai.json');
+    expect(out.issueCount).toBe(1);
+    expect(out.issues[0]).toEqual({ sheet: 'Tasks', row: '9', problem: 'Total row' });
+  });
+
   it('rejects a file with no data rows', async () => {
     const { prisma } = makePrisma();
     const service = makeService(prisma, importWith([]));
@@ -295,34 +326,47 @@ describe('TicketsService.previewImport — Excel row mapping + validation', () =
   });
 });
 
-describe('TicketImportService — template generate/parse round-trip', () => {
+describe('TicketImportService — templates in three formats and parsing', () => {
   const svc = new TicketImportService();
 
-  it('generates a non-empty .xlsx buffer', async () => {
-    const buf = await svc.generateTemplate();
-    expect(Buffer.isBuffer(buf)).toBe(true);
-    expect(buf.length).toBeGreaterThan(0);
+  it('generates the Excel template: headings only, plus an ISSUES sheet', async () => {
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await svc.generateTemplate());
+    expect(wb.worksheets.map((w: any) => w.name)).toEqual(['TICKETS', 'ISSUES']);
+    expect(wb.worksheets[0].rowCount).toBe(1);
+    await expect(svc.parseRows(await svc.generateTemplate())).resolves.toEqual([]);
   });
 
-  it('parses the example row back with header → key mapping intact', async () => {
-    const buf = await svc.generateTemplate();
-    const rows = await svc.parseRows(buf);
-    expect(rows).toHaveLength(1); // the single italic example row
-    const { raw } = rows[0];
-    expect(raw.type).toBe('TASK');
-    expect(raw.title).toBe('Create poster design');
-    expect(raw.department).toBe('Marketing');
-    expect(raw.assigneeEmail).toBe('jane@company.com');
-    expect(raw.priority).toBe('HIGH');
-    // a date typed into a date cell must round-trip as the same calendar date,
-    // not shift by the process timezone
-    expect(raw.dueDate).toMatch(/^2026-06-26/);
+  it('a filled Excel template round-trips: dates stay the same day, blank rows are skipped, ISSUES are apart', async () => {
+    const ExcelJS = require('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await svc.generateTemplate());
+    const ws = wb.getWorksheet('TICKETS');
+    ws.addRow(['TASK', 'Create poster design', '', 'Marketing', 'Design', '', 'Jane', 'jane@company.com', 'HIGH', new Date(Date.UTC(2026, 5, 26)), '18:00', 2, 30]);
+    ws.addRow([]);
+    wb.getWorksheet('ISSUES').addRow(['Tasks', '9', 'Total row']);
+    const { rows, issues } = await svc.parseUpload(Buffer.from(await wb.xlsx.writeBuffer()), 'filled.xlsx');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].raw).toMatchObject({ type: 'TASK', title: 'Create poster design', assigneeName: 'Jane', assigneeEmail: 'jane@company.com', priority: 'HIGH', dueTime: '18:00', estHours: '2' });
+    expect(rows[0].raw.dueDate).toMatch(/^2026-06-26/);
+    expect(issues).toEqual([{ sheet: 'Tasks', row: '9', problem: 'Total row' }]);
   });
 
-  it('skips fully blank rows on parse', async () => {
-    const buf = await svc.generateTemplate();
-    const rows = await svc.parseRows(buf);
-    // template has header + 1 example row only; no trailing blank rows returned
-    expect(rows.every((r) => Object.values(r.raw).some((v) => v))).toBe(true);
+  it('reads a JSON file from the template, with the source of each row', async () => {
+    const body = { format: 'apex-ticket-import', version: 1, rows: [{ Type: 'TASK', Title: 'Fix login', 'Assigned To Email': 'jane@company.com', 'Due Date': '2026-06-26', 'Est Hours': 1, 'Source sheet': 'Tasks', 'Source row': '4' }], issues: [] };
+    const { rows } = await svc.parseUpload(Buffer.from(JSON.stringify(body)), 'ai.json');
+    expect(rows).toEqual([{ row: 1, raw: expect.objectContaining({ title: 'Fix login', estHours: '1', sourceSheet: 'Tasks', sourceRow: '4' }) }]);
+  });
+
+  it('reads a CSV file from the template; its ISSUES rows are not tickets', async () => {
+    const csv = ['Sheet,Type,Title,Assigned To Email,Due Date,Source sheet,Source row,Problem', 'TICKETS,TASK,"Call, then email",jane@company.com,2026-06-26,Tasks,4,', 'ISSUES,,,,,Tasks,9,Total row'].join('\r\n');
+    const { rows, issues } = await svc.parseUpload(Buffer.from(csv), 'ai.csv');
+    expect(rows.map((r) => r.raw.title)).toEqual(['Call, then email']);
+    expect(issues).toHaveLength(1);
+  });
+
+  it('refuses other file types', async () => {
+    await expect(svc.parseUpload(Buffer.from('x'), 'a.pdf')).rejects.toThrow('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.');
   });
 });

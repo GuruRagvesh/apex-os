@@ -4,7 +4,7 @@
 // Blue follows DESIGN.md, green follows DESIGN-GREEN.md.
 
 export type LandingTheme = 'blue' | 'green';
-export const DEFAULT_LANDING_THEME: LandingTheme = 'blue';
+export const DEFAULT_LANDING_THEME: LandingTheme = 'green'; // Green is the app's default theme (owner, 17 Dec 2026).
 
 type Palette = {
   brand: string; brandMid: string; brandDark: string; brandHover: string; brandBright: string;
