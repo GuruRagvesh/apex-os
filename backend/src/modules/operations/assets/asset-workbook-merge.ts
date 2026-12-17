@@ -51,7 +51,6 @@ export type MergeReport = {
 };
 
 const day = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : '');
-const HELD_BY_APEX = ['RESERVED', 'RETURN_PENDING'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 2026-09-30 -> 30 Sep 2026. */
 const nice = (d: Date | null | undefined) => {
@@ -168,7 +167,8 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
       }
       continue;
     }
-    if (asset.formItems.length || HELD_BY_APEX.includes(asset.status)) {
+    // Held by an open asset form (or a return in progress). Reserved by a sheet, with no form, the sheet may change.
+    if (asset.formItems.length || asset.status === 'RETURN_PENDING') {
       report.skippedAssets.push(`${plan.code}: on an open asset form`);
       report.items.push({ kind: 'SKIPPED', code: plan.code, person: null, text: 'On an open asset form, so the sheet does not change it.' });
       continue;
@@ -285,7 +285,8 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
     const keptOpen = asset.allocations.some((x: any) => !used.has(x.id) && !x.returned && madeInApex.has(x.id));
     // Decided in Apex (Resolve: scrapped, returned to vendor, still held...): the sheet doesn't change the asset's status.
     let status: string = decidedInApex || LEFT_FOR_GOOD.includes(asset.status) ? asset.status : keptOpen ? 'ALLOCATED' : plan.status;
-    if (status === 'AVAILABLE' && asset.status === 'IN_REPAIR') status = 'IN_REPAIR';
+    // A repair set in Apex stays, unless the sheet says Available in words.
+    if (status === 'AVAILABLE' && asset.status === 'IN_REPAIR' && !plan.explicit) status = 'IN_REPAIR';
     // Vendor Return is only for assets that went back to the vendor; the Master's 'Date Of Return' on other rows is a person's return.
     const vendorReturnDate = status === asset.status && (decidedInApex || LEFT_FOR_GOOD.includes(asset.status)) ? asset.vendorReturnDate
       : plan.status === 'RETURNED_TO_VENDOR' ? plan.vendorReturnDate ?? asset.vendorReturnDate : null;

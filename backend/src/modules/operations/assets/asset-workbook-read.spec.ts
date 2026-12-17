@@ -25,3 +25,27 @@ describe('Asset workbook reading', () => {
     expect(grown).toBeLessThan(80 * 1024 * 1024);
   });
 });
+
+describe('Asset workbook reading: a messy sheet', () => {
+  it('skips the title and TOTAL rows, reads past blank rows, keeps IDs, and keeps side notes and unknown columns', async () => {
+    const source = new ExcelJS.Workbook();
+    const ws = source.addWorksheet('Asset Master Sheet');
+    ws.getCell('A1').value = 'ASSET MASTER SHEET';
+    ws.mergeCells('A1:F1');
+    ws.addRow([]);
+    ws.addRow(['Asset ID', 'Asset Type', 'Brand/Model', 'Purchase Cost', 'Employee ID', 'Insurance No.']);
+    ws.addRow(['T-01', 'Laptop', 'Dell', '₹45,000', 'OWN0049', 'INS-1']);
+    ws.addRow([]);
+    ws.addRow([]);
+    ws.addRow(['T-02', 'Mouse', 'Logitech', 800, '', 'INS-2', 'keys not working']);
+    ws.addRow(['', '', '', 45800, 'TOTAL', '']);
+    const buffer = Buffer.from(await source.xlsx.writeBuffer());
+
+    const { parsed } = await (new AssetWorkbookService({} as any) as any).read({ originalname: 'messy.xlsx', buffer });
+    const [sheet] = parsed;
+    expect(sheet.rows.map((r: any) => r['Asset ID'])).toEqual(['T-01', 'T-02']);
+    expect(sheet.rows[0]['Employee ID']).toBe('OWN0049');
+    expect(sheet.rows[1].__notes).toEqual(['keys not working']);
+    expect(sheet.unknownColumns).toEqual([{ heading: 'Insurance No.', row: 3, values: 2 }]);
+  });
+});

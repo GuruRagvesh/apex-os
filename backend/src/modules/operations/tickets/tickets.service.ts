@@ -1669,6 +1669,11 @@ export class TicketsService {
     return this.ticketImport.generateTemplate();
   }
 
+  /** The import template as Excel, CSV or JSON (headings only). */
+  importTemplate(format: 'xlsx' | 'csv' | 'json') {
+    return this.ticketImport.template(format);
+  }
+
   // Maps one raw spreadsheet row (all text, human-entered names/emails) into the same
   // create-row shape the bulk endpoint consumes: department/task-type/subtype/project
   // names → ids, assignee EMAIL → active user id, Due Date + Due Time and Schedule
@@ -1737,20 +1742,44 @@ export class TicketsService {
       }
     }
 
-    // Assignee by EMAIL (names can repeat — email is the stable key) → active user id.
+    // Assignee: the EMAIL decides the account (names can repeat); the name, when
+    // given, double-checks it. With no email, the name alone finds the person only
+    // when exactly one active account has that name.
     let assignedToId = '';
     const assigneeEmail = text(raw.assigneeEmail);
-    let assigneeDisplay = assigneeEmail;
+    const assigneeName = text(raw.assigneeName).replace(/\s+/g, ' ');
+    let assigneeDisplay = assigneeEmail || assigneeName;
+    const sameName = (a: string, b?: string | null) => {
+      const l = (x: string) => x.toLowerCase().replace(/[^a-z]/g, '');
+      const [x, y] = [l(a), l(b ?? '')];
+      return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+    };
     if (assigneeEmail) {
       const u = await this.prisma.user.findFirst({
         where: { email: { equals: assigneeEmail, mode: 'insensitive' }, isActive: true },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true, email: true, legalName: true },
       });
-      if (u) {
+      if (!u) {
+        fieldErrors.assignee = `No active user with email "${assigneeEmail}"`;
+      } else if (assigneeName && !sameName(assigneeName, u.name) && !sameName(assigneeName, u.legalName)) {
+        fieldErrors.assignee = `The email "${assigneeEmail}" belongs to ${u.name}, not "${assigneeName}"`;
+      } else {
         assignedToId = u.id;
         assigneeDisplay = `${u.name} (${u.email})`;
+      }
+    } else if (assigneeName) {
+      const found = await this.prisma.user.findMany({
+        where: { isActive: true, OR: [{ name: { equals: assigneeName, mode: 'insensitive' } }, { legalName: { equals: assigneeName, mode: 'insensitive' } }] },
+        select: { id: true, name: true, email: true },
+        take: 2,
+      });
+      if (found.length === 1) {
+        assignedToId = found[0].id;
+        assigneeDisplay = `${found[0].name} (${found[0].email})`;
       } else {
-        fieldErrors.assignee = `No active user with email "${assigneeEmail}"`;
+        fieldErrors.assignee = found.length
+          ? `More than one person is called "${assigneeName}". Add their email.`
+          : `No active user called "${assigneeName}". Add their email.`;
       }
     }
 
@@ -1862,6 +1891,7 @@ export class TicketsService {
       scheduleStart: scheduleStartText,
       scheduleEnd: scheduleEndText,
       notes: text(raw.notes),
+      source: [text(raw.sourceSheet), text(raw.sourceRow) && `row ${text(raw.sourceRow)}`].filter(Boolean).join(' '),
     };
 
     return { payload, display, fieldErrors };
@@ -1878,13 +1908,16 @@ export class TicketsService {
     buffer: Buffer,
     userId: string,
     user?: any,
+    fileName = 'tickets.xlsx',
   ): Promise<{
     totalRows: number;
     validCount: number;
     errorCount: number;
     rows: Array<{ row: number; display: Record<string, string>; payload: any; valid: boolean; error: string | null }>;
+    issueCount: number;
+    issues: Array<{ sheet: string; row: string; problem: string }>;
   }> {
-    const rawRows = await this.ticketImport.parseRows(buffer);
+    const { rows: rawRows, issues } = await this.ticketImport.parseUpload(buffer, fileName);
     const MAX_ROWS = 100;
     if (rawRows.length === 0) {
       throw new BadRequestException('No ticket rows found in the uploaded file');
@@ -1921,6 +1954,9 @@ export class TicketsService {
       validCount: rows.filter((r) => r.valid).length,
       errorCount: rows.filter((r) => !r.valid).length,
       rows,
+      // Rows the AI that filled the template was unsure about: shown, never imported.
+      issueCount: issues.length,
+      issues: issues.slice(0, 100),
     };
   }
 

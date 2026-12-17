@@ -166,10 +166,7 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false, qu
           <span className="apex-workspace-action-icon"><CalendarPlus size={17} /></span>
           <span className="apex-workspace-action-label">Apply Leave</span>
         </button>
-        <button type="button" className="apex-workspace-action apex-workspace-action-edit" onClick={() => router.push('/settings?tab=appearance')} title="Edit hero bar appearance">
-          <span className="apex-workspace-action-icon"><Pencil size={17} /></span>
-          <span className="apex-workspace-action-label">Edit Hero Bar</span>
-        </button>
+        {/* Edit Hero Bar removed (owner, 17 Dec 2026): Display & theme is in the profile pop-up › General settings. */}
         </nav>
       </section>}
 

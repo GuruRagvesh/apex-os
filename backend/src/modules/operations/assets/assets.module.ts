@@ -5,6 +5,7 @@ import { AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { AssetRecordsService } from './asset-records.service';
 import { AssetWorkbookService } from './asset-workbook.service';
+import { AssetChecksService } from './asset-checks.service';
 import { AssetFormsController } from './asset-forms.controller';
 import { AssetFormsService } from './asset-forms.service';
 import { AssetFormReminderScheduler } from './asset-form-reminder.scheduler';
@@ -21,7 +22,7 @@ import { TicketsModule } from '../tickets/tickets.module';
 @Module({
   imports: [ConfigModule, EmailModule, NotificationsModule, TicketsModule],
   controllers: [AssetsController, AssetRegistryController, AssetFormsController, AssetTicketsController],
-  providers: [AssetsService, AssetWorkbookService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService, AssetRequestPhotosService, AssetRequestPhotoStorage, AssetFormFilesService, AssetFormFileStorage],
+  providers: [AssetsService, AssetWorkbookService, AssetChecksService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService, AssetRequestPhotosService, AssetRequestPhotoStorage, AssetFormFilesService, AssetFormFileStorage],
   exports: [AssetsService, AssetTicketsService],
 })
 export class AssetsModule {}

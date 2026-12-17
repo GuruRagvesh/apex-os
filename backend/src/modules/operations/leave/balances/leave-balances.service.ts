@@ -15,7 +15,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { LeaveBalanceService } from '../leave-balance.service';
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
-import { readWorkbookSheets } from '../../../platform/attendance/import/read-workbook';
+import { csvTemplate, jsonTemplate, leaveImportPrompt, readLeaveUpload, xlsxTemplate } from './leave-balance-formats';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
 import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
 
@@ -298,6 +298,20 @@ export class LeaveBalancesService {
     return out;
   }
 
+  /** The three templates (no employee data) and the AI prompt for each. */
+  async template(actor: any, format: 'xlsx' | 'csv' | 'json'): Promise<{ filename: string; type: string; body: Buffer | string }> {
+    this.mayChange(actor);
+    if (format === 'csv') return { filename: 'apex-leave-balance-template.csv', type: 'text/csv; charset=utf-8', body: csvTemplate() };
+    if (format === 'json') return { filename: 'apex-leave-balance-template.json', type: 'application/json; charset=utf-8', body: jsonTemplate() };
+    const body = Buffer.from(await xlsxTemplate().xlsx.writeBuffer());
+    return { filename: 'apex-leave-balance-template.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body };
+  }
+
+  prompts(actor: any) {
+    this.mayChange(actor);
+    return { xlsx: leaveImportPrompt('xlsx'), csv: leaveImportPrompt('csv'), json: leaveImportPrompt('json') };
+  }
+
   /** Reads the sheet and says what each row will do. Writes nothing. */
   async read(actor: any, input: { buffer: Buffer; fileName: string; setup?: unknown }) {
     this.mayChange(actor);
@@ -305,7 +319,7 @@ export class LeaveBalancesService {
   }
 
   private async plan(buffer: Buffer, fileName: string, setup: BalanceSetup) {
-    const sheets = await readWorkbookSheets(buffer, fileName);
+    const { sheets, issues } = await readLeaveUpload(buffer, fileName);
     const filled = (g: Cell[][]) => g.filter((r) => r?.some((c) => c !== null && c !== undefined && String(c).trim() !== '')).length;
     const sheet = setup.sheet ? sheets.find((s) => s.name === setup.sheet) : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
     if (!sheet) throw new BadRequestException(`There is no sheet called "${setup.sheet}" in this file.`);
@@ -438,6 +452,9 @@ export class LeaveBalancesService {
       missing,
       counts,
       lines,
+      /** Rows the AI that filled the template was unsure about: shown, never imported. */
+      issueCount: issues.length,
+      issues: issues.slice(0, 100),
       people: people.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })),
     };
   }

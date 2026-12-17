@@ -23,7 +23,7 @@ import { readWorkdayView } from '../workday-offer';
 import { readWorkStatus } from '../work-status';
 import { requestWorkdayAction } from '../workday-action-request';
 import device from '../workday-device.module.css';
-import { workdayDotsFontClass } from '../workday-dots-font';
+import { workdayStripFontClass } from '../workday-strip-font';
 import type { DesktopBridge } from './desktop-bridge';
 import { canPopOut, usePopOut } from './pop-out';
 import { SmokeTimer } from './SmokeTimer';
@@ -257,9 +257,9 @@ function Minimized({ layout, setLayout, onClose, appearance, pop }: ViewProps & 
           <SmokeTimer text={text} appearance={appearance} />
         </div>
       ) : (
-        // No time running: a small 3D pill with the day's status (owner, 15 Dec 2026).
-        <span aria-hidden="true" className={`${device.device} ${styles.plainStatus}`}>
-          <span className={device.screen} data-tone={face.text === 'Not started' ? 'working' : 'idle'}>
+        // No time running: a small glass pill with the day's status (owner, 15 Dec 2026).
+        <span aria-hidden="true" className={`${device.device} ${styles.plainStatus}`} data-tone={face.text === 'Not started' ? 'working' : 'idle'}>
+          <span className={device.screen}>
             <span className={device.pulse} data-still="true" />{text}
           </span>
         </span>
@@ -317,7 +317,7 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
     </>
   );
 
-  // What the screen shows (owner, 15 Dec 2026, canvas page 36 board 4).
+  // What the card shows (owner, 17 Dec 2026, canvas page 36 boards 9–11: T2 with the bold app font).
   const pause = openPause(today, Date.now());
   const workedMinutes = Math.floor(seconds / 60);
   const lateNote = look && look.label !== 'Present' ? ` · ${look.label}` : '';
@@ -330,13 +330,13 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
     if (pathname !== '/dashboard') router.push('/dashboard');
     if (pop.popped) window.focus();
   };
-  let screen: { tone: 'working' | 'break' | 'meeting' | 'call' | 'idle'; label: string; labelTime?: string; body: ReactNode; sub?: string };
+  let screen: { tone: 'working' | 'break' | 'meeting' | 'call' | 'idle'; label: string; labelTime?: string; body?: ReactNode; sub?: string };
   if (face.kind === 'timer' && pause) {
     screen = {
       tone: pause.kind,
       label: PAUSE_LABEL[pause.kind],
       labelTime: formatShort(pause.minutes),
-      body: <Dots text={PAUSE_WORD[pause.kind]} />,
+      body: <Strip text={PAUSE_WORD[pause.kind]} word />,
       sub: `Work held at ${formatShort(workedMinutes)}`,
     };
   } else if (face.kind === 'timer') {
@@ -344,22 +344,22 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
     screen = {
       tone: working || isStaleSession ? 'working' : 'idle',
       label: status.label ?? 'Working',
-      body: <Dots text={formatClock(seconds)} timer />,
+      body: <Strip text={formatClock(seconds)} timer />,
       sub: ended ? `${formatTime(startWorkAt)} – ${formatTime(session.logoutAt)} · ${breakNote}` : `Since ${formatTime(startWorkAt)} · ${breakNote}${lateNote}`,
     };
   } else if (face.text === 'Not started') {
-    screen = {
-      tone: 'working',
-      label: status.label ?? 'Not started',
-      body: pop.desktop
-        // The desktop app's window has no Home to start from.
-        ? <button type="button" className={device.startDay} disabled title="Start your day in Apex OS"><Play aria-hidden="true" fill="currentColor" />Start your day in Apex OS</button>
-        : <button type="button" className={device.startDay} onClick={startDay}><Play aria-hidden="true" fill="currentColor" />Start your day</button>,
-    };
+    // No time strip before the day starts: only Start your day, as the main key below.
+    screen = { tone: 'working', label: status.label ?? 'Not started' };
   } else {
-    screen = { tone: 'idle', label: DAY_OFF_LABEL[face.text] ?? face.text, body: <Dots text={face.text === 'Loading…' ? '--:--:--' : face.text.toUpperCase()} dim={face.text === 'Loading…'} /> };
+    screen = { tone: 'idle', label: DAY_OFF_LABEL[face.text] ?? face.text, body: <Strip text={face.text === 'Loading…' ? '--:--:--' : face.text.toUpperCase()} word={face.text !== 'Loading…'} dim={face.text === 'Loading…'} /> };
   }
-  const primary = pause?.kind === 'meeting'
+  const notStarted = face.kind !== 'timer' && face.text === 'Not started';
+  const primary: { icon: ReactNode; label: string; disabled: boolean; onClick: () => void; note?: string } = notStarted
+    // The desktop app's window has no Home to start from.
+    ? pop.desktop
+      ? { icon: <Play fill="currentColor" />, label: 'Start your day in Apex OS', disabled: true, onClick: () => {}, note: 'Start your day in Apex OS' }
+      : { icon: <Play fill="currentColor" />, label: 'Start your day', disabled: false, onClick: startDay }
+    : pause?.kind === 'meeting'
     ? { icon: <UsersRound />, label: 'Open meeting', disabled: false, onClick: meetingOpen }
     : pause
       // The pause screen in the Apex tab holds Resume work; this brings it forward.
@@ -367,9 +367,9 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
       : { icon: <Coffee />, label: 'Take a break', disabled: !working, onClick: () => show('break') };
 
   return (
-    <section ref={box} aria-label="Workday widget" className={`${styles.card} ${device.device} ${workdayDotsFontClass}`} style={{ ...position, '--w': pop.popped && !pop.desktop ? 'min(100vw, 90vh)' : `${layout.width}px` } as React.CSSProperties}>
+    <section ref={box} aria-label="Workday widget" className={`${styles.card} ${device.device} ${workdayStripFontClass}`} data-tone={screen.tone} style={{ ...position, '--w': pop.popped && !pop.desktop ? 'min(100vw, 90vh)' : `${layout.width}px` } as React.CSSProperties}>
       {!pop.popped && <ResizeGrip value={layout.width} range={WIDGET_WIDTH} onChange={(width) => setLayout({ width })} />}
-      <div className={device.screen} data-tone={screen.tone}>
+      <div className={device.screen}>
         <header className={styles.header} {...(pop.popped ? {} : handlers)}>
           <span className={styles.logos}>
             <span className={styles.apex} role="img" aria-label="Apex">A</span>
@@ -388,8 +388,7 @@ function Expanded({ layout, setLayout, onClose, pop }: ViewProps) {
           {screen.label}
           {screen.labelTime && <span className={device.labelTime}><span className="sr-only">for </span>{screen.labelTime}</span>}
         </p>
-        <div className={device.face}>{screen.body}</div>
-        {screen.sub && <p className={device.sub}>{screen.sub}</p>}
+        {screen.body && <div className={device.strip}>{screen.body}{screen.sub && <p className={device.sub}>{screen.sub}</p>}</div>}
       </div>
 
       <div className={device.keys}>
@@ -414,11 +413,11 @@ const PAUSE_LABEL = { break: 'On a break', meeting: 'In a meeting', call: 'On a 
 const PAUSE_WORD = { break: 'BREAK', meeting: 'MEETING', call: 'CALL' } as const;
 const DAY_OFF_LABEL: Record<string, string> = { Leave: 'On leave', Holiday: 'Holiday', 'Weekly Off': 'Weekly off', Absent: 'Absent', 'Loading…': 'Loading' };
 
-/** The dot-matrix panel: the running time, or one word. */
-function Dots({ text, timer, dim }: { text: string; timer?: boolean; dim?: boolean }) {
+/** The strip's big text: the running time, or one word (BREAK, LEAVE, …). Long words get smaller. */
+function Strip({ text, timer, word, dim }: { text: string; timer?: boolean; word?: boolean; dim?: boolean }) {
   return timer
-    ? <span role="timer" aria-label="Time worked today" className={`${device.dots} ${styles.dots}`}>{text}</span>
-    : <span className={`${device.dots} ${styles.dots}`} data-dim={dim || undefined}>{text}</span>;
+    ? <span role="timer" aria-label="Time worked today" className={device.time}>{text}</span>
+    : <span className={device.time} data-word={word || undefined} data-long={text.length > 8 || undefined} data-dim={dim || undefined}>{text}</span>;
 }
 
 /** A disabled action stays focusable so its reason can be read. */

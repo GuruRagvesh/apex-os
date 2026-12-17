@@ -4763,6 +4763,31 @@ model AssetImportBatch {
   @@map("asset_import_batches")
 }
 
+/// Things HR should check after a workbook import: notes and doubts from the
+/// sheet, and Apex's own checks (a rent listed twice, a recharge month that
+/// does not match its date). HR fixes the record in Inventory, then closes it.
+/// `key` stops the same item coming back when a sheet is imported again.
+model AssetCheckItem {
+  id           String    @id @default(cuid())
+  key          String    @unique @db.VarChar(64)
+  source       String    @db.VarChar(10) // AI (the AI's issue list) or APEX (Apex's own check)
+  sheet        String    @db.VarChar(120)
+  row          String?   @db.VarChar(20)
+  assetCode    String?   @db.VarChar(40)
+  person       String?   @db.VarChar(160)
+  text         String    @db.VarChar(1000)
+  status       String    @default("OPEN") @db.VarChar(12) // OPEN, DONE, NOT_NEEDED
+  batchId      String?
+  closedById   String?
+  closedByName String?   @db.VarChar(160)
+  closedAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([assetCode])
+  @@map("asset_check_items")
+}
+
 // ── Sales CRM access foundation (Phase 0B) ───────────────────────────────────
 // Who may open the Sales CRM workspace, with which work functions and over
 // which record scope. Every calculation lives in SalesCrmAuthorizationService;

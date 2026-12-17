@@ -202,7 +202,7 @@ describe('lifecycle dependency matrix covers the schema', () => {
     for (const nameRule of HANDLERS.filter((h) => h.action === 'NAME')) {
       const where = JSON.stringify(nameRule.where!({ id: 'u1', email: 'a@x.test', employeeId: 'E1' }, { systemUserId: 's', operationId: null, now: new Date() }));
       expect(where).not.toMatch(/rawName/);
-      expect(where).toMatch(/userId|rawEmployeeId|employeeId|actorId|importedById/);
+      expect(where).toMatch(/userId|rawEmployeeId|employeeId|actorId|importedById|closedById/);
     }
   });
 

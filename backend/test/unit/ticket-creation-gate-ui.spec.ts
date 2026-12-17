@@ -177,7 +177,8 @@ describe('every creation control goes through the gate', () => {
   it('the create page disables Create and Import while punched out and handles the 409', () => {
     const page = read('frontend/app/(dashboard)/(operations)/tickets/new/page.tsx');
     expect(page).toMatch(/<button type="submit" disabled=\{submitting \|\| !canCreate\}/);
-    expect(page).toMatch(/onClick=\{\(\) => fileInputRef\.current\?\.click\(\)\} disabled=\{importing \|\| !canCreate\}/);
+    // Import: the pop-up's file picker is off while punched out (templates and prompts stay available).
+    expect(page).toMatch(/aria-label="Ticket file" type="file" accept=".xlsx,.csv,.json" className="sr-only" disabled=\{importing \|\| !canCreate\}/);
     expect(page).toMatch(/!canCreate && creationGate\.reason/); // the explanation banner
     expect((page.match(/if \(handleActiveWorkdayRequired\(err\)\) return;/g) ?? []).length).toBe(2); // form + Excel import
     expect(page).toMatch(/qc\.invalidateQueries\(\{ queryKey: WORKDAY_TODAY_QUERY_KEY \}\)/);

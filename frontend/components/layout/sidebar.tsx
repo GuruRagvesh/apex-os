@@ -289,7 +289,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
           <div className="flex flex-col items-center gap-3">
             <Link href="/dashboard" title="Apex OS Home">
               <div className="w-10 h-10 rounded-[12px] flex items-center justify-center bg-[#FFFFFF]">
-                <span className="text-[var(--apex-ink,#0A1B42)] font-extrabold text-xl">A</span>
+                <img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" />
               </div>
             </Link>
             <button
@@ -307,7 +307,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
             <div className="flex items-center gap-2 rounded-[14px] p-2" style={{ background: 'rgba(255,255,255,0.06)' }}>
               <Link href="/dashboard" className="flex items-center gap-2.5 flex-1 min-w-0">
                 <div className="w-10 h-10 rounded-[12px] flex items-center justify-center flex-shrink-0 bg-[#FFFFFF]">
-                  <span className="text-[var(--apex-ink,#0A1B42)] font-extrabold text-xl">A</span>
+                  <img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" />
                 </div>
                 <div className="min-w-0">
                   <p className="font-bold text-white text-[14px] leading-tight truncate">Apex OS</p>

@@ -7,7 +7,7 @@ export default function PrivacyScreen() {
       <div className="max-w-3xl mx-auto">
         <div className="text-center mb-12">
           <div className="flex items-center justify-center gap-3 mb-4">
-            <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-xl">A</div>
+            <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-xl"><img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" /></div>
             <span className="text-xl font-semibold">Apex OS</span>
           </div>
           <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>

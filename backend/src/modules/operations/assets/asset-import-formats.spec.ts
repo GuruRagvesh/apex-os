@@ -9,7 +9,8 @@ import { assetImportPrompt, csvTemplate, jsonTemplate, readCsv } from './asset-i
  */
 const service = () => new AssetWorkbookService({} as any) as any;
 const read = (name: string, content: string | Buffer) => service().read({ originalname: name, buffer: Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8') });
-const rowsOf = (parsed: any[], sheet: string) => parsed.find((s) => s.name === sheet)?.rows.map(({ __row, ...r }: any) => ({ __row, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== '' && v !== undefined)) }));
+// __srcSheet / __srcRow (where the row came from in HR's sheet) are checked in their own test.
+const rowsOf = (parsed: any[], sheet: string) => parsed.find((s) => s.name === sheet)?.rows.map(({ __row, __srcSheet: _s, __srcRow: _r, ...r }: any) => ({ __row, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== '' && v !== undefined)) }));
 
 describe('templates and prompts', () => {
   const sheets = service().templateSheets();
@@ -69,6 +70,8 @@ describe('reading an upload', () => {
     const { parsed, issues, ignoredSheets } = await read('ai.csv', csv);
     expect(rowsOf(parsed, 'ASSET MASTER SHEET')).toEqual([{ __row: 2, ...master, 'Source sheet': undefined, 'Source row': undefined }].map(({ 'Source sheet': _a, 'Source row': _b, ...r }) => r));
     expect(rowsOf(parsed, 'ASSET ALLOCATION SHEET')).toEqual([{ __row: 3, ...allocation }]);
+    // Each row remembers where it came from in HR's own sheet (for the "To check" list).
+    expect(parsed.find((x: any) => x.name === 'ASSET MASTER SHEET').rows[0]).toMatchObject({ __srcSheet: 'Master', __srcRow: '4' });
     expect(issues).toEqual([{ sheet: 'Master', row: '12', problem: 'Date could be 4 May or 5 April' }]);
     expect(ignoredSheets).toEqual([]);
   });
@@ -107,6 +110,53 @@ describe('reading an upload', () => {
     await expect(read('a.json', '{"sheets": [}')).rejects.toThrow(/JSON could not be read/);
     await expect(read('a.json', '{"rows": []}')).rejects.toThrow(/"sheets" object/);
     await expect(read('a.csv', 'Sheet,Asset ID\r\nASSET MASTER SHEET,"L-1')).rejects.toThrow(/never closed/);
+  });
+});
+
+describe('fixed choices (16 Dec 2026)', () => {
+  it('the Excel template has a drop-down on Current Status, Owned/Rent and the Yes/No columns', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await service().template().xlsx.writeBuffer() as any);
+    const listAt = (sheet: string, heading: string) => {
+      const ws = wb.getWorksheet(sheet)!;
+      let col = 0; ws.getRow(1).eachCell((c, i) => { if (c.value === heading) col = i; });
+      return (ws.getCell(2, col) as any).dataValidation;
+    };
+    expect(listAt('ASSET MASTER SHEET', 'Current Status')).toMatchObject({ type: 'list', formulae: ['"With employee,Available,In repair,Reserved,Returned to vendor,Scrapped"'] });
+    expect(listAt('NEW LAPTOP LIST', 'Owned/Rent')).toMatchObject({ type: 'list', formulae: ['"Owned,Rent"'] });
+    expect(listAt('NEW LAPTOP LIST', 'Charger')).toMatchObject({ formulae: ['"Yes,No"'] });
+    expect(listAt('ASSET ALLOCATION SHEET', 'Returned?')).toMatchObject({ formulae: ['"Yes,No"'] });
+    expect(listAt('RENT SHEET', 'Paid?')).toMatchObject({ formulae: ['"Yes,No"'] });
+  });
+
+  it('every prompt lists the Current Status words and says to list any other value as a doubt', () => {
+    for (const p of Object.values(service().prompts()) as string[]) {
+      expect(p).toContain('Current Status = With employee, Available, In repair, Reserved, Returned to vendor, Scrapped');
+      expect(p).toContain('Any other value in these columns: keep it as written and list the row in the issues.');
+    }
+  });
+
+  it('an Excel file filled from the template imports the same words (a template round trip)', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await service().template().xlsx.writeBuffer() as any);
+    wb.getWorksheet('ASSET MASTER SHEET')!.getRow(2).values = ['L-01', 'Laptop', 'Dell', '', '', 'Owned', '', '', '', '', '', 'In repair', '', ''];
+    const { parsed } = await read('t.xlsx', Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(rowsOf(parsed, 'ASSET MASTER SHEET')).toEqual([{ __row: 2, 'Asset ID': 'L-01', 'Asset Type': 'Laptop', 'Brand/Model': 'Dell', 'Owned/Rent': 'Owned', 'Current Status': 'In repair' }]);
+  });
+});
+
+describe('an empty template, in any format', () => {
+  const NO_ROWS = 'The file has headings but no asset rows. Nothing was imported.';
+  it('Excel, CSV and JSON templates with no rows all get the same clear message', async () => {
+    const sheets = service().templateSheets();
+    const xlsx = Buffer.from(await service().template().xlsx.writeBuffer());
+    await expect(read('t.xlsx', xlsx)).rejects.toThrow(NO_ROWS);
+    await expect(read('t.csv', csvTemplate(sheets))).rejects.toThrow(NO_ROWS);
+    await expect(read('t.json', jsonTemplate(sheets))).rejects.toThrow(NO_ROWS);
+  });
+
+  it('a JSON with rows under a sheet name Apex does not know is "not recognised", not "empty"', async () => {
+    await expect(read('t.json', JSON.stringify({ sheets: { Foo: [{ Bar: 1 }] } }))).rejects.toThrow('No inventory data table was recognized');
   });
 });
 

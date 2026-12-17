@@ -188,10 +188,6 @@ function ProductivityTabView({ fixture }: { fixture?: ProductivityFixture } = {}
         </div>
 
         {body()}
-
-        <div className={px('foot')}>
-          Matched time is worked out from start and end times: a person’s working time (meetings removed) against their ticket timers joined together, split at midnight India time. Hours tracked and approvals are owned by Tickets; workday hours by Workday; attendance by HR Management. Nothing is changed from this page.
-        </div>
       </div>
     </TipProvider>
   );

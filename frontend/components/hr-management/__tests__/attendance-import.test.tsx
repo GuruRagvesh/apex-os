@@ -3,7 +3,7 @@ jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..'
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
 import { AttendanceImportDialog } from '../attendance/attendance-import-dialog';
@@ -11,7 +11,9 @@ import { AttendanceImportDialog } from '../attendance/attendance-import-dialog';
 const post = api.post as jest.Mock;
 const get = api.get as jest.Mock;
 const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
-const pick = () => fireEvent.change(screen.getByLabelText('Attendance sheet'), { target: { files: [new File(['x'], 'nov.xlsx')] } });
+/** GET answers by address: the prompts the pop-up loads on open, and the rows of a checked batch. */
+const rowsAre = (rows: unknown) => get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? {} : rows));
+const pick = () => fireEvent.change(screen.getByLabelText('Attendance file'), { target: { files: [new File(['x'], 'nov.xlsx')] } });
 
 // Synthetic people and codes only.
 const READING = {
@@ -65,7 +67,7 @@ describe('HR Attendance: Import sheet', () => {
       .mockResolvedValueOnce({ id: 'b1', reference: 'AI-1', status: 'READY_FOR_REVIEW' })
       .mockResolvedValueOnce({ status: 'APPROVED' })
       .mockResolvedValueOnce({ reference: 'AI-1', status: 'APPLIED', attempted: 1, applied: 1, stale: 0, failed: 0, noOps: 0 });
-    get.mockResolvedValueOnce([
+    rowsAre([
       row({}),
       row({ classification: 'KEPT', messages: ['KEPT_CODE_NOT_IN_APEX'], proposedStatus: null, rawStatus: 'TRNG' }),
       row({ classification: 'INVALID', messages: ['EMPLOYEE_UNKNOWN'], rawName: 'Test Two', userId: null }),
@@ -96,7 +98,7 @@ describe('HR Attendance: Import sheet', () => {
       .mockResolvedValueOnce(READING)
       .mockResolvedValueOnce({ id: 'b2', reference: 'AI-2', status: 'READY_FOR_REVIEW' })
       .mockResolvedValueOnce({});
-    get.mockResolvedValueOnce([row({ classification: 'MATCH' })]);
+    rowsAre([row({ classification: 'MATCH' })]);
     const onClose = jest.fn();
     withQuery(<AttendanceImportDialog onClose={onClose} onDone={() => undefined} />);
     pick();
@@ -108,5 +110,38 @@ describe('HR Attendance: Import sheet', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(post).toHaveBeenCalledWith('/attendance/import/b2/cancel');
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('HR Attendance: Import sheet in Excel, CSV or JSON', () => {
+  const PROMPTS = { xlsx: 'EXCEL ATT PROMPT', csv: 'CSV ATT PROMPT', json: 'JSON ATT PROMPT' };
+  afterEach(() => { get.mockReset(); post.mockReset(); });
+
+  it('three formats, each with Download template and Copy prompt; prompts never shown; JSON accepted', async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? PROMPTS : new Blob(['x'])));
+    Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    for (const f of ['Excel', 'CSV', 'JSON']) {
+      expect(screen.getByRole('button', { name: `Download ${f} template` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Copy ${f} prompt` })).toBeInTheDocument();
+    }
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/attendance/import/sheet-prompts'));
+    expect(screen.queryByText(/ATT PROMPT/)).toBeNull();
+    expect((screen.getByLabelText('Attendance file') as HTMLInputElement).accept).toBe('.xlsx,.csv,.json');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy CSV prompt' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('CSV ATT PROMPT'));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download JSON template' }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/attendance/import/sheet-template.json', { responseType: 'blob' }));
+  });
+
+  it('lists the doubts the AI wrote down; they are not imported', async () => {
+    post.mockResolvedValueOnce({ ...READING, issueCount: 1, issues: [{ sheet: 'Nov', row: '40', problem: 'Total row' }] });
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    expect(await screen.findByText(/Doubts the AI listed/)).toBeInTheDocument();
+    expect(screen.getByText('Nov row 40: Total row')).toBeInTheDocument();
   });
 });

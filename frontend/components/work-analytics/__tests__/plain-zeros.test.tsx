@@ -27,8 +27,9 @@ beforeAll(() => {
 const tabular = (el: Element) => el.closest('[data-wp="root"]')?.classList.contains('digits') === true;
 
 const PAGES: { tab: FixtureKey; hash: string; subLine: RegExp }[] = [
-  { tab: 'tickets', hash: '#people', subLine: /per person a month/ },
-  { tab: 'workday', hash: '#people', subLine: /kept apart/ },
+  // Tickets' KPI figures line is in the hover box now (17 Dec), so the people-table total row is used.
+  { tab: 'tickets', hash: '#people', subLine: /\d+ of \d+ people/ },
+  { tab: 'workday', hash: '#people', subLine: /\d+ of \d+ people/ },
   { tab: 'productivity', hash: '#people', subLine: /comparable days/ },
   { tab: 'team', hash: '', subLine: /expected/ },
 ];

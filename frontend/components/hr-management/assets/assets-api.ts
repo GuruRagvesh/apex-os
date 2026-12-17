@@ -107,6 +107,7 @@ export const assetsKeys = {
   register: (f: AssetsFilters, view: string, attention: boolean, retired = false) => [...assetsKeys.all, 'register', f, view, attention, retired] as const,
   requests: (f: AssetsFilters) => [...assetsKeys.all, 'requests', f] as const,
   story: (id: string) => [...assetsKeys.all, 'story', id] as const,
+  checks: () => [...assetsKeys.all, 'checks'] as const,
 };
 
 /** The fields of the Add / Edit form, as the Inventory registry form names them. */
@@ -225,10 +226,32 @@ export interface WorkbookAnalysis {
   /** Rows the AI listed as doubts (its ISSUES list): shown, never imported. */
   issueCount?: number;
   issues?: Array<{ sheet: string; row: string; problem: string }>;
+  /** What goes to the "To check" list after the import (the AI's real notes + Apex's own checks). */
+  checkCount?: number;
+  checks?: Array<Omit<CheckItem, 'id' | 'status' | 'closedByName' | 'closedAt' | 'createdAt'>>;
 }
-export type ImportFormat = 'xlsx' | 'csv' | 'json';
+
+/** One item on Inventory's "To check" list (asset_check_items). */
+export interface CheckItem {
+  id: string;
+  source: 'AI' | 'APEX';
+  sheet: string;
+  row: string | null;
+  assetCode: string | null;
+  person: string | null;
+  text: string;
+  status: 'OPEN' | 'DONE' | 'NOT_NEEDED';
+  closedByName: string | null;
+  closedAt: string | null;
+  createdAt: string;
+}
+export interface CheckList { open: CheckItem[]; closed: CheckItem[]; openCodes: string[] }
+import type { ImportFormat } from '../../ui/import-formats';
+export type { ImportFormat };
 export interface WorkbookImportResult {
   alreadyImported?: boolean;
+  /** New "To check" items added (a file imported before the list existed still gets them). */
+  checksAdded?: number;
   importedAt?: string | null;
   importedByName?: string | null;
   summary: Record<string, number>;
@@ -248,6 +271,9 @@ export const assetsApi = {
   register: (f: AssetsFilters, view: 'asset' | 'person', attention: boolean, retired = false) =>
     r<AssetsRegisterData>(api.get('/hr-analytics/assets/register', { params: params({ from: f.from, to: f.to, ...narrow(f), view, attention: attention ? '1' : undefined, retired: retired ? '1' : undefined }) })),
   requests: (f: AssetsFilters) => r<AssetsRequestsData>(api.get('/hr-analytics/assets/requests', { params: params(narrow(f)) })),
+  /** The "To check" list (HR, admins, super admin). */
+  checks: () => r<CheckList>(api.get('/asset-registry/checks')),
+  setCheck: (id: string, status: CheckItem['status']) => r(api.post(`/asset-registry/checks/${encodeURIComponent(id)}/status`, { status })),
   story: (id: string) => r<AssetStory>(api.get(`/hr-analytics/assets/items/${encodeURIComponent(id)}/story`)),
   /** HR's asset workbook, the same import as Inventory (admins only on the server): check first, then import. */
   analyzeWorkbook: (file: File) => r<WorkbookAnalysis>(api.post('/assets/import/analyze', workbookBody(file), { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 })),

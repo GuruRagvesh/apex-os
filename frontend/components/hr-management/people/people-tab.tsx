@@ -12,7 +12,7 @@ import { httpStatus } from '../http-error';
 import s from './people.module.css';
 import { peopleApi, peopleKeys, type PeopleFilters } from './people-api';
 import type { EmploymentBucket, PeopleTabData } from './people-types';
-import { QUICK_PICKS, addMonths, fyStartOf, monthLabel, pickOf, quickRange, rangeLabel, type QuickPick } from './people-range';
+import { AGE_PICKS, QUICK_PICKS, addMonths, ageRange, fyStartOf, monthLabel, pickOf, quickRange, rangeLabel, type AgePick, type QuickPick } from './people-range';
 import { HrHero } from '../hr-shell';
 import { PeopleKpis } from './people-kpis';
 import { PeopleUpcoming } from './people-upcoming';
@@ -25,7 +25,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** How far back the picker goes (the server allows the same ten years). */
 const MAX_BACK = 119;
 
-export type Preset = QuickPick | 'all';
+export type Preset = QuickPick | 'all' | AgePick;
 const PRESETS: Array<{ key: Preset; label: string }> = [...QUICK_PICKS, { key: 'all', label: 'All time' }, { key: 'custom', label: 'Custom' }];
 
 export interface Range { from: string; to: string }
@@ -45,6 +45,7 @@ export function DatePicker({
   preset,
   onApply,
   maxMonths,
+  agePicks,
 }: {
   data: { range: { today: string; fyStartMonth: number; earliestMonth?: string | null } };
   value: Range;
@@ -52,6 +53,8 @@ export function DatePicker({
   onApply: (r: Range, p: Preset) => void;
   /** Longest range the page allows. "All time" then means the last `maxMonths` months, and a longer pick is cut to its last `maxMonths`. */
   maxMonths?: number;
+  /** Assets: also offer "By age" picks (Under 1 year old … 4+ years old). */
+  agePicks?: boolean;
 }) {
   const thisMonth = data.range.today.slice(0, 7);
   const fy = data.range.fyStartMonth;
@@ -88,7 +91,7 @@ export function DatePicker({
   };
   const choosePreset = (p: Preset) => {
     if (p === 'custom') return setDraft({ ...draft, preset: p });
-    const r = p === 'all' ? { from: allFrom, to: thisMonth } : quickRange(p, thisMonth, fy);
+    const r = p === 'all' ? { from: allFrom, to: thisMonth } : p.startsWith('age') ? ageRange(p as AgePick, thisMonth, maxMonths ? addMonths(thisMonth, -(maxMonths - 1)) : allFrom) : quickRange(p as Exclude<QuickPick, 'custom'>, thisMonth, fy);
     setDraft({ ...draft, ...r, preset: p, year: fyStartOf(r.to, fy) });
   };
   const chooseMonth = (m: string) => {
@@ -100,7 +103,7 @@ export function DatePicker({
   const yearEnd = addMonths(draft.year, 11);
   const grid = Array.from({ length: 12 }, (_, i) => addMonths(draft.year, i));
   const n = monthsBetween(draft.from, draft.to);
-  const label = presets.find((p) => p.key === preset)!.label;
+  const label = (presets.find((p) => p.key === preset) ?? AGE_PICKS.find((p) => p.key === preset) ?? { label: 'Custom' }).label;
   const tooLong = !!maxMonths && n > maxMonths;
   const applied = maxMonths ? capRange({ from: draft.from, to: draft.to }, maxMonths) : { from: draft.from, to: draft.to };
 
@@ -122,6 +125,17 @@ export function DatePicker({
                 <IconCheck />
               </button>
             ))}
+            {agePicks && (
+              <>
+                <div className={s.h} style={{ marginTop: 10 }}>By age</div>
+                {AGE_PICKS.map((p) => (
+                  <button key={p.key} type="button" className={draft.preset === p.key ? s.on : ''} aria-pressed={draft.preset === p.key} onClick={() => choosePreset(p.key)}>
+                    {p.label}
+                    <IconCheck />
+                  </button>
+                ))}
+              </>
+            )}
           </div>
           <div className={s.cal}>
             <div className={s.ft2}>

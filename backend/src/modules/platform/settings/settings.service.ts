@@ -165,7 +165,7 @@ export class SettingsService {
   /** Blue until a super admin saves something else; a malformed row also reads as blue. */
   async getHomeTheme(): Promise<{ theme: HomeTheme }> {
     const stored = await this.get(HOME_THEME_KEY);
-    return { theme: isHomeTheme(stored?.theme) ? stored.theme : 'blue' };
+    return { theme: isHomeTheme(stored?.theme) ? stored.theme : 'green' }; // Green unless a Super Admin picked blue (owner, 17 Dec 2026).
   }
 
   async setHomeTheme(theme: unknown, updatedBy?: string): Promise<{ theme: HomeTheme }> {

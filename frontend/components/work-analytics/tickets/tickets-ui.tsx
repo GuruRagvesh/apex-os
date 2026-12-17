@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import p from '@/components/hr-management/people/people.module.css';
 import a from '@/components/hr-management/attendance/attendance.module.css';
 import t from './tickets.module.css';
-import { useCountUp, useTip } from '@/components/hr-management/people/people-ui';
+import { tipText, useCountUp, useTip } from '@/components/hr-management/people/people-ui';
 import { DASH } from './tickets-query';
 
 const P = p as Record<string, string>;
@@ -36,16 +36,25 @@ export function Empty({ text = 'No data for these filters', h = 150 }: { text?: 
 }
 
 /** A KPI card (k2): label, value with its small picture, and a sub-line. The whole card shows the tip. */
-export function KpiCard({ label, tip, bad, value, viz, sub }: { label: string; tip: ReactNode; bad?: boolean; value: ReactNode; viz?: ReactNode; sub: ReactNode }) {
+/** A KPI card's hover box: its title and what it means. The card adds its figures line. */
+export type KpiTip = { title: string; text: ReactNode };
+export const tipOf = (title: string, text: ReactNode): KpiTip => ({ title, text });
+
+/** The hover box: title, then the figures line (when there is one), then what the card means. As on the Assets and Attendance KPI cards. */
+export function kpiTipBody(tip: KpiTip, sub: ReactNode) {
+  return tipText(tip.title, <>{sub ? <><span data-kpi-sub="">{sub}</span><br /></> : null}{tip.text}</>);
+}
+
+/** A KPI card shows only its name, number and small picture; the figures line that sat under the number is in the hover box. */
+export function KpiCard({ label, tip, bad, value, viz, sub }: { label: string; tip: KpiTip; bad?: boolean; value: ReactNode; viz?: ReactNode; sub: ReactNode }) {
   const tipProps = useTip();
   return (
-    <div className={tx('kc', 'k2', bad && 'bad')} tabIndex={0} {...tipProps(tip)}>
+    <div className={tx('kc', 'k2', bad && 'bad')} tabIndex={0} {...tipProps(kpiTipBody(tip, sub))}>
       <div className={tx('kl')}>{label}</div>
       <div className={tx('kr')}>
         <div className={tx('kv', 'num')}>{value}</div>
         <div className={tx('kvz')}>{viz}</div>
       </div>
-      <div className={tx('ks')}>{sub}</div>
     </div>
   );
 }

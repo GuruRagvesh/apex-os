@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AssetsRegister, RETURN_FIRST, rowActions, statusTags } from '../assets/assets-register';
 import { FoundDialog, ItemDetails, MissingDialog, RetireDialog } from '../assets/assets-dialogs';
 import { AssetsKpis } from '../assets/assets-kpis';
+import { TipProvider } from '../people/people-ui';
 import { leftLabel } from '../assets/assets-ui';
 import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
 import type { AssetsCan, AssetsRegisterData, AssetsTabData, RegisterAssetRow } from '../assets/assets-types';
@@ -69,7 +70,8 @@ describe('register badges', () => {
     expect(rowActions(row({ missingSince: '2026-12-01' }), CAN).map((a) => a.kind)).not.toContain('missing');
     expect(rowActions(row(), NONE).filter((a) => ['missing', 'retire'].includes(a.kind)).every((a) => a.locked === 'HR or admins only')).toBe(true);
     withQuery(<AssetsRegister data={reg([held])} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
-    expect(screen.getByRole('button', { name: `Retire (${RETURN_FIRST})` })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for TST-1' }));
+    expect(screen.getByRole('menuitem', { name: `Retire (${RETURN_FIRST})` })).toBeDisabled();
   });
 });
 
@@ -179,11 +181,12 @@ describe('"—" and "Not recorded" fallbacks', () => {
       },
       byType: [], available: [], repairsByMonth: [], assumptions: { waitingAlertDays: 3, unassignedDays: 90, longRepairDays: 14 },
     } as unknown as AssetsTabData);
-    const { unmount } = render(<AssetsKpis data={kpis(2, 1)} />);
-    const card = screen.getByText('Needs attention').closest('div')!.parentElement!;
-    expect(card).toHaveTextContent('2 damaged · 1 missing');
+    // The figures line is in the card's hover box.
+    const hover = () => { fireEvent.focus(screen.getByText('Needs attention', { selector: 'div' }).closest('[tabindex]')!); return screen.getByRole('tooltip', { hidden: true }); };
+    const { unmount } = render(<TipProvider><AssetsKpis data={kpis(2, 1)} /></TipProvider>);
+    expect(hover()).toHaveTextContent('2 damaged · 1 missing');
     unmount();
-    render(<AssetsKpis data={kpis(null, null)} />);
-    expect(screen.getByText('Needs attention').closest('div')!.parentElement!).toHaveTextContent('— damaged · — missing');
+    render(<TipProvider><AssetsKpis data={kpis(null, null)} /></TipProvider>);
+    expect(hover()).toHaveTextContent('— damaged · — missing');
   });
 });

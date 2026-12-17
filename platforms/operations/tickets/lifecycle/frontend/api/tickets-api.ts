@@ -135,11 +135,28 @@ export const ticketsApi = {
   // Bulk create — all-or-nothing. On validation failure the rejected error carries
   // { message, errors: [{ row, error }] } so the caller can show row-level messages.
   createBulk: (tickets: any[]) => r(api.post('/tickets/bulk', { tickets })),
-  // Upload an .xlsx and get a per-row preview back (creates nothing).
+  // Upload an Excel, CSV or JSON file and get a per-row preview back (creates nothing).
   previewImport: (file: File) => {
     const form = new FormData();
     form.append('file', file);
     return r(api.post('/tickets/import-preview', form, { headers: { 'Content-Type': 'multipart/form-data' } }));
+  },
+  // The AI prompt for each import format (Excel, CSV, JSON).
+  importPrompts: () => r<Record<'xlsx' | 'csv' | 'json', string>>(api.get('/tickets/import-prompts')),
+  // The import template in one format, through the shared client.
+  downloadTemplate: async (format: 'xlsx' | 'csv' | 'json') => {
+    const blob = await r<Blob>(api.get(`/tickets/import-template.${format}`, { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `apex-ticket-import-template.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   },
   // Download the .xlsx import template (binary; bypasses the JSON axios instance).
   downloadImportTemplate: async () => {

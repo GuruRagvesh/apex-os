@@ -1,4 +1,5 @@
 import { api, unwrap as r } from '@apex/shared-auth';
+import type { ImportFormat } from '../../ui/import-formats';
 
 // HR's own attendance sheet (HR Management › Attendance › Import sheet).
 // read: how Apex understands the sheet, saves nothing. sheet: stores the batch
@@ -43,6 +44,9 @@ export interface SheetReading {
   codes: Array<{ code: string; count: number; meaning: CodeMeaning }>;
   people: SheetPersonMatch[];
   directory: Array<{ id: string; name: string; employeeId: string | null }>;
+  /** Rows the AI that filled the template was unsure about: shown, never imported. */
+  issueCount?: number;
+  issues?: Array<{ sheet: string; row: string; problem: string }>;
 }
 
 export interface SheetRowSource {
@@ -67,6 +71,21 @@ export const sheetApi = {
   read: (file: File, setup?: Partial<SheetSetup>) => r<SheetReading>(api.post(`${BASE}/read`, form(file, setup), UPLOAD)),
   upload: (file: File, setup: SheetSetup) => r<{ id: string; reference: string; status: string }>(api.post(`${BASE}/sheet`, form(file, setup), UPLOAD)),
   cancel: (id: string) => r<unknown>(api.post(`${BASE}/${id}/cancel`)),
+  prompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/sheet-prompts`)),
+  downloadTemplate: async (format: ImportFormat) => {
+    const blob = await r<Blob>(api.get(`${BASE}/sheet-template.${format}`, { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `apex-attendance-template.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
 };
 
 /** The setup the server read, as the window sends it back. */

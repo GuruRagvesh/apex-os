@@ -12,6 +12,31 @@ export const QUICK_PICKS: Array<{ key: Exclude<QuickPick, 'custom'>; label: stri
   { key: 'lastFy', label: 'Last financial year' },
 ];
 
+/**
+ * Age picks (Assets only, owner 17 Dec 2026): items by how long ago they were bought or rented,
+ * in place of the old Year added and Age filters. Each is a month range ending `n` years ago.
+ */
+export type AgePick = 'age0' | 'age1' | 'age2' | 'age3' | 'age4';
+export const AGE_PICKS: Array<{ key: AgePick; label: string }> = [
+  { key: 'age0', label: 'Under 1 year old' },
+  { key: 'age1', label: '1–2 years old' },
+  { key: 'age2', label: '2–3 years old' },
+  { key: 'age3', label: '3–4 years old' },
+  { key: 'age4', label: '4+ years old' },
+];
+/** The months an age pick covers. 4+ runs back to `oldest` (the first month the page can show). */
+export function ageRange(pick: AgePick, thisMonth: string, oldest: string): { from: string; to: string } {
+  const n = Number(pick.slice(3));
+  const to = addMonths(thisMonth, -12 * n);
+  // The Assets server takes at most 60 months, so 4+ goes back at most 60 months from its end.
+  if (n === 4) {
+    const floor = addMonths(to, -59);
+    const from = oldest < to ? oldest : to;
+    return { from: from < floor ? floor : from, to };
+  }
+  return { from: addMonths(thisMonth, -12 * n - 11), to };
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function addMonths(month: string, n: number): string {

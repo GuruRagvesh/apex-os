@@ -275,20 +275,20 @@ describe('ApexLandingPage', () => {
     expect(phone.checkValidity()).toBe(true);
   });
 
-  it('is blue by default, avatar included', () => {
+  it('is green by default, avatar included', () => {
     const { container } = render(<ApexLandingPage />);
     const root = container.querySelector<HTMLElement>('[data-landing-theme]')!;
-    expect(root.dataset.landingTheme).toBe('blue');
-    expect(root.style.getPropertyValue('--apx-brand')).toBe(PALETTES.blue.brand);
-    expect(container.querySelectorAll('image[href^="/brand/avatar/blue/"]')).toHaveLength(7);
-  });
-
-  it('switches the palette and the avatar together for green', () => {
-    const { container } = render(<LandingThemeRoot theme="green"><IntroWheel /></LandingThemeRoot>);
-    const root = container.querySelector<HTMLElement>('[data-landing-theme]')!;
+    expect(root.dataset.landingTheme).toBe('green');
     expect(root.style.getPropertyValue('--apx-brand')).toBe(PALETTES.green.brand);
     expect(container.querySelectorAll('image[href^="/brand/avatar/green/"]')).toHaveLength(7);
-    expect(container.querySelector('image[href^="/brand/avatar/blue/"]')).toBeNull();
+  });
+
+  it('switches the palette and the avatar together for blue', () => {
+    const { container } = render(<LandingThemeRoot theme="blue"><IntroWheel /></LandingThemeRoot>);
+    const root = container.querySelector<HTMLElement>('[data-landing-theme]')!;
+    expect(root.style.getPropertyValue('--apx-brand')).toBe(PALETTES.blue.brand);
+    expect(container.querySelectorAll('image[href^="/brand/avatar/blue/"]')).toHaveLength(7);
+    expect(container.querySelector('image[href^="/brand/avatar/green/"]')).toBeNull();
   });
 
   it('lifts the card that the light on the wheel is passing, and the one under the mouse', () => {

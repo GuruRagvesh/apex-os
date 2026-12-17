@@ -173,7 +173,7 @@ describe('POST /asset-registry/bulk: who may call it and what it accepts', () =>
     };
     const assets = new AssetsService(prisma, TVA);
     jest.spyOn(assets, 'createAssets');
-    return { c: new AssetRegistryController(assets, {} as any), assets, prisma };
+    return { c: new AssetRegistryController(assets, {} as any, {} as any), assets, prisma };
   };
   const body = { assetTypeId: 'type-laptop', ownership: 'OWNED', brand: 'Acme', count: 3 };
 

@@ -8,7 +8,7 @@
 export const LANDING_THEMES = ['blue', 'green', 'dark'] as const;
 export type LandingTheme = (typeof LANDING_THEMES)[number];
 export const isLandingTheme = (value: unknown): value is LandingTheme => LANDING_THEMES.includes(value as LandingTheme);
-export const DEFAULT_LANDING_THEME: LandingTheme = 'blue';
+export const DEFAULT_LANDING_THEME: LandingTheme = 'green'; // Green is the app's default theme (owner, 17 Dec 2026).
 
 type Tone = 'blue' | 'purple' | 'red' | 'green' | 'yellow' | 'orange';
 type ToneVar = `${Tone}Bg` | `${Tone}Fg`;

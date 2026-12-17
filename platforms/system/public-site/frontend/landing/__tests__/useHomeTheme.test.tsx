@@ -37,10 +37,10 @@ it.each([
   ['a signed-out person with an old choice', () => signIn('technoedge-light', false)],
 ])('%s sees the super admin default', async (_who, setup) => {
   setup();
-  answer('green');
+  answer('blue');
   const root = show();
-  expect(root.dataset.landingTheme).toBe('blue'); // until it loads
-  await waitFor(() => expect(root.dataset.landingTheme).toBe('green'));
+  expect(root.dataset.landingTheme).toBe('green'); // until it loads (green is the default, owner 17 Dec 2026)
+  await waitFor(() => expect(root.dataset.landingTheme).toBe('blue'));
   expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/public/home-theme', expect.anything());
 });
 
@@ -59,12 +59,12 @@ it('shows dark when it is the default, but a person\'s own theme still wins', as
 
 it.each([
   ['the request fails', () => fetchMock.mockRejectedValue(new Error('offline'))],
-  ['the server errors', () => answer('green', false)],
+  ['the server errors', () => answer('blue', false)],
   ['the answer is not a theme', () => answer('red')],
-])('stays blue when %s', async (_why, setup) => {
+])('stays green when %s', async (_why, setup) => {
   setup();
   const root = show();
   await settle();
   expect(fetchMock).toHaveBeenCalled();
-  expect(root.dataset.landingTheme).toBe('blue');
+  expect(root.dataset.landingTheme).toBe('green');
 });

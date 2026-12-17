@@ -960,10 +960,12 @@ export default function LeavePage() {
             <textarea id="leave-reason" value={form.reason} onChange={(e) => setForm(f => ({ ...f, reason: e.target.value }))} className="apex-textarea" rows={3} placeholder="Brief reason for leave..." />
           </div>
 
-          {/* What happens after submission */}
-          <p className="text-[12px] text-[var(--text-secondary)]">
-            {form.submissionMode === 'EMERGENCY' ? <>Emergency Leave is provisionally protected immediately, but your Team Lead or Manager must still decide it and HR can review the evidence.</> : form.type === 'COMP_OFF' ? <>Goes to your Team Lead, then your Manager (straight to the Manager if there is no Team Lead). HR gets a record once approved.</> : <>The request is routed automatically to your assigned Team Lead, department Team Lead, Manager, another active Manager, or Admin fallback. A late submission is recorded for review without an automatic salary deduction.</>}
-          </p>
+          {/* What happens after submission: only for Emergency Leave and Comp Off (the usual route needs no note). */}
+          {(form.submissionMode === 'EMERGENCY' || form.type === 'COMP_OFF') && (
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              {form.submissionMode === 'EMERGENCY' ? <>Emergency Leave is provisionally protected immediately, but your Team Lead or Manager must still decide it and HR can review the evidence.</> : <>Goes to your Team Lead, then your Manager (straight to the Manager if there is no Team Lead). HR gets a record once approved.</>}
+            </p>
+          )}
         </PeoplePopup>
       )}
 

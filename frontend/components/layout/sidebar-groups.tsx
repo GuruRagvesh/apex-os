@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { announceHashChange } from '@/components/hr-management/hr-view-mode';
-import { activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
+import { GROUP_ICONS, activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
 
 export const groupsStorageKey = (userId: string) => `apex.sidebar.groups.${userId}`;
 
@@ -192,7 +192,10 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
               onClick={() => toggle(group.id)}
               className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
-              <span>{group.label}</span>
+              <span className="flex items-center gap-2.5">
+                {(() => { const Icon = GROUP_ICONS[group.id]; return Icon ? <Icon size={16} strokeWidth={2} aria-hidden="true" className="flex-shrink-0" /> : null; })()}
+                {group.label}
+              </span>
               <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', !open && '-rotate-90')} />
             </button>
             <div id={listId} role="group" aria-labelledby={headerId} hidden={!open} className="mt-0.5 space-y-0.5">
