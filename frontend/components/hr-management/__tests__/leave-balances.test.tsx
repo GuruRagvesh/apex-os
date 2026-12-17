@@ -105,7 +105,7 @@ const READING: BalanceSheetReading = {
   ],
   people: [{ id: 'u2', name: 'Test Two', employeeId: 'E2' }],
 };
-const pickFile = () => fireEvent.change(screen.getByLabelText('Leave balance sheet'), { target: { files: [new File(['x'], 'balances.xlsx')] } });
+const pickFile = () => fireEvent.change(screen.getByLabelText('Leave balance file'), { target: { files: [new File(['x'], 'balances.xlsx')] } });
 
 describe('Import leave balance sheet', () => {
   it('reads the file, shows before → after and what needs HR, and imports at once', async () => {
@@ -146,6 +146,47 @@ describe('Import leave balance sheet', () => {
     pickFile();
     fireEvent.click(await screen.findByRole('button', { name: 'Import 1 balance' }));
     expect(await screen.findByText('This exact sheet was already imported on 08 Dec 2026 by Test Admin.')).toBeInTheDocument();
+  });
+});
+
+describe('Leave import: Excel, CSV or JSON from an AI', () => {
+  afterEach(() => get.mockReset());
+  const PROMPTS = { xlsx: 'EXCEL LEAVE PROMPT', csv: 'CSV LEAVE PROMPT', json: 'JSON LEAVE PROMPT' };
+
+  it('three formats, each with Download template and Copy prompt; prompts never shown; JSON accepted', async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('prompts') ? PROMPTS : new Blob(['x'])));
+    Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    for (const f of ['Excel', 'CSV', 'JSON']) {
+      expect(screen.getByRole('button', { name: `Download ${f} template` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Copy ${f} prompt` })).toBeInTheDocument();
+    }
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/leave-balances/import/prompts'));
+    expect(screen.queryByText(/LEAVE PROMPT/)).toBeNull();
+    expect((screen.getByLabelText('Leave balance file') as HTMLInputElement).accept).toBe('.xlsx,.csv,.json');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy JSON prompt' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('JSON LEAVE PROMPT'));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV template' }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/leave-balances/import/template.csv', { responseType: 'blob' }));
+  });
+
+  it('a file whose balances are all already in Apex says Nothing to import, and the button is off', async () => {
+    post.mockResolvedValueOnce({ ...READING, counts: { rows: 2, change: 0, same: 2, problems: 0 }, lines: READING.lines.slice(0, 1).map((l) => ({ ...l, status: 'SAME' })) });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    expect(await screen.findByText(/Nothing to import: every balance/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nothing to import' })).toBeDisabled();
+  });
+
+  it('lists the doubts the AI wrote down; they are not imported', async () => {
+    post.mockResolvedValueOnce({ ...READING, issueCount: 1, issues: [{ sheet: 'Leave and Ledger', row: '40', problem: 'Total row' }] });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    expect(await screen.findByText(/Doubts the AI listed \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText('Leave and Ledger row 40: Total row')).toBeInTheDocument();
   });
 });
 

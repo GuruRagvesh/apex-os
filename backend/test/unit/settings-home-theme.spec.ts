@@ -18,9 +18,9 @@ describe('Default home theme', () => {
     events.log.mockResolvedValue(undefined);
   });
 
-  it.each([null, { value: {} }, { value: null }, { value: 'green' }, { value: { theme: 'red' } }])('reads %j as blue', async (row) => {
+  it.each([null, { value: {} }, { value: null }, { value: 'blue' }, { value: { theme: 'red' } }])('reads %j as green', async (row) => {
     prisma.appSetting.findUnique.mockResolvedValue(row);
-    await expect(service.getHomeTheme()).resolves.toEqual({ theme: 'blue' });
+    await expect(service.getHomeTheme()).resolves.toEqual({ theme: 'green' });
   });
 
   it('the public read returns the saved theme and nothing else', async () => {

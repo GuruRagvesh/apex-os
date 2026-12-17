@@ -74,6 +74,33 @@ describe('a new holder on a re-import (11 Dec production 500)', () => {
   });
 });
 
+describe('the asset\'s own state from the sheet (16 Dec 2026)', () => {
+  const asset = (status: string) => ({ id: 'a9', assetCode: 'L-09', status, vendorReturnDate: null, formItems: [], allocations: [] });
+  const plan = (status: AssetPlan['status'], explicit: boolean): AssetPlan => ({ code: 'L-09', status, explicit, holder: null, vendorReturnDate: null, notes: [], rows: [] });
+  const statusAfter = async (now: string, p: AssetPlan) => {
+    const { db } = writableDb(asset(now));
+    await mergeWorkbookPlans(db, [p], { apply: true, actor: { id: 'p', name: 'Import' } });
+    return db.companyAsset.update.mock.calls[0]?.[0]?.data?.status ?? now;
+  };
+
+  it('sets In repair, Reserved and Scrapped from the sheet', async () => {
+    for (const s of ['IN_REPAIR', 'RESERVED', 'SCRAPPED'] as const) expect(await statusAfter('AVAILABLE', plan(s, true))).toBe(s);
+  });
+
+  it('a repair set in Apex stays unless the sheet says Available in words', async () => {
+    expect(await statusAfter('IN_REPAIR', plan('AVAILABLE', false))).toBe('IN_REPAIR');
+    expect(await statusAfter('IN_REPAIR', plan('AVAILABLE', true))).toBe('AVAILABLE');
+  });
+
+  it('Reserved by a sheet can change on the next import; reserved by an open asset form cannot', async () => {
+    expect(await statusAfter('RESERVED', plan('AVAILABLE', true))).toBe('AVAILABLE');
+    const { db } = writableDb({ ...asset('RESERVED'), formItems: [{ id: 'f1' }] });
+    const report = await mergeWorkbookPlans(db, [plan('AVAILABLE', true)], { apply: true, actor: { id: 'p', name: 'Import' } });
+    expect(db.companyAsset.update).not.toHaveBeenCalled();
+    expect(report.skippedAssets).toEqual(['L-09: on an open asset form']);
+  });
+});
+
 describe('the import report in plain words', () => {
   it('says per asset and person what is returned, given, updated and needs HR, with readable dates', async () => {
     const asset = {

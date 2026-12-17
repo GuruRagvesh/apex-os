@@ -57,14 +57,14 @@ const HR_INTEL = ['People', 'Attendance', 'Assets'];
 
 describe('switches off: the old links stay until their switch, now grouped by section', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    ADMIN: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
+    SUPER_ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
+    ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
     // An HR employee never had Attendance Console, so neither it nor Attendance reviews; Insights as before.
-    HR: { 'APEX HOME': HOME, 'APEX WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Asset register', 'Asset forms', 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['Insights'] },
-    MANAGER: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    TEAM_LEAD: { 'APEX HOME': HOME, 'APEX WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': OLD_INTELLIGENCE },
-    EMPLOYEE: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
-    INTERN: { 'APEX HOME': HOME, 'APEX OPERATIONS': OPS },
+    HR: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Asset register', 'Asset forms', 'Departments'], 'OPERATIONS': OPS, 'INTELLIGENCE': ['Insights'] },
+    MANAGER: { 'HOME': HOME, 'WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Departments', 'Activity log'], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
+    TEAM_LEAD: { 'HOME': HOME, 'WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Activity log'], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
+    EMPLOYEE: { 'HOME': HOME, 'OPERATIONS': OPS },
+    INTERN: { 'HOME': HOME, 'OPERATIONS': OPS },
   };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     expect(view(input(who, OFF))).toEqual(expected[who]);
@@ -76,15 +76,15 @@ describe('switches off: the old links stay until their switch, now grouped by se
 describe('switches on: the v3 tree, retired pages gone, nothing listed twice', () => {
   const home = [...HOME, 'My assets'];
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
-    ADMIN: { 'APEX HOME': home, 'APEX WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
+    SUPER_ADMIN: { 'HOME': home, 'WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': HR_INTEL },
+    ADMIN: { 'HOME': home, 'WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': HR_INTEL },
     // HR who are not admins: the old import page, labelled Import sheet (owner, 14 Dec 2026: they keep it).
-    HR: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Attendance', 'Import sheet', ...ASSETS_ON, 'Departments'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': HR_INTEL },
-    MANAGER: { 'APEX HOME': home, 'APEX WORKFORCE': ['Employees', 'Attendance', 'Departments', 'Activity log'], 'APEX OPERATIONS': OPS, 'APEX INTELLIGENCE': ['People', 'Attendance'] },
+    HR: { 'HOME': home, 'WORKFORCE': ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Attendance', 'Import sheet', ...ASSETS_ON, 'Departments'], 'OPERATIONS': OPS, 'INTELLIGENCE': HR_INTEL },
+    MANAGER: { 'HOME': home, 'WORKFORCE': ['Employees', 'Attendance', 'Departments', 'Activity log'], 'OPERATIONS': OPS, 'INTELLIGENCE': ['People', 'Attendance'] },
     // No HR Management for this team lead and My Team retired: Workforce holds only Activity log, no APEX INTELLIGENCE.
-    TEAM_LEAD: { 'APEX HOME': home, 'APEX WORKFORCE': ['Activity log'], 'APEX OPERATIONS': OPS },
-    EMPLOYEE: { 'APEX HOME': home, 'APEX OPERATIONS': OPS },
-    INTERN: { 'APEX HOME': home, 'APEX OPERATIONS': OPS },
+    TEAM_LEAD: { 'HOME': home, 'WORKFORCE': ['Activity log'], 'OPERATIONS': OPS },
+    EMPLOYEE: { 'HOME': home, 'OPERATIONS': OPS },
+    INTERN: { 'HOME': home, 'OPERATIONS': OPS },
   };
   it.each(Object.keys(PEOPLE))('%s', (who) => {
     expect(view(input(who, PEOPLE[who].on))).toEqual(expected[who]);
@@ -99,15 +99,15 @@ describe('switches on: the v3 tree, retired pages gone, nothing listed twice', (
 
   it('the old Asset register stays until the Assets switch retires it', () => {
     const access = { ...ON, tabs: { people: true, attendance: true, assets: false }, retireInventory: false };
-    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(expect.arrayContaining(['Asset register', 'Asset forms']));
+    expect(view(input('ADMIN', access))['WORKFORCE']).toEqual(expect.arrayContaining(['Asset register', 'Asset forms']));
     expect(hrefsOf(input('ADMIN', access))).toContain('/assets');
   });
 
   it('each HR Management page is listed only when the person may open it; its old link stays until then', () => {
     const access = { ...ON, tabs: { people: true, attendance: false, assets: true } };
-    expect(view(input('ADMIN', access))['APEX INTELLIGENCE']).toEqual(['People', 'Assets']);
+    expect(view(input('ADMIN', access))['INTELLIGENCE']).toEqual(['People', 'Assets']);
     // No Attendance tab: the old import page and HRMS Leave management stay.
-    expect(view(input('ADMIN', access))['APEX WORKFORCE']).toEqual(['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management', 'Import sheet', ...ASSETS_ON, ...ADMIN_TAIL]);
+    expect(view(input('ADMIN', access))['WORKFORCE']).toEqual(['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management', 'Import sheet', ...ASSETS_ON, ...ADMIN_TAIL]);
   });
 
   it('Workforce links open the work views, Intelligence links the analytics view, of the same pages', () => {
@@ -135,23 +135,23 @@ describe('retired pages: never listed once their switch is on; some never at all
   });
 });
 
-describe('APEX BUSINESS', () => {
+describe('BUSINESS', () => {
   it('only for people with Sales CRM access, and only the pages their entitlement opens', () => {
     // Owner 2026-12-14: Sales Dashboard and Sales Reports; Clients, Trainers and Deals under Pipeline; Database is the Database tab of CRM Settings.
-    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['APEX BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
-    expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['APEX BUSINESS']).toEqual(['Sales Dashboard', 'Leads']);
-    expect(view(input('EMPLOYEE', OFF))['APEX BUSINESS']).toBeUndefined();
-    expect(view({ ...input('EMPLOYEE', OFF), salesCrm: true, crmEntitlement: { hasWorkspaceAccess: false, actions: [] } })['APEX BUSINESS']).toBeUndefined();
+    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
+    expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads']);
+    expect(view(input('EMPLOYEE', OFF))['BUSINESS']).toBeUndefined();
+    expect(view({ ...input('EMPLOYEE', OFF), salesCrm: true, crmEntitlement: { hasWorkspaceAccess: false, actions: [] } })['BUSINESS']).toBeUndefined();
   });
 
   it('Business sits right after Home', () => {
-    expect(Object.keys(view(input('ADMIN', OFF, CRM_ALL)))).toEqual(['APEX HOME', 'APEX BUSINESS', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE']);
+    expect(Object.keys(view(input('ADMIN', OFF, CRM_ALL)))).toEqual(['HOME', 'BUSINESS', 'WORKFORCE', 'OPERATIONS', 'INTELLIGENCE']);
   });
 });
 
-describe('APEX WORKFORCE', () => {
+describe('WORKFORCE', () => {
   it('HR items for HR and admins only; others only what their role opens; never the Planned HRMS panels', () => {
-    for (const who of ['EMPLOYEE', 'INTERN']) for (const hr of [OFF, PEOPLE[who].on]) expect(view(input(who, hr))['APEX WORKFORCE']).toBeUndefined();
+    for (const who of ['EMPLOYEE', 'INTERN']) for (const hr of [OFF, PEOPLE[who].on]) expect(view(input(who, hr))['WORKFORCE']).toBeUndefined();
     for (const who of ['MANAGER', 'TEAM_LEAD']) for (const hr of [OFF, PEOPLE[who].on]) {
       const hrefs = hrefsOf(input(who, hr));
       for (const hrOnly of ['/hrms?section=onboarding', '/hrms?section=offboarding', '/hrms?section=hr-approvals', '/attendance/import', '/asset-forms', '/analytics/hr/attendance#balances', '/analytics/hr/attendance#import', '/users']) expect(hrefs).not.toContain(hrOnly);
@@ -231,12 +231,12 @@ describe('Work and Productivity and Team in APEX INTELLIGENCE (analytics only)',
   });
 
   it('switches on: People, Attendance, Assets, then the allowed Work tabs, then Team', () => {
-    expect(view({ ...input('ADMIN', ON), workAccess: WORK_ON })['APEX INTELLIGENCE']).toEqual([...HR_INTEL, 'Tickets', 'Workday', 'Team']);
+    expect(view({ ...input('ADMIN', ON), workAccess: WORK_ON })['INTELLIGENCE']).toEqual([...HR_INTEL, 'Tickets', 'Workday', 'Team']);
   });
 
   it('the server decides per person: an HR employee may get Team alone', () => {
     const hrOnly = { ...WORK_OFF, team: { visible: true, scope: 'COMPANY' as const } };
-    expect(view({ ...input('HR', ON), workAccess: hrOnly })['APEX INTELLIGENCE']).toEqual([...HR_INTEL, 'Team']);
+    expect(view({ ...input('HR', ON), workAccess: hrOnly })['INTELLIGENCE']).toEqual([...HR_INTEL, 'Team']);
   });
 });
 

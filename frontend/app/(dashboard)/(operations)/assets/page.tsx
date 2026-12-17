@@ -68,7 +68,7 @@ function AssignmentPreviewPanel({ preview }: { preview: AssignmentPreview }) {
     <PreviewList title="Employee IDs not in Apex" items={names(preview.employeeIdsNotInApex ?? {})} tone="danger" />
     <PreviewList title="Dates to check (joining / leaving)" items={preview.datesToCheck ?? []} />
     <PreviewList title="Names not in Apex" items={names(preview.namesNotInApex)} />
-    <PreviewList title="Names that match more than one account" items={names(preview.ambiguousNames)} tone="danger" />
+    <PreviewList title="Names that fit more than one person (add the Employee ID)" items={names(preview.ambiguousNames)} tone="danger" />
     <PreviewList title="Skipped (on an open asset form)" items={preview.skippedAssets} />
     <PreviewList title="New assets" items={preview.newAssets} />
     <PreviewList title="Notes about the sheet" items={preview.notes} />

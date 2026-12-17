@@ -9,6 +9,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { cx, fullDate } from './attendance-ui';
+import { ImportFormats } from '../../ui/import-formats';
 import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, setupOf, type BalanceField, type BalanceImportResult, type BalanceSetup, type BalanceSheetLine, type BalanceSheetReading } from './leave-balances-api';
 
 const FIELD_LABEL: Record<BalanceField, string> = {
@@ -56,6 +57,19 @@ function ChangeRow({ l }: { l: BalanceSheetLine }) {
         {l.after && <> <span style={{ color: 'var(--muted)' }}>→</span> <b>{l.after}</b></>}
       </span>
     </li>
+  );
+}
+
+/** What the AI that filled the template was unsure about: listed, never imported. */
+function Doubts({ issues, count }: { issues: Array<{ sheet: string; row: string; problem: string }>; count: number }) {
+  if (!count) return null;
+  return (
+    <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>Doubts the AI listed ({count}) · not imported; check them in the original sheet</summary>
+      <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, fontSize: 13 }}>
+        {issues.map((x, i) => <li key={i} style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>{[x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ')}{x.problem ? `: ${x.problem}` : ''}</li>)}
+      </ul>
+    </details>
   );
 }
 
@@ -150,13 +164,14 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
             </>
           ) : (
             <>
+              <ImportFormats busy={!!busy} onFail={setError} loadPrompts={leaveBalancesApi.importPrompts} download={leaveBalancesApi.downloadTemplate} buttonClass={cx('btn')} />
               <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose the leave balance sheet'}</b>
-                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : '.xlsx or .csv · any layout'}</small>
+                  <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose a file'}</b>
+                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · any layout'}</small>
                 </span>
                 <span className={cx('btn')}>Browse</span>
-                <input ref={input} type="file" accept=".xlsx,.csv" className="sr-only" aria-label="Leave balance sheet" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
+                <input ref={input} type="file" accept=".xlsx,.csv,.json" className="sr-only" aria-label="Leave balance file" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
               </label>
 
               {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
@@ -235,6 +250,9 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
 
                   {reading.missing.length === 0 && (
                     <>
+                      {reading.counts.change === 0 && reading.counts.problems === 0 && reading.counts.same > 0 && (
+                        <Box tone="ok"><b>Nothing to import: every balance for {reading.ledger?.label ?? 'this sheet'} is already in Apex.</b></Box>
+                      )}
                       <Tiles tiles={[{ label: 'Will change', n: reading.counts.change }, { label: 'Already the same', n: reading.counts.same }, { label: 'Need you', n: reading.counts.problems, alert: true }]} />
                       <Group title="Need you" lines={of('PROBLEM')} open alert>
                         {(l) => (
@@ -259,6 +277,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                       <Group title="Already the same" lines={of('SAME')} />
                     </>
                   )}
+                  <Doubts issues={reading.issues ?? []} count={reading.issueCount ?? 0} />
                 </>
               )}
             </>
@@ -276,7 +295,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               <span style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className={cx('btn')} disabled={busy === 'import'} onClick={onClose}>Cancel</button>
                 <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0} onClick={() => void go()}>
-                  {busy === 'import' ? 'Saving…' : reading && reading.counts.change ? `Import ${reading.counts.change} ${reading.counts.change === 1 ? 'balance' : 'balances'}` : 'Import'}
+                  {busy === 'import' ? 'Saving…' : reading && reading.counts.change ? `Import ${reading.counts.change} ${reading.counts.change === 1 ? 'balance' : 'balances'}` : reading && reading.missing.length === 0 && reading.counts.problems === 0 && reading.counts.same > 0 ? 'Nothing to import' : 'Import'}
                 </button>
               </span>
             </>

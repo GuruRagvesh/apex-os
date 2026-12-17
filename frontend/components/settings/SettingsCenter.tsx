@@ -1911,6 +1911,7 @@ export function SettingsCenter() {
   const listed = (ids: SectionId[]) => ids.map(itemById).filter((item): item is SettingsNavItem => !!item);
   const policiesItem: SettingsNavItem = { id: 'policy-admin', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'policy administration publish' };
   const companyItem = itemById('company');
+  const featureSwitchesItem: SettingsNavItem = { id: 'feature-switches', label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' };
   const pageGroups: SettingsNavGroup[] = [
     { label: 'General settings', items: listed(['security', 'appearance', 'notifications', 'my-policies']) },
     ...(isLead ? [{ label: 'Team settings', items: listed(['team']) }] : []),
@@ -1918,6 +1919,8 @@ export function SettingsCenter() {
       ...(companyItem ? [{ ...companyItem, label: 'Company profile' }] : []),
       ...(isPolicyEditor ? [policiesItem] : []),
       ...listed(['compliance', 'hierarchy', 'ticket-classification']),
+      // Feature switches back in the menu, Super Admin only (owner, 16 Dec 2026).
+      ...(roleName === 'SUPER_ADMIN' ? [featureSwitchesItem] : []),
     ] }] : []),
   ];
   // Follows ?tab= also while Settings is open (the profile menu links to its tabs).

@@ -7,6 +7,7 @@ import { BackButton } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
+import { AlertCircle } from 'lucide-react';
 import { clearAllStored } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import { rememberReturnPath, safeReturnPath } from '@/lib/return-path';
 
@@ -14,6 +15,8 @@ function LoginForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  // The reason the last sign-in failed, shown under the password (login option A, 17 Dec 2026).
+  const [error, setError] = useState<{ message: string; credentials: boolean } | null>(null);
   const { setAuth } = useAuthStore();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -30,15 +33,16 @@ function LoginForm() {
     }
   }, [searchParams]);
 
-  const showLoginError = (message: string) => {
-    // A failed request can be retried, but it should update the same visible
-    // message rather than filling the page with identical network toasts.
-    toast.error(message, { id: 'login-error' });
+  // One message under the form, replaced on each retry. `credentials` marks the
+  // password box red only when the email or password was wrong.
+  const showLoginError = (message: string, credentials = false) => {
+    setError({ message, credentials });
   };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError(null);
     try {
       const res: any = await authApi.login(email, password);
       setAuth(res.user, res.accessToken);
@@ -73,98 +77,119 @@ function LoginForm() {
       } else if (typeof code === 'number' && code >= 500) {
         showLoginError('Sign-in is temporarily unavailable. Please try again shortly.');
       } else {
-        showLoginError(err?.message || 'Invalid credentials');
+        // The server's own words, except its plain "Invalid credentials" (owner's board, 17 Dec).
+        const said = err?.message;
+        showLoginError(!said || /^invalid credentials\.?$/i.test(said) ? 'Wrong email or password' : said, true);
       }
     } finally {
       setLoading(false);
     }
   };
 
+  const inputClass =
+    'w-full h-11 px-3.5 rounded-[10px] border bg-white text-sm text-[#0C0F0E] placeholder:text-[#8A928E] focus:outline-none focus:border-[#0B7A58] focus:ring-[3px] focus:ring-[#0B7A58]/20';
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center p-4" style={{ background: LOGIN_GRADIENT }}>
       {/* Back to the public website (sits on the dark background → white outline) */}
       <BackButton to="website" href="/" className="on-dark absolute top-5 left-5" />
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-[420px]">
         {/* Logo */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-7">
           <div
             className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 shadow-lg"
-            style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
+            style={{ background: 'linear-gradient(135deg, #0B7A58 0%, #3FB58C 100%)' }}
           >
-            <span className="text-white text-2xl font-bold">A</span>
+            <img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" />
           </div>
-          <h1 className="text-3xl font-bold text-white">Apex OS</h1>
-          <p className="text-slate-400 mt-1 text-sm">AI-Powered Business OS · TechnoEdge</p>
+          <h1 className="text-[28px] font-bold text-white leading-tight">Apex OS</h1>
+          <p className="text-white/70 mt-1 text-sm">TechnoEdge</p>
         </div>
 
         {/* Card */}
-        <div className="bg-white rounded-2xl shadow-2xl p-8">
-          <h2 className="text-xl font-semibold text-slate-800 mb-6">Sign in to your account</h2>
+        <div className="bg-white rounded-[14px] shadow-2xl p-6 sm:p-8">
+          <h2 className="text-xl font-bold text-[#0C0F0E] mb-6">Sign in to your account</h2>
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Email address</label>
+          <form onSubmit={handleLogin}>
+            <div className="mb-4">
+              <label htmlFor="login-email" className="block text-sm font-semibold text-[#0C0F0E] mb-1.5">Email address</label>
               <input
+                id="login-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                onChange={(e) => { setEmail(e.target.value); setError(null); }}
+                className={`${inputClass} border-[#D3E3DB]`}
                 placeholder="you@technoedge.com"
+                autoComplete="email"
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+            <div className="mb-4">
+              <label htmlFor="login-password" className="block text-sm font-semibold text-[#0C0F0E] mb-1.5">Password</label>
               <input
+                id="login-password"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                onChange={(e) => { setPassword(e.target.value); setError(null); }}
+                className={`${inputClass} ${error?.credentials ? 'border-[#B91C1C] ring-[3px] ring-[#B91C1C]/10' : 'border-[#D3E3DB]'}`}
                 placeholder="••••••••"
+                autoComplete="current-password"
+                aria-invalid={error?.credentials || undefined}
+                aria-describedby={error ? 'login-error' : undefined}
                 required
               />
             </div>
+
+            {error && (
+              <p id="login-error" role="alert" className="-mt-2 mb-3.5 flex items-center gap-1.5 text-xs text-[#B91C1C]">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {error.message}
+              </p>
+            )}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="mt-2 w-full h-11 rounded-[10px] bg-[#0B7A58] hover:bg-[#054A37] text-white text-base font-bold transition-colors disabled:opacity-75 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {loading ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Signing in...
+                  Signing in…
                 </>
               ) : (
-                'Sign In'
+                'Sign in'
               )}
             </button>
 
-            <div className="text-center mt-3">
-              <Link href="/forgot-password" className="text-xs text-slate-500 hover:text-blue-600 transition-colors">
-                Forgot your password?
+            <p className="text-center mt-3.5">
+              <Link href="/forgot-password" className="text-xs text-[#565E5A] underline hover:text-[#0B7A58] transition-colors">
+                Forgot password?
               </Link>
-            </div>
+            </p>
           </form>
         </div>
 
-        <p className="text-center text-slate-500 text-xs mt-6">
-          © 2026 TechnoEdge Learning Services.{' '}
-          <Link href="/terms" className="hover:text-slate-300 underline">Terms of Service</Link>
-          {' · '}
-          <Link href="/privacy" className="hover:text-slate-300 underline">Privacy Policy</Link>
+        <p className="text-center text-white/60 text-xs mt-5">
+          By signing in, you agree to our{' '}
+          <Link href="/terms" className="underline hover:text-white">Terms of Service</Link>
+          {' and '}
+          <Link href="/privacy" className="underline hover:text-white">Privacy Policy</Link>
         </p>
       </div>
     </div>
   );
 }
 
+/** The green theme's hero gradient (green theme pages, 4 Dec 2026). Apex is green before anyone signs in. */
+const LOGIN_GRADIENT = 'linear-gradient(105deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%)';
+
 export default function LoginPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center" style={{ background: LOGIN_GRADIENT }}>
+        <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
       </div>
     }>
       <LoginForm />

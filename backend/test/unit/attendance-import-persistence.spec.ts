@@ -391,7 +391,7 @@ describe('PHASE 4 STILL WRITES NO ATTENDANCE', () => {
 
     expect(surface).toEqual([
       'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'template', 'upload', 'uploadSheet',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
     ]);
     expect(controller).toContain('this.apply.approve(user, id)');
     expect(controller).toContain('this.apply.apply(user, id)');

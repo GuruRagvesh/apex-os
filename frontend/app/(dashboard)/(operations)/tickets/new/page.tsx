@@ -10,10 +10,11 @@ import { departmentsApi } from '@apex/core-organization-departments/api';
 import { projectsApi } from '@apex/operations-projects/api';
 import { useAuthStore } from '@apex/core-identity';
 import toast from 'react-hot-toast';
-import { AlertTriangle, Check, ChevronDown, Clock, Copy, Download, FileSpreadsheet, Info, Layers, Loader2, Plus, SlidersHorizontal, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Clock, Copy, FileSpreadsheet, Info, Layers, Loader2, Plus, SlidersHorizontal, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { TicketDefaultsPanel, DEFAULT_TICKET_DEFAULTS, readTicketDefaults, type TicketDefaults } from '@/components/settings/TicketDefaultsPanel';
 import { formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
 import { cn, getInitials } from '@apex/shared-utilities';
+import { ImportFormats } from '@/components/ui/import-formats';
 import { MultiSelect } from '@apex/shared-ui/components/multi-select';
 import { SearchableSelect, Select, TicketTag } from '@apex/shared-ui';
 import { useTicketCreationGate } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
@@ -79,6 +80,8 @@ const BOX = 'rounded-[20px] border border-[var(--border-primary)] bg-[var(--surf
 const BTN = 'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border text-[14px] font-semibold leading-5 transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 const BTN_MD = `${BTN} h-10 px-4`;
 const BTN_SM = `${BTN} h-8 px-3`;
+/** Heading-row buttons, one size smaller (owner, 17 Dec 2026): 32px tall, 12px text. */
+const BTN_XS = BTN.replace('text-[14px]', 'text-[12px]').replace('leading-5', 'leading-4') + ' h-8 px-3';
 const OUTLINE = 'border-[var(--accent)] bg-[var(--surface-card)] text-[var(--accent)] enabled:hover:bg-[var(--accent-subtle)]';
 const PRIMARY = 'border-[var(--accent)] bg-[var(--accent)] text-white enabled:hover:border-[var(--accent-hover)] enabled:hover:bg-[var(--accent-hover)]';
 const DANGER = 'border-[#B91C1C] bg-[#B91C1C] text-white';
@@ -648,21 +651,21 @@ export default function CreateTicketsPage() {
   const [preview, setPreview] = useState<any | null>(null);
   const [importing, setImporting] = useState(false);
 
-  const downloadTemplate = async () => {
-    try { await ticketsApi.downloadImportTemplate(); }
-    catch { toast.error('Could not download the template'); }
-  };
+  const [importOpen, setImportOpen] = useState(false);
+  const [importError, setImportError] = useState('');
 
   const onFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = ''; // allow re-selecting the same file
     if (!file) return;
     setImporting(true);
+    setImportError('');
     try {
       const result = await ticketsApi.previewImport(file) as any;
+      setImportOpen(false);
       setPreview(result);
     } catch (err: any) {
-      toast.error(err?.message || 'Could not read that file');
+      setImportError(err?.message || 'Could not read that file');
     } finally {
       setImporting(false);
     }
@@ -689,25 +692,20 @@ export default function CreateTicketsPage() {
   const labelCls = LABEL;
 
   return (
-    <div className="apex-tickets apex-green-section w-full min-w-0 max-w-5xl pb-10">
+    <div className="apex-tickets apex-green-section w-full min-w-0 pb-10">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="mb-6">
+      {/* Buttons on the heading row (owner, 17 Dec 2026); they wrap below it on narrow screens. */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="m-0 text-[28px] font-bold leading-9 text-[var(--text-primary)]">Create tickets</h1>
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className={`${BTN_MD} ${OUTLINE}`} aria-expanded={showTicketDefaults}><SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" /> My ticket defaults</button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={() => setShowTicketDefaults((value) => !value)} className={`${BTN_XS} ${OUTLINE}`} aria-expanded={showTicketDefaults}><SlidersHorizontal size={14} strokeWidth={1.8} aria-hidden="true" /> My ticket defaults</button>
           <button type="button" onClick={() => defaultTicketsRef.current?.openCreate()}
-            aria-label="Create Default Tickets" title="Create Default Tickets" className={`${BTN_MD} ${OUTLINE}`}>
-            <Layers size={16} strokeWidth={1.8} aria-hidden="true" /> Default tickets
+            aria-label="Create Default Tickets" title="Create Default Tickets" className={`${BTN_XS} ${OUTLINE}`}>
+            <Layers size={14} strokeWidth={1.8} aria-hidden="true" /> Default tickets
           </button>
-          <button type="button" onClick={downloadTemplate} title="Download Excel Template" className={`${BTN_MD} ${OUTLINE}`}>
-            <Download size={16} strokeWidth={1.8} aria-hidden="true" /> Excel template
+          <button type="button" onClick={() => { setImportError(''); setImportOpen(true); }} className={`${BTN_XS} ${OUTLINE}`}>
+            <Upload size={14} strokeWidth={1.8} aria-hidden="true" /> Import tickets
           </button>
-          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={importing || !canCreate}
-            title={!canCreate ? creationGate.reason ?? undefined : undefined}
-            className={`${BTN_MD} ${OUTLINE}`}>
-            {importing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Upload size={16} strokeWidth={1.8} aria-hidden="true" />} Import from Excel
-          </button>
-          <input ref={fileInputRef} id="ticket-import-file" name="ticketImportFile" aria-label="Import tickets from an Excel file" type="file" accept=".xlsx,.xls" className="hidden" onChange={onFilePicked} />
         </div>
       </div>
 
@@ -1074,6 +1072,34 @@ export default function CreateTicketsPage() {
         })}
       </form>
 
+      {/* ── Import pop-up: templates, AI prompts, the file ─────────────────── */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,11,43,0.4)] p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="ticket-import-title">
+          <div className="flex max-h-[85vh] w-full min-w-0 max-w-2xl flex-col overflow-hidden rounded-[20px] bg-[var(--surface-card)] shadow-[0_16px_40px_rgba(0,11,43,0.16)]">
+            <div className="flex items-center gap-2.5 border-b border-[var(--border-primary)] px-5 py-4">
+              <FileSpreadsheet size={20} strokeWidth={1.8} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              <h3 id="ticket-import-title" className="m-0 min-w-0 flex-1 text-[16px] font-bold leading-6 text-[var(--text-primary)]">Import tickets</h3>
+              <button type="button" onClick={() => setImportOpen(false)} disabled={importing} aria-label="Close" className={ICON_CLOSE}><X size={16} strokeWidth={1.8} /></button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto p-5 text-[14px] text-[var(--text-primary)]">
+              <ImportFormats busy={importing} onFail={setImportError} loadPrompts={ticketsApi.importPrompts} download={ticketsApi.downloadTemplate} buttonClass={`${BTN_SM} ${OUTLINE}`} />
+              <label className={cn('flex items-center gap-3 rounded-[12px] border-2 border-dashed border-[var(--border-primary)] p-4', canCreate && !importing ? 'cursor-pointer' : 'cursor-not-allowed opacity-60')}>
+                <span className="min-w-0 flex-1">
+                  <b className="block">Choose a file</b>
+                  <small className="text-[12px] text-[var(--text-secondary)]">{!canCreate ? creationGate.reason : 'Excel, CSV or JSON · up to 100 tickets'}</small>
+                </span>
+                <span className={`${BTN_MD} ${OUTLINE}`}>{importing ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Reading…</> : 'Browse'}</span>
+                <input ref={fileInputRef} id="ticket-import-file" name="ticketImportFile" aria-label="Ticket file" type="file" accept=".xlsx,.csv,.json" className="sr-only" disabled={importing || !canCreate} onChange={onFilePicked} />
+              </label>
+              {importError && <p role="alert" className="m-0 mt-3 text-[14px] font-semibold text-[#B91C1C]">{importError}</p>}
+            </div>
+            <div className="flex justify-end border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-5 py-3.5">
+              <button type="button" onClick={() => setImportOpen(false)} disabled={importing} className={`${BTN_MD} ${OUTLINE}`}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Import preview overlay ──────────────────────────────────────────── */}
       {preview && (
         <ImportPreview
@@ -1145,7 +1171,7 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
               <tbody>
                 {preview.rows.map((row: any) => (
                   <tr key={row.row}>
-                    <td className={`${td} text-[var(--text-secondary)]`}>{row.row}</td>
+                    <td className={`${td} text-[var(--text-secondary)]`}>{row.row}{row.display.source ? <small className="block whitespace-nowrap text-[12px]">{row.display.source}</small> : null}</td>
                     <td className={td}>{row.display.type ? <TicketTag>{row.display.type}</TicketTag> : '—'}</td>
                     <td className={`${td} text-[var(--text-primary)]`}>{row.display.title || <span className="text-[#B91C1C]">—</span>}</td>
                     <td className={`${td} text-[var(--text-secondary)]`}>{row.display.department || '—'}</td>
@@ -1163,6 +1189,14 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
               </tbody>
             </table>
           </div>
+          {preview.issueCount > 0 && (
+            <details className="rounded-[12px] border border-[var(--border-primary)] px-3 py-2 text-[14px]">
+              <summary className="cursor-pointer font-semibold">Doubts the AI listed ({preview.issueCount}) · not imported; check them in the original sheet</summary>
+              <ul className="m-0 mt-2 pl-5 text-[12px] text-[var(--text-secondary)]">
+                {preview.issues.map((x: any, i: number) => <li key={i}>{[x.sheet, x.row && `row ${x.row}`].filter(Boolean).join(' ')}{x.problem ? `: ${x.problem}` : ''}</li>)}
+              </ul>
+            </details>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-5 py-3.5">

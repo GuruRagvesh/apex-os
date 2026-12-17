@@ -1,4 +1,5 @@
 import { api, unwrap as r } from '@apex/shared-auth';
+import type { ImportFormat } from '../../ui/import-formats';
 
 // HR Management › Attendance › Leave balances. Everyone's paid-leave balance
 // for a financial year with the pro rata check; one person's balance set by an
@@ -73,6 +74,9 @@ export interface BalanceSheetLine {
 }
 
 export interface BalanceSheetReading {
+  /** Rows the AI that filled the template was unsure about: shown, never imported. */
+  issueCount?: number;
+  issues?: Array<{ sheet: string; row: string; problem: string }>;
   fileName: string;
   sheets: Array<{ name: string; rows: number }>;
   sheet: string;
@@ -165,6 +169,21 @@ export const leaveBalancesApi = {
   setOne: (userId: string, body: { year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate?: string; note: string }) => r<{ ok: boolean }>(api.put(`${BASE}/${encodeURIComponent(userId)}`, body)),
   read: (file: File, setup?: BalanceSetup) => r<BalanceSheetReading>(api.post(`${BASE}/import/read`, form(file, setup), UPLOAD)),
   apply: (file: File, setup: BalanceSetup) => r<BalanceImportResult>(api.post(`${BASE}/import`, form(file, setup), UPLOAD)),
+  importPrompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/import/prompts`)),
+  downloadTemplate: async (format: ImportFormat) => {
+    const blob = await r<Blob>(api.get(`${BASE}/import/template.${format}`, { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `apex-leave-balance-template.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
   downloadCsv: async (f: BalanceFilters) => {
     const blob = await r<Blob>(api.get(`${BASE}/export.csv`, { params: clean(f), responseType: 'blob', ...LONG }));
     const url = URL.createObjectURL(blob);

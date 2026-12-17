@@ -6,15 +6,21 @@
 import s from './people.module.css';
 import type { PeopleTabData } from './people-types';
 import { dayMonth } from './people-range';
-import { MIX_COLOUR, MIX_LABEL, MIX_ORDER } from './people-format';
-import { IconMan, IconWoman, Info, tipText, TipBody, useCountUp, useTip } from './people-ui';
+import { MIX_LABEL, MIX_ORDER } from './people-format';
+import { IconMan, IconWoman, Info, tipText, useCountUp, useTip } from './people-ui';
 
 const DASH = '—';
 const SHORT: Record<string, string> = { SERVING_NOTICE: 'Notice' };
+/** Short names for the small Employment mix card; the hover box has the full ones. */
+const MINI: Record<string, string> = { FULL_TIME: 'Full', PROBATION: 'Prob.', INTERN: 'Intern', SERVING_NOTICE: 'Notice', OTHER: 'Other' };
 const pct0 = (v: number | null | undefined) => (v == null ? DASH : `${Math.round(v * 100)}%`);
 
-function Card({ label, tip, alert, flag, children }: { label: string; tip: React.ReactNode; alert?: boolean; flag?: string; children: React.ReactNode }) {
+/** A card's hover box: its title, then the figures (once the small line under the number), then what it means. */
+const tipOf = (title: string, text: React.ReactNode) => ({ title, text });
+
+function Card({ label, tip: t, sub, alert, flag, children }: { label: string; tip: { title: string; text: React.ReactNode }; sub?: React.ReactNode; alert?: boolean; flag?: string; children: React.ReactNode }) {
   const tipProps = useTip();
+  const tip = tipText(t.title, <>{sub ? <><span data-kpi-sub="">{sub}</span><br /></> : null}{t.text}</>);
   return (
     <div className={`${s.kc} ${alert ? s.al : ''}`} {...tipProps(tip)}>
       <div className={s.kl}>
@@ -33,7 +39,6 @@ function Count({ value, format }: { value: number | null; format: (v: number) =>
 
 export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const k = data.kpis;
-  const tipProps = useTip();
   const asOf = `As of ${dayMonth(data.range.until)}`;
   const departments = data.makeup.byDepartment.filter((d) => d.id !== 'none').length;
   const level = data.assumptions.attritionFlagLevel.value;
@@ -49,27 +54,22 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const share = (x: { share: number | null; hidden: boolean }) => (x.hidden || x.share == null ? null : x.share * 100);
 
   return (
-    <section className={s.kpis} aria-label="Key numbers">
-      <Card label="Headcount" tip={tipText('Headcount', 'Employees on the last day of the selected dates, interns included.')}>
+    <section className={`${s.kpis} ${s.pk}`} aria-label="Key numbers">
+      <Card label="Headcount" tip={tipOf('Headcount', 'Employees today, interns included.')} sub={<>{asOf} · <b>{departments}</b> departments</>}>
         <div className={`${s.kv} ${s.num}`}><Count value={k.headcount} format={(v) => String(Math.round(v))} /></div>
-        <div className={s.ks}>{asOf} · <b>{departments}</b> departments</div>
       </Card>
 
-      <Card label="Employment mix" tip={tipText('Employment mix', 'The four parts add up to headcount. Serving notice is taken out of full time so no one is counted twice.')}>
-        <div className={s.seg}>
+      <Card
+        label="Employment mix"
+        tip={tipOf('Employment mix', 'Full time, probation, interns and notice period.')}
+        sub={mix.map((b, i) => <span key={b}>{i ? ' · ' : ''}<b>{k.employmentMix[b]}</b> {SHORT[b] ?? MIX_LABEL[b]}</span>)}
+      >
+        {/* Numbers instead of a strip (16 Dec 2026), so all eight cards fit in one row. */}
+        <div className={s.mixn}>
           {mix.map((b) => (
-            <i
-              key={b}
-              style={{ background: MIX_COLOUR[b], width: k.headcount ? `${(k.employmentMix[b] / k.headcount) * 100}%` : 0 }}
-              {...tipProps(<TipBody label="Employment mix" rows={[[k.employmentMix[b], MIX_LABEL[b], MIX_COLOUR[b]]]} />)}
-            />
-          ))}
-        </div>
-        <div className={s.lgm}>
-          {mix.map((b) => (
-            <span key={b} style={{ ['--c' as string]: MIX_COLOUR[b] }}>
+            <span key={b}>
               <b className={s.num}>{k.employmentMix[b]}</b>
-              {SHORT[b] ?? MIX_LABEL[b]}
+              {MINI[b] ?? MIX_LABEL[b]}
             </span>
           ))}
         </div>
@@ -77,7 +77,11 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
 
       <Card
         label="Gender mix"
-        tip={tipText('Gender mix', `Share of headcount by the gender on each profile. Groups of ${fewer} people are hidden; profiles without a gender count as Not recorded.`)}
+        tip={tipOf('Gender mix', 'Men and women, from each profile.')}
+        sub={<>
+          Women <b>{g.women.hidden ? fewer : women ?? DASH}</b> · Non-binary <b>{g.nonBinary.hidden ? fewer : known(g.nonBinary) ?? DASH}</b> · Men <b>{g.men.hidden ? fewer : men ?? DASH}</b>
+          {notRecorded > 0 && <> · <b>{notRecorded}</b> not recorded</>}
+        </>}
       >
         <div className={s.gr}>
           <div className={s.w}><IconWoman /><span className={s.num}>{anyGender ? <Count value={share(g.women)} format={(v) => `${Math.round(v)}%`} /> : DASH}</span></div>
@@ -88,51 +92,41 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
           {men != null && men > 0 && <i style={{ background: 'var(--s1)', flexBasis: `${(g.men.share ?? 0) * 100}%` }} />}
           {k.headcount > 0 && (women ?? 0) + (men ?? 0) < k.headcount && <i style={{ background: 'var(--line2)', flexGrow: 1 }} />}
         </div>
-        <div className={s.ks} style={{ marginTop: 7, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0 8px' }}>
-          <span>Women <b>{g.women.hidden ? fewer : women ?? DASH}</b></span>
-          <span>Non-binary <b>{g.nonBinary.hidden ? fewer : known(g.nonBinary) ?? DASH}</b></span>
-          <span>Men <b>{g.men.hidden ? fewer : men ?? DASH}</b></span>
-          {notRecorded > 0 && <span style={{ flexBasis: '100%' }}><b>{notRecorded}</b> not recorded</span>}
-        </div>
       </Card>
 
       <Card
-        label="Attrition · 12 months"
+        label="Attrition" // "· 12 months" is in the hover box title, so the card label fits one line
         alert={k.attrition.flagged}
         flag={k.attrition.flagged ? `above ${pct0(level)}` : undefined}
-        tip={tipText('Attrition · 12 months', `Leavers in the 12 months up to the end of the selected dates (${monthLabel(k.attrition.fromMonth)} – ${monthLabel(k.attrition.toMonth)}) ÷ average headcount over those months. Flagged above ${pct0(level)} (level to be agreed).`)}
+        sub={<><b>{k.attrition.leavers}</b> left · {monthLabel(k.attrition.fromMonth)} – {monthLabel(k.attrition.toMonth)}</>}
+        tip={tipOf('Attrition · 12 months', `How many people left in the last 12 months. Red above ${pct0(level)}.`)}
       >
         <div className={`${s.kv} ${s.num}`}><Count value={k.attrition.rate == null ? null : k.attrition.rate * 100} format={(v) => `${v.toFixed(0)}%`} /></div>
-        <div className={s.ks}>
-          <b>{k.attrition.leavers}</b> left · {monthLabel(k.attrition.fromMonth)} – {monthLabel(k.attrition.toMonth)}
-        </div>
       </Card>
 
-      <Card label="Average tenure" tip={tipText('Average tenure', 'Average time since each current employee started.')}>
+      <Card label="Average tenure" tip={tipOf('Average tenure', 'How long people have been here.')} sub={<>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></>}>
         <div className={`${s.kv} ${s.num}`}>
           {k.tenure.averageYears == null ? DASH : <><Count value={k.tenure.averageYears} format={(v) => v.toFixed(1)} /><small>yrs</small></>}
         </div>
-        <div className={s.ks}>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></div>
       </Card>
 
-      <Card label="Average age" tip={tipText('Average age', `From date of birth. Profiles without a date of birth are left out (${ageMissing}). With dates of birth for ${fewer} people, no average is shown.`)}>
+      <Card label="Average age" tip={tipOf('Average age', 'Average age of employees.')}
+        sub={(k.age.largestGroup || ageMissing > 0) ? <>
+          {k.age.largestGroup && <>Largest group <b>{k.age.largestGroup.label}</b> ({peopleCount(k.age.largestGroup.count)}){ageMissing > 0 ? ' · ' : ''}</>}
+          {ageMissing > 0 && <>age known for <b>{k.age.known}</b> of {k.headcount}</>}
+        </> : null}
+      >
         <div className={`${s.kv} ${s.num}`}>
           {k.age.averageYears == null ? DASH : <><Count value={k.age.averageYears} format={(v) => String(Math.round(v))} /><small>yrs</small></>}
         </div>
-        <div className={s.ks}>
-          {k.age.largestGroup && <>Largest group <b>{k.age.largestGroup.label}</b> ({peopleCount(k.age.largestGroup.count)}){ageMissing > 0 ? ' · ' : ''}</>}
-          {ageMissing > 0 && <>age known for <b>{k.age.known}</b> of {k.headcount}</>}
-        </div>
       </Card>
 
-      <Card label="New joiners" tip={tipText('New joiners', `Employees with under ${data.assumptions.newJoinerMonths} months of tenure: the part of the team still settling in.`)}>
+      <Card label="New joiners" tip={tipOf('New joiners', `Here less than ${data.assumptions.newJoinerMonths} months.`)} sub={<><b>{pct0(k.newJoiners.share)}</b> of headcount · under {data.assumptions.newJoinerMonths} months</>}>
         <div className={`${s.kv} ${s.num}`}><Count value={k.newJoiners.count} format={(v) => String(Math.round(v))} /></div>
-        <div className={s.ks}><b>{pct0(k.newJoiners.share)}</b> of headcount · under {data.assumptions.newJoinerMonths} months</div>
       </Card>
 
-      <Card label="Net change" tip={tipText('Net change', 'Joined minus left in the selected dates.')}>
+      <Card label="Net change" tip={tipOf('Net change', 'Joined minus left.')} sub={<><b>{k.netChange.joined}</b> joined · <b>{k.netChange.left}</b> left</>}>
         <div className={`${s.kv} ${s.num}`}><Count value={k.netChange.net} format={(v) => `${Math.round(v) > 0 ? '+' : ''}${Math.round(v)}`} /></div>
-        <div className={s.ks}><b>{k.netChange.joined}</b> joined · <b>{k.netChange.left}</b> left</div>
       </Card>
     </section>
   );

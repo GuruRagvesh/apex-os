@@ -8,6 +8,7 @@ import { AttendanceDaily } from '../attendance/attendance-daily';
 import { AttendanceMonthly } from '../attendance/attendance-monthly';
 import { AttendanceRequests } from '../attendance/attendance-requests';
 import { AttendanceKpis } from '../attendance/attendance-kpis';
+import { TipProvider } from '../people/people-ui';
 import { DatePicker, capRange } from '../people/people-tab';
 import { ATTENDANCE_DESIGN_FIXTURE as FX } from '../attendance/attendance-design-fixture';
 import { OtherApprovals } from '../attendance/attendance-other-approvals';
@@ -307,8 +308,10 @@ describe('Attendance date range: at most 12 months (owner cap, 7 Dec 2026)', () 
 
 describe('Attendance KPI cards', () => {
   it('say "No processed days yet" instead of zeros when there are no daily records', () => {
-    render(<AttendanceKpis data={{ ...FX.analytics, processed: false }} />);
-    expect(screen.getAllByText('No processed days yet').length).toBeGreaterThan(0);
+    render(<TipProvider><AttendanceKpis data={{ ...FX.analytics, processed: false }} /></TipProvider>);
+    // The figures line is in the card's hover box (16 Dec 2026).
+    fireEvent.focus(screen.getByText('On time', { selector: 'div' }).closest('[tabindex]')!);
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('No processed days yet');
     expect(screen.queryByText('0.0%')).not.toBeInTheDocument();
   });
 });

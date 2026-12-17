@@ -72,7 +72,7 @@ describe('Assets', () => {
   });
   it('from APEX WORKFORCE: the register, requests and the actions, no analytics', () => {
     at('#register', <AssetsTab fixture={ASSETS_DESIGN_FIXTURE} />);
-    expect(cards('Asset views')).toEqual(['Asset register', 'Asset forms', 'Add asset', 'Import sheet']);
+    expect(cards('Asset views')).toEqual(['Asset register', 'Asset forms', 'To check', 'Add asset', 'Import sheet']);
   });
 });
 

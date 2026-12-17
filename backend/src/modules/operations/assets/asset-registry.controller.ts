@@ -4,6 +4,7 @@ import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetsService } from './assets.service';
 import { AssetRecordsService } from './asset-records.service';
+import { AssetChecksService } from './asset-checks.service';
 
 /**
  * Recording new stock: HR registers assets as they arrive, as well as admins.
@@ -15,12 +16,24 @@ import { AssetRecordsService } from './asset-records.service';
 @Controller('asset-registry')
 @UseGuards(JwtAuthGuard)
 export class AssetRegistryController {
-  constructor(private readonly assets: AssetsService, private readonly records: AssetRecordsService) {}
+  constructor(private readonly assets: AssetsService, private readonly records: AssetRecordsService, private readonly checks: AssetChecksService) {}
 
   /** The registry (assets and types), as the Inventory → Registry tab shows it. */
   @Get() async registry(@CurrentUser() user: any) {
     const actor = await this.assets.assertCanRegister(user);
     return this.assets.overview('registry', actor);
+  }
+
+  /** The "To check" list from imported sheets (HR, admins, super admin). */
+  @Get('checks') async checkList(@CurrentUser() user: any) {
+    await this.assets.assertCanRegister(user, 'see the To check list');
+    return this.checks.list();
+  }
+
+  /** Close an item (DONE / NOT_NEEDED) or reopen it (OPEN). */
+  @Post('checks/:id/status') async checkStatus(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) {
+    const actor = await this.assets.assertCanRegister(user, 'close To check items');
+    return this.checks.setStatus(id, body?.status, actor);
   }
 
   /** The Asset ID the next asset of a type would get (L-58 …). */

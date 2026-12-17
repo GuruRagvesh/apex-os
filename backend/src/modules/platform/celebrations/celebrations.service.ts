@@ -138,9 +138,13 @@ export class CelebrationsService {
       select: { dedupeKey: true, isRead: true },
     }) : [];
     const readByKey = new Map(notifications.map((notification) => [notification.dedupeKey, notification.isRead]));
+    // Never let the wish cards stop the birthday pop-up (e.g. a server whose cards table is not migrated yet).
     const sentCards = await this.prisma.celebrationWish.findMany({
       where: { senderId: viewerId, businessDate: this.dateOnly(businessDate) },
       select: { kind: true, celebrantId: true },
+    }).catch((error: unknown) => {
+      this.logger.warn(`Wish cards unavailable: ${error instanceof Error ? error.message : error}`);
+      return [] as Array<{ kind: string; celebrantId: string }>;
     });
     const sent = new Set(sentCards.map((card) => `${card.kind}:${card.celebrantId}`));
 

@@ -286,7 +286,7 @@ describe('who may mark missing, found and retire', () => {
       markFound: jest.fn(async () => ({ ok: true })),
       retireAsset: jest.fn(async () => ({ ok: true })),
     };
-    return { c: new AssetRegistryController(assets, {} as any), assets };
+    return { c: new AssetRegistryController(assets, {} as any, {} as any), assets };
   };
 
   it('employees, interns, managers and team leads without the HR flag get 403; nothing is written', async () => {
