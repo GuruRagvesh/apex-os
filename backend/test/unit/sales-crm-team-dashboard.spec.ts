@@ -337,6 +337,49 @@ describe('Leads page drill-through filters (shared with the KPI cards)', () => {
     expect(service.buildFilterWhere({ createdFrom: '2026-02-31', createdTo: '2026-03-01' }, { id: 'u1' }).id).toEqual({ in: [] });
   });
 
+  it('activityDates matches leads with any activity on the chosen Asia/Kolkata days; a bad or reversed range matches nothing', () => {
+    const condition = (activityDates: string) => service.buildFilterWhere({ activityDates }, { id: 'u1' }).AND[0];
+    const days = { gte: new Date('2026-11-30T18:30:00.000Z'), lt: new Date('2026-12-07T18:30:00.000Z') };
+    // Logged work, an added requirement (logged on the requirement only), or the lead being created.
+    expect(condition('2026-12-01..2026-12-07')).toEqual({ OR: [
+      { activities: { some: { OR: [{ occurredAt: days }] } } },
+      { requirements: { some: { OR: [{ createdAt: days }] } } },
+      { createdAt: days },
+    ] });
+    expect(condition('2026-12-01;2026-12-05..2026-12-06').OR).toHaveLength(4);
+    expect(condition('2026-12-07..2026-12-01')).toEqual({ id: { in: [] } });
+    expect(condition('2026-02-31')).toEqual({ id: { in: [] } });
+    // It is not the created date, and it joins the other filters instead of replacing them.
+    const where = service.buildFilterWhere({ activityDates: '2026-12-01', ownerIds: ['u2'], leadStage: 'Cold' }, { id: 'u1' });
+    expect(where.createdAt).toBeUndefined();
+    expect(where.leadStage).toBe('Cold');
+    expect(where.AND).toHaveLength(2);
+  });
+
+  it('transfer: leads handed over, or received, by the chosen owners; without one, the caller', () => {
+    const where = (filters: any, user: any = { id: 'u1' }) => service.buildFilterWhere(filters, user);
+    const gave = (id: string) => ({ ownerId: { not: id }, ownershipHistory: { some: { previousOwnerId: id } } });
+    const got = (id: string) => ({ ownerId: id, ownershipHistory: { some: { previousOwnerId: { not: id } } } });
+    expect(where({ transfer: 'transferred' })).toEqual({ AND: [{ OR: [gave('u1')] }] });
+    expect(where({ transfer: 'received' })).toEqual({ AND: [{ OR: [got('u1')] }] });
+    // The chosen owner is who handed it over, so it must not also be who owns it now.
+    expect(where({ transfer: 'transferred', ownerId: 'u2' })).toEqual({ AND: [{ OR: [gave('u2')] }] });
+    expect(where({ transfer: 'transferred', ownerIds: ['u2', 'u3'] })).toEqual({ AND: [{ OR: [gave('u2'), gave('u3')] }] });
+    expect(where({ transfer: 'received', ownerId: 'u2' })).toEqual({ ownerId: 'u2', AND: [{ OR: [got('u2')] }] });
+    expect(where({ transfer: 'other' }).AND).toEqual([{ id: { in: [] } }]);
+    expect(where({ transfer: 'received' }, null).AND).toEqual([{ id: { in: [] } }]);
+  });
+
+  it('transfer: an administrator with no owner chosen sees every lead that changed hands', () => {
+    const admin: any = Object.create(SalesAccessService.prototype);
+    admin.access = { isAdmin: () => true };
+    admin.prisma = { salesCrmLeadOwnershipHistory: { fields: { newOwnerId: 'REF' } } };
+    const everyone = { AND: [{ ownershipHistory: { some: { NOT: { previousOwnerId: { equals: 'REF' } } } } }] };
+    expect(admin.buildFilterWhere({ transfer: 'transferred' }, { id: 'a1' })).toEqual(everyone);
+    expect(admin.buildFilterWhere({ transfer: 'received' }, { id: 'a1' })).toEqual(everyone);
+    expect(admin.buildFilterWhere({ transfer: 'received', ownerId: 'u2' }, { id: 'a1' }).ownerId).toBe('u2');
+  });
+
   it('inScope adds the operational scope (no former-owner grants) to the shared directory read', async () => {
     const svc: any = Object.create(SalesAccessService.prototype);
     svc.access = { isAdmin: () => false };

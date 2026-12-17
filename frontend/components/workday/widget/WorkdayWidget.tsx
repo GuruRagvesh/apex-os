@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Coffee, LogOut, Maximize2, Minus, Phone, PictureInPicture2, Play, SquareArrowDownLeft, UsersRound, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
-import { useIsPhone } from '@apex/shared-utilities';
+import { useIsPhone, pagePoint, pageRect, pageViewport } from '@apex/shared-utilities';
 import { useAuthStore } from '@apex/core-identity';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { PunchModal } from '@/components/attendance/PunchModal';
@@ -114,7 +114,7 @@ function PopOutButton({ pop, box, className }: { pop: PopOut; box: React.RefObje
   const open = pop.open;
   return (
     <button type="button" className={className} aria-label="Pop out: keep the widget on top of other windows" title="Pop out over other windows"
-      onClick={() => { const rect = box.current?.getBoundingClientRect(); if (rect) void open(rect.width, rect.height); }}>
+      onClick={() => { if (!box.current) return; const rect = pageRect(box.current); void open(rect.width, rect.height); }}>
       <PictureInPicture2 />
     </button>
   );
@@ -177,9 +177,11 @@ function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout']) {
     const start = from.current!;
     const { rect } = start;
     const clamp = (value: number, room: number) => Math.round(Math.min(Math.max(value, EDGE), Math.max(EDGE, room - EDGE)));
+    const viewport = pageViewport();
+    const at = pagePoint(event);
     return {
-      right: clamp(window.innerWidth - rect.right - (event.clientX - start.x), window.innerWidth - rect.width),
-      bottom: clamp(window.innerHeight - rect.bottom - (event.clientY - start.y), window.innerHeight - rect.height),
+      right: clamp(viewport.width - rect.right - (at.x - start.x), viewport.width - rect.width),
+      bottom: clamp(viewport.height - rect.bottom - (at.y - start.y), viewport.height - rect.height),
     };
   };
   const handlers = {
@@ -187,14 +189,15 @@ function useDrag(layout: WidgetLayout, setLayout: ViewProps['setLayout']) {
       dragged.current = false;
       const blocked = (event.target as HTMLElement).closest('[data-no-drag]');
       if (event.button !== 0 || blocked || !box.current) return;
-      from.current = { x: event.clientX, y: event.clientY, rect: box.current.getBoundingClientRect() };
+      from.current = { ...pagePoint(event), rect: pageRect(box.current) };
       event.currentTarget.setPointerCapture(event.pointerId); // a quick flick leaves the widget at once
     },
     onPointerMove(event: PointerEvent<HTMLElement>) {
       const start = from.current;
       if (!start || !box.current) return;
       if (!dragged.current) {
-        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
+        const at = pagePoint(event);
+        if (Math.hypot(at.x - start.x, at.y - start.y) < 5) return;
         dragged.current = true;
       }
       const next = place(event);

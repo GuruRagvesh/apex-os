@@ -32,13 +32,13 @@ export function PlannedPane({ icon, title, description, note }: { icon: React.Re
               {title}
             </h2>
             <span
-              className="text-[9px] font-mono uppercase tracking-widest px-2 py-1 rounded-full"
+              className="text-[12px] font-mono uppercase tracking-widest px-2 py-1 rounded-full"
               style={{ background: 'var(--color-surface-muted)', color: 'var(--color-text-secondary)' }}
             >
               Launching Soon
             </span>
           </div>
-          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          <p className="text-base" style={{ color: 'var(--color-text-secondary)' }}>
             {description}
           </p>
         </div>

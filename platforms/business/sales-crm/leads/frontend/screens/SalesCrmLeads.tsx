@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { Lead, LeadStage, ColumnConfig, Role, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
+import { CrmHero, Lead, LeadStage, ColumnConfig, Role, useAuth, classifyCrmError, LoadingSkeleton, ErrorPanel, ForbiddenPanel, NotFoundPanel } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
 import { filterAndSearchLeads, LeadFilterState, LeadKpiFilter, leadListFilters, leadSummaryFilters } from "../api/lead-calculations";
@@ -16,7 +16,6 @@ import LeadFilters from "../components/LeadFilters";
 import LeadList from "../components/LeadList";
 import LeadDetail from "../components/LeadDetail";
 import ColumnManager from "../components/ColumnManager";
-import ArchivedLeads from "../components/ArchivedLeads";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -53,8 +52,8 @@ function LeadsPageContent() {
   const canCreate = actions.includes("leads.create");
   const canBulk = actions.includes("leads.bulk");
   const canReassign = actions.includes("leads.reassign");
-  // Archived Leads is for the same administrators who may archive (leads.delete); the server enforces it on the list too.
-  const canSeeArchived = canView && actions.includes("leads.delete");
+  // Archiving a lead is for administrators (leads.delete); the server enforces it too.
+  const canArchive = canView && actions.includes("leads.delete");
 
   const querySearch = searchParams.get("search") || "";
   const urlSelection = parseLeadFilters(searchParams);
@@ -152,8 +151,6 @@ function LeadsPageContent() {
   const [notice, setNotice] = useState<{ message: string; type: "error" | "success" } | null>(null);
   const [showColumnManager, setShowColumnManager] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  // Which list is showing. Switching only changes this: the Active filters (address and state) are left exactly as they were.
-  const [listView, setListView] = useState<"active" | "archived">("active");
 
   const showNotice = useCallback((message: string, type: "error" | "success") => {
     setNotice({ message, type });
@@ -169,7 +166,6 @@ function LeadsPageContent() {
     setNotice(null);
     setDeleteError("");
     setShowColumnManager(false);
-    setListView("active");
     clearLeadCachePatches();
   }
   // After an archive the lead moves between lists, and every number built from active leads changes.
@@ -197,7 +193,7 @@ function LeadsPageContent() {
 
   const handleCancelAdd = () => goTo((p) => p.delete("action"), "replace");
   const handleSelectLead = (leadId: string) => goTo((p) => p.set("leadId", leadId));
-  const handleBackToList = () => goTo((p) => { p.delete("leadId"); p.delete("tab"); p.delete("action"); });
+  const handleBackToList = () => goTo((p) => { p.delete("leadId"); p.delete("tab"); p.delete("action"); p.delete("type"); });
 
   const handleSaveNewLead = async (newLead: Lead, idempotencyKey?: string) => {
     const created: any = await salesCrmLeadsApi.create(buildCreatePayload(newLead, { ownerId: undefined }), idempotencyKey);
@@ -235,7 +231,7 @@ function LeadsPageContent() {
     applySelection({ ...filters, kpi: next }, overdueOnly);
   };
 
-  const handleToggleOverdue = (next: boolean) => applySelection(filters, next);
+  const handleClearOverdue = () => applySelection(filters, false);
 
   /**
    * After any change to one lead: that lead alone is reconciled into the lists and its detail (one read of that lead, or
@@ -254,7 +250,7 @@ function LeadsPageContent() {
     }
     removeArchivedLead(qc, userId, leadId);
     invalidateAfterArchive();
-    showNotice("Lead archived. It can now be reviewed in Archived Leads.", "success");
+    showNotice("Lead archived.", "success");
     return null;
   };
 
@@ -288,7 +284,7 @@ function LeadsPageContent() {
   const summaryFilters = useMemo(() => leadSummaryFilters(filters, overdueOnly, querySearch), [filters, overdueOnly, querySearch]);
   const summaryQuery = useQuery({
     queryKey: ["sales-crm", "leads", userId, "summary", summaryFilters],
-    enabled: Boolean(userId) && canView && listView === "active",
+    enabled: Boolean(userId) && canView,
     retry: false,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -374,36 +370,32 @@ function LeadsPageContent() {
   } else if (loadError && loadError.kind !== "cancelled" && leads.length === 0) {
     content = renderListError();
   } else {
-    const effectiveView = canSeeArchived ? listView : "active";
-    const viewSwitch = canSeeArchived ? (
-      <div role="group" aria-label="Leads list" className={styles["lead-view-switch"]}>
-        <button type="button" aria-pressed={effectiveView === "active"} onClick={() => setListView("active")}>Active</button>
-        <button type="button" aria-pressed={effectiveView === "archived"} onClick={() => setListView("archived")}>Archived</button>
-      </div>
-    ) : null;
-    content = effectiveView === "archived" ? (
+    content = (
       <>
-        {viewSwitch}
-        <ArchivedLeads userId={userId} />
-      </>
-    ) : (
-      <>
-        {viewSwitch}
-        <div className={styles["lead-list-summary-row"]}>
-          <LeadStats stats={stats} active={(filters.kpi as LeadKpiCardKey | undefined) ?? "total"} onSelect={handleSelectKpi} />
-        </div>
-
-        <LeadFilters
-          filters={filters}
-          setFilters={setFilters}
-          onClear={handleClearFilters}
-          assignableUsers={ownerFilterOptions}
-          overdueOnly={overdueOnly}
-          onToggleOverdue={handleToggleOverdue}
-          singleOwnerStage={user?.role === Role.EMPLOYEE}
-          sortDirection={sortDirection}
-          onSortDirectionChange={setSortDirection}
-          onOpenSettings={() => setShowColumnManager(true)}
+        <CrmHero
+          className={styles["lead-hero"]}
+          label="Leads summary and filters"
+          cards={
+            <div className={styles["lead-list-summary-row"]}>
+              <LeadStats stats={stats} active={(filters.kpi as LeadKpiCardKey | undefined) ?? "total"} onSelect={handleSelectKpi} />
+            </div>
+          }
+          filters={
+            <LeadFilters
+              filters={filters}
+              setFilters={setFilters}
+              onClear={handleClearFilters}
+              assignableUsers={ownerFilterOptions}
+              overdueOnly={overdueOnly}
+              onClearOverdue={handleClearOverdue}
+              singleOwnerStage={user?.role === Role.EMPLOYEE}
+              sortDirection={sortDirection}
+              onSortDirectionChange={setSortDirection}
+              onOpenSettings={() => setShowColumnManager(true)}
+              search={querySearch}
+              onClearSearch={() => goTo((p) => p.delete("search"))}
+            />
+          }
         />
 
         {loadError && loadError.kind !== "cancelled" && leads.length > 0 && (
@@ -460,9 +452,9 @@ function LeadsPageContent() {
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
           assignableUsers={eligibleOwners}
-          onArchiveLead={canSeeArchived ? handleArchiveFromList : undefined}
+          onArchiveLead={canArchive ? handleArchiveFromList : undefined}
           onReorderColumns={handleSetColumns}
-          onQuickAddActivity={(leadId) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); })}
+          onQuickAddActivity={(leadId, shortcut) => goTo((p) => { p.set("leadId", leadId); p.set("action", "add-activity"); if (shortcut) p.set("type", shortcut); else p.delete("type"); })}
         />
         {/* Owner 2026-12-11: the progress line sits below the table, so rows never jump down while more leads load. */}
         {loadingMore && (

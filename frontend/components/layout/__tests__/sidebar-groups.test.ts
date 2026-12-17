@@ -138,7 +138,7 @@ describe('retired pages: never listed once their switch is on; some never at all
 describe('BUSINESS', () => {
   it('only for people with Sales CRM access, and only the pages their entitlement opens', () => {
     // Owner 2026-12-14: Sales Dashboard and Sales Reports; Clients, Trainers and Deals under Pipeline; Database is the Database tab of CRM Settings.
-    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
+    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
     expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads']);
     expect(view(input('EMPLOYEE', OFF))['BUSINESS']).toBeUndefined();
     expect(view({ ...input('EMPLOYEE', OFF), salesCrm: true, crmEntitlement: { hasWorkspaceAccess: false, actions: [] } })['BUSINESS']).toBeUndefined();

@@ -777,19 +777,30 @@ body[data-note-tickets-open] .apex-workspace-drawer-layer { visibility: hidden; 
 .apex-sticky-note-heading { min-height: 0; padding: 10px 12px; }
 .apex-sticky-note-body { border-top-color: var(--apex-line, #E3E7EE); padding: 10px 12px 12px; }
 html[data-theme="john-wick-dark"] .apex-sticky-note, html[data-theme="john-wick-dark"] .apex-sticky-note[data-tone] { background: var(--surface-card); border-color: var(--border-primary); }
-/* Get Things Done: four equal tiles, a blue icon square above each label (always visible). */
+/* Get Things Done: small equal tiles, always in one line (owner, 17 Dec 2026), an icon square above each label. */
 .apex-workspace-actions-box { width: 100%; }
 .apex-workspace-actions-title { margin: 0 0 10px; color: var(--text-primary); font-size: 14px; font-weight: 700; }
-.apex-workspace-action-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; width: 100%; padding: 0; overflow: visible; border: 0; background: none; box-shadow: none; }
+.apex-workspace-action-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; width: 100%; padding: 0; overflow: visible; border: 0; background: none; box-shadow: none; }
 .apex-workspace-action, .apex-workspace-action-project, .apex-workspace-action-leave, .apex-workspace-action-edit {
-  height: 76px; max-width: none; flex-direction: column; justify-content: center; gap: 8px;
-  border: 1px solid var(--apex-line, #E3E7EE); border-radius: 14px; background: #fff; color: var(--apex-ink, #0A1B42);
+  height: 72px; min-width: 0; max-width: none; padding: 0 2px; flex-direction: column; justify-content: flex-start; padding-top: 8px; gap: 5px;
+  border: 1px solid var(--apex-line, #E3E7EE); border-radius: 12px; background: #fff; color: var(--apex-ink, #0A1B42);
 }
 .apex-workspace-action:hover, .apex-workspace-action:focus-visible { max-width: none; border-color: var(--apex-brand, #18468B); background: var(--apex-wash, #F0F7FF); box-shadow: none; transform: none; }
-.apex-workspace-action-icon { width: 32px; min-width: 32px; height: 32px; border-radius: 10px; background: var(--apex-brand, #18468B); color: #fff; }
-.apex-workspace-action-label { padding: 0 4px; opacity: 1; font-size: 12px; font-weight: 700; white-space: normal; text-align: center; line-height: 14px; }
-/* Phones: Get Things Done becomes two tiles per row so labels are never cut. */
-@media (max-width: 480px) { .apex-workspace-action-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.apex-workspace-action-icon { width: 26px; min-width: 26px; height: 26px; border-radius: 8px; background: var(--apex-brand, #18468B); color: #fff; }
+.apex-workspace-action-label { max-width: 100%; padding: 0; opacity: 1; font-size: 12px; font-weight: 700; white-space: normal; text-align: center; line-height: 14px; }
+/* Phones: still one line; the labels get a little smaller so none is cut. */
+@media (max-width: 480px) { .apex-workspace-action-strip { gap: 4px; } .apex-workspace-action-label { font-size: 11px; line-height: 13px; letter-spacing: -0.01em; } }
+
+/* The quick access panel follows TechnoEdge Green on every page, the Sales CRM pages included. */
+html[data-palette="green"] .apex-workspace-drawer { --apex-brand: #0B7A58; --apex-brand-soft: rgba(11,122,88,.12); --apex-brand-border: rgba(11,122,88,.35); --apex-wash: #F8FCFA; --apex-line: #E4EAE6; --apex-ink: #0C0F0E; }
+/* The quick add mark in the top bar (owner, 17 Dec 2026). Blue theme: gold energy, blue plus. Green theme: silver energy, green plus. */
+.apex-quick-icon { --apex-quick-main: #1D4FB8; --apex-quick-energy: #E5A91A; overflow: visible; }
+html[data-palette="green"] .apex-quick-icon { --apex-quick-main: #0B7A58; --apex-quick-energy: #A9B4BD; }
+.apex-quick-main-line { stroke: var(--apex-quick-main); }
+.apex-quick-energy-line { stroke: var(--apex-quick-energy); }
+.apex-quick-bolt { fill: var(--apex-quick-energy); stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+.apex-quick-badge { fill: var(--bg-secondary); stroke: currentColor; stroke-width: 3; }
+.apex-quick-plus { fill: none; stroke: var(--apex-quick-main); stroke-width: 4; stroke-linecap: round; }
 
 /* DESIGN.md on Home (light theme only): 7-colour palette, 4 corner sizes,
    3 shadow levels. Scoped to the page that shows Home (and its shell and
@@ -1193,6 +1204,13 @@ html[data-theme="john-wick-dark"] textarea {
 html[data-font-size="small"]  { font-size: 14px; }
 html[data-font-size="medium"] { font-size: 16px; }
 html[data-font-size="large"]  { font-size: 18px; }
+
+/* The 90% view (owner, 17 Dec 2026): on a computer, signed-in Apex at the browser's normal 100% looks as it did at 90%.
+   Phones, small windows and the public pages keep their size. --apex-zoom corrects vh / vw (postcss-apex-zoom.cjs); anything
+   placed by measuring in JavaScript uses pageRect / pageViewport from @apex/shared-utilities. */
+@media (min-width: 1024px) {
+  html:has([data-apex-app]) { zoom: 0.9; --apex-zoom: 0.9; }
+}
 
 body {
   font-size: var(--font-size-base);
@@ -2215,3 +2233,15 @@ html[data-theme="john-wick-dark"] .ui-tone-navy { background: #E2E8F0; color: #0
 html[data-theme="john-wick-dark"] .ui-soft-danger { background: rgba(239,68,68,.14); color: #FCA5A5; border-color: #FCA5A5; }
 /* Profile header initials (option A): white-wash fill, navy-black initials. */
 .ui-initials-light { background: #F0F7FF; color: #0A1B42; border: 2px solid #FFFFFF; }
+
+/* The place in the top bar for a page's own buttons (Sales CRM Leads). Below 1024px they stay on the page instead. */
+.apex-page-actions { display: none; }
+/* Sales CRM pages end with their last box: no empty space below it (owner, 17 Dec 2026). */
+#apex-main-content:has([data-salescrm-layout="embedded"]) { padding-bottom: 0; }
+@media (min-width: 1024px) {
+  .apex-page-actions { display: contents; }
+}
+/* 1280 to 1399px: the two Add buttons keep their words, so the company name gives its room (the logo stays). */
+@media (min-width: 1280px) and (max-width: 1399px) {
+  header:has(#apex-page-actions button + button) .apex-topbar-brand { display: none; }
+}

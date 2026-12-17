@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 import { createdFilterRanges } from '../../../common/services/ticket-access.service';
+import { CrmActivitySource, LEAD_EVENTS_ALSO_IN_CRM, crmEvent } from './crm-activity.source';
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   TICKET_CREATED: 'created a ticket',
@@ -157,25 +158,24 @@ function getEntityUrl(entityType: string, entityId: string, metadata?: any): str
   }
 }
 
+function timeAgoOf(timestamp: string | Date, nowMs: number): string {
+  const diffMin = Math.floor((nowMs - new Date(timestamp).getTime()) / 60000);
+  if (diffMin < 1) return 'just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 1440) return `${Math.floor(diffMin / 60)}h ago`;
+  return `${Math.floor(diffMin / 1440)}d ago`;
+}
+
 function enrichEvent(event: any, nowMs: number): any {
   const actionKey = event.action as string;
   const description = ACTION_DESCRIPTIONS[actionKey] ?? actionKey.toLowerCase().replace(/_/g, ' ');
   const entityUrl = getEntityUrl(event.entityType, event.entityId, event.metadata);
 
-  const ts = new Date(event.timestamp).getTime();
-  const diffMs = nowMs - ts;
-  const diffMin = Math.floor(diffMs / 60000);
-  let timeAgo: string;
-  if (diffMin < 1) timeAgo = 'just now';
-  else if (diffMin < 60) timeAgo = `${diffMin}m ago`;
-  else if (diffMin < 1440) timeAgo = `${Math.floor(diffMin / 60)}h ago`;
-  else timeAgo = `${Math.floor(diffMin / 1440)}d ago`;
-
   return {
     ...event,
     description,
     entityUrl,
-    timeAgo,
+    timeAgo: timeAgoOf(event.timestamp, nowMs),
     category: categoryForAction(actionKey),
     severity: severityForAction(actionKey),
   };
@@ -196,7 +196,14 @@ export class EventsController {
     private accessPolicy: AccessPolicyService,
     private prisma: PrismaService,
     private tva: TVAService,
+    private crmActivity: CrmActivitySource,
   ) {}
+
+  /** The Sales CRM choices of the Action and Record type filters: only for people who may read the CRM log. */
+  @Get('crm-filter-options')
+  crmFilterOptions(@CurrentUser() user: any) {
+    return this.crmActivity.filterOptions(user);
+  }
 
   @Get()
   async getEvents(
@@ -211,6 +218,8 @@ export class EventsController {
 
     const where: any = {};
     if (query.entityType) where.entityType = query.entityType;
+    // A Sales CRM record type: only CRM entries have one.
+    if (query.crmRecordType) where.id = { in: [] };
     let allowedActions: string[] | null = null;
     if (query.category && EVENT_CATEGORIES[query.category]) {
       allowedActions = EVENT_CATEGORIES[query.category];
@@ -235,12 +244,15 @@ export class EventsController {
       where.AND = [...(where.AND ?? []), { OR: dateRanges.map((range) => ({ timestamp: range })) }];
     }
 
+    // Whose Sales CRM entries the person and department filters leave: null is everyone in the viewer's CRM scope.
+    let crmActorIds: string[] | null = query.userId ? [query.userId] : null;
     const viewDept = viewDepartmentOf(user);
     if (isAdmin && viewDept) {
       const people = await this.prisma.user.findMany({ where: viewDepartmentPeopleWhere(viewDept, user.id), select: { id: true } });
       const allowed = [...new Set([user.id, ...people.map((p) => p.id)])];
       // A person filter stays inside the top-bar department.
       where.actorId = query.userId ? (allowed.includes(query.userId) ? query.userId : { in: [] }) : { in: allowed };
+      crmActorIds = query.userId ? allowed.filter((id) => id === query.userId) : allowed;
     } else if (isAdmin) {
       if (query.userId) {
         where.actorId = query.userId;
@@ -401,6 +413,8 @@ export class EventsController {
           { AND: [{ entityType: 'Project' }, { entityId: { in: departmentProjects.map((item) => item.id) } }] },
         ],
       };
+      const departmentUserIds = departmentUsers.map((item) => item.id);
+      crmActorIds = crmActorIds ? crmActorIds.filter((id) => departmentUserIds.includes(id)) : departmentUserIds;
       if (query.userId && !departmentUsers.some((item) => item.id === query.userId)) {
         // A person filter is always subordinate to the selected department.
         where.actorId = { in: [] };
@@ -428,12 +442,31 @@ export class EventsController {
       ];
     }
 
+    // Every Sales CRM entry the person may read, in the same list (owner, 17 Dec 2026). The plain, unpaginated feed stays as it was.
+    const wantsCrm = paginated && !query.entityType && (!query.category || query.category === 'sales' || !EVENT_CATEGORIES[query.category]);
+    const crm = wantsCrm
+      ? await this.crmActivity.open(user, {
+          actorIds: crmActorIds,
+          ranges: dateRanges.length ? this.withinRange(dateRanges, where.timestamp) : where.timestamp ? [where.timestamp] : [],
+          action: query.action || undefined,
+          entityType: query.crmRecordType || undefined,
+          severity: actionsForSeverity(query.severity) ? query.severity : undefined,
+          search: query.q?.trim() || undefined,
+        })
+      : null;
+    if (crm && !query.action) {
+      // One change is one line: the CRM entry replaces Apex's own copy wherever this person sees that entry.
+      where.AND = [...(where.AND ?? []), { NOT: { action: { in: LEAD_EVENTS_ALSO_IN_CRM }, ...(crm.scopeActorIds ? { actorId: { in: crm.scopeActorIds } } : {}) } }];
+    }
+    const skip = paginated ? (page - 1) * pageSize : 0;
+    const merged = crm ? await this.mergedPage(where, crm, skip, pageSize) : null;
+
     const [events, total, actionGroups, actorGroups] = await Promise.all([
       this.prisma.operationalEvent.findMany({
-        where,
+        where: merged ? { id: { in: merged.eventIds } } : where,
         include: { actor: { select: { id: true, name: true, avatar: true } } },
         orderBy: { timestamp: 'desc' },
-        skip: paginated ? (page - 1) * pageSize : 0,
+        skip: merged ? 0 : skip,
         take: pageSize,
       }),
       paginated ? this.prisma.operationalEvent.count({ where }) : Promise.resolve(0),
@@ -461,14 +494,56 @@ export class EventsController {
       bySeverity[severity] = (bySeverity[severity] ?? 0) + count;
     }
 
+    let rows: any[] = items;
+    let grandTotal = total;
+    const actors = new Set<string>((actorGroups as any[]).map((group) => group.actorId));
+    if (crm && merged) {
+      const [counts, people, opened] = await Promise.all([crm.counts(), crm.actorIds(), crm.open(merged.crmRows)]);
+      const byId = new Map<string, any>(items.map((item) => [item.id, item]));
+      // Named as everywhere else in this log: the Apex name and photo. Only a former-CRM person keeps the name the CRM recorded.
+      const shownIds = [...new Set(opened.map((item) => item.actor.id).filter((id): id is string => Boolean(id)))];
+      const named = shownIds.length ? await this.prisma.user.findMany({ where: { id: { in: shownIds } }, select: { id: true, name: true, avatar: true } }) : [];
+      const personById = new Map(named.map((person) => [person.id, person]));
+      for (const item of opened) {
+        const event = crmEvent(item, timeAgoOf(item.occurredAt, nowMs));
+        byId.set(item.recordId, { ...event, actor: personById.get(item.actor.id ?? '') ?? event.actor });
+      }
+      rows = merged.order.map((id) => byId.get(id)).filter(Boolean);
+      grandTotal += counts.total;
+      people.forEach((id) => actors.add(id));
+      if (counts.total) byCategory.sales = (byCategory.sales ?? 0) + counts.total;
+      for (const [severity, n] of Object.entries(counts.bySeverity)) bySeverity[severity] = (bySeverity[severity] ?? 0) + n;
+    }
+
     return {
-      items,
-      total,
+      items: rows,
+      total: grandTotal,
       page,
       pageSize,
-      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
-      summary: { byCategory, bySeverity, uniqueActors: (actorGroups as any[]).length },
+      totalPages: grandTotal === 0 ? 0 : Math.ceil(grandTotal / pageSize),
+      summary: { byCategory, bySeverity, uniqueActors: actors.size },
     };
+  }
+
+  /** One page of both logs together, newest first: only ids and times are read up to that page, then the page itself is cut out. */
+  private async mergedPage(where: any, crm: { newest(take: number): Promise<any[]> }, skip: number, take: number) {
+    const [events, crmRows] = await Promise.all([
+      this.prisma.operationalEvent.findMany({ where, select: { id: true, timestamp: true }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: skip + take }),
+      crm.newest(skip + take),
+    ]);
+    const all = [
+      ...events.map((event) => ({ id: event.id, at: event.timestamp.getTime(), crm: null as any })),
+      ...crmRows.map((row) => ({ id: row.recordId as string, at: new Date(row.occurredAt).getTime(), crm: row })),
+    ].sort((a, b) => b.at - a.at); // stable: each list keeps its own order for equal times
+    const shown = all.slice(skip, skip + take);
+    return { order: shown.map((row) => row.id), eventIds: shown.filter((row) => !row.crm).map((row) => row.id), crmRows: shown.filter((row) => row.crm).map((row) => row.crm) };
+  }
+
+  /** Several picked ranges, each also kept inside an overall from / to when both were sent. */
+  private withinRange(ranges: Array<{ gte: Date; lte: Date }>, outer?: { gte?: Date; lte?: Date }) {
+    return ranges
+      .map((range) => ({ gte: outer?.gte && outer.gte > range.gte ? outer.gte : range.gte, lte: outer?.lte && outer.lte < range.lte ? outer.lte : range.lte }))
+      .filter((range) => range.gte <= range.lte);
   }
 
   private sanitizeEvent(event: any, isAdmin: boolean, viewerId: string): any {

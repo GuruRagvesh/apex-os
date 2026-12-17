@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmLeads from "../SalesCrmLeads";
 import { ADMIN_ACTIONS, OWNER_ACTIONS, api, serverError } from "../../__tests__/test-utils";
-import { chooseOption, msOptions, msPick, msSelected, optionLabels, selectedLabel } from "../../__tests__/select-helpers";
+import { chooseOption, msOptions, msPick, msSelected, optionLabels, selectedLabel, msTrigger } from "../../__tests__/select-helpers";
 // The type-to-search picker (SearchableSelect) takes the same <option> children and onChange(e.target.value) as a native select;
 // it is rendered as one here so these tests keep asserting the options, values and change behaviour they always did.
 jest.mock("@apex/shared-ui", () => {
@@ -65,7 +65,7 @@ beforeEach(() => {
     if (options.leadSource) items = items.filter((item: any) => item.leadSource === options.leadSource);
     if (options.leadSources?.length) items = items.filter((item: any) => options.leadSources.includes(item.leadSource));
     if (options.leadId) items = items.filter((item: any) => item.id === options.leadId);
-    if (options.createdOn) items = items.filter((item: any) => String(item.createdAt).startsWith(options.createdOn));
+    if (options.activityDates) items = items.filter((item: any) => String(item.createdAt).startsWith(options.activityDates));
     if (options.search) {
       const q = String(options.search).toLowerCase();
       items = items.filter((item: any) => [item.company, item.poc, item.location, item.email, item.phone].join(" ").toLowerCase().includes(q));
@@ -88,6 +88,15 @@ beforeEach(() => {
   mockApi.getColumns.mockResolvedValue({ columns: [] });
   mockApi.getOwnerFilterOptions.mockResolvedValue([]);
 });
+
+/** Picks one day of November 2026 in the activity date filter (the shared Apex date picker). */
+function pickActivityDay(day: number) {
+  fireEvent.click(screen.getByRole("button", { name: /Filter leads by activity date/ }));
+  for (let year = new Date().getFullYear(); year > 2026; year -= 1) fireEvent.click(screen.getByRole("button", { name: "Previous year" }));
+  fireEvent.click(screen.getByRole("button", { name: "Nov" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: `${day} November 2026` }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+}
 
 describe("Leads screen: loading and states", () => {
   it("loads the visible leads, shows them with the KPI counts, and never touches sample data", async () => {
@@ -195,20 +204,20 @@ describe("Leads screen: composable filters", () => {
     mockApi.getOwnerFilterOptions.mockResolvedValue([{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olga Other" }]);
   });
 
-  it("owner then Pending Follow-ups keeps the owner", async () => {
+  it("owner then Overdue Follow-ups keeps the owner", async () => {
     await setup();
     pick("Owner", "u1");
     expect(visible()).toEqual(["Company 1", "Company 2"]);
-    fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Follow-ups/ }));
     expect(visible()).toEqual(["Company 1"]);
     expect(msSelected("Owner")).toBe("u1");
     expect(lastUrl()).toContain("owner=u1");
     expect(lastUrl()).toContain("kpi=pendingFollowups");
   });
 
-  it("Pending Follow-ups then owner narrows the KPI result", async () => {
+  it("Overdue Follow-ups then owner narrows the KPI result", async () => {
     await setup();
-    fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Follow-ups/ }));
     expect(visible()).toEqual(["Company 1", "Company 3"]);
     pick("Owner", "u2");
     expect(visible()).toEqual(["Company 3"]);
@@ -224,20 +233,20 @@ describe("Leads screen: composable filters", () => {
     expect([params.get("owner"), params.get("stage"), params.get("source")]).toEqual(["u2", "Cold", "Event"]);
   });
 
-  it("date + overdue + KPI combine and survive each other's changes", async () => {
+  it("date + received + KPI combine and survive each other's changes", async () => {
     const view = await setup();
-    fireEvent.change(screen.getByLabelText("Created date"), { target: { value: "2026-11-01" } });
-    fireEvent.click(screen.getByLabelText("Overdue follow-ups only"));
-    view.rerenderScreen(); // the overdue filter is asked of the server, as the real router would re-render
-    fireEvent.click(await screen.findByRole("button", { name: /Pending Follow-ups/ }));
+    pickActivityDay(1);
+    fireEvent.click(msTrigger("Transferred/Received")); fireEvent.click(screen.getByRole("radio", { name: "Received Leads" }));
+    view.rerenderScreen(); // the received filter is asked of the server, as the real router would re-render
+    fireEvent.click(await screen.findByRole("button", { name: /Overdue Follow-ups/ }));
     const params = new URLSearchParams(lastUrl().split("?")[1]);
-    expect([params.get("created"), params.get("overdue"), params.get("kpi")]).toEqual(["2026-11-01", "1", "pendingFollowups"]);
+    expect([params.get("activity"), params.get("transfer"), params.get("kpi")]).toEqual(["2026-11-01", "received", "pendingFollowups"]);
   });
 
   it("switching KPI replaces only the KPI and keeps the table filters", async () => {
     await setup();
     pick("Owner", "u2");
-    fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Follow-ups/ }));
     fireEvent.click(screen.getByRole("button", { name: /Qualified Leads/ }));
     const params = new URLSearchParams(lastUrl().split("?")[1]);
     expect([params.get("owner"), params.get("kpi")]).toEqual(["u2", "qualified"]);
@@ -246,7 +255,7 @@ describe("Leads screen: composable filters", () => {
   it("the total card clears only the KPI", async () => {
     await setup();
     pick("Owner", "u1");
-    fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Follow-ups/ }));
     fireEvent.click(screen.getByRole("button", { name: /Total Leads/ }));
     const params = new URLSearchParams(lastUrl().split("?")[1]);
     expect(params.get("kpi")).toBeNull();
@@ -335,7 +344,7 @@ describe("Leads screen: the Owner filter lists eligible people, not just current
     // the selection survives other filter changes
     msPick("Stage", "Cold");
     msPick("Source", "Reference");
-    fireEvent.click(screen.getByRole("button", { name: /Pending Follow-ups/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Overdue Follow-ups/ }));
     expect(msSelected("Owner")).toBe("u3");
     expect(new URLSearchParams((mockRouter.push.mock.calls.at(-1) as string[])[0].split("?")[1]).get("owner")).toBe("u3");
     // and Clear Filters resets it
@@ -448,16 +457,16 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
   const answer = (filters: Record<string, unknown>) => {
     if (filters.search === "Company 2") return { totalLeads: 1, activeLeads: 1, pendingFollowups: 0, qualifiedLeads: 1 };
     if (filters.ownerId === "nobody") return ZERO;
-    if (filters.ownerId === "u2" && filters.leadStage === "Cold" && filters.leadSources?.[0] === "Reference" && filters.createdOn === "2026-11-01") return { totalLeads: 7, activeLeads: 6, pendingFollowups: 5, qualifiedLeads: 0 };
+    if (filters.ownerId === "u2" && filters.leadStage === "Cold" && filters.leadSources?.[0] === "Reference" && filters.activityDates === "2026-11-01") return { totalLeads: 7, activeLeads: 6, pendingFollowups: 5, qualifiedLeads: 0 };
     if (filters.ownerId === "u2") return { totalLeads: 40, activeLeads: 33, pendingFollowups: 9, qualifiedLeads: 4 };
     if (filters.leadStage === "Level 3") return { totalLeads: 15, activeLeads: 15, pendingFollowups: 8, qualifiedLeads: 15 };
     if (filters.leadSources?.[0] === "Event") return { totalLeads: 21, activeLeads: 20, pendingFollowups: 3, qualifiedLeads: 2 };
-    if (filters.createdOn === "2026-11-02") return { totalLeads: 2, activeLeads: 2, pendingFollowups: 1, qualifiedLeads: 1 };
-    if (filters.overdueOnly) return { totalLeads: 5, activeLeads: 5, pendingFollowups: 5, qualifiedLeads: 1 };
+    if (filters.activityDates === "2026-11-02") return { totalLeads: 2, activeLeads: 2, pendingFollowups: 1, qualifiedLeads: 1 };
+    if (filters.transfer === "received") return { totalLeads: 5, activeLeads: 5, pendingFollowups: 5, qualifiedLeads: 1 };
     return TOTALS;
   };
   const card = (label: string) => screen.getByRole("button", { name: new RegExp(label) }).querySelector("p")!.textContent;
-  const cards = () => [card("Total Leads"), card("Active Leads"), card("Pending Follow-ups"), card("Qualified Leads")].map(Number);
+  const cards = () => [card("Total Leads"), card("Active Leads"), card("Overdue Follow-ups"), card("Qualified Leads")].map(Number);
   const asCards = (s: typeof TOTALS) => [s.totalLeads, s.activeLeads, s.pendingFollowups, s.qualifiedLeads];
   const lastSummary = () => mockApi.getSummary.mock.calls.at(-1)?.[0];
   // Stage is the shared Select (a button + listbox) whose option labels are the stage values; Owner and Source are mocked native selects.
@@ -504,25 +513,25 @@ describe("Leads screen: KPI cards follow the filters (server summary)", () => {
 
   it("selected date filter updates all four cards", async () => {
     await setup();
-    fireEvent.change(screen.getByLabelText("Created date"), { target: { value: "2026-11-02" } });
+    pickActivityDay(2);
     await waitFor(() => expect(cards()).toEqual([2, 2, 1, 1]));
-    expect(lastSummary()).toEqual({ createdOn: "2026-11-02" });
+    expect(lastSummary()).toEqual({ activityDates: "2026-11-02" });
   });
 
-  it("overdue-only updates all four cards", async () => {
+  it("received leads updates all four cards", async () => {
     const view = await setup();
-    fireEvent.click(screen.getByLabelText("Overdue follow-ups only"));
+    fireEvent.click(msTrigger("Transferred/Received")); fireEvent.click(screen.getByRole("radio", { name: "Received Leads" }));
     view.rerenderScreen();
     await waitFor(() => expect(cards()).toEqual([5, 5, 5, 1]));
-    expect(lastSummary()).toEqual({ overdueOnly: true });
+    expect(lastSummary()).toEqual({ transfer: "received" });
   });
 
   it("combined owner + stage + source + date filters are sent together", async () => {
     await setup();
     pick("Owner", "u2"); pick("Stage", "Cold"); pick("Source", "Reference");
-    fireEvent.change(screen.getByLabelText("Created date"), { target: { value: "2026-11-01" } });
+    pickActivityDay(1);
     await waitFor(() => expect(cards()).toEqual([7, 6, 5, 0]));
-    expect(lastSummary()).toEqual({ ownerId: "u2", leadStage: "Cold", leadSources: ["Reference"], createdOn: "2026-11-01" });
+    expect(lastSummary()).toEqual({ ownerId: "u2", leadStage: "Cold", leadSources: ["Reference"], activityDates: "2026-11-01" });
   });
 
   it("a zero-result filter shows 0 on every card, and clearing it restores the scoped totals", async () => {

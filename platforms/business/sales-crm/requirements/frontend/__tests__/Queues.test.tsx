@@ -127,15 +127,16 @@ describe("FulfilledRequirements", () => {
     expect(screen.queryByRole("button", { name: /New requirement/ })).not.toBeInTheDocument();
   });
 
-  it("keeps search and fulfilled actions together in the first panel row", async () => {
+  it("keeps search and fulfilled actions together in the banner above the list", async () => {
     mockActions = MANAGER_ACTIONS;
     renderWithQuery(<FulfilledRequirements headerActions={<div role="group" aria-label="Requirements view"><button>Sourcing queue</button><button>Fulfilled</button></div>} />);
     const panel = screen.getByLabelText("Fulfilled requirements");
     expect(await within(panel).findByRole("link", { name: "AWS bootcamp" })).toBeInTheDocument();
-    expect(within(panel).getByLabelText("Search")).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Sourcing queue" })).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Fulfilled" })).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: /New requirement/ })).toBeInTheDocument();
+    const banner = screen.getByRole("region", { name: "Fulfilled requirements filters" });
+    expect(within(banner).getByLabelText("Search")).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Sourcing queue" })).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Fulfilled" })).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: /New requirement/ })).toBeInTheDocument();
   });
 
   it("is forbidden without delivery.work or requirements.manage", async () => {

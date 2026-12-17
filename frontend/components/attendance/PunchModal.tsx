@@ -256,7 +256,7 @@ export function PunchModal({
           scrolls while the photo is taken: the camera fills its box edge to
           edge and its buttons float over it, clear of the notch and home bar.
           Phone: the camera is the whole screen. Laptop: camera 3/4, QR 1/4. */}
-      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: '100dvh' }}>
+      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: 'calc(100dvh / var(--apex-zoom, 1))' }}>
       <div
         role="dialog"
         aria-modal="true"

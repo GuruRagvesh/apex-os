@@ -15,7 +15,9 @@ import { salesCrmImportExportApi, useSalesCrmAccess } from '@apex/sales-crm-shar
 import ImportWorkflowDialog from '@apex/sales-crm-shared/components/ImportWorkflowDialog';
 import QuickAdd from '@apex/sales-crm-shared/components/QuickAdd';
 import { useTheme } from '../lib/theme';
+import { createPortal } from 'react-dom';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import tokens from '../styles/tokens.module.css';
 import shell from '../styles/shell.module.css';
 import ui from '@apex/sales-crm-shared/styles/primitives.module.css';
 import { dispatchSalesCrmShellSearch } from '@apex/sales-crm-shared';
@@ -71,7 +73,7 @@ const PAGE_LABELS: Record<string, string> = {
   '/sales-crm/dashboard': 'Sales Dashboard',
   '/sales-crm/analytics': 'Sales Reports',
   '/sales-crm/leads': 'Leads',
-  '/sales-crm/requirements-sourcing': 'Requirements & Sourcing',
+  '/sales-crm/requirements-sourcing': 'Requirement Sourcing',
   '/sales-crm/deals': 'Deals',
   '/sales-crm/database': 'Database',
   '/sales-crm/settings': 'Settings',
@@ -113,6 +115,9 @@ export function shellSearchPlaceholder(pathname: string): string | null {
   return SEARCH_PLACEHOLDERS[pathname] ?? null;
 }
 
+/** The empty element in the Apex top bar (frontend/components/layout/topbar.tsx) that takes a CRM page's own buttons. */
+export const PAGE_ACTIONS_SLOT_ID = 'apex-page-actions';
+
 interface TopbarProps {
   onToggleMobile: () => void;
   /** Whether the mobile navigation drawer is open, and the id of the drawer the menu button controls. */
@@ -138,6 +143,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   const searchParams = useSearchParams();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
 
+  // Where the Apex top bar lets this page put its buttons; null when there is no such bar.
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setActionsSlot(embedded ? document.getElementById(PAGE_ACTIONS_SLOT_ID) : null); }, [embedded, pathname]);
+
   const isDashboardPath = pathname === '/sales-crm' || pathname === '/sales-crm/dashboard';
   const onLeadsPage = isPageOrChild(pathname, '/sales-crm/leads');
   const canCreateLeads = entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('leads.create');
@@ -150,7 +159,8 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   // Quick Add (moved here from the Dashboard header, 2026-11-30): every authorized Sales CRM user, on every CRM page except Leads
   // (2026-12-02: the Leads page already has Add Lead and Add LinkedIn Lead). The popup itself offers only the choices the person's
   // actions allow and closes if access is revoked.
-  const canQuickAdd = !onLeadsPage && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('crm.workspace.open');
+  // Inside Apex, New Lead and New Activity are in the Apex top bar's quick add panel (owner, 17 Dec 2026), so it is not repeated here.
+  const canQuickAdd = !embedded && !onLeadsPage && entitlement?.hasWorkspaceAccess === true && entitlement.actions.includes('crm.workspace.open');
 
   const [searchDraft, setSearchDraft] = useState({ pathname, value: searchParams.get('search') ?? '' });
   const searchQuery = searchDraft.pathname === pathname ? searchDraft.value : searchParams.get('search') ?? '';
@@ -160,7 +170,8 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
   // Leads search is server-driven. Debounce URL updates so typing does not issue one list/summary request per keystroke;
   // submitting the form still applies immediately and Dashboard search still navigates explicitly.
   useEffect(() => {
-    if (searchTarget !== pathname || pathname !== '/sales-crm/leads') return;
+    // Inside Apex there is no search box here: the address alone decides, so a search from the Apex bar is not wiped.
+    if (embedded || searchTarget !== pathname || pathname !== '/sales-crm/leads') return;
     const query = searchQuery.trim();
     if ((searchParams.get('search') ?? '') === query) return;
     const timer = window.setTimeout(() => {
@@ -170,7 +181,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
       router.replace(next ? `${pathname}?${next}` : pathname);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [pathname, router, searchParams, searchQuery, searchTarget]);
+  }, [embedded, pathname, router, searchParams, searchQuery, searchTarget]);
 
   // The dialog belongs to the person who opened it: a different account on the same screen never sees it.
   const importOwnerId = user?.id ?? '';
@@ -297,14 +308,86 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
 
   if (!user) return null;
 
-  return (
-    <header className={shell.topbar} aria-label={embedded ? 'Sales CRM page header' : undefined}>
-      {/* Mobile hamburger (standalone only: inside Apex the Apex top bar opens the menu) */}
-      {!embedded && (
-        <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
-          <Menu size={22} />
+  // Import, Add LinkedIn Lead and Add Lead, for whichever of them this page and this person have.
+  const pageActions = (labelClass: string, addLabelClass = labelClass) => (showAddLead || showImport) && (
+    <div className={shell['topbar-actions']}>
+      {showImport && (
+        <button
+          className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
+          aria-label={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
+          title={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
+          onClick={handleImportClick}
+        >
+          <Import size={16} aria-hidden="true" />
+          <span className={labelClass}>Import</span>
         </button>
       )}
+      {showAddLead && (
+        <button
+          className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+          aria-label="Add LinkedIn lead"
+          title="Add LinkedIn lead"
+          onClick={() => router.push('/sales-crm/leads?action=add-linkedin')}
+        >
+          <Linkedin size={16} aria-hidden="true" />
+          <span className={addLabelClass}>Add LinkedIn Lead</span>
+        </button>
+      )}
+      {showAddLead && (
+        <button
+          className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
+          aria-label="Add lead"
+          title="Add lead"
+          onClick={() => router.push('/sales-crm/leads?action=add')}
+        >
+          <Plus size={16} aria-hidden="true" />
+          <span className={addLabelClass}>Add Lead</span>
+        </button>
+      )}
+    </div>
+  );
+
+  const leadImportDialog = leadImportOpen && (
+    <ImportWorkflowDialog
+      key={importOwnerId ?? 'anonymous'}
+      id="lead-import"
+      title="Import leads"
+      subtitle="The server checks every row first. Nothing is saved until you confirm."
+      requiredAction="leads.import"
+      accept=".csv,text/csv"
+      fileHint="CSV file (maximum 5 MB, 1,000 rows)"
+      run={(file, dryRun) => salesCrmImportExportApi.leadImport(file, dryRun)}
+      loadHistory={() => salesCrmImportExportApi.history('leads')}
+      onApplied={() => window.dispatchEvent(new Event('salescrm:leads-imported'))}
+      onClose={() => setLeadImportOpen(false)}
+    />
+  );
+
+  // Inside Apex there is one top bar (owner, 17 Dec 2026): no CRM page has a second bar, search or theme button. A page's own
+  // buttons sit in the Apex top bar, before All departments (the slot is PAGE_ACTIONS_SLOT_ID); on tablets and phones, where that
+  // bar is full, they stay on the page. The page's name stays for screen readers.
+  if (embedded) {
+    return (
+      <>
+        <h1 className="sr-only">{pageLabel}</h1>
+        {actionsSlot && createPortal(
+          <div className={tokens.salesCrmRoot} data-salescrm-theme={theme} style={{ display: 'contents' }}>{pageActions('hidden min-[1400px]:inline', 'hidden xl:inline')}</div>,
+          actionsSlot,
+        )}
+        {(showAddLead || showImport) && (
+          <div className={`${shell['page-actions-row']} ${actionsSlot ? shell['page-actions-row--phone'] : ''}`}>{pageActions('hidden lg:inline')}</div>
+        )}
+        {leadImportDialog}
+      </>
+    );
+  }
+
+  return (
+    <header className={shell.topbar}>
+      {/* Mobile hamburger */}
+      <button type="button" className={shell['topbar-hamburger']} onClick={onToggleMobile} aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls={sidebarId}>
+        <Menu size={22} />
+      </button>
 
       {/* Page Title */}
       <div className={shell['topbar-left']}>
@@ -339,43 +422,7 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
       {/* Right section */}
       <div className={shell['topbar-right']}>
         {/* Actions */}
-        {(showAddLead || showImport) && (
-          <div className={shell['topbar-actions']}>
-            {showImport && (
-              <button
-                className={`${ui['ui-btn']} ${ui['ui-btn-secondary']} ${ui['ui-btn-sm']} ${shell['topbar-import']}`}
-                aria-label={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
-                title={importAction === 'database.import' ? 'Import master data' : 'Import leads'}
-                onClick={handleImportClick}
-              >
-                <Import size={16} aria-hidden="true" />
-                <span className="hidden lg:inline">Import</span>
-              </button>
-            )}
-            {showAddLead && (
-              <button
-                className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
-                aria-label="Add LinkedIn lead"
-                title="Add LinkedIn lead"
-                onClick={() => router.push('/sales-crm/leads?action=add-linkedin')}
-              >
-                <Linkedin size={16} aria-hidden="true" />
-                <span className="hidden lg:inline">Add LinkedIn Lead</span>
-              </button>
-            )}
-            {showAddLead && (
-              <button
-                className={`${ui['ui-btn']} ${ui['ui-btn-primary']} ${ui['ui-btn-sm']}`}
-                aria-label="Add lead"
-                title="Add lead"
-                onClick={() => router.push('/sales-crm/leads?action=add')}
-              >
-                <Plus size={16} aria-hidden="true" />
-                <span className="hidden lg:inline">Add Lead</span>
-              </button>
-            )}
-          </div>
-        )}
+        {pageActions('hidden lg:inline')}
 
         {/* Quick Add, immediately before the theme and notification controls. */}
         {canQuickAdd && (
@@ -418,10 +465,10 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
         )}
 
         {/* The shared notification bell (supplied by the app layer, where the mock bell used to be). */}
-        {!embedded && notificationBell}
+        {notificationBell}
 
-        {/* Account menu (standalone only: inside Apex the Apex top bar has the account menu) */}
-        {!embedded && <div ref={profileRef} style={{ position: 'relative' }}>
+        {/* Account menu */}
+        <div ref={profileRef} style={{ position: 'relative' }}>
           <button
             ref={profileButtonRef}
             type="button"
@@ -554,26 +601,12 @@ export default function Topbar({ onToggleMobile, mobileOpen = false, sidebarId =
               </div>
             </div>
           )}
-        </div>}
+        </div>
       </div>
 
       {quickAddOpen && <QuickAdd key={importOwnerId} userId={importOwnerId} onClose={closeQuickAdd} />}
 
-      {leadImportOpen && (
-        <ImportWorkflowDialog
-          key={importOwnerId ?? 'anonymous'}
-          id="lead-import"
-          title="Import leads"
-          subtitle="The server checks every row first. Nothing is saved until you confirm."
-          requiredAction="leads.import"
-          accept=".csv,text/csv"
-          fileHint="CSV file (maximum 5 MB, 1,000 rows)"
-          run={(file, dryRun) => salesCrmImportExportApi.leadImport(file, dryRun)}
-          loadHistory={() => salesCrmImportExportApi.history('leads')}
-          onApplied={() => window.dispatchEvent(new Event('salescrm:leads-imported'))}
-          onClose={() => setLeadImportOpen(false)}
-        />
-      )}
+      {leadImportDialog}
     </header>
   );
 }

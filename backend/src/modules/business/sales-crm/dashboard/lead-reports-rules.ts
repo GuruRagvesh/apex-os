@@ -118,7 +118,7 @@ export const ACTIVITY_KINDS = [
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
   'stage-change': 'Stage Change', activity: 'Add Activity', 'follow-up': 'Add Follow-up', 'follow-up-done': 'Follow-up Done', requirement: 'Add Requirement',
-  note: 'Add Note', 'follow-up-edited': 'Follow-up Edited', 'lead-created': 'Lead Created', 'lead-edited': 'Lead Edited', 'owner-changed': 'Owner Changed',
+  note: 'Add Note', 'follow-up-edited': 'Follow-up Edited', 'lead-created': 'Lead Created', 'lead-edited': 'Lead Edited', 'owner-changed': 'Change Owner',
   'requirement-edited': 'Requirement Edited', merged: 'Leads Merged',
 };
 /** The lead-activity names behind each kind that is read from the activity log (Add Activity is every name a person records). */
@@ -516,6 +516,7 @@ export function isStageChangeType(type: string | null | undefined): boolean {
  */
 export function activityName(type: string | null | undefined, previousStage?: string | null, newStage?: string | null): string {
   const name = (type ?? '').trim();
+  if (name === 'Owner Changed') return 'Change Owner'; // the name people see (owner 2026-12-17); the stored name stays
   if (!isStageChangeType(name)) return name;
   const before = (previousStage ?? '').trim();
   const after = (newStage ?? '').trim();

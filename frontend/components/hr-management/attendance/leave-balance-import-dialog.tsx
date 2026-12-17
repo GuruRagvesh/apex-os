@@ -141,12 +141,12 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
 
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="lb-import-title">
-      <div className={cx('mbox')} style={{ width: 'min(820px, calc(100vw - 24px))' }}>
+      <div className={cx('mbox')} style={{ width: 'min(820px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))' }}>
         <div className={cx('ch')} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 id="lb-import-title">{result ? 'Leave balances imported' : 'Import leave balance sheet'}</h3>
           <button type="button" className={cx('ib')} aria-label="Close" disabled={busy === 'import'} onClick={finish}>×</button>
         </div>
-        <div className={cx('bd')} style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+        <div className={cx('bd')} style={{ maxHeight: 'calc(72vh / var(--apex-zoom, 1))', overflowY: 'auto' }}>
           {result ? (
             <>
               {result.alreadyImported ? (

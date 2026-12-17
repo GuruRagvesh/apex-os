@@ -456,9 +456,9 @@ describe('Leads with No Task (lead-report layout, 2026-12-10)', () => {
     expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
     await user.click(build());
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Person', 'Number of Leads with No Task', 'Created At', 'Last Activity']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Person', 'Number of Leads with No Task']);
     expect(within(table).getByText('Bo Owner')).toBeInTheDocument();
-    expect(within(table).getByText('Lead Created')).toBeInTheDocument();
+    expect(within(table).queryByText('Lead Created')).not.toBeInTheDocument();
     mockRecords.mockResolvedValue({ kind: 'leads', total: 0, offset: 0, pageSize: 100, records: [] });
     await user.click(within(table).getByRole('button', { name: /leads with no task for Bo Owner/ }));
     await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('leads-no-task', expect.anything(), expect.objectContaining({ metric: 'leads', row: 'u2' }), expect.anything()));

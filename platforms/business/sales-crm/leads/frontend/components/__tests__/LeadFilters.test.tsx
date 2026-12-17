@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import LeadFilters from "../LeadFilters";
 import { msOptions, msPick, msSelected, msTrigger } from "../../__tests__/select-helpers";
@@ -37,6 +37,15 @@ describe("LeadFilters", () => {
   it("does not add a placeholder when the selected owner is offered", () => {
     setup({ assignableUsers: [{ id: "u1", name: "Omar Owner" }, { id: "u2", name: "Olivia Other" }], filters: { ...base.filters, owner: "u1" } });
     expect(msOptions("Owner")).toEqual(["Omar Owner", "Olivia Other"]);
+  });
+
+  it("filters by activity days: shows the chosen range, and a quick choice applies at once", () => {
+    const props = setup({ filters: { ...base.filters, activityDates: "2026-11-01..2026-11-05" } });
+    const button = screen.getByRole("button", { name: /Filter leads by activity date/ });
+    expect(button).toHaveTextContent(/1.*5 Nov/);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    expect(props.setFilters).toHaveBeenCalledWith(expect.objectContaining({ activityDates: expect.stringMatching(/^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$/) }));
   });
 
   it("shows no owners when none are given instead of falling back to sample data", () => {
@@ -127,11 +136,27 @@ describe("LeadFilters", () => {
     expect(screen.queryByText(/Sort:/)).not.toBeInTheDocument();
   });
 
-  it("toggles the overdue-only filter", () => {
-    const onToggleOverdue = jest.fn();
-    setup({ onToggleOverdue });
-    fireEvent.click(screen.getByLabelText("Overdue follow-ups only"));
-    expect(onToggleOverdue).toHaveBeenCalledWith(true);
+  it("offers Transferred Leads and Received Leads in one drop-down named Transferred/Received", () => {
+    const props = setup();
+    expect(screen.queryByText("Overdue follow-ups only")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+    expect(msTrigger("Transferred/Received").textContent).toBe("Transferred/Received");
+    fireEvent.click(msTrigger("Transferred/Received"));
+    expect(screen.getAllByRole("radio").map((radio) => radio.closest("label")!.textContent)).toEqual(["All Leads", "Transferred Leads", "Received Leads"]);
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Transferred Leads" }));
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ transfer: "transferred" }));
+  });
+
+  it("shows the chosen transfer filter, All Leads clears it, and an old overdue address is a chip", () => {
+    const onClearOverdue = jest.fn();
+    const props = setup({ filters: { ...base.filters, transfer: "received" }, overdueOnly: true, onClearOverdue });
+    expect(msTrigger("Transferred/Received").textContent).toBe("Received Leads");
+    fireEvent.click(msTrigger("Transferred/Received"));
+    fireEvent.click(screen.getByRole("radio", { name: "All Leads" }));
+    expect(props.setFilters).toHaveBeenLastCalledWith(expect.objectContaining({ transfer: undefined }));
+    fireEvent.click(screen.getByTestId("lead-filter-chip-overdue"));
+    expect(onClearOverdue).toHaveBeenCalled();
   });
 
   it("shows Clear Filters for a stage, a KPI card or the overdue filter, and calls onClear", () => {
@@ -150,15 +175,15 @@ describe("LeadFilters", () => {
     expect(screen.queryByRole("button", { name: "Clear Filters" })).not.toBeInTheDocument();
   });
 
-  it("places sort order after the date and Leads Settings after Overdue follow-ups only, and toggles the order", () => {
+  it("places sort order after the date and Leads Settings after Transferred / Received, and toggles the order", () => {
     const onSortDirectionChange = jest.fn();
     const onOpenSettings = jest.fn();
     const { container } = render(
-      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()}
         sortDirection="desc" onSortDirectionChange={onSortDirectionChange} onOpenSettings={onOpenSettings} />,
     );
     const order = Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
-    expect(order).toEqual(["owner", "stage", "source", "date", "sort", "overdue", "settings"]);
+    expect(order).toEqual(["owner", "stage", "source", "date", "sort", "transfer", "settings"]);
     expect(screen.queryByRole("button", { name: /refresh/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Sort order: descending/ }));
@@ -167,10 +192,34 @@ describe("LeadFilters", () => {
     expect(onOpenSettings).toHaveBeenCalled();
   });
 
+  it("reads an order saved while the page had the Overdue and Active / Archived boxes", async () => {
+    const show = () => render(
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()}
+        onSortDirectionChange={jest.fn()} onOpenSettings={jest.fn()} />,
+    );
+    const keys = (c: HTMLElement) => Array.from(c.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
+    window.localStorage.clear();
+    const first = show();
+    expect(keys(first.container)).toEqual(["owner", "stage", "source", "date", "sort", "transfer", "settings"]);
+    first.unmount();
+    window.localStorage.setItem("sales-crm.leads.filterOrder", JSON.stringify(["overdue", "view", "owner", "stage", "source", "date", "sort", "settings"]));
+    const second = show();
+    await waitFor(() => expect(keys(second.container)).toEqual(["transfer", "owner", "stage", "source", "date", "sort", "settings"]));
+    window.localStorage.clear();
+  });
+
+  it("shows what the list is searched for, and clears only that", () => {
+    const onClearSearch = jest.fn();
+    render(<LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} search="wipro" onClearSearch={onClearSearch} />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search: wipro" }));
+    expect(onClearSearch).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Clear Filters" })).toBeInTheDocument();
+  });
+
   it("moves a filter box when its grip is dragged onto another, and with Alt+Arrow keys, and remembers the order", () => {
     window.localStorage.clear();
     const { container } = render(
-      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()} onToggleOverdue={jest.fn()}
+      <LeadFilters {...base} setFilters={jest.fn()} onClear={jest.fn()}
         onSortDirectionChange={jest.fn()} onOpenSettings={jest.fn()} />,
     );
     const keys = () => Array.from(container.querySelectorAll("[data-filter-key]")).map((el) => el.getAttribute("data-filter-key"));
@@ -179,11 +228,11 @@ describe("LeadFilters", () => {
     const ownerBox = container.querySelector('[data-filter-key="owner"]')!;
     fireEvent.dragOver(ownerBox, { dataTransfer });
     fireEvent.drop(ownerBox, { dataTransfer });
-    expect(keys()).toEqual(["settings", "owner", "stage", "source", "date", "sort", "overdue"]);
+    expect(keys()).toEqual(["settings", "owner", "stage", "source", "date", "sort", "transfer"]);
     expect(JSON.parse(window.localStorage.getItem("sales-crm.leads.filterOrder")!)).toEqual(keys());
 
     fireEvent.keyDown(screen.getByRole("button", { name: /Move Leads Settings/ }), { key: "ArrowRight", altKey: true });
-    expect(keys()).toEqual(["owner", "settings", "stage", "source", "date", "sort", "overdue"]);
+    expect(keys()).toEqual(["owner", "settings", "stage", "source", "date", "sort", "transfer"]);
     window.localStorage.clear();
   });
 });

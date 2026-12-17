@@ -97,6 +97,7 @@ describe('WP-09 ownership recorder', () => {
     salesCrmLeadOwnershipHistory: { create: jest.fn(async () => ({})) },
     salesCrmLeadAccessGrant: { upsert: jest.fn(async () => ({})) },
     leadActivity: { create: jest.fn(async () => ({})) },
+    user: { findMany: jest.fn(async () => [{ id: 'u2', name: 'Ravi', salesCrmMember: { displayName: 'Ravi K' } }, { id: 'u1', name: 'Asha Rao' }]) },
   });
 
   it('writes the history row, the former owner\'s read-only grant and the Owner Changed activity', async () => {
@@ -108,7 +109,7 @@ describe('WP-09 ownership recorder', () => {
       update: { revokedAt: null, grantedById: 'admin' },
       create: { leadId: 'l1', userId: 'u1', accessType: 'FORMER_OWNER', grantedById: 'admin' },
     });
-    expect(t.leadActivity.create.mock.calls[0][0].data).toMatchObject({ activityType: 'Owner Changed', comment: 'Territory change', stage: 'Cold', createdById: 'admin' });
+    expect(t.leadActivity.create.mock.calls[0][0].data).toMatchObject({ activityType: 'Owner Changed', comment: 'Lead transferred from Asha Rao to Ravi K', message: 'Owner changed from u1 to u2', stage: 'Cold', createdById: 'admin' });
   });
   it('re-opens a revoked grant when the same person loses the lead again (revokedAt cleared)', async () => {
     const t: any = tx();
@@ -121,5 +122,6 @@ describe('WP-09 ownership recorder', () => {
     expect(t.salesCrmLeadAccessGrant.upsert).not.toHaveBeenCalled();
     expect(t.salesCrmLeadOwnershipHistory.create.mock.calls[0][0].data.reason).toHaveLength(1000);
     expect(t.salesCrmLeadOwnershipHistory.create.mock.calls[0][0].data.previousOwnerId).toBeUndefined();
+    expect(t.leadActivity.create.mock.calls[0][0].data.comment).toBe('Lead transferred from no owner to Ravi K');
   });
 });

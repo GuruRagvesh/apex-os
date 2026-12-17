@@ -4,7 +4,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Lead, LeadStage, Activity, Role, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
-import ActivityModal from "./ActivityModal";
+import ActivityModal, { activityTypeFromShortcut } from "./ActivityModal";
 import CallActionModal, { CallData } from "./CallActionModal";
 import { Phone, Mail, MoreVertical, Activity as ActivityIcon, Edit3, PhoneCall, MessageSquare, UserRound, Briefcase, MapPin, CalendarClock, Gauge, Clock3 } from "lucide-react";
 import MessageComposer from "./MessageComposer";
@@ -64,6 +64,8 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
 
   const initialAction = searchParams.get("action") === "add-activity";
   const [isActivityModalOpen, setActivityModalOpen] = useState(initialAction);
+  // The type the Leads row menu asked for; used once, then Add Activity starts at its normal first type again.
+  const [presetType, setPresetType] = useState(() => (initialAction ? activityTypeFromShortcut(searchParams.get("type")) : undefined));
   const [pendingStage, setPendingStage] = useState<LeadStage | undefined>(undefined);
   const [pendingNoteOnly, setPendingNoteOnly] = useState(false);
   const [showCallModal, setShowCallModal] = useState(false);
@@ -138,6 +140,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
 
   const closeActivityModal = () => {
     setActivityModalOpen(false);
+    setPresetType(undefined);
     setPendingStage(undefined);
     setPendingNoteOnly(false);
     stageRequestId.current = null;
@@ -584,6 +587,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
           onSave={handleSaveActivity}
           submitError={actionError}
           initialStage={pendingStage || lead.leadStage}
+          initialActivityType={presetType}
           noteOnlyMode={pendingNoteOnly}
           stageChangeMode={Boolean(pendingStage)}
         />

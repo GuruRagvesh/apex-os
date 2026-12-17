@@ -33,6 +33,9 @@ export function activityFieldList(value: unknown): string {
   return value.split(",").map((item) => item.trim()).filter(Boolean).map(activityFieldLabel).join(", ");
 }
 
+/** The name shown for an activity. An owner change is stored as "Owner Changed" (the reports read that name) and shown as "Change Owner". */
+export const activityTypeLabel = (type: string): string => (type === "Owner Changed" ? "Change Owner" : type);
+
 /** Presentation-only cleanup for legacy update summaries; stored activity payloads stay unchanged. */
 export function activityMessage(message: string | null | undefined): string {
   if (!message) return "";

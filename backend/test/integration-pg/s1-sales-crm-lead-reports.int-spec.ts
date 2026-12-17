@@ -349,7 +349,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const result = await build('leads-no-information', {});
       expect(result.records.map((r: any) => r.leadId)).toEqual(['l1', 'l3']); // l2 and l4 were archived above
       const l3 = result.records.find((r: any) => r.leadId === 'l3');
-      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'LinkedIn', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Owner Changed', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
+      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'LinkedIn', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Change Owner', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
       expect(result.records.find((r: any) => r.leadId === 'l1')).toMatchObject({ missing: ['LinkedIn', 'Headquarters'], source: 'Website, Referral' });
       // Every activity counts, stage changes too (owner 2026-12-09); a lead with none shows its creation.
       const l1 = result.records.find((r: any) => r.leadId === 'l1');
@@ -451,7 +451,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         const last = await build('first-contact', { contact: 'last', stages: OPEN });
         expect(last.view).toBe('last');
         expect(ids(last)).toEqual(['l1', 'l11', 'l3']); // Asha Rao, Leela, POC not recorded
-        expect(last.records.find((r: any) => r.leadId === 'l3').lastActivity).toEqual({ type: 'Owner Changed', at: ist('2026-11-01').toISOString() });
+        expect(last.records.find((r: any) => r.leadId === 'l3').lastActivity).toEqual({ type: 'Change Owner', at: ist('2026-11-01').toISOString() });
         expect(last.records.find((r: any) => r.leadId === 'l11').lastActivity).toEqual({ type: 'Lead Created', at: ist('2026-12-06', '09:45').toISOString() });
         expect(ids(await build('first-contact', { contact: 'last', stages: OPEN, activity: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } }))).toEqual(['l3']);
         expect(ids(await build('first-contact', { contact: 'last', stages: OPEN, created: { preset: 'custom', from: '2026-12-06', to: '2026-12-06' } }))).toEqual(['l11']);

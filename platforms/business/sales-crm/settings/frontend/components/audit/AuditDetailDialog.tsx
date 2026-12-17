@@ -3,33 +3,10 @@
 import { useQuery } from "@tanstack/react-query";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
 import { SALES_CRM_AUDIT_HIDDEN, SALES_CRM_AUDIT_REDACTED, salesCrmAuditApi } from "@apex/sales-crm-shared/api";
-import { friendlyToken, readableRows, recordTypeLabel, safePersonName, type ReadableRow } from "@apex/sales-crm-shared";
+import { changesOf, friendlyToken, readableRows, recordTypeLabel, safePersonName } from "@apex/sales-crm-shared";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import styles from "../../styles/settings.module.css";
 import { SETTINGS_ACTIONS, formatWhen, settingsFailure } from "../../lib/settings-ui";
-
-interface Change {
-  label: string;
-  before: string | null;
-  after: string | null;
-}
-
-/**
- * The fields of one activity as people read them: a readable label and value for each, with identifiers, foreign keys,
- * idempotency and storage values, and colour codes left out. When both a before and an after exist only what changed is listed.
- */
-export function changesOf(before: unknown, after: unknown): Change[] {
-  const was = readableRows(before);
-  const now = readableRows(after);
-  const byLabel = (rows: ReadableRow[]) => new Map(rows.map((row) => [row.label, row.value]));
-  const wasMap = byLabel(was);
-  const nowMap = byLabel(now);
-  const labels = [...new Set([...now.map((row) => row.label), ...was.map((row) => row.label)])];
-  const hasBefore = was.length > 0;
-  return labels
-    .map((label) => ({ label, before: wasMap.get(label) ?? null, after: nowMap.get(label) ?? null }))
-    .filter((change) => !hasBefore || change.before !== change.after);
-}
 
 function ChangeTable({ before, after }: { before: unknown; after: unknown }) {
   const changes = changesOf(before, after);

@@ -60,8 +60,8 @@ export function BusinessDemo() {
                   key={l.id}
                   draggable
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
-                  className={`cursor-grab rounded-[4px] bg-white p-2 active:cursor-grabbing ${s.rise} ${si === 3 ? s.burst : ''}`}
-                  style={{ border: `1px solid ${si === 3 ? C.brandBorder : C.line}`, boxShadow: `0 2px 8px ${brandA(0.1)}` }}
+                  className={`cursor-grab rounded-[4px] p-2 active:cursor-grabbing ${s.rise} ${si === 3 ? s.burst : ''}`}
+                  style={{ backgroundColor: C.raised, border: `1px solid ${si === 3 ? C.brandBorder : C.line}`, boxShadow: `0 2px 8px ${brandA(0.1)}` }}
                 >
                   <p className="text-xs font-bold" style={{ color: C.ink }}>{l.company}</p>
                   <p className="text-[11px]" style={{ color: C.inkSoft }}>{l.need}</p>

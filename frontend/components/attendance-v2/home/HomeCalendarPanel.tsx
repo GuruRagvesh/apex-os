@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { pageRect, pageViewport } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -1104,19 +1105,20 @@ function DayPopup({
     if (!el) return;
 
     const updatePosition = () => {
-      const rect = anchor.getBoundingClientRect();
+      const rect = pageRect(anchor);
+      const viewport = pageViewport();
       const margin = 12;
       const gap = 10;
       const width = el.offsetWidth;
-      const maxHeight = Math.max(220, window.innerHeight - margin * 2);
+      const maxHeight = Math.max(220, viewport.height - margin * 2);
       const height = Math.min(el.scrollHeight, maxHeight);
-      const below = window.innerHeight - rect.bottom - margin - gap;
+      const below = viewport.height - rect.bottom - margin - gap;
       const above = rect.top - margin - gap;
       const placement: 'top' | 'bottom' = below >= Math.min(height, 300) || below >= above ? 'bottom' : 'top';
       const desiredTop = placement === 'bottom' ? rect.bottom + gap : rect.top - height - gap;
-      const top = Math.max(margin, Math.min(desiredTop, window.innerHeight - height - margin));
+      const top = Math.max(margin, Math.min(desiredTop, viewport.height - height - margin));
       const desiredLeft = rect.left + rect.width / 2 - width / 2;
-      const left = Math.max(margin, Math.min(desiredLeft, window.innerWidth - width - margin));
+      const left = Math.max(margin, Math.min(desiredLeft, viewport.width - width - margin));
 
       setPos((current) => {
         const next = { top, left, maxHeight, placement, ready: true };

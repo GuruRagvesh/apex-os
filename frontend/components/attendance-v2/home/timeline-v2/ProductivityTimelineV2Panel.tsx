@@ -4,6 +4,7 @@
 // out/timeline-preview, agreed 2026-12-04): hero with filters and KPI groups, a Days card,
 // and a Timeline card. All numbers follow the rules in ./model.ts and the v2 endpoint.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { pagePoint, pageViewport } from '@apex/shared-utilities';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -32,13 +33,14 @@ const TipLayer = forwardRef<TipApi>(function TipLayer(_, ref) {
   const [tip, setTip] = useState<{ node: ReactNode; x: number; y: number } | null>(null);
   const el = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => ({
-    show: (node, e) => setTip({ node, x: e.clientX, y: e.clientY }),
+    show: (node, e) => setTip({ node, ...pagePoint(e) }),
     hide: () => setTip(null),
   }), []);
   useLayoutEffect(() => {
     const box = el.current; if (!box || !tip) return;
-    const x = Math.min(tip.x + 14, window.innerWidth - box.offsetWidth - 8);
-    const y = tip.y + 18 + box.offsetHeight > window.innerHeight ? tip.y - box.offsetHeight - 12 : tip.y + 18;
+    const viewport = pageViewport();
+    const x = Math.min(tip.x + 14, viewport.width - box.offsetWidth - 8);
+    const y = tip.y + 18 + box.offsetHeight > viewport.height ? tip.y - box.offsetHeight - 12 : tip.y + 18;
     box.style.left = `${Math.max(8, x)}px`; box.style.top = `${Math.max(8, y)}px`;
   }, [tip]);
   if (!tip || typeof document === 'undefined') return null;

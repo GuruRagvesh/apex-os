@@ -14,7 +14,7 @@
 import { Children, Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { cn } from '@apex/shared-utilities';
+import { cn, pageRect, pageViewport } from '@apex/shared-utilities';
 
 type Opt = { value: string; label: string; disabled: boolean };
 export type SearchableSelectChange = { target: { value: string; name?: string }; currentTarget: { value: string; name?: string } };
@@ -96,8 +96,9 @@ export function SearchableSelect({
 
   const openList = () => {
     if (disabled) return;
-    const r = trigger.current?.getBoundingClientRect();
-    setUp(!!r && window.innerHeight - r.bottom < 300 && r.top > window.innerHeight - r.bottom);
+    const r = trigger.current ? pageRect(trigger.current) : null;
+    const { height } = pageViewport();
+    setUp(!!r && height - r.bottom < 300 && r.top > height - r.bottom);
     const i = options.findIndex((o) => o.value === current);
     setActive(i < 0 ? 0 : i); setQ(''); setOpen(true);
   };
@@ -166,7 +167,7 @@ export function SearchableSelect({
           onClick={(e) => e.preventDefault()}
           className={cn('apex-dropdown-panel absolute z-[80] overflow-hidden rounded-[12px] border', align === 'right' ? 'right-0' : 'left-0')}
           style={{
-            [up ? 'bottom' : 'top']: 'calc(100% + 4px)', minWidth: '100%', width: 'max-content', maxWidth: 'min(360px, 92vw)',
+            [up ? 'bottom' : 'top']: 'calc(100% + 4px)', minWidth: '100%', width: 'max-content', maxWidth: 'min(360px, calc(92vw / var(--apex-zoom, 1)))',
             background: 'var(--surface-card, #FFFFFF)', borderColor: 'var(--border-primary, #E3E7EE)', color: 'var(--text-primary, #0A1B42)',
             boxShadow: '0 16px 40px rgba(0, 11, 43, .16)',
           }}

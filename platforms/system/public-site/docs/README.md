@@ -29,12 +29,15 @@ built from `frontend/landing/`; its one outside dependency is its theme.
 
 ### Home page theme
 
-The landing page has a blue and a green palette (`frontend/landing/theme.ts`).
+The landing page has a blue, a green and a dark palette (`frontend/landing/theme.ts`).
 `useHomeTheme` picks one, in this order:
 
 1. the signed-in user's own saved appearance (via `@apex/shared-utilities`);
 2. the default a superadmin chose in Settings (`GET /public/home-theme`);
 3. blue, also when the API cannot be reached.
+
+Dark is for this page only: the app has no dark choice, so it can only come from step 2.
+Its light effects are at the end of `landing.module.css`. In development, `?theme=dark` shows it.
 
 ## Browser routes
 

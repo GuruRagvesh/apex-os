@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { pageRect } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronLeft, ChevronRight, Clock3, ListFilter, LogIn, LogOut, MoreVertical, Search, X } from 'lucide-react';
@@ -275,7 +276,7 @@ function useConsoleLeft() {
   const [consoleLeft, setConsoleLeft] = useState(0);
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
-    const measure = () => setConsoleLeft(main?.getBoundingClientRect().left ?? 0);
+    const measure = () => setConsoleLeft(main ? pageRect(main).left : 0);
     measure();
     const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
     observer?.observe(main);
@@ -455,8 +456,7 @@ function TransferModal({ item, onDone, onCancel }: { item: UnifiedReviewItem; on
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
     const measure = () => {
-      const bounds = main?.getBoundingClientRect();
-      setConsoleLeft(bounds?.left ?? 0);
+      setConsoleLeft(main ? pageRect(main).left : 0);
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
@@ -500,8 +500,7 @@ function ReviewModal({ item, onClose }: { item: UnifiedReviewItem; onClose: () =
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
     const measure = () => {
-      const bounds = main?.getBoundingClientRect();
-      setConsoleLeft(bounds?.left ?? 0);
+      setConsoleLeft(main ? pageRect(main).left : 0);
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);

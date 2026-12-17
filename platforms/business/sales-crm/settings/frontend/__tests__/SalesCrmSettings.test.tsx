@@ -80,13 +80,13 @@ beforeEach(() => {
 describe("Sales CRM settings workspace (WP-18)", () => {
   it("marks exactly one settings section as current and keeps the active contrast scoped", async () => {
     renderSettings();
-    const profile = within(nav()).getByRole("button", { name: "Profile" });
-    expect(profile).toHaveAttribute("aria-current", "page");
-    const activity = within(nav()).getByRole("button", { name: "Activity Logs" });
-    expect(activity).not.toHaveAttribute("aria-current");
-    await userEvent.click(activity);
-    expect(activity).toHaveAttribute("aria-current", "page");
-    expect(profile).not.toHaveAttribute("aria-current");
+    const first = within(nav()).getByRole("button", { name: "Advanced Configuration" });
+    expect(first).toHaveAttribute("aria-current", "page");
+    const templates = within(nav()).getByRole("button", { name: "Communication Templates" });
+    expect(templates).not.toHaveAttribute("aria-current");
+    await userEvent.click(templates);
+    expect(templates).toHaveAttribute("aria-current", "page");
+    expect(first).not.toHaveAttribute("aria-current");
 
     const css = readFileSync(join(__dirname, "..", "styles", "settings.module.css"), "utf8");
     expect(css).toMatch(/\.wp18-tab\[aria-current="page"\]\s*\{[^}]*background:\s*var\(--nb-brand\)[^}]*color:\s*var\(--nb-on-brand\)/);
@@ -102,20 +102,25 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(auditApi.list).not.toHaveBeenCalled();
   });
 
-  it("shows tabs by action only: audit-only people see the activity log, not configuration", async () => {
-    mockEntitlement = entitlement(AUDIT);
+  it("has no Profile, User Management, Role Permissions, Activity Logs or Integrations, even for an admin (owner 2026-12-17: they live in Apex OS)", () => {
+    mockEntitlement = entitlement([...MANAGE, "crm.audit.view", "crm.access.admin", "database.view"]);
     renderSettings();
-    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Profile", "Activity Logs"]); // no database.view
-    await userEvent.click(within(nav()).getByRole("button", { name: "Activity Logs" }));
-    expect(await screen.findByText("Lead created 1")).toBeInTheDocument();
-    expect(settingsApi.configuration).not.toHaveBeenCalled();
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Database", "Advanced Configuration", "Communication Templates"]);
+    expect(screen.queryByText(/My Profile|Company Profile|My Password/)).toBeNull();
+    expect(auditApi.list).not.toHaveBeenCalled();
   });
 
-  it('approved Managers and the Team Lead (no Admin-only action) see Profile, Activity Logs and Database only, and nothing loads from the configuration endpoints', async () => {
+  it("the audit action alone no longer opens Settings: that log is in the Apex Activity log", () => {
+    mockEntitlement = entitlement(AUDIT);
+    renderSettings();
+    expect(screen.getByText("Settings is not part of your Sales CRM access")).toBeInTheDocument();
+  });
+
+  it('approved Managers and the Team Lead (no Admin-only action) see Database only, and nothing loads from the configuration endpoints', async () => {
     const MANAGER_ACTIONS = ['crm.workspace.open', 'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage', 'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view', 'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view'];
     mockEntitlement = entitlement(MANAGER_ACTIONS);
     renderSettings();
-    expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Profile', 'Activity Logs', 'Database']); // database.view
+    expect(within(nav()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Database']); // database.view
     for (const hidden of ['Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates', 'User Management', 'Role Permissions']) {
       expect(within(nav()).queryByRole('button', { name: hidden })).not.toBeInTheDocument();
     }
@@ -124,10 +129,10 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(settingsApi.templates).not.toHaveBeenCalled();
   });
 
-  it("settings-only people see configuration, profile and templates but no activity log", async () => {
+  it("settings-only people see configuration and templates", async () => {
     mockEntitlement = entitlement(MANAGE);
     renderSettings();
-    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Profile", "Integrations", "Advanced Configuration", "Communication Templates"]);
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Advanced Configuration", "Communication Templates"]);
     await userEvent.click(within(nav()).getByRole("button", { name: "Advanced Configuration" }));
     expect(await screen.findByText(/Reference only: not yet enforced/)).toBeInTheDocument();
   });
@@ -201,24 +206,6 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(await screen.findByText(/Version 2 restored as version 4\. .*lead_statuses/)).toBeInTheDocument();
   });
 
-  it("creates the first company profile with expectedUpdatedAt null and an upper-case currency", async () => {
-    const user = userEvent.setup();
-    settingsApi.saveCompanyProfile.mockResolvedValue({ exists: true, companyName: "Acme", companyAddress: "Pune", timezone: "Asia/Kolkata", currency: "USD", contactDetails: "hi@acme.test", updatedAt: "2026-11-17T09:00:00.000Z", updatedBy: null });
-    renderSettings();
-    await user.click(screen.getByRole("button", { name: "Open Company Profile" }));
-    await user.type(await screen.findByLabelText("Company name"), "Acme");
-    await user.type(screen.getByLabelText("Address"), "Pune");
-    const currency = screen.getByLabelText("Currency");
-    await user.clear(currency);
-    await user.type(currency, "usd");
-    await user.type(screen.getByLabelText("Contact details"), "hi@acme.test");
-    await user.click(screen.getByRole("button", { name: "Save profile" }));
-    await user.type(screen.getByLabelText("Reason"), "Set up company");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(settingsApi.saveCompanyProfile).toHaveBeenCalledWith({ companyName: "Acme", companyAddress: "Pune", timezone: "Asia/Kolkata", currency: "USD", contactDetails: "hi@acme.test", expectedUpdatedAt: null, reason: "Set up company" }));
-    expect(await screen.findByText("Company profile saved.")).toBeInTheDocument();
-  });
-
   it("creates a template as inactive with an idempotency key and previews it as plain text", async () => {
     const user = userEvent.setup();
     settingsApi.previewTemplate.mockResolvedValue({ subject: "Hi", body: "<b>Dear Priya</b>", placeholdersUsed: ["contact_person"] });
@@ -269,66 +256,16 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
   });
 
-  it("activity log: server filters, keyset Load more, capped total and hidden values explained", async () => {
-    const user = userEvent.setup();
-    mockEntitlement = entitlement(AUDIT);
-    auditApi.list.mockResolvedValueOnce({ items: [auditRow(1)], nextCursor: "c1", total: 10000, totalCapped: true }).mockResolvedValueOnce({ items: [auditRow(2)], nextCursor: null, total: 10000, totalCapped: true });
-    auditApi.detail.mockResolvedValue({ ...auditRow(1), before: null, after: { email: "[HIDDEN]", note: "ok" }, metadata: { apiKey: "[REDACTED]" }, ipAddress: null, userAgent: null });
-    renderSettings();
-    await user.click(within(nav()).getByRole("button", { name: "Activity Logs" }));
-    expect(await screen.findByText("More than 10,000 entries")).toBeInTheDocument();
-    expect(auditApi.list).toHaveBeenCalledWith(expect.objectContaining({ source: "all", limit: 50, from: expect.stringMatching(/T00:00:00.000Z$/), to: expect.stringMatching(/T23:59:59.999Z$/) }), expect.anything());
-    await user.click(screen.getByRole("button", { name: "Load more" }));
-    expect(await screen.findByText("Lead created 2")).toBeInTheDocument();
-    expect(auditApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: "c1" }), expect.anything());
-    await user.click(screen.getByRole("button", { name: /View details of Lead created 1/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Lead created 1" });
-    expect(await within(dialog).findByText(/marks values your Sales CRM access does not show/)).toBeInTheDocument();
-    const changes = within(dialog).getByRole("table");
-    expect(within(changes).getByRole("rowheader", { name: "Email" })).toBeInTheDocument();
-    expect(within(changes).getByText("[HIDDEN]")).toBeInTheDocument(); // the value is withheld by the server and stays a marker
-    expect(within(changes).getByText("ok")).toBeInTheDocument();
-    expect(within(dialog).getByText("[REDACTED]")).toBeInTheDocument();
-  });
-
-  it("refuses a date range over 366 days before asking the server", async () => {
-    const user = userEvent.setup();
-    mockEntitlement = entitlement(AUDIT);
-    renderSettings();
-    await user.click(within(nav()).getByRole("button", { name: "Activity Logs" }));
-    const from = await screen.findByLabelText("From");
-    await user.clear(from);
-    await user.type(from, "2024-01-01");
-    expect(screen.getByRole("alert")).toHaveTextContent("at most 366 days");
-    expect(screen.getByRole("button", { name: "Apply filters" })).toBeDisabled();
-  });
-
   it("mid-session removal of crm.settings.manage closes the open dialog and hides the settings tabs", async () => {
     const user = userEvent.setup();
     const view = renderSettings();
     await user.click(within(nav()).getByRole("button", { name: "Advanced Configuration" }));
     await user.click(await screen.findByRole("button", { name: "Version history" }));
     expect(await screen.findByRole("dialog", { name: "Configuration history" })).toBeInTheDocument();
-    mockEntitlement = entitlement(AUDIT);
+    mockEntitlement = entitlement([...AUDIT, "database.view"]);
     await act(async () => view.again());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Profile", "Activity Logs"]);
-  });
-
-  it("loads integration status only after a settings manager selects its tab", async () => {
-    const user = userEvent.setup();
-    renderSettings();
-    expect(communicationsApi.status).not.toHaveBeenCalled();
-    await user.click(within(nav()).getByRole("button", { name: "Integrations" }));
-    expect(await screen.findByText("Communication integrations")).toBeInTheDocument();
-    for (const heading of ["Outlook Email Integration", "WhatsApp Business", "Teams Internal Messaging"]) {
-      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
-    }
-    expect(screen.queryByText("Logged only — not sent")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Not available in this build")).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
-    expect(screen.queryByText(/MICROSOFT_|WEBHOOK|ACCESS_TOKEN|PHONE_NUMBER_ID/i)).toBeNull();
-    expect(communicationsApi.status).toHaveBeenCalledTimes(1);
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Database"]);
   });
 
   it("an account switch drops the previous person's data", async () => {
@@ -344,27 +281,14 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(settingsApi.configuration).toHaveBeenCalledTimes(2);
   });
 
-  it("links profile and password to their Apex owners; the Database tab shows the master database on the page (owner 2026-12-14)", async () => {
+  it("the Database tab shows the master database on the page (owner 2026-12-14)", async () => {
     const user = userEvent.setup();
     mockEntitlement = entitlement([...AUDIT, "database.view", "database.import"]);
     renderSettings();
-    expect(screen.getByRole("link", { name: "Open My Profile" })).toHaveAttribute("href", "/profile");
-    expect(screen.getByRole("link", { name: "Open Password Settings" })).toHaveAttribute("href", "/settings?tab=security");
-    expect(within(nav()).queryByRole("button", { name: "User Management" })).toBeNull();
     expect(within(nav()).queryByRole("button", { name: "Import Data" })).toBeNull();
     await user.click(within(nav()).getByRole("button", { name: "Database" }));
     expect(screen.getByTestId("settings-database")).toHaveTextContent("embedded database");
     expect(screen.queryByRole("link", { name: "Open Import Data" })).toBeNull(); // no link out to another page
-  });
-
-  it("shows familiar user and permission labels only with evaluated access administration", async () => {
-    const user = userEvent.setup();
-    mockEntitlement = entitlement([...MANAGE, "crm.access.admin"]);
-    renderSettings();
-    await user.click(within(nav()).getByRole("button", { name: "User Management" }));
-    expect(screen.getByRole("link", { name: "Open User Management" })).toHaveAttribute("href", "/users");
-    await user.click(within(nav()).getByRole("button", { name: "Role Permissions" }));
-    expect(screen.getByRole("link", { name: "Open Users & Roles" })).toHaveAttribute("href", "/users");
   });
 
   it("searches the familiar settings labels without creating decorative results", async () => {

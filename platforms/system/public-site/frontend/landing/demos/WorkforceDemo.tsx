@@ -8,7 +8,7 @@ import s from '../landing.module.css';
 
 // Late and off are the product's attendance colours; present follows the page theme.
 const PRESENT = C.present;
-const LATE = '#964104';
+const LATE = C.late;
 const OFF = '#2767B0';
 
 const WEEK = [
@@ -37,7 +37,7 @@ export function WorkforceDemo() {
             ))}
             <div
               className={`rounded-sm px-0 py-2 text-center transition-all duration-500 ${punched ? s.burst : ''}`}
-              style={{ backgroundColor: punched ? tint(PRESENT, 8) : '#fff', border: `1px ${punched ? 'solid' : 'dashed'} ${punched ? tint(PRESENT, 33) : C.line}` }}
+              style={{ backgroundColor: punched ? tint(PRESENT, 8) : C.raised, border: `1px ${punched ? 'solid' : 'dashed'} ${punched ? tint(PRESENT, 33) : C.line}` }}
             >
               <p className="text-[10px] font-semibold" style={{ color: C.inkSoft }}>Fri</p>
               <span className="mx-auto mt-1 block h-2 w-2 rounded-full" style={{ backgroundColor: punched ? PRESENT : '#C9CFD9' }} />

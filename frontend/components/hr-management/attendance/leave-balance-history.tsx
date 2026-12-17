@@ -15,12 +15,12 @@ const when = (iso: string) => `${fullDate(companyDay(iso))}, ${companyTime(iso)}
 function Shell({ id, title, width, onClose, children }: { id: string; title: string; width: number; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby={id} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={cx('mbox')} style={{ width: `min(${width}px, calc(100vw - 24px))` }}>
+      <div className={cx('mbox')} style={{ width: `min(${width}px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))` }}>
         <div className={cx('ch')} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 id={id}>{title}</h3>
           <button type="button" className={cx('ib')} aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <div className={cx('bd')} style={{ maxHeight: '70vh', overflowY: 'auto' }}>{children}</div>
+        <div className={cx('bd')} style={{ maxHeight: 'calc(70vh / var(--apex-zoom, 1))', overflowY: 'auto' }}>{children}</div>
       </div>
     </div>
   );

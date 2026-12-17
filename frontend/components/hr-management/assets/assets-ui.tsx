@@ -112,9 +112,9 @@ export function Dialog({ title, id, busy, onClose, children, foot, wide, form }:
   return (
     <div className={cx('mdl', 'on')} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       {/* form: the design's wide form dialog (Add / Edit asset), its own width and spacing in the CSS. */}
-      <div className={cx('mbox', form && 'mform')} ref={box} style={wide && !form ? { width: 'min(720px, 96vw)' } : undefined}>
+      <div className={cx('mbox', form && 'mform')} ref={box} style={wide && !form ? { width: 'min(720px, calc(96vw / var(--apex-zoom, 1)))' } : undefined}>
         <div className={cx('ch')}><h3 id={id}>{title}</h3></div>
-        <div className={cx('bd')} style={{ maxHeight: '70vh', overflowY: 'auto' }}>{children}</div>
+        <div className={cx('bd')} style={{ maxHeight: 'calc(70vh / var(--apex-zoom, 1))', overflowY: 'auto' }}>{children}</div>
         <div className={cx('mfoot')}>{foot}</div>
       </div>
     </div>

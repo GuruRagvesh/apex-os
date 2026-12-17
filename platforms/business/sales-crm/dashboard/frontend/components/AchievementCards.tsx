@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { pageRect, pageViewport } from "@apex/shared-utilities";
 import type { AchievementCard, AchievementKey, AchievementLeader, OverviewAchievements } from "@apex/sales-crm-shared";
 import styles from "../styles/sales-analytics.module.css";
 
@@ -139,17 +140,18 @@ function Achievement({ card }: { card: AchievementCard }) {
   // small to be useful and there is more below. Aligned to the card's right edge when the left alignment would leave the screen.
   useLayoutEffect(() => {
     if (!open) return;
-    const rect = wrap.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!wrap.current) return;
+    const rect = pageRect(wrap.current);
+    const viewport = pageViewport();
     const height = pop.current?.scrollHeight ?? 0;
-    const width = pop.current?.offsetWidth ?? Math.min(320, window.innerWidth - 16);
+    const width = pop.current?.offsetWidth ?? Math.min(320, viewport.width - 16);
     const topBar = 72;
     const gap = 6;
     const roomAbove = Math.floor(rect.top - gap - topBar - 4);
-    const roomBelow = Math.floor(window.innerHeight - rect.bottom - gap - 8);
+    const roomBelow = Math.floor(viewport.height - rect.bottom - gap - 8);
     const above = roomAbove >= Math.min(height, 200) || roomAbove >= roomBelow;
     const room = above ? roomAbove : roomBelow;
-    setPlace({ x: rect.left + width > window.innerWidth - 8 ? "end" : "start", y: above ? "above" : "below", maxHeight: height > room ? Math.max(120, room) : undefined });
+    setPlace({ x: rect.left + width > viewport.width - 8 ? "end" : "start", y: above ? "above" : "below", maxHeight: height > room ? Math.max(120, room) : undefined });
   }, [open]);
 
   useEffect(() => {

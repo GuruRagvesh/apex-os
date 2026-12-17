@@ -41,6 +41,17 @@ it('Super Admin sees the saved default and can change it', async () => {
   expect(card('Blue')).toHaveAttribute('aria-pressed', 'false');
 });
 
+it('offers Dark after Blue and Green, for the home page only', async () => {
+  updateHomeTheme.mockResolvedValue({ theme: 'dark' });
+  show('SUPER_ADMIN');
+  await waitFor(() => expect(card('Blue')).toHaveAttribute('aria-pressed', 'true'));
+  expect(screen.getAllByRole('button', { name: /^Default home theme:/ }).map((b) => b.getAttribute('aria-label')!.split(' ').pop())).toEqual(['Blue', 'Green', 'Dark']);
+  expect(screen.queryByRole('button', { name: /^TechnoEdge Dark theme/ })).not.toBeInTheDocument();
+  fireEvent.click(card('Dark'));
+  await waitFor(() => expect(card('Dark')).toHaveAttribute('aria-pressed', 'true'));
+  expect(updateHomeTheme).toHaveBeenCalledWith('dark');
+});
+
 it('keeps the old choice when saving fails', async () => {
   updateHomeTheme.mockRejectedValue(new Error('offline'));
   show('SUPER_ADMIN');

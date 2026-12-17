@@ -106,7 +106,7 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
         <div className={styles.heroTop}>
           <div className={styles.heroTitle}>
             <p className={styles.eyebrow}>Sales CRM</p>
-            <h1 className={styles.title}>{heading}</h1>
+            <h1 className={`${styles.title} ${styles.greeting}`}>{heading}</h1>
             <p className={styles.asOf} aria-live="polite">{data ? `Data as of ${new Date(data.snapshotAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "Loading the latest data…"}</p>
           </div>
         </div>

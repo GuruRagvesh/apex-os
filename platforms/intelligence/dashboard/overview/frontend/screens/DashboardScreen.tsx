@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { pagePoint, pageRect } from '@apex/shared-utilities';
 import { useAuthStore } from '@apex/core-identity';
 import { dashboardApi } from '../api';
 import { WorkdayBar } from '@/components/workday/WorkdayBar';
@@ -98,9 +99,10 @@ export default function HomePage({ personalPanel }: { personalPanel?: ReactNode 
   const handleHeroPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const hero = heroRef.current;
     if (!hero) return;
-    const bounds = hero.getBoundingClientRect();
-    hero.style.setProperty('--hero-pointer-x', `${event.clientX - bounds.left}px`);
-    hero.style.setProperty('--hero-pointer-y', `${event.clientY - bounds.top}px`);
+    const bounds = pageRect(hero);
+    const at = pagePoint(event);
+    hero.style.setProperty('--hero-pointer-x', `${at.x - bounds.left}px`);
+    hero.style.setProperty('--hero-pointer-y', `${at.y - bounds.top}px`);
     hero.dataset.pointerActive = 'true';
   };
 

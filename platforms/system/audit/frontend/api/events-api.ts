@@ -25,6 +25,8 @@ import { api, unwrap as r } from '@apex/shared-auth';
 
 export const eventsApi = {
   getAll: (params?: any) => r(api.get('/events', { params })),
+  /** The Sales CRM choices of the Action and Record type filters; empty for anyone who may not read the CRM log. */
+  getCrmFilterOptions: () => r(api.get('/events/crm-filter-options')) as Promise<Record<'actions' | 'recordTypes', Array<{ value: string; label: string }>>>,
   // Inventory keeps its own audit history; this only reads it so the Activity Log can show it.
   getInventoryActivity: () => r(api.get('/assets', { params: { section: 'activity' } })),
 };

@@ -8,7 +8,7 @@ import ActivityTabManager, { CustomTab } from "./ActivityTabManager";
 import { STAGE_FORMS } from "../../shared/types/stage-forms";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
-import { activityFieldLabel, activityFieldList, activityMessage } from "../lib/activity-display";
+import { activityFieldLabel, activityFieldList, activityMessage, activityTypeLabel } from "../lib/activity-display";
 
 // WP-19: communication records are immutable (the server refuses edit and delete) and their details are structured,
 // so they get a badge instead of the stage-details grid and no edit/delete controls. Only the three WP-19 types are
@@ -285,7 +285,7 @@ export default function ActivityTab({ activities, currentStage, onAddActivity, n
                       <div className={styles["lead-timeline-card"]}>
                         <div className={styles["lead-timeline-card-header"]}>
                           <h4 className={styles["lead-timeline-title"]}>
-                            {act.activityType}
+                            {activityTypeLabel(act.activityType)}
                             {isLoggedCommunication(act) && <> <span className={`${ui["ui-badge"]} ${ui["ui-badge-warning"]}`}>Logged only — not sent</span></>}
                           </h4>
                           <span className={styles["lead-timeline-time"]}>

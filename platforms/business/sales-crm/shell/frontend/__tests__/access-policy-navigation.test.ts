@@ -11,21 +11,21 @@ const PRE_SALES_SOURCING = [...PRE_SALES, "sourcing.work", "trainers.view", "tra
 const ADMIN = ["dashboard.reports.view", "crm.workspace.open", "leads.view", "requirements.manage", "clients.view", "trainers.view", "deals.work", "database.view", "analytics.view", "crm.settings.manage", "crm.audit.view", "crm.access.admin", "dashboard.analytics.view"];
 
 describe("approved access policy: sidebar modules derived from actions", () => {
-  it("Managers open Deals, and Settings (Profile + Activity Logs) through the audit action alone", () => {
-    expect(open(MANAGER)).toEqual(["Sales Dashboard", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Deals", "Sales Reports", "Database", "Settings"]);
+  it("Managers open Deals, and Settings for its Database tab", () => {
+    expect(open(MANAGER)).toEqual(["Sales Dashboard", "Leads", "Requirement Sourcing", "Clients", "Trainers", "Deals", "Sales Reports", "Database", "Settings"]);
     expect(MANAGER).not.toContain("crm.settings.manage");
     expect(MANAGER).not.toContain("crm.access.admin");
   });
 
-  it("Suresh opens Deals and Settings (audit only) as the Sales & Delivery department lead", () => {
-    expect(open(SURESH)).toEqual(expect.arrayContaining(["Deals", "Settings", "Leads", "Requirements & Sourcing", "Clients", "Trainers", "Database"]));
+  it("Suresh opens Deals and Settings (Database) as the Sales & Delivery department lead", () => {
+    expect(open(SURESH)).toEqual(expect.arrayContaining(["Deals", "Settings", "Leads", "Requirement Sourcing", "Clients", "Trainers", "Database"]));
   });
 
   it("Employees never open Deals or Sales Reports; database.view opens Settings for its Database tab (owner 2026-12-14)", () => {
     for (const actions of [PRE_SALES, PRE_SALES_SOURCING]) {
       const modules = open(actions);
       for (const hidden of ["Deals", "Analytics", "Sales Reports"]) expect(modules).not.toContain(hidden);
-      expect(modules).toEqual(expect.arrayContaining(["Sales Dashboard", "Leads", "Requirements & Sourcing", "Clients", "Database", "Settings"]));
+      expect(modules).toEqual(expect.arrayContaining(["Sales Dashboard", "Leads", "Requirement Sourcing", "Clients", "Database", "Settings"]));
     }
     expect(open(PRE_SALES)).not.toContain("Trainers");
     expect(open(PRE_SALES_SOURCING)).toContain("Trainers");

@@ -5,12 +5,12 @@
 // authorizes every API call on its own.
 //
 // `migrated` marks pages whose data comes from the Apex backend.
-// Leads, Clients, Trainers, Requirements & Sourcing and Database have migrated. The other pages still render the standalone CRM's local
+// Leads, Clients, Trainers, Requirement Sourcing and Database have migrated. The other pages still render the standalone CRM's local
 // sample data, so people without Admin authority see a "pending migration"
 // notice instead of sample records presented as real.
 //
 // Leads and Database are live on Apex data in every environment (WP-08, WP-10), Clients and
-// Trainers since WP-13, and Requirements & Sourcing since WP-12; the build-time Leads flag is gone.
+// Trainers since WP-13, and Requirement Sourcing since WP-12; the build-time Leads flag is gone.
 // Settings is live since WP-18, so every menu page now reads Apex data.
 
 export interface CrmEntitlementLike {
@@ -31,14 +31,14 @@ export const CRM_ROUTES: CrmRoute[] = [
   // Owner 2026-12-14: "Sales Dashboard" and "Sales Reports"; Database lives inside Settings (its Database tab) and is not a menu entry.
   { href: '/sales-crm/dashboard', label: 'Sales Dashboard', anyOf: [], migrated: true },
   { href: '/sales-crm/leads', label: 'Leads', anyOf: ['leads.view'], migrated: true },
-  { href: '/sales-crm/requirements-sourcing', label: 'Requirements & Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: true },
+  { href: '/sales-crm/requirements-sourcing', label: 'Requirement Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: true },
   { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: true },
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },
   { href: '/sales-crm/deals', label: 'Deals', anyOf: ['deals.work'], migrated: true },
   // Team reports live directly below Deals; access remains entitlement-controlled.
   { href: '/sales-crm/analytics', label: 'Sales Reports', anyOf: ['dashboard.reports.view'], migrated: true },
   { href: '/sales-crm/database', label: 'Database', anyOf: ['database.view'], migrated: true },
-  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'crm.audit.view', 'database.view'], migrated: true },
+  { href: '/sales-crm/settings', label: 'Settings', anyOf: ['crm.settings.manage', 'database.view'], migrated: true },
 ];
 
 /**

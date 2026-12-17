@@ -71,7 +71,10 @@ export interface LeadFilterState {
   stages?: string[];
   source?: string;
   alert?: string;
-  dateFrom?: string;
+  /** Days with any activity on the lead: "from..to" or one day, several separated by ";" (decided by the server, 17 Dec 2026). */
+  activityDates?: string;
+  /** Leads the chosen owners handed over, or were given; no owner chosen: the viewer, or everyone for administrators (decided by the server, 17 Dec 2026). */
+  transfer?: "transferred" | "received";
   overdueOnly?: boolean;
   kpi?: LeadKpiFilter;
   /** Team Dashboard drill-through (2026-12-07): only leads in the viewer's own scope (decided by the server). */
@@ -122,7 +125,8 @@ export const filterLeadsByDropdowns = (
     }
 
     // 2. Dropdown Filters
-    if (filters.owner && !ownerList(filters.owner).includes(String(lead.leadOwner))) return false;
+    // Transferred leads: the chosen owner is who had the lead before, which only the server knows.
+    if (filters.owner && filters.transfer !== "transferred" && !ownerList(filters.owner).includes(String(lead.leadOwner))) return false;
     if (filters.stage && lead.leadStage !== filters.stage) return false;
     if (filters.stages?.length && !filters.stages.includes(lead.leadStage)) return false;
     if (filters.source && !matchesSourceFilter(sourceList(filters.source), lead.leadSource, lead.entryType)) return false;
@@ -132,12 +136,6 @@ export const filterLeadsByDropdowns = (
     if (filters.alert && lead.id !== filters.alert) return false;
 
     // 4. Created Date Filter
-    if (filters.dateFrom) {
-      if (!lead.createdDate) return false;
-      const localDateString = getLocalDateString(lead.createdDate);
-      if (!localDateString) return false;
-      if (localDateString !== filters.dateFrom) return false;
-    }
     if (filters.createdFrom && filters.createdTo) {
       const localDateString = lead.createdDate ? getLocalDateString(lead.createdDate) : "";
       if (!localDateString || localDateString < filters.createdFrom || localDateString > filters.createdTo) return false;
@@ -254,7 +252,8 @@ export const leadSummaryFilters = (filters: LeadFilterState, overdueOnly: boolea
   // Always the list form (2026-12-11): the server matches the fixed Lead Source choices and "Not specified" there, not exactly.
   if (sources.length) next.leadSources = sources;
   if (filters.alert) next.leadId = filters.alert;
-  if (filters.dateFrom) next.createdOn = filters.dateFrom;
+  if (filters.activityDates) next.activityDates = filters.activityDates;
+  if (filters.transfer) next.transfer = filters.transfer;
   if (overdueOnly) next.overdueOnly = true;
   if (filters.inScope) next.inScope = true;
   if (filters.createdFrom && filters.createdTo) { next.createdFrom = filters.createdFrom; next.createdTo = filters.createdTo; }

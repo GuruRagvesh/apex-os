@@ -28,7 +28,7 @@ export function RoleCards() {
           <span className={`${s.demoFront} ${s.roleFront}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/brand/roles/${key}.webp`} alt="" loading="lazy" draggable={false} />
-            <span className={s.roleWords} style={{ background: `linear-gradient(135deg, ${C.panelFrom}, ${C.panelTo})` }}>
+            <span className={s.roleWords} style={{ background: C.rolePanel }}>
               <span className={s.roleLabel} style={{ color: C.onBrandSoft }}>If you are in {label}</span>
               <b>{line}</b>
               <span className={s.demoTry}>{ROLES_INTRO.action} <ArrowRight size={16} aria-hidden /></span>

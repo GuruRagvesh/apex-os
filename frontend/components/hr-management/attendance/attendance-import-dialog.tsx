@@ -209,9 +209,9 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
 
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="att-import-title">
-      <div className={cx('mbox')} ref={box} style={{ width: 'min(860px, calc(100vw - 24px))' }}>
+      <div className={cx('mbox')} ref={box} style={{ width: 'min(860px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))' }}>
         <div className={cx('ch')}><h3 id="att-import-title">Import attendance sheet</h3></div>
-        <div className={cx('bd')} style={{ maxHeight: '72vh', overflowY: 'auto' }}>
+        <div className={cx('bd')} style={{ maxHeight: 'calc(72vh / var(--apex-zoom, 1))', overflowY: 'auto' }}>
           {!batch && <ImportFormats busy={!!busy} onFail={setErr} loadPrompts={sheetApi.prompts} download={sheetApi.downloadTemplate} buttonClass={cx('btn')} />}
           {!batch && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>

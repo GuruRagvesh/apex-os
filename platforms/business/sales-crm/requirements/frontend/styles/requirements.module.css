@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--crm-page-padding, var(--space-4));
   min-width: 0;
   max-width: 100%;
 }
@@ -77,7 +77,7 @@
   padding: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
-.req-panel-head h2 { margin: 0; font-size: var(--text-lg); color: var(--color-text-primary); }
+.req-panel-head h2 { margin: 0; font-size: var(--text-xl); line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
 .req-panel-body { padding: var(--space-4); }
 .req-panel-body > .req-empty { padding: var(--space-3) 0; }
 
@@ -89,7 +89,7 @@
 .req-summary-card:disabled { cursor: wait; opacity: .7; }
 .req-summary-copy { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .req-summary-copy strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
-.req-summary-copy small { color: var(--color-text-muted); }
+.req-summary-copy small { font-size: var(--text-xs); color: var(--color-text-muted); }
 .req-summary-value { flex: 0 0 auto; font-size: var(--text-xl); font-weight: 700; color: var(--color-text-primary); }
 .req-table-wrap { min-width: 0; overflow-x: auto; }
 .req-inline-action { color: var(--color-primary); font-weight: 600; text-decoration: none; }
@@ -105,7 +105,7 @@
 
 /* Table that becomes cards below 768px, so the page never scrolls sideways. */
 .req-table { width: 100%; border-collapse: collapse; }
-.req-table th { text-align: left; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); padding: var(--space-3); background: var(--color-surface-hover); }
+.req-table th { text-align: left; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); padding: var(--space-3); background: var(--color-surface-hover); }
 .req-table td { padding: var(--space-3); border-top: 1px solid var(--color-border); vertical-align: top; color: var(--color-text-primary); overflow-wrap: anywhere; }
 
 .req-name-cell { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
@@ -136,8 +136,8 @@
 /* Detail */
 .req-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .req-aside { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); min-width: 0; }
-.req-identity h1 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-xl); overflow-wrap: anywhere; color: var(--color-text-primary); }
-.req-aside-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
+.req-identity h1 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-xl); font-weight: 700; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.req-aside-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
 .req-aside-section p, .req-aside-section div { overflow-wrap: anywhere; }
 .req-aside-line { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; color: var(--color-text-primary); }
 .req-hidden { color: var(--color-text-muted); font-style: italic; }
@@ -152,7 +152,7 @@
 .req-tab-count { margin-left: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
 
 .req-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
-.req-section-head h2 { margin: 0; font-size: var(--text-lg); color: var(--color-text-primary); }
+.req-section-head h2 { margin: 0; font-size: var(--text-xl); line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
 
 .req-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .req-item { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
@@ -160,7 +160,7 @@
 .req-item-body { white-space: pre-wrap; color: var(--color-text-primary); }
 .req-item-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.req-form-section { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); color: var(--color-text-primary); }
+.req-form-section { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-base); color: var(--color-text-primary); }
 .req-form-section:first-child { margin-top: 0; }
 .req-field-error { color: var(--color-danger, var(--color-warning)); font-size: var(--text-sm); margin-top: var(--space-1); }
 .req-field-invalid { border-color: var(--color-danger, var(--color-warning)) !important; }
@@ -173,7 +173,7 @@
 }
 
 @media (max-width: 1023px) {
-  .req-page { padding: var(--space-3); }
+  .req-page { padding: var(--crm-page-padding, var(--space-3)); }
   .req-sourcing-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .req-queue-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
   .req-queue-navigation { justify-content: flex-end; }
@@ -197,7 +197,7 @@
   .req-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .req-table tr { border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: var(--space-3); padding: var(--space-2); }
   .req-table td { border-top: 0; padding: var(--space-2); }
-  .req-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); margin-bottom: 2px; }
+  .req-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); margin-bottom: 2px; }
   .req-panel-body, .req-card-grid { padding: var(--space-3); }
 }
 
@@ -252,3 +252,10 @@
   .req-fulfilled-actions .req-view-tabs { flex: 1 1 auto; }
   .req-fulfilled-actions > button { flex: 1 1 auto; }
 }
+
+/* Inside the banner (CrmHero) the soft panel comes from the banner, so the toolbars bring no box of their own. */
+.req-page > section .req-queue-toolbar,
+.req-page > section .req-fulfilled-toolbar { padding: 0; background: transparent; border: 0; }
+.req-page > section .req-view-toggle { outline-color: rgba(255, 255, 255, 0.3); }
+.req-page > section .req-summary-card[aria-pressed="true"] { box-shadow: inset 4px 0 0 var(--color-primary), 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.req-page > section .req-summary-card:focus-visible { outline-color: #FFFFFF; }
