@@ -3,15 +3,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '@apex/shared-auth';
 import { GREEN_THEME, THEME_CHOICE_KEY, normalizeThemeChoice, readAppearancePreference } from '@apex/shared-utilities';
-import { DEFAULT_LANDING_THEME, type LandingTheme } from './theme';
+import { DEFAULT_LANDING_THEME, isLandingTheme, type LandingTheme } from './theme';
 
 /** The signed-in person's own saved theme, or null when signed out or nothing is picked. */
 function readOwnTheme(): LandingTheme | null {
   try {
-    // While developing, ?theme=green shows a theme without signing in.
+    // While developing, ?theme=dark shows a theme without signing in.
     if (process.env.NODE_ENV === 'development') {
       const asked = new URLSearchParams(window.location.search).get('theme');
-      if (asked === 'blue' || asked === 'green') return asked;
+      if (isLandingTheme(asked)) return asked;
     }
     const state = JSON.parse(localStorage.getItem('apex-auth') || 'null')?.state;
     const choice = readAppearancePreference(state?.isAuthenticated ? state.user?.id : null, THEME_CHOICE_KEY);
@@ -30,7 +30,7 @@ function subscribe(callback: () => void) {
 
 /**
  * Which theme the home page wears: the person's own choice, then the default a
- * super admin set, then blue (also while loading, or if the request fails).
+ * super admin set, then green (also while loading, or if the request fails).
  */
 export function useHomeTheme(): LandingTheme {
   const own = useSyncExternalStore(subscribe, readOwnTheme, () => null);
@@ -44,7 +44,7 @@ export function useHomeTheme(): LandingTheme {
       try {
         const res = await fetch(`${API_BASE_URL}/public/home-theme`, { signal: controller.signal });
         const theme = res.ok ? (await res.json())?.theme : null;
-        if (theme === 'blue' || theme === 'green') setSiteDefault(theme);
+        if (isLandingTheme(theme)) setSiteDefault(theme);
       } catch {
         // Stays on the default theme.
       }

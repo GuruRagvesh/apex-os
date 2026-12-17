@@ -42,7 +42,7 @@ function Panel({ icon, title, message, role, children }: PanelProps & { icon: Re
     <div role={role} style={panel}>
       {icon}
       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--color-text-primary, #0C0F0E)" }}>{title}</h3>
-      {message && <p style={{ margin: 0, fontSize: "var(--crm-fs-14, 13px)", color: "var(--color-text-secondary, #5B625E)", maxWidth: 480 }}>{message}</p>}
+      {message && <p style={{ margin: 0, fontSize: "var(--crm-fs-14, 14px)", color: "var(--color-text-secondary, #5B625E)", maxWidth: 480 }}>{message}</p>}
       {children}
     </div>
   );

@@ -29,8 +29,8 @@ const COLLAPSE_KEY = 'salescrm-sidebar-collapsed';
 /**
  * How the workspace is framed (owner, 14 Dec 2026).
  * - 'embedded' (the default): the CRM opens inside the main Apex screen. The Apex sidebar lists the CRM pages under
- *   Apex Business, so the CRM's own sidebar, "Back to Apex", menu button, bell and account menu are not shown. What stays
- *   is a page header: the page title, search, Import / Add Lead and Quick Add, and the CRM theme toggle.
+ *   Apex Business, so the CRM's own sidebar, "Back to Apex", menu button, bell and account menu are not shown. It has no
+ *   bar, search or theme button either (17 Dec 2026): a page's own Import / Add Lead buttons sit in the Apex top bar.
  * - 'standalone': the old full-page CRM shell (own sidebar and top bar). Kept, not deleted, so it can be switched back.
  */
 export type SalesCrmShellLayout = 'embedded' | 'standalone';
@@ -50,7 +50,7 @@ interface SalesCrmShellProps {
 
 export default function SalesCrmShell({ children, entitlement = null, notificationBell = null, layout = 'embedded' }: SalesCrmShellProps) {
   return (
-    <ThemeProvider>
+    <ThemeProvider lightOnly={layout === 'embedded'}>
       {layout === 'embedded'
         ? <SalesCrmEmbedded>{children}</SalesCrmEmbedded>
         : <SalesCrmShellInner entitlement={entitlement} notificationBell={notificationBell}>{children}</SalesCrmShellInner>}
@@ -58,12 +58,14 @@ export default function SalesCrmShell({ children, entitlement = null, notificati
   );
 }
 
-/** Inside the main Apex screen: the CRM's theme tokens and a page header, no sidebar of its own. */
+/** Inside the main Apex screen: the CRM's theme tokens, with no sidebar, bar or box of its own. */
 function SalesCrmEmbedded({ children }: { children: React.ReactNode }) {
   const { theme, palette } = useTheme();
   useCrmCanvas(theme, palette);
+  // Every CRM page sits straight on the Apex page, with the same edges and page colour as Apex Home: no box, border or extra
+  // padding, also for pages added later (owner, 17 Dec 2026). apex-green-section is the app's marker for pages that follow Green.
   return (
-    <div className={tokens.salesCrmRoot} data-salescrm-theme={theme} data-salescrm-layout="embedded" suppressHydrationWarning>
+    <div className={`${tokens.salesCrmRoot} ${shell['root--embedded']} apex-green-section`} data-salescrm-theme={theme} data-salescrm-root="" data-salescrm-layout="embedded" suppressHydrationWarning>
       <div className={`${shell.shell} ${shell['shell--embedded']}`}>
         <div className={shell['shell-main']}>
           <Suspense fallback={<div style={{ height: 'var(--topbar-height)' }} />}>
@@ -150,7 +152,7 @@ function SalesCrmShellInner({ children, entitlement, notificationBell }: { child
     .join(' ');
 
   return (
-    <div ref={rootRef} className={tokens.salesCrmRoot} data-salescrm-theme={theme} suppressHydrationWarning>
+    <div ref={rootRef} className={tokens.salesCrmRoot} data-salescrm-root="" data-salescrm-theme={theme} suppressHydrationWarning>
       <div className={shellClassName}>
         <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapse} onNavItemClick={closeMobile} entitlement={entitlement} />
         <div className={shell['sidebar-overlay']} onClick={closeMobile} aria-hidden="true" />

@@ -199,7 +199,7 @@ function BalanceEditDialog({ line, data, onClose, onDone }: { line: LeaveBalance
   const label = { display: 'block', fontSize: 12.5, color: 'var(--muted)', margin: '12px 0 4px' } as const;
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="lb-edit-title">
-      <div className={cx('mbox')} style={{ width: 'min(460px, calc(100vw - 24px))' }}>
+      <div className={cx('mbox')} style={{ width: 'min(460px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))' }}>
         <div className={cx('ch')} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 id="lb-edit-title">{line.name} · {data.label}</h3>
           <button type="button" className={cx('ib')} aria-label="Close" disabled={busy} onClick={onClose}>×</button>

@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, BriefcaseBusiness, LayoutGrid, List, Plus, Star, UsersRound } from "lucide-react";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type TrainerAvailabilityValue, type TrainerRecord } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type TrainerAvailabilityValue, type TrainerRecord } from "@apex/sales-crm-shared";
 import { salesCrmTrainersApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import StatStrip from "@apex/sales-crm-shared/components/StatStrip";
 import { initialsOf } from "@apex/sales-crm-shared/lib/crm-format";
@@ -78,33 +78,33 @@ function TrainerListContent({ userId }: { userId: string }) {
 
   return (
     <div className={styles["trainers-page"]}>
-      <div className={styles["trainers-header"]}>
-        <div>
-          <h1 className={styles["trainers-title"]}>Trainers</h1>
-          <p className={styles["trainers-subtitle"]}>Empanelled trainers, their skills and availability</p>
-        </div>
-        {canManage && (
+      <CrmHero
+        label="Trainers"
+        title="Trainers"
+        subtitle="Empanelled trainers, their skills and availability"
+        actions={canManage && (
           <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}>
             <Plus size={16} aria-hidden="true" /> Add trainer
           </button>
         )}
-      </div>
+        cards={
+          <StatStrip
+            label="Trainer figures"
+            items={[
+              { key: "empanelled", label: "Empanelled trainers", value: stats?.empanelledTrainers ?? null, tone: "primary", Icon: UsersRound },
+              { key: "ready", label: "Ready / available", value: stats?.readyAvailable ?? null, tone: "success", Icon: CheckCircle2 },
+              { key: "assigned", label: "Assigned / on role", value: stats?.assignedOnRole ?? null, tone: "warning", Icon: BriefcaseBusiness },
+              { key: "rating", label: "Average rating", value: stats ? (stats.averageRating === null ? "No ratings" : `${stats.averageRating.toFixed(1)} / 5`) : null, tone: "info", Icon: Star },
+            ]}
+          />
+        }
+      />
 
       {notice && (
         <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]} ${styles["trainers-notice"]}`}>
           {notice.name} was added. <Link className={styles["trainers-link"]} href={`/sales-crm/trainers/${notice.id}`}>Open the profile</Link>
         </div>
       )}
-
-      <StatStrip
-        label="Trainer figures"
-        items={[
-          { key: "empanelled", label: "Empanelled trainers", value: stats?.empanelledTrainers ?? null, tone: "primary", Icon: UsersRound },
-          { key: "ready", label: "Ready / available", value: stats?.readyAvailable ?? null, tone: "success", Icon: CheckCircle2 },
-          { key: "assigned", label: "Assigned / on role", value: stats?.assignedOnRole ?? null, tone: "warning", Icon: BriefcaseBusiness },
-          { key: "rating", label: "Average rating", value: stats ? (stats.averageRating === null ? "No ratings" : `${stats.averageRating.toFixed(1)} / 5`) : null, tone: "info", Icon: Star },
-        ]}
-      />
 
       <section className={styles["trainers-panel"]} aria-label="Trainer directory">
         <header className={styles["trainers-panel-head"]}>

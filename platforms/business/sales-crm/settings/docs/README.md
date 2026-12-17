@@ -17,10 +17,14 @@ person's evaluated Sales CRM actions allow. No role name is checked anywhere; th
 | Tab | Needs | Backend |
 |---|---|---|
 | CRM configuration | `crm.settings.manage` | `GET/PUT /sales-crm/settings/configuration`, versions, restore |
-| Company profile | `crm.settings.manage` | `GET/PUT /sales-crm/settings/company-profile`, versions |
 | Templates | `crm.settings.manage` | `/sales-crm/settings/templates` (catalog, list, create, update, status, versions, preview) |
-| Activity log | `crm.audit.view` | `GET /sales-crm/audit`, filter options, record detail |
-| Users, import and profile | workspace access | links: Apex profile, Users & Roles (`crm.access.admin`), Database import (`database.import`) |
+| Database | `database.view` | the master database screen |
+
+Owner, 17 December 2026: Profile (with Company Profile and My Password), User Management, Role Permissions and Activity
+Logs left this page, because Apex OS already has them. Every CRM log entry is shown in the Apex Activity log
+(`/admin/activity`, Sales and All activity), through the same scoped, redacted reader. Integrations, a read-only status
+panel, was removed the same day. `company/*` and `audit/*` stay on
+disk unmounted, and their endpoints are unchanged.
 
 Behaviour that matters:
 
@@ -30,7 +34,7 @@ Behaviour that matters:
   shown read-only; service lines are edited in Database.
 - Templates are plain text, company-wide, start inactive and are never deleted. Preview uses fixed sample data and is
   rendered as text. Nothing on this page sends a message (outbound delivery is WP-19).
-- The activity log is the server's scoped, merged reader (Apex and former-CRM rows). Hidden values arrive as
+- The activity log (now read in Apex OS) is the server's scoped, merged reader (Apex and former-CRM rows). Hidden values arrive as
   `[HIDDEN]`, secrets as `[REDACTED]`; paging is keyset ("Load more"); there is no export (D6).
 - Every dialog is a `CrmDialog` with `requiredAction`, so it closes if the person loses that action mid-session; the
   Sales CRM layout re-reads access after a refused request and updates the menu.

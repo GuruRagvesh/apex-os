@@ -144,7 +144,15 @@ describe('HR Assets: Import sheet in three formats', () => {
     post.mockResolvedValue({ ...READY, issueCount: 1, issues: [{ sheet: 'Master', row: '12', problem: 'Date could be read two ways' }] });
     withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
     pick();
-    expect(await screen.findByText(/Doubts the AI listed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Everything the AI listed/)).toBeInTheDocument();
     expect(screen.getByText('Master row 12: Date could be read two ways')).toBeInTheDocument();
+  });
+
+  it('after a check, lists what will go to the To check list', async () => {
+    post.mockResolvedValue({ ...READY, checkCount: 1, checks: [{ source: 'AI', sheet: 'Asset Master Sheet', row: '221', assetCode: 'H-09', person: 'Swayam', text: 'Note beside the row: "damaged"' }] });
+    withQuery(<AssetsImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    expect(await screen.findByText(/Goes to To check after the import/)).toBeInTheDocument();
+    expect(screen.getByText('H-09 · Swayam · Asset Master Sheet row 221: Note beside the row: "damaged"')).toBeInTheDocument();
   });
 });

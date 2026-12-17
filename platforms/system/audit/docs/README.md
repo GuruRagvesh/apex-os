@@ -37,6 +37,14 @@ workday, leave, auth, settings, users, comments and sales all write through
 `EventLoggerService` and keep ownership of their own events. Nothing here may
 emit an event, and owning the adapter confers no claim over any producer.
 
+### Sales CRM entries (owner, 17 December 2026)
+
+A paginated `GET /events` also returns every Sales CRM log entry the person may read, under Sales and All activity, newest
+first with the rest. `crm-activity.source.ts` gets them from the CRM's own audit reader, so `crm.audit.view`, its scope
+and its redaction still decide. Apex's own copy of a lead event is left out where the CRM entry is shown: one change, one
+line. `GET /events/crm-filter-options` fills the Action filter and the CRM half of the Record type filter. Changed fields are read with `changesOf` and `readableRows`
+from the public `@apex/sales-crm-shared/lib/display-safe` entry.
+
 ## Browser route
 
 ```

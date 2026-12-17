@@ -332,3 +332,38 @@ describe("membership rules", () => {
     expect(toLeadListRow(null)).toBeNull();
   });
 });
+
+describe("13. a list filtered by activity dates", () => {
+  const KEY = [...leadListKey(ME, false), { activityDates: "2026-12-01..2026-12-05" }];
+  const ids = (qc: QueryClient) => (qc.getQueryData(KEY) as any).pages[0].items.map((item: any) => item.id);
+  it("keeps a listed lead after newer work on it, and adds another only when its newest activity is on the chosen days", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(KEY, { pages: [{ items: [row(1)], total: 1, page: 1, pageSize: 50 }], pageParams: [1] });
+    const at = (n: number, day: string) => row(n, { lastActivityDate: `${day}T10:00:00.000Z`, updatedAt: "2026-12-17T10:00:00.000Z" });
+    patchLeadLists(qc, ME, "l1", at(1, "2026-12-17"));
+    patchLeadLists(qc, ME, "l2", at(2, "2026-12-16"));
+    patchLeadLists(qc, ME, "l3", at(3, "2026-12-05"));
+    expect(ids(qc).sort()).toEqual(["l1", "l3"]);
+  });
+});
+
+describe("14. the Transferred and Received lists", () => {
+  it("an owner change or an unlisted lead is asked of the server, never guessed; any other change is patched in place", () => {
+    const qc = new QueryClient();
+    const key = [...leadListKey(ME, false), { transfer: "transferred", ownerId: "u3" }];
+    qc.setQueryData(key, { pages: [{ items: [row(1, { ownerId: "u2" })], total: 1, page: 1, pageSize: 50 }], pageParams: [1] });
+    const items = () => (qc.getQueryData(key) as any).pages[0].items;
+    const stale = () => qc.getQueryState(key)!.isInvalidated;
+    const at = "2026-12-17T10:00:00.000Z";
+    patchLeadLists(qc, ME, "l1", row(1, { ownerId: "u2", leadStage: "Level 3", updatedAt: at }));
+    expect(items().map((item: any) => [item.id, item.leadStage])).toEqual([["l1", "Level 3"]]); // u3 is who had it before, not its owner
+    expect(stale()).toBe(false);
+    patchLeadLists(qc, ME, "l2", row(2, { updatedAt: at }));
+    expect(items()).toHaveLength(1);
+    expect(stale()).toBe(true);
+    qc.setQueryData(key, qc.getQueryData(key)); // the server answered
+    expect(stale()).toBe(false);
+    patchLeadLists(qc, ME, "l1", row(1, { ownerId: "u3", updatedAt: at }));
+    expect(stale()).toBe(true);
+  });
+});

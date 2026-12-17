@@ -21,4 +21,5 @@ export { getInitials } from './text';
 export {
   GREEN_THEME, THEME_CHOICE_KEY, applyAppearanceForUser, normalizeThemeChoice, readAppearancePreference,
 } from './appearance-preferences';
+export { pagePoint, pageRect, pageScale, pageViewport } from './page-scale';
 export { useIsPhone, PHONE_MEDIA_QUERY } from './use-is-phone';

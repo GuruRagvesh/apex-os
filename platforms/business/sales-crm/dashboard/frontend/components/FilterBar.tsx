@@ -8,7 +8,7 @@ import styles from "../styles/sales-analytics.module.css";
 /** Same look as `.filters select` in the module CSS (incl. the 44px touch height below 1024px). */
 /** `.filters label` / `.filters input` would also restyle the search row inside the open list (grid, uppercase, a boxed input): undo that there. */
 const ownerWrap = "min-w-0 [&_label]:!flex [&_label]:!gap-2 [&_label]:!text-[14px] [&_label]:!normal-case [&_label]:!tracking-normal [&_label]:!text-[var(--text-primary,#0A1B42)] [&_input]:!min-h-0 [&_input]:!border-0 [&_input]:!bg-transparent [&_input]:!p-0 [&_input]:!text-[14px]";
-const ownerTrigger = "min-w-0 min-h-[34px] max-lg:min-h-[44px] rounded-[var(--nb-radius-control)] border border-[var(--nb-line)] bg-[var(--nb-card)] px-2 py-1.5 text-[13px] normal-case tracking-normal text-[var(--nb-text)] disabled:opacity-60";
+const ownerTrigger = "min-w-0 min-h-[34px] max-lg:min-h-[44px] rounded-[var(--nb-radius-control)] border border-[var(--nb-line)] bg-[var(--nb-card)] px-2 py-1.5 text-[14px] normal-case tracking-normal text-[var(--nb-text)] disabled:opacity-60";
 
 /**
  * The main filter bar (Team Lead and above), in this order: Date range, Company / Lead, Department, Owner, Stage, Source, then Reset

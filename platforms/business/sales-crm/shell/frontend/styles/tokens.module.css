@@ -83,6 +83,14 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
   --nb-series-4:         #0A1F5C;
   --nb-series-5:         #A7E8E1;
   --nb-series-6:         #D5D9E2;
+  /* Lead Funnel bands, pale at the wide top to deep at the tip. */
+  --nb-funnel-1:         #BFD3F7;
+  --nb-funnel-2:         #9DBAF2;
+  --nb-funnel-3:         #7AA0EA;
+  --nb-funnel-4:         #5F8BE3;
+  --nb-funnel-5:         #4A78DA;
+  --nb-funnel-6:         #3461C8;
+  --nb-funnel-7:         #2447B8;
   --nb-page:             #FAFAF6;
   --nb-card:             #FFFFFF;
   --nb-kpi-edge:         #D9DFEE;
@@ -113,10 +121,9 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
 
   --nb-focus-ring: 0 0 0 2px var(--nb-card), 0 0 0 4px var(--nb-brand);
 
-  /* ---- Pinned semantic and data colours ----
-     Stage and priority badges, chart tracks, positive numbers and destructive buttons must NOT follow the brand when the
-     TechnoEdge Green palette re-points it. Here they read today's Night Blue tokens (so Night Blue light and dark are
-     unchanged); the Green block below pins every one of them to its Night Blue light value. */
+  /* ---- Semantic and data colours ----
+     Stage and priority badges, chart tracks, positive numbers and destructive buttons. Here they read the Night Blue tokens; the Green
+     block below gives each of them a green value (owner, 17 Dec 2026), except red, which means alert in every theme. */
   --crm-data-primary:        var(--color-primary);
   --crm-data-primary-light:  var(--color-primary-light);
   --crm-data-accent:         var(--color-accent);
@@ -231,18 +238,30 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
   --topbar-height:      60px;
 
   /* ---- Typography ---- */
-  /* Inter when the device has it, else Segoe UI / system UI. Apex OS has no self-hosted Inter and the kit's runtime
-     Google Fonts @import is not allowed, so nothing is downloaded. Apex's global `* { font-family: var(--font-sans) }`
-     reads this variable, so redefining it here switches only the CRM subtree. */
-  --font-sans:       Inter, "Segoe UI", system-ui, Arial, sans-serif;
-  --font-navigation: Inter, "Segoe UI", system-ui, Arial, sans-serif;
+  /* The Apex type rules (DESIGN.md, 2. Type), the same in blue and green since 17 Dec 2026: one font, Hyperlegible Sans, and the sizes
+     12 / 14 / 16 / 20 / 28, plus 40 for a greeting. Nothing under 12px. Apex's global `* { font-family: var(--font-sans) }` reads this. */
+  --font-sans:       'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --font-navigation: 'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
   --text-xs:   0.75rem;
   --text-sm:   0.875rem;
   --text-base: 1rem;
-  --text-lg:   1.125rem;
+  --text-lg:   1rem;
   --text-xl:   1.25rem;
-  --text-2xl:  1.5rem;
-  --text-3xl:  1.875rem;
+  --text-2xl:  1.25rem;
+  --text-3xl:  1.75rem;
+  /* Literal font sizes in the modules map to the nearest step (ties up below 16px, down above it). */
+  --crm-fs-12: 12px;
+  --crm-fs-14: 14px;
+  --crm-fs-16: 16px;
+  --crm-fs-20: 20px;
+  --crm-fs-28: 28px;
+  --crm-fs-40: 40px;
+  --crm-fs-r12: 0.75rem;
+  --crm-fs-r14: 0.875rem;
+  --crm-fs-r16: 1rem;
+  --crm-fs-r20: 1.25rem;
+  --crm-fs-r28: 1.75rem;
+  --crm-fs-r40: 2.5rem;
 
   /* ---- Transitions ---- */
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -353,9 +372,8 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
    (spec: "# Apex OS — Green Theme.txt"). Light only: lib/theme.tsx renders the light theme while it is on, and this
    block (specificity 0,2,1) also outranks the dark block (0,2,0) for the frame before React catches up.
 
-   Only the brand family, neutrals, shadows, radii, the type scale and the font change. Every data colour stays as it is:
-   --nb-series-*, --nb-alert*, --color-success/-info/-warning (+ soft/200), and the pinned --crm-* tokens, which are set
-   below to their Night Blue light values. Green-only tokens (--crm-shadow-*, --crm-fs-*, --crm-r-*) are read by the
+   The brand family, neutrals, shadows and radii change (the font and type scale are the same in both), and so do the data colours: chart
+   series, funnel, badges and the pinned --crm-* tokens are shades of green (owner, 17 Dec 2026). Red alerts stay red. Green-only tokens (--crm-shadow-*, --crm-r-*) are read by the
    modules as var(--token, <Night Blue literal>), so Night Blue keeps exactly today's values.
    ============================================================ */
 :global(html[data-palette="green"]) .salesCrmRoot {
@@ -427,27 +445,53 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
   --color-text-muted:      #565E5A;
   --color-text-inverse:    #FFFFFF;
 
-  /* Pinned data/semantic colours: Night Blue light values, whatever the brand is. */
-  --crm-data-primary:        #2447B8;
-  --crm-data-primary-light:  #7FA3F0;
-  --crm-data-accent:         #22C3B6;
-  --crm-data-fill:           #2447B8;
+  /* Charts and badges follow Green too (owner, 17 Dec 2026): shades of green in place of the Night Blue ones. Red stays for alerts. */
+  --nb-accent:           #3FB58C;
+  --nb-series-1:         #0B7A58;
+  --nb-series-2:         #3FB58C;
+  --nb-series-3:         #A3DCC5;
+  --nb-series-4:         #054A37;
+  --nb-series-5:         #CFE9DE;
+  --nb-series-6:         #D5DBD8;
+  --nb-funnel-1:         #C5E8DA;
+  --nb-funnel-2:         #9FD9C2;
+  --nb-funnel-3:         #74C6A6;
+  --nb-funnel-4:         #45AE88;
+  --nb-funnel-5:         #23936C;
+  --nb-funnel-6:         #0B7A58;
+  --nb-funnel-7:         #054A37;
+  --color-accent:        #3FB58C;
+  --color-accent-soft:   rgba(63,181,140,.12);
+  --color-accent-light:  #A3DCC5;
+  --color-success:       #0B7A58;
+  --color-success-soft:  #EBF4F1;
+  --color-success-200:   #C2DED5;
+  --color-warning:       #054A37;
+  --color-warning-soft:  #F1F6F4;
+  --color-warning-200:   #C3D2CC;
+  --color-info:          #0B7A58;
+  --color-info-soft:     #EBF4F1;
+  --color-info-200:      #C2DED5;
+  --crm-data-primary:        #0B7A58;
+  --crm-data-primary-light:  #74C6A6;
+  --crm-data-accent:         #3FB58C;
+  --crm-data-fill:           #0B7A58;
   --crm-data-on-fill:        #FFFFFF;
-  --crm-data-soft:           #EEF2FC;
-  --crm-data-soft-line:      #C9D6F5;
-  --crm-track:               #EEF2FC;
-  --crm-positive:            #2447B8;
-  --crm-stage-blue-bg:       #EEF2FC;
-  --crm-stage-blue-text:     #2447B8;
-  --crm-stage-blue-line:     #C9D6F5;
-  --crm-stage-solid-bg:      #2447B8;
+  --crm-data-soft:           #EBF4F1;
+  --crm-data-soft-line:      #C2DED5;
+  --crm-track:               #EBF4F1;
+  --crm-positive:            #0B7A58;
+  --crm-stage-blue-bg:       #EBF4F1;
+  --crm-stage-blue-text:     #0B7A58;
+  --crm-stage-blue-line:     #C2DED5;
+  --crm-stage-solid-bg:      #0B7A58;
   --crm-stage-solid-text:    #FFFFFF;
-  --crm-stage-navy-bg:       #F3F5FA;
-  --crm-stage-navy-text:     #0A1F5C;
-  --crm-stage-navy-line:     #C4CAD0;
-  --crm-priority-medium-bg:  #EEF2FC;
-  --crm-priority-medium-text: #2447B8;
-  --crm-priority-medium-line: #C9D6F5;
+  --crm-stage-navy-bg:       #F1F6F4;
+  --crm-stage-navy-text:     #054A37;
+  --crm-stage-navy-line:     #C3D2CC;
+  --crm-priority-medium-bg:  #EBF4F1;
+  --crm-priority-medium-text: #0B7A58;
+  --crm-priority-medium-line: #C2DED5;
   --crm-priority-high-bg:    #FDECEC;
   --crm-priority-high-text:  #B42328;
   --crm-priority-high-line:  #E5484D;
@@ -485,26 +529,6 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
   --crm-r-ctl:   12px;
   --crm-r-in:    14px;
   --crm-r-box:   20px;
-
-  /* Type: Hyperlegible Sans; 12/14/16/20/28 (+40); nothing under 12px. */
-  --font-sans:       'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
-  --font-navigation: 'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif;
-  --text-lg:   1rem;
-  --text-2xl:  1.25rem;
-  --text-3xl:  1.75rem;
-  /* Literal font sizes in the modules map to the nearest step (ties up below 16px, down above it). */
-  --crm-fs-12: 12px;
-  --crm-fs-14: 14px;
-  --crm-fs-16: 16px;
-  --crm-fs-20: 20px;
-  --crm-fs-28: 28px;
-  --crm-fs-40: 40px;
-  --crm-fs-r12: 0.75rem;
-  --crm-fs-r14: 0.875rem;
-  --crm-fs-r16: 1rem;
-  --crm-fs-r20: 1.25rem;
-  --crm-fs-r28: 1.75rem;
-  --crm-fs-r40: 2.5rem;
 }
 
 /* Green form controls: white, #E4EAE6 line, near-black text, 3px green focus ring. Same strength as the light reassertion
@@ -627,4 +651,11 @@ html.crmCanvasGreen body { background-color: #F8FCFA; }
 .salesCrmRoot :global(::-webkit-scrollbar-thumb) {
   background: var(--color-border-strong);
   border-radius: var(--radius-full);
+}
+
+/* Green scroll bars inside the CRM (globals.css gives every element a slate thumb, which reads navy here). */
+:global(html[data-palette="green"]) .salesCrmRoot,
+:global(html[data-palette="green"]) .salesCrmRoot *,
+:global(html[data-palette="green"] main):has(.salesCrmRoot) {
+  scrollbar-color: rgba(11,122,88,.55) transparent;
 }

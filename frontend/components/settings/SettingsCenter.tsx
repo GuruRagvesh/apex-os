@@ -1551,6 +1551,8 @@ type DisplayDraft = {
 const HOME_THEME_OPTIONS = [
   { id: 'blue', name: 'TechnoEdge Blue', desc: 'Blue glass home page', kind: 'light' },
   { id: 'green', name: 'TechnoEdge Green', desc: 'Green glass home page', kind: 'green' },
+  // For the public home page only. The app itself has no dark choice in Settings.
+  { id: 'dark', name: 'TechnoEdge Dark', desc: 'Black, lime and silver home page', kind: 'lime' },
 ] as const;
 type HomeTheme = (typeof HOME_THEME_OPTIONS)[number]['id'];
 
@@ -1821,11 +1823,11 @@ function AppearanceSettings({ mode }: { mode: 'personal' | 'company' }) {
  * accent being previewed.
  */
 function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, accentName, ariaLabel }: {
-  ariaLabel?: string; name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
+  ariaLabel?: string; name: string; desc: string; kind: 'light' | 'dark' | 'split' | 'green' | 'lime'; selected: boolean; disabled?: boolean; onSelect: () => void; accentName?: string;
 }) {
   const pane = (dark: boolean, green = false) => {
     const c = dark
-      ? { bg: '#050505', side: '#0d0d0f', card: '#141416', line: '#26262b', text: '#fafafa', sub: '#a1a1aa', accent: 'var(--accent)' }
+      ? { bg: '#050505', side: '#0d0d0f', card: '#141416', line: '#26262b', text: '#fafafa', sub: '#a1a1aa', accent: kind === 'lime' ? '#A6F000' : 'var(--accent)' }
       : green
       ? { bg: '#F8FCFA', side: '#000000', card: '#FFFFFF', line: '#E4EAE6', text: '#0C0F0E', sub: '#565E5A', accent: '#0B7A58' }
       : { bg: '#F0F7FF', side: '#0A1B42', card: '#FFFFFF', line: '#E3E7EE', text: '#0A1B42', sub: '#646C7C', accent: 'var(--accent)' };
@@ -1854,7 +1856,7 @@ function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, acc
       className="relative rounded-[14px] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
       style={{ borderColor: selected ? 'var(--accent)' : 'var(--border-primary)', boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined, backgroundColor: 'var(--surface-card)' }}>
       <div className="flex h-[132px] overflow-hidden rounded-[12px] border" style={{ borderColor: 'var(--border-primary)' }}>
-        {kind === 'split' ? <>{pane(false)}{pane(true)}</> : pane(kind === 'dark', kind === 'green')}
+        {kind === 'split' ? <>{pane(false)}{pane(true)}</> : pane(kind === 'dark' || kind === 'lime', kind === 'green')}
       </div>
       <span className="mt-3 flex items-center justify-between gap-2">
         <span className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>{name}</span>
@@ -1911,6 +1913,7 @@ export function SettingsCenter() {
   const listed = (ids: SectionId[]) => ids.map(itemById).filter((item): item is SettingsNavItem => !!item);
   const policiesItem: SettingsNavItem = { id: 'policy-admin', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'policy administration publish' };
   const companyItem = itemById('company');
+  const featureSwitchesItem: SettingsNavItem = { id: 'feature-switches', label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' };
   const pageGroups: SettingsNavGroup[] = [
     { label: 'General settings', items: listed(['security', 'appearance', 'notifications', 'my-policies']) },
     ...(isLead ? [{ label: 'Team settings', items: listed(['team']) }] : []),
@@ -1918,6 +1921,8 @@ export function SettingsCenter() {
       ...(companyItem ? [{ ...companyItem, label: 'Company profile' }] : []),
       ...(isPolicyEditor ? [policiesItem] : []),
       ...listed(['compliance', 'hierarchy', 'ticket-classification']),
+      // Feature switches back in the menu, Super Admin only (owner, 16 Dec 2026).
+      ...(roleName === 'SUPER_ADMIN' ? [featureSwitchesItem] : []),
     ] }] : []),
   ];
   // Follows ?tab= also while Settings is open (the profile menu links to its tabs).

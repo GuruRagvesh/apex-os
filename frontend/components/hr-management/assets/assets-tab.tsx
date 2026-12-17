@@ -19,6 +19,7 @@ import { AssetsKpis } from './assets-kpis';
 import { AssetsAnalytics } from './assets-analytics';
 import { AssetsRegister } from './assets-register';
 import { AssetsRequests } from './assets-requests';
+import { AssetsChecks } from './assets-checks';
 import { AssetFormDialog } from './assets-dialogs';
 import { AssetsImportDialog } from './assets-import-dialog';
 import { AssetsSummaryDialog } from './assets-summary-dialog';
@@ -36,35 +37,36 @@ export interface AssetsFixture {
 }
 
 const EMPTY = EMPTY_FILTERS;
-const VIEWS = ['analytics', 'register', 'requests'] as const;
+const VIEWS = ['analytics', 'register', 'requests', 'checks'] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_CARDS: Array<{ key: View | 'summary' | 'add' | 'import'; title: string; text: string; icon: React.ReactNode }> = [
   { key: 'analytics', title: 'Asset analytics', text: 'Inventory, health, specs, lifecycle, cost', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg> },
   { key: 'register', title: 'Asset register', text: 'Who has what · every item', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg> },
   { key: 'requests', title: 'Asset forms', text: 'Forms sent, given and returned', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3" /></svg> },
+  { key: 'checks', title: 'To check', text: 'From imported sheets', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></svg> },
   { key: 'summary', title: 'Asset summary', text: 'Free, in use, in repair by type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 10v10" /></svg> },
   { key: 'add', title: 'Add asset', text: 'New item or type', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> },
-  { key: 'import', title: 'Import sheet', text: "HR's Excel workbook", icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14" /></svg> },
+  { key: 'import', title: 'Import sheet', text: 'Excel, CSV or JSON', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14" /></svg> },
 ];
 
 type ListKey = Exclude<keyof AssetsFilterOptions, 'departments' | 'types'>;
 type HeaderKey = 'category' | 'entity' | 'model' | 'status' | 'ownership' | 'year' | 'warranty' | 'age';
+/** Category, Company, Year added and Age were taken off this page (owner, 17 Dec 2026); the calendar's Quick pick has the age ranges. */
+export const REMOVED_FILTERS = ['category', 'entity', 'year', 'age'] as const;
 /** The design's other header filters, at the design's widths. Each narrows every card, chart, the register, its CSV and the given / returned list. */
 export const HEADER_FILTERS: Array<{ key: HeaderKey; list: ListKey; all: string; w: number; label: string; why: string }> = [
-  { key: 'category', list: 'categories', all: 'All categories', w: 147, label: 'Category', why: "The asset type's category, as set on the type." },
-  { key: 'entity', list: 'entities', all: 'All companies', w: 129, label: 'Company', why: 'The company that owns or rents the item (Company, VRN or Dot & Dash).' },
   { key: 'model', list: 'models', all: 'All models', w: 177, label: 'Model', why: 'Brand and model as written on the item (any case).' },
   { key: 'status', list: 'statuses', all: 'All statuses', w: 119, label: 'Status', why: 'Where the item is today. Damaged and Missing are flags on top, so an item can be in use and damaged.' },
   { key: 'ownership', list: 'ownerships', all: 'Owned or rented', w: 145, label: 'Owned or rented', why: 'Bought by the company, or rented from a vendor.' },
-  { key: 'year', list: 'years', all: 'Any year added', w: 144, label: 'Year added', why: 'The financial year the item was bought or rented. Items with no such date use the day they were added to Apex.' },
   { key: 'warranty', list: 'warranties', all: 'Any warranty', w: 158, label: 'Warranty', why: 'Active: more than 60 days left. Ending: within 60 days. Ended: the date has passed. Not recorded: no warranty date.' },
-  { key: 'age', list: 'ages', all: 'Any age', w: 128, label: 'Age', why: 'Age from the date bought or rented (the Age profile groups). No date: Age not recorded.' },
 ];
 const NO_LIST = 'Not available: the server did not send these choices';
 
 /** The filters in the address bar on first load (none on the server). */
-const initialFilters = (): AssetsFilters => (typeof window === 'undefined' ? EMPTY : filtersFromSearch(window.location.search));
+/** An old link that still carries a removed filter would narrow the page with nothing on screen to show it, so those are dropped. */
+const withoutRemoved = (f: AssetsFilters): AssetsFilters => ({ ...f, ...Object.fromEntries(REMOVED_FILTERS.map((k) => [k, ''])) });
+const initialFilters = (): AssetsFilters => (typeof window === 'undefined' ? EMPTY : withoutRemoved(filtersFromSearch(window.location.search)));
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
@@ -127,6 +129,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   // The register also feeds Add asset (the types and their ID prefixes).
   const register = useQuery({ ...base, queryKey: assetsKeys.register(filters, regView, attOn, retiredOn), queryFn: () => assetsApi.register(filters, regView, attOn, retiredOn), enabled: !fixture && (view === 'register' || adding) });
   const requests = useQuery({ ...base, queryKey: assetsKeys.requests(filters), queryFn: () => assetsApi.requests(filters), enabled: !fixture && view === 'requests' });
+  // The "To check" list: its count on the card, and the mark on register rows. HR / admins only (the server checks).
+  const checks = useQuery({ ...base, queryKey: assetsKeys.checks(), queryFn: assetsApi.checks, enabled: !fixture && view !== 'analytics' && !!analytics.data?.can.register });
 
   const done = async (msg: string) => {
     setToast(msg);
@@ -222,14 +226,13 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
       <HrHero>
         <div className={AS_ROOT}>
           <div className={cx('fr')} role="search" aria-label="Assets filters">
-            <DatePicker data={{ range: { ...data.range, earliestMonth: data.range.earliestMonth ?? null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...(pr === 'all' ? { from: '', to: '' } : r) }); setPreset(pr); }} />
+            <DatePicker agePicks data={{ range: { ...data.range, earliestMonth: data.range.earliestMonth ?? null } }} value={range} preset={shownPreset} onApply={(r, pr) => { setFilters({ ...filters, ...(pr === 'all' ? { from: '', to: '' } : r) }); setPreset(pr); }} />
             <div className={cx('sel')}>
               <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
                 <option value="">All departments</option>
                 {data.filters.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </SearchableSelect>
             </div>
-            {headerSelect(HEADER_FILTERS[0])}
             <div className={cx('sel')}>
               <Select aria-label="Asset type" value={filters.typeId} onChange={(e) => setFilters({ ...filters, typeId: e.target.value })}>
                 <option value="">All asset types</option>
@@ -237,10 +240,10 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
               </Select>
             </div>
             <div className={cx('search')}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input placeholder="Person, asset tag or model" aria-label="Search by person, asset tag or model" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} />
             </div>
-            {HEADER_FILTERS.slice(1).map(headerSelect)}
+            {HEADER_FILTERS.map(headerSelect)}
             <button type="button" className={cx('reset')} onClick={reset} disabled={!resettable} title={resettable ? undefined : 'Nothing to reset: no filter is set'}>Reset</button>
           </div>
           {filters.rent === 'missing' && (
@@ -260,7 +263,7 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
             const on = v.key === view;
             const action = v.key === 'summary' || v.key === 'add' || v.key === 'import';
             // The import is Admin / Super Admin only on the server (Inventory's rule).
-            const why = v.key === 'add' && !data.can.register ? 'HR or admins only' : v.key === 'import' && !data.can.adminActions ? 'Admin or Super Admin only' : '';
+            const why = (v.key === 'add' || v.key === 'checks') && !data.can.register ? 'HR or admins only' : v.key === 'import' && !data.can.adminActions ? 'Admin or Super Admin only' : '';
             return (
               <button
                 key={v.key}
@@ -270,10 +273,10 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
                 aria-pressed={action ? undefined : on}
                 disabled={!!why}
                 title={why || undefined}
-                onClick={() => (v.key === 'summary' ? setSummary(true) : v.key === 'add' ? setAdding(true) : v.key === 'import' ? setImporting(true) : show(v.key))}
+                onClick={() => (v.key === 'summary' ? setSummary(true) : v.key === 'add' ? setAdding(true) : v.key === 'import' ? setImporting(true) : show(v.key as View))}
               >
                 <i>{v.icon}</i>
-                <span><b>{v.title}</b><small>{v.text}</small></span>
+                <span><b>{v.title}{v.key === 'checks' && checks.data?.open ? ` (${checks.data.open.length})` : ''}</b><small>{v.text}</small></span>
               </button>
             );
           })}
@@ -303,8 +306,19 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
               onDownload={download}
               downloading={downloading}
               onDone={done}
+              toCheck={checks.data?.openCodes ? new Set(checks.data.openCodes.map((c) => c.toUpperCase())) : undefined}
             />
           ) : register.isError ? box(failText(register.error, 'the register')) : box('Loading the register…'))}
+
+        {view === 'checks' &&
+          (checks.data?.open ? (
+            <AssetsChecks
+              data={checks.data}
+              can={data.can.register}
+              onDone={(m) => void done(m)}
+              onOpenAsset={(code) => { setSearchText(code); setRegView('asset'); setAttention(false); setRetired(true); show('register'); }}
+            />
+          ) : checks.isError ? box(failText(checks.error, 'the To check list')) : box('Loading the To check list…'))}
 
         {view === 'requests' &&
           (requestsData ? <AssetsRequests data={requestsData} onDone={done} part={fixture ? undefined : 'forms'} /> : requests.isError ? box(failText(requests.error, 'requests')) : box('Loading requests…'))}

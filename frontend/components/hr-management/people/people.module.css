@@ -22,9 +22,10 @@
   gap: 8px;
   padding: 0 12px;
   border-radius: 9px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  background: rgb(255 255 255 / 8%);
-  color: #fff;
+  /* White boxes with black text on the dark hero (16 Dec 2026), as on Assets. */
+  border: 1px solid #e3e7ee;
+  background: #fff;
+  color: #000;
   font-weight: 500;
   font-size: 12.5px;
   cursor: pointer;
@@ -33,8 +34,8 @@
 }
 
 .ctl:hover {
-  background: rgb(255 255 255 / 14%);
-  border-color: rgb(255 255 255 / 28%);
+  background: #fff;
+  border-color: #646c7c;
 }
 
 .ctl svg {
@@ -45,7 +46,7 @@
 }
 
 .ctl .k {
-  color: #a9dcc6;
+  color: #646c7c;
   font-weight: 500;
 }
 
@@ -81,12 +82,20 @@
   height: 36px;
   padding: 0 30px 0 12px;
   border-radius: 9px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  background: rgb(255 255 255 / 8%);
-  color: #fff;
+  border: 1px solid #e3e7ee;
+  background: #fff;
+  color: #000;
   font-weight: 500;
   font-size: 12.5px;
   cursor: pointer;
+}
+
+/* A filter that has nothing to narrow yet: still a solid white box, with grey text. */
+.sel select:disabled,
+.sel button[aria-haspopup='listbox']:disabled {
+  opacity: 1;
+  color: #646c7c;
+  cursor: not-allowed;
 }
 
 .sel select option {
@@ -110,8 +119,8 @@
   top: 15px;
   width: 6px;
   height: 6px;
-  border-right: 1.5px solid #fff;
-  border-bottom: 1.5px solid #fff;
+  border-right: 1.5px solid #000;
+  border-bottom: 1.5px solid #000;
   transform: rotate(45deg);
   opacity: 0.7;
   pointer-events: none;
@@ -128,21 +137,21 @@
   height: 36px;
   padding: 0 12px 0 34px;
   border-radius: 9px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  background: rgb(255 255 255 / 8%);
-  color: #fff;
+  border: 1px solid #e3e7ee;
+  background: #fff;
+  color: #000;
   font-size: 12.5px;
   outline: none;
   transition: background 0.2s;
 }
 
 .search input::placeholder {
-  color: rgb(255 255 255 / 60%);
+  color: #646c7c;
 }
 
 .search input:focus {
-  background: rgb(255 255 255 / 16%);
-  border-color: rgb(255 255 255 / 35%);
+  background: #fff;
+  border-color: #646c7c;
 }
 
 .search svg {
@@ -151,7 +160,7 @@
   top: 11px;
   width: 14px;
   height: 14px;
-  opacity: 0.7;
+  color: #646c7c;
 }
 
 .reset {
@@ -693,6 +702,101 @@
 .kc > .lgm:last-child {
   margin-top: auto;
   padding-top: 4px;
+}
+
+/* ── People: all eight KPI cards in one row (16 Dec 2026) ──────────────────
+   Smaller numbers and pictures; the figures line is in each card's hover box. */
+.kpis.pk {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pk .kc {
+  padding: 10px 11px;
+}
+
+.pk .kl {
+  font-size: 12px;
+  line-height: 1.25;
+  min-height: 18px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* The red flag shrinks to its pulsing dot; the hover box says the level. */
+.pk .flag {
+  padding: 0;
+  background: none;
+  font-size: 0;
+}
+
+.pk .kv {
+  font-size: 20px;
+  margin-top: 2px;
+}
+
+.pk .kv small {
+  font-size: 12px;
+}
+
+.mixn {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 1px 4px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mixn span {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.mixn b {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pk .gr {
+  margin-top: 2px;
+}
+
+.pk .gr > div {
+  font-size: 16px;
+  gap: 3px;
+}
+
+.pk .gr svg {
+  width: 9px;
+  height: 14px;
+}
+
+.pk .gbar {
+  height: 5px;
+  margin-top: 6px;
+}
+
+@media (max-width: 1280px) {
+  .kpis.pk {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .kpis.pk {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .kpis.pk {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ── sections and cards ─────────────────────────────────────────────────── */

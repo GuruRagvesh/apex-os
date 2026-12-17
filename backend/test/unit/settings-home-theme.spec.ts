@@ -18,14 +18,20 @@ describe('Default home theme', () => {
     events.log.mockResolvedValue(undefined);
   });
 
-  it.each([null, { value: {} }, { value: null }, { value: 'green' }, { value: { theme: 'red' } }])('reads %j as blue', async (row) => {
+  it.each([null, { value: {} }, { value: null }, { value: 'blue' }, { value: { theme: 'red' } }])('reads %j as green', async (row) => {
     prisma.appSetting.findUnique.mockResolvedValue(row);
-    await expect(service.getHomeTheme()).resolves.toEqual({ theme: 'blue' });
+    await expect(service.getHomeTheme()).resolves.toEqual({ theme: 'green' });
   });
 
   it('the public read returns the saved theme and nothing else', async () => {
     prisma.appSetting.findUnique.mockResolvedValue({ value: { theme: 'green', note: 'internal' } });
     await expect(new HomeThemePublicController(service).getHomeTheme()).resolves.toEqual({ theme: 'green' });
+  });
+
+  it('dark is saved and read back', async () => {
+    await expect(service.setHomeTheme('dark', 'admin-1')).resolves.toEqual({ theme: 'dark' });
+    prisma.appSetting.findUnique.mockResolvedValue({ value: { theme: 'dark' } });
+    await expect(service.getHomeTheme()).resolves.toEqual({ theme: 'dark' });
   });
 
   it('saves through the event log', async () => {
@@ -36,7 +42,7 @@ describe('Default home theme', () => {
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'admin-1', entityId: 'home_theme_default' }));
   });
 
-  it.each([undefined, null, '', 'red', 'BLUE', ['blue'], { theme: 'blue' }])('rejects %j', async (theme) => {
+  it.each([undefined, null, '', 'red', 'BLUE', 'DARK', ['blue'], { theme: 'blue' }])('rejects %j', async (theme) => {
     await expect(service.setHomeTheme(theme, 'admin-1')).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
   });

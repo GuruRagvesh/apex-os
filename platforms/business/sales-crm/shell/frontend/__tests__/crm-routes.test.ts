@@ -3,7 +3,7 @@ import { CRM_PLANNED_ROUTES, CRM_ROUTES, PIPELINE_TARGET, pipelineTarget, canOpe
 const entitlement = (actions: string[], over: Record<string, unknown> = {}) => ({ hasWorkspaceAccess: true, actions, ...over });
 const requirements = CRM_ROUTES.find((route) => route.href === "/sales-crm/requirements-sourcing")!;
 
-describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
+describe("Requirement Sourcing navigation (WP-12 activation)", () => {
   it("is a live, migrated page, so it carries no Preview or Pending label", () => {
     expect(requirements.migrated).toBe(true);
     expect(isRouteLive(requirements)).toBe(true);
@@ -33,10 +33,10 @@ describe("Requirements & Sourcing navigation (WP-12 activation)", () => {
 
   it("every menu page is live since WP-18 activated Settings, so none shows a preview or pending notice", () => {
     const live = Object.fromEntries(CRM_ROUTES.map((route) => [route.label, route.migrated]));
-    expect(live).toEqual({ "Sales Dashboard": true, "Sales Reports": true, Leads: true, "Requirements & Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Settings: true });
+    expect(live).toEqual({ "Sales Dashboard": true, "Sales Reports": true, Leads: true, "Requirement Sourcing": true, Deals: true, Clients: true, Trainers: true, Database: true, Settings: true });
     const settings = CRM_ROUTES.find((route) => route.label === "Settings")!;
-    expect(settings.anyOf).toEqual(["crm.settings.manage", "crm.audit.view", "database.view"]); // database.view: the Database tab
-    expect(canOpenRoute(settings, entitlement(["crm.audit.view"]))).toBe(true);
+    expect(settings.anyOf).toEqual(["crm.settings.manage", "database.view"]); // database.view: the Database tab
+    expect(canOpenRoute(settings, entitlement(["crm.audit.view"]))).toBe(false); // the activity log is in Apex OS (owner 2026-12-17)
     expect(canOpenRoute(settings, entitlement(["leads.view"]))).toBe(false);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "ROLE" }))).toBe(true);
     expect(seesUnmigratedPreview(entitlement([], { accessSource: "GRANT" }))).toBe(false);

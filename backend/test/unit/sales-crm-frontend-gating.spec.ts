@@ -30,16 +30,16 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(open(withFunctions([]))).toEqual(['Sales Dashboard']);
   });
   it('Pre-Sales sees Leads, Requirements, Clients, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals or Sales Reports', () => {
-    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Database', 'Settings']);
+    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Database', 'Settings']);
   });
   it('Sourcing alone does not see Leads', () => {
     const labels = open(withFunctions(['SOURCING']));
-    expect(labels).toContain('Requirements & Sourcing');
+    expect(labels).toContain('Requirement Sourcing');
     expect(labels).not.toContain('Leads');
   });
-  it('System Administration opens CRM Settings only, never Apex access administration', () => {
+  it('System Administration opens no extra CRM page (its log is in the Apex Activity log), never Apex access administration', () => {
     const e = withFunctions(['SYSTEM_ADMINISTRATION']);
-    expect(open(e)).toEqual(['Sales Dashboard', 'Settings']);
+    expect(open(e)).toEqual(['Sales Dashboard']);
     expect(e.actions).not.toContain('crm.access.admin');
   });
   it('Admin opens everything and keeps the labelled preview of unmigrated pages', () => {
@@ -60,9 +60,9 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Clients', 'Trainers', 'Deals', 'Sales Reports', 'Database', 'Settings']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Trainers', 'Deals', 'Sales Reports', 'Database', 'Settings']);
   });
-  it('Sales Dashboard, Leads, Requirements & Sourcing, Deals, Clients, Trainers, Sales Reports, Database and Settings are live without any flag (Sales Reports, then Analytics and Reports, since #274); the other pages are still unmigrated', () => {
+  it('Sales Dashboard, Leads, Requirement Sourcing, Deals, Clients, Trainers, Sales Reports, Database and Settings are live without any flag (Sales Reports, then Analytics and Reports, since #274); the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
@@ -70,12 +70,12 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Database')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Clients')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Trainers')!)).toBe(true);
-      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Requirements & Sourcing')!)).toBe(true);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Requirement Sourcing')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Deals')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Dashboard')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Reports')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Sales Dashboard', 'Leads', 'Requirements & Sourcing', 'Deals', 'Clients', 'Trainers', 'Sales Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(CRM_ROUTES.filter((r) => !['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Deals', 'Clients', 'Trainers', 'Sales Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }
@@ -109,7 +109,7 @@ describe('Sales CRM gating source contract', () => {
   it('the standalone CRM user administration is no longer rendered', () => {
     const settings = read('platforms/business/sales-crm/settings/frontend/components/SalesCrmSettings.tsx');
     expect(settings).not.toMatch(/<UserManagement|<RolePermissions/);
-    expect(settings).toContain('href="/users"');
+    expect(settings).not.toContain('User Management"'); // owner 2026-12-17: people and roles are only in Apex OS
   });
   it('Create User sends no password from the form', () => {
     const screen = read('platforms/core/users/administration/frontend/screens/UsersScreen.tsx');

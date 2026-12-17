@@ -36,22 +36,30 @@ export const ADD_ACTIVITY_TYPES: readonly string[] = [
 ];
 const DEFAULT_ACTIVITY_TYPE = ADD_ACTIVITY_TYPES[0];
 
+/** The Leads row menu's Email, Call and Message open Add Activity with their type already chosen (owner, 17 Dec 2026). In the address: &type=call. */
+export const ACTIVITY_SHORTCUTS = { email: "Email", call: "Call", message: "SMS / WhatsApp" } as const;
+export type ActivityShortcut = keyof typeof ACTIVITY_SHORTCUTS;
+export const activityTypeFromShortcut = (value: string | null | undefined): string | undefined =>
+  value && Object.hasOwn(ACTIVITY_SHORTCUTS, value) ? ACTIVITY_SHORTCUTS[value as ActivityShortcut] : undefined;
+
 export interface ActivityModalProps {
   onClose: () => void;
   /** May be async; the caller keeps the dialog open and passes the reason back through submitError on failure. */
   onSave: (act: Activity) => void | Promise<void>;
   submitError?: string;
   initialStage?: LeadStage;
+  /** The type of activity chosen when the dialog opens; the person can still change it. */
+  initialActivityType?: string;
   noteOnlyMode?: boolean;
   stageChangeMode?: boolean;
 }
 
-export default function ActivityModal({ onClose, onSave, initialStage, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
+export default function ActivityModal({ onClose, onSave, initialStage, initialActivityType, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
   const currentStage = initialStage || "Created";
   // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
   const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
   const [systemDateTime] = useState(() => new Date().toISOString());
-  const [normalActivityType, setNormalActivityType] = useState(DEFAULT_ACTIVITY_TYPE);
+  const [normalActivityType, setNormalActivityType] = useState(initialActivityType && ADD_ACTIVITY_TYPES.includes(initialActivityType) ? initialActivityType : DEFAULT_ACTIVITY_TYPE);
   const isMeetingSet = normalActivityType === MEETING_SET;
   const [includeFollowup, setIncludeFollowup] = useState(false);
   const [followupDate, setFollowupDate] = useState("");

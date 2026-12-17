@@ -19,7 +19,7 @@ export function selectionSummary(selected: readonly string[], labelOf: (value: s
  * search shows). The closed control shows "All", the single choice or "N selected". Escape or a press outside closes the list and
  * Escape returns focus to the control. Shared by the Analytics reports and the Leads page (2026-12-09: every filter is a multi-select).
  */
-export default function MultiSelect({ label, options, selected, onChange, disabled, error, allLabel = "All", hideLabel = false, classes = {}, allowNone = false, single = false, untickedWhenAll = false }: {
+export default function MultiSelect({ label, options, selected, onChange, disabled, error, allLabel = "All", hideLabel = false, classes = {}, allowNone = false, single = false, untickedWhenAll = false, placeholder, hideSearch = false }: {
   label: string;
   options: MultiOption[];
   selected: string[] | undefined;
@@ -47,6 +47,10 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
    * of clearing every box first. Clearing the last box returns to All; ticking every box is kept as that explicit list.
    */
   untickedWhenAll?: boolean;
+  /** The closed control when nothing is chosen, where it should name the filter instead of saying `allLabel` (single only). */
+  placeholder?: string;
+  /** Leaves out the search box, for a list of only a few choices. */
+  hideSearch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -65,7 +69,7 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
 
   useEffect(() => {
     if (!open) return;
-    searchRef.current?.focus();
+    (searchRef.current ?? rootRef.current?.querySelector<HTMLInputElement>("input[data-multiselect]"))?.focus();
     const onPointer = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); setPendingEmpty(false); } };
     document.addEventListener("pointerdown", onPointer);
     return () => document.removeEventListener("pointerdown", onPointer);
@@ -79,7 +83,7 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
   }, [options, query]);
   const visibleAll = visible.length > 0 && visible.every((option) => chosen.has(option.value));
   const labelOf = (value: string) => options.find((option) => option.value === value)?.label ?? value;
-  const summary = single ? (!selected?.length ? allLabel : selected.length === 1 ? labelOf(selected[0]) : `${selected.length} selected`) : pendingEmpty ? "None" : selected === undefined ? allLabel : selected.length === 0 ? "None" : selectionSummary(selected, labelOf, options.length, allLabel);
+  const summary = single ? (!selected?.length ? placeholder ?? allLabel : selected.length === 1 ? labelOf(selected[0]) : `${selected.length} selected`) : pendingEmpty ? "None" : selected === undefined ? allLabel : selected.length === 0 ? "None" : selectionSummary(selected, labelOf, options.length, allLabel);
 
   /** A full selection is stored as undefined (All), so a request never lists every value. */
   const commit = (next: Set<string>) => {
@@ -128,14 +132,15 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
         <div
           id={`${id}-panel`}
           className={styles.multiPanel}
+          data-dropdown-panel=""
           role="group"
           aria-label={label}
           onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); } }}
         >
-          <label className={styles.multiSearch}>
+          {!hideSearch && <label className={styles.multiSearch}>
             <Search size={14} aria-hidden="true" />
             <input data-multiselect ref={searchRef} type="search" value={query} placeholder="Search" aria-label={`Search ${label}`} onChange={(event) => setQuery(event.target.value)} />
-          </label>
+          </label>}
           {single ? (
             <label className={`${styles.multiOption} ${styles.multiAll}`}>
               <input data-multiselect type="radio" name={`${id}-single`} checked={selected === undefined || selected.length === 0} onChange={() => pickOne(undefined)} />

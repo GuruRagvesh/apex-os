@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { pageRect, pageViewport } from '@apex/shared-utilities';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 /** One created-date range, both ends 'yyyy-MM-dd' and inclusive. */
@@ -148,8 +149,8 @@ export function CreatedRangeFilter({
   const toggle = () => {
     if (!open) {
       // Open towards whichever side has room, so the pop-up never leaves the screen.
-      const rect = rootRef.current?.getBoundingClientRect();
-      setAlignRight(Boolean(rect && rect.left + 336 > window.innerWidth));
+      const rect = rootRef.current ? pageRect(rootRef.current) : null;
+      setAlignRight(Boolean(rect && rect.left + 336 > pageViewport().width));
       setStep('months');
       setDraft(ranges);
       setDrag(null);
@@ -263,6 +264,7 @@ export function CreatedRangeFilter({
         <div
           className={`absolute top-full z-30 mt-2 w-[320px] max-w-[calc(100vw-32px)] rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 shadow-[0_16px_40px_rgba(0,11,43,.16)] ${alignRight ? 'right-0' : 'left-0'}`}
           role="dialog"
+          data-dropdown-panel=""
           aria-label={step === 'months' ? 'Choose month' : 'Choose days'}
         >
           {step === 'months' ? (

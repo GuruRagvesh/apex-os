@@ -16,7 +16,7 @@ interface LeadStatsProps {
 const CARDS: Array<{ key: LeadKpiCardKey; label: string; tone: string; value: (s: LeadsStatsData) => number; Icon: typeof Users }> = [
   { key: "total", label: "Total Leads", tone: "lead-stat-primary", value: (s) => s.totalLeads, Icon: Users },
   { key: "active", label: "Active Leads", tone: "lead-stat-success", value: (s) => s.activeLeads, Icon: UserCheck },
-  { key: "pendingFollowups", label: "Pending Follow-ups", tone: "lead-stat-warning", value: (s) => s.pendingFollowups, Icon: Clock },
+  { key: "pendingFollowups", label: "Overdue Follow-ups", tone: "lead-stat-warning", value: (s) => s.pendingFollowups, Icon: Clock },
   { key: "qualified", label: "Qualified Leads", tone: "lead-stat-info", value: (s) => s.qualifiedLeads, Icon: Award },
 ];
 

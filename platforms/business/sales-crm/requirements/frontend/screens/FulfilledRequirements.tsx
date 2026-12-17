@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -59,19 +59,24 @@ function FulfilledContent({ userId, headerActions }: { userId: string; headerAct
 
   return (
     <div className={styles["req-page"]}>
+      <CrmHero
+        label="Fulfilled requirements filters"
+        filters={
+          <div className={styles["req-fulfilled-toolbar"]}>
+            <div className={styles["req-fulfilled-search"]}>
+              <label className={ui["ui-label"]} htmlFor="fulfilled-search">Search</label>
+              <input id="fulfilled-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <div className={styles["req-fulfilled-actions"]}>
+              {headerActions}
+              {canCreate && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> New requirement</button>}
+            </div>
+          </div>
+        }
+      />
       {notice && <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]}`}>{notice.title} was created. <Link className={styles["req-link"]} href={requirementHref(notice.id)}>Open it</Link></div>}
 
       <section className={styles["req-panel"]} aria-label="Fulfilled requirements">
-        <div className={styles["req-fulfilled-toolbar"]}>
-          <div className={styles["req-fulfilled-search"]}>
-            <label className={ui["ui-label"]} htmlFor="fulfilled-search">Search</label>
-            <input id="fulfilled-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className={styles["req-fulfilled-actions"]}>
-            {headerActions}
-            {canCreate && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> New requirement</button>}
-          </div>
-        </div>
         {query.isPending && <div className={styles["req-panel-body"]}><LoadingSkeleton rows={6} label="Loading requirements" /></div>}
         {failure && failure.kind !== "cancelled" && (
           <div className={styles["req-panel-body"]}>

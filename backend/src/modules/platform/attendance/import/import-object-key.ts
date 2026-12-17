@@ -10,12 +10,12 @@
  *
  * So the key is BUILT, not accepted. The batch id -- which Apex OS generated --
  * is what makes it unique, and the only thing taken from the upload is which of
- * two known extensions it had. The original name is kept verbatim on the batch
+ * three known extensions it had. The original name is kept verbatim on the batch
  * row as `fileName`, where it is displayed and audited and can do no harm.
  */
 
 /** The only shapes this importer reads, and therefore the only ones it stores. */
-const KNOWN_EXTENSIONS = ['xlsx', 'csv'] as const;
+const KNOWN_EXTENSIONS = ['xlsx', 'csv', 'json'] as const;
 export type ImportFileExtension = (typeof KNOWN_EXTENSIONS)[number];
 
 export const IMPORT_NAMESPACE = 'attendance-imports';
@@ -58,13 +58,16 @@ export function sanitizeFileSlug(fileName: string): string {
 
 /** The extension, from an allow-list. Never trusted from the name itself. */
 export function importExtensionOf(fileName: string): ImportFileExtension {
-  return String(fileName ?? '').toLowerCase().endsWith('.csv') ? 'csv' : 'xlsx';
+  const lower = String(fileName ?? '').toLowerCase();
+  if (lower.endsWith('.csv')) return 'csv';
+  if (lower.endsWith('.json')) return 'json';
+  return 'xlsx';
 }
 
 export function importContentType(extension: ImportFileExtension): string {
-  return extension === 'csv'
-    ? 'text/csv'
-    : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (extension === 'csv') return 'text/csv';
+  if (extension === 'json') return 'application/json';
+  return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 }
 
 /**

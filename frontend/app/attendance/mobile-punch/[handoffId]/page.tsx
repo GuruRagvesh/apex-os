@@ -170,26 +170,40 @@ export default function MobilePunchPage({
   );
 
   const title = handoff?.intent === 'PUNCH_OUT' ? 'Punch out' : 'Punch in';
+  // Short date for the label over the camera, so it fits the narrowest phones.
+  const shortDate = now ? now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—';
+  const accuracy = loc.sample?.accuracyMeters != null ? `${Math.round(loc.sample.accuracyMeters)} m` : '—';
+  // Height that follows the phone's real visible screen (not the one behind the
+  // browser's address bar), with room kept for a notch and the home bar.
+  const fullScreen = { minHeight: '100dvh' } as const;
+  const safeArea = {
+    paddingTop: 'max(20px, env(safe-area-inset-top))',
+    paddingBottom: 'max(20px, env(safe-area-inset-bottom))',
+    paddingLeft: 'max(20px, env(safe-area-inset-left))',
+    paddingRight: 'max(20px, env(safe-area-inset-right))',
+  } as const;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col gap-4 p-5">
-      <header className="apex-card">
-        <p className="apex-text-subtle text-[10px] font-semibold uppercase tracking-widest">
-          Apex OS Attendance
-        </p>
-        <h1 className="apex-text mt-0.5 text-xl font-semibold">{title}</h1>
-        {handoff?.employeeName && (
-          <p className="apex-text mt-1 text-sm font-medium">{handoff.employeeName}</p>
-        )}
-        <div className="apex-text-muted mt-2 flex items-center gap-1.5 text-xs">
-          <Clock size={13} className="apex-text-subtle" />
-          <span>{dateLabel}</span>
-          <span aria-hidden="true">·</span>
-          {/* Live, so the employee can see the system agrees with their watch
-              before they commit. The authoritative punch time is the server's. */}
-          <span className="tabular-nums">{clock}</span>
-        </div>
-      </header>
+    <main className="apex-green-section mx-auto flex w-full max-w-md flex-col justify-center gap-4" style={{ ...fullScreen, ...safeArea }}>
+      {phase !== 'photo' && (
+        <header className="apex-card">
+          <p className="apex-text-subtle text-xs font-semibold uppercase tracking-widest">
+            Apex OS Attendance
+          </p>
+          <h1 className="apex-text mt-0.5 text-xl font-semibold">{title}</h1>
+          {handoff?.employeeName && (
+            <p className="apex-text mt-1 text-sm font-medium">{handoff.employeeName}</p>
+          )}
+          <div className="apex-text-muted mt-2 flex items-center gap-1.5 text-xs">
+            <Clock size={13} className="apex-text-subtle" />
+            <span>{dateLabel}</span>
+            <span aria-hidden="true">·</span>
+            {/* Live, so the employee can see the system agrees with their watch
+                before they commit. The authoritative punch time is the server's. */}
+            <span className="tabular-nums">{clock}</span>
+          </div>
+        </header>
+      )}
 
       {phase === 'checking' && <Waiting label="Checking this link…" />}
 
@@ -207,11 +221,14 @@ export default function MobilePunchPage({
         <div className="apex-card text-center">
           {loc.phase === 'failed' ? (
             <>
-              <p className="text-sm font-medium text-red-600 dark:text-red-400">{loc.message}</p>
+              {/* Already on the phone: the shared message's closing "or use your phone" is dropped, as on the punch screen. */}
+              <p className="text-sm font-medium text-red-700 dark:text-red-400">
+                {(loc.message ?? '').replace(/,?\s*or use your phone\.?\s*$/i, '.')}
+              </p>
               {!loc.terminal && (
                 <button
                   onClick={() => void loc.locate()}
-                  className="mt-3 rounded-lg border border-[var(--border-secondary)] px-3 py-1.5 text-sm apex-text"
+                  className="apex-btn-primary mt-3 min-h-[48px] w-full rounded-xl px-4 text-base font-semibold"
                 >
                   Try again
                 </button>
@@ -227,25 +244,30 @@ export default function MobilePunchPage({
       )}
 
       {phase === 'photo' && (
-        <div className="apex-card">
-          <dl className="mb-3 grid grid-cols-3 gap-2 rounded-lg bg-[var(--surface-secondary,rgba(127,127,127,.08))] p-2.5">
-            <Fact label="Date" value={dateLabel} />
-            <Fact label="Time" value={clock} />
-            <Fact
-              label="Accuracy"
-              value={
-                loc.sample?.accuracyMeters != null
-                  ? `${Math.round(loc.sample.accuracyMeters)} m`
-                  : '—'
-              }
-            />
-          </dl>
-          <p className="apex-text-muted mb-3 text-xs">
-            Take a photo to finish. Both the photo and the location come from this phone.
-          </p>
+        // The camera is the whole screen, like a mirror. What is about to be
+        // recorded (who, the time, how exact the location is) sits on top.
+        <div className="fixed inset-0 z-10 overflow-hidden overscroll-none bg-black" style={{ height: '100dvh', touchAction: 'none' }}>
+          <h1 className="sr-only">{title}</h1>
           <AttendanceCamera
+            layout="frame"
             onCaptured={onCaptured}
             handoff={token ? { handoffId, handoffToken: token } : null}
+            topBar={
+              <>
+                <div className="min-w-0 rounded-2xl bg-black/45 px-3 py-2 text-white">
+                  <p className="text-base font-semibold leading-tight">{title}</p>
+                  {handoff?.employeeName && (
+                    <p className="line-clamp-2 break-words text-sm leading-tight text-white/85">{handoff.employeeName}</p>
+                  )}
+                </div>
+                <dl className="shrink-0 rounded-2xl bg-black/45 px-3 py-2 text-right text-white">
+                  <dt className="sr-only">Time</dt>
+                  <dd className="text-base font-semibold leading-tight tabular-nums">{clock}</dd>
+                  <dt className="sr-only">Date and location accuracy</dt>
+                  <dd className="text-sm leading-tight text-white/85 tabular-nums">{shortDate} · {accuracy}</dd>
+                </dl>
+              </>
+            }
           />
         </div>
       )}
@@ -263,15 +285,6 @@ export default function MobilePunchPage({
       )}
       <RemediationDialog {...remediation.dialogProps} />
     </main>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="apex-text-subtle text-[10px] uppercase tracking-wide">{label}</dt>
-      <dd className="apex-text mt-0.5 text-sm font-medium tabular-nums">{value}</dd>
-    </div>
   );
 }
 

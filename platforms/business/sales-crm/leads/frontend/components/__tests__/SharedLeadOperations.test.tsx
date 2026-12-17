@@ -175,8 +175,8 @@ describe("tab scroll regions", () => {
 
 describe("KPI summary filters (what the cards ask the server for)", () => {
   it("maps every table filter and leaves the selected card out", () => {
-    expect(leadSummaryFilters({ owner: "u2", stage: "Cold", source: "Web", alert: "l7", dateFrom: "2026-11-02", kpi: "qualified" }, true))
-      .toEqual({ ownerId: "u2", leadStage: "Cold", leadSources: ["Web"], leadId: "l7", createdOn: "2026-11-02", overdueOnly: true });
+    expect(leadSummaryFilters({ owner: "u2", stage: "Cold", source: "Web", alert: "l7", activityDates: "2026-11-02", kpi: "qualified" }, true))
+      .toEqual({ ownerId: "u2", leadStage: "Cold", leadSources: ["Web"], leadId: "l7", activityDates: "2026-11-02", overdueOnly: true });
   });
   it("a funnel group wins over a single stage, and no filter asks for the scoped totals", () => {
     expect(leadSummaryFilters({ stage: "Cold", stages: ["Created", "Cold"] }, false)).toEqual({ leadStages: ["Created", "Cold"] });

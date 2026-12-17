@@ -255,7 +255,7 @@ export function CompanyPowerBiChart({
           Sort by
           <Select
             className="min-w-[185px] max-[760px]:w-full"
-            triggerClassName="min-h-[35px] rounded-[8px] border border-[color:var(--an-border)] bg-[var(--an-panel)] px-[9px] text-[11px] text-[color:var(--an-text)]"
+            triggerClassName="min-h-[35px] rounded-[8px] border border-[color:var(--an-border)] bg-[var(--an-panel)] px-[9px] text-[12px] text-[color:var(--an-text)]"
             value={sortBy}
             aria-label="Sort company analysis"
             onChange={(event) => {

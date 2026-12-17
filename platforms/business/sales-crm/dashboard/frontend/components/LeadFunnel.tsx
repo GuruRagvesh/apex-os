@@ -7,8 +7,8 @@ import { AlertTriangle } from "lucide-react";
 import { funnelHref } from "../lib/dashboard-view";
 import styles from "../styles/sales-analytics.module.css";
 
-/** Blue shades, pale at the wide top to deep at the tip (2026-12-02). Longer funnels reuse the deepest shade. */
-const FUNNEL_BLUES = ["#BFD3F7", "#9DBAF2", "#7AA0EA", "#5F8BE3", "#4A78DA", "#3461C8", "#2447B8"];
+/** Seven shades, pale at the wide top to deep at the tip; the theme gives the colour, blue or green. Longer funnels reuse the deepest. */
+const FUNNEL_SHADES = 7;
 
 const share = (count: number, total: number) => (total > 0 ? Math.round((count / total) * 1000) / 10 : 0);
 
@@ -31,7 +31,7 @@ export default function LeadFunnel({ data, canOpenLeads }: { data: DashboardFunn
           <span
             className={styles.funnelBand}
             style={{
-              background: FUNNEL_BLUES[Math.min(index, FUNNEL_BLUES.length - 1)],
+              background: `var(--nb-funnel-${Math.min(index + 1, FUNNEL_SHADES)})`,
               clipPath: `polygon(${top}% 0, ${100 - top}% 0, ${100 - bottom}% 100%, ${bottom}% 100%)`,
             }}
           />
@@ -58,7 +58,7 @@ export default function LeadFunnel({ data, canOpenLeads }: { data: DashboardFunn
 
   return (
     <div className={ui["ui-card"]}>
-      <div className={ui["ui-card-header"]}>
+      <div className={`${ui["ui-card-header"]} ${styles.funnelHead}`}>
         <div>
           <h3 className={ui["ui-card-title"]}>Lead Funnel</h3>
           <span className={ui["ui-card-subtitle"]}>Distribution across stages</span>

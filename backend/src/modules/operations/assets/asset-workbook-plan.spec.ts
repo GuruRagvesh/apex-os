@@ -32,6 +32,71 @@ describe('asset holder matching', () => {
   });
 });
 
+describe('a Current Employee with an empty Current Status (16 Dec 2026)', () => {
+  it('reads an empty status as empty, not unknown', () => {
+    expect(masterStatus('')).toBe('EMPTY');
+    expect(masterStatus('  ')).toBe('EMPTY');
+    expect(masterStatus('Pending')).toBe('UNKNOWN');
+  });
+
+  it('holds the asset when nothing else says otherwise (only the Master row is filled)', () => {
+    const [p] = planAssets([m({ status: 'EMPTY' })], []);
+    expect(p).toMatchObject({ status: 'ALLOCATED', holder: 'Asha Rix' });
+    expect(p.rows).toHaveLength(1);
+    expect(p.rows[0]).toMatchObject({ person: 'Asha Rix', returned: false, checkWithHr: null });
+  });
+
+  it('the Allocation sheet still decides when it has rows for the asset (returned stays returned)', () => {
+    const [p] = planAssets([m({ status: 'EMPTY' })], [row({ returned: true, to: d('2026-04-28') })]);
+    expect(p).toMatchObject({ status: 'AVAILABLE', holder: null });
+  });
+
+  it('an Active row or a vendor return wins over an empty status', () => {
+    const [a] = planAssets([m({ status: 'EMPTY', person: 'Imran Nullname' }), m({ status: 'ACTIVE' })], []);
+    expect(a.holder).toBe('Asha Rix');
+    expect(a.rows).toHaveLength(1);
+    const [v] = planAssets([m({ status: 'EMPTY' }), m({ status: 'RETURNED_TO_VENDOR', person: 'Vendor' })], []);
+    expect(v.status).toBe('RETURNED_TO_VENDOR');
+  });
+
+  it('a status Apex does not know still assigns nobody', () => {
+    const [p] = planAssets([m({ status: 'UNKNOWN' })], []);
+    expect(p).toMatchObject({ status: 'AVAILABLE', holder: null });
+  });
+});
+
+describe('Current Status as the asset\'s own state (16 Dec 2026)', () => {
+  it('reads the template words, and HR\'s older words the same as before', () => {
+    expect(['With employee', 'Available', 'In repair', 'Reserved', 'Returned to vendor', 'Scrapped'].map(masterStatus))
+      .toEqual(['ACTIVE', 'AVAILABLE', 'IN_REPAIR', 'RESERVED', 'RETURNED_TO_VENDOR', 'SCRAPPED']);
+    expect(['ACTIVE', 'Not Active', 'Non Active', 'RETURNED TO VENDOR'].map(masterStatus)).toEqual(['ACTIVE', 'NOT_ACTIVE', 'NOT_ACTIVE', 'RETURNED_TO_VENDOR']);
+  });
+
+  it('In repair, Reserved, Scrapped and Available set the asset\'s status, with nobody holding it', () => {
+    for (const s of ['IN_REPAIR', 'RESERVED', 'SCRAPPED', 'AVAILABLE'] as const) {
+      const [p] = planAssets([m({ status: s, person: '' })], []);
+      expect(p).toMatchObject({ status: s, explicit: true, holder: null });
+      expect(p.rows).toHaveLength(0);
+    }
+  });
+
+  it('a person on an In repair row is not given the asset', () => {
+    const [p] = planAssets([m({ status: 'IN_REPAIR' })], []);
+    expect(p).toMatchObject({ status: 'IN_REPAIR', holder: null });
+    expect(p.rows).toHaveLength(0);
+  });
+
+  it('someone holding it wins over a row that says Available', () => {
+    const [p] = planAssets([m({ status: 'ACTIVE' }), m({ status: 'AVAILABLE', person: '' })], []);
+    expect(p).toMatchObject({ status: 'ALLOCATED', explicit: false, holder: 'Asha Rix' });
+  });
+
+  it('a vendor return with no person on the row still counts', () => {
+    const [p] = planAssets([m({ status: 'RETURNED_TO_VENDOR', person: '', returnDate: d('2026-05-01') })], []);
+    expect(p).toMatchObject({ status: 'RETURNED_TO_VENDOR', vendorReturnDate: d('2026-05-01') });
+  });
+});
+
 describe('asset workbook plan', () => {
   it('reads Master statuses however they are typed', () => {
     expect(masterStatus('ACTIVE')).toBe('ACTIVE');

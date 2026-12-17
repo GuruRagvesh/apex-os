@@ -4,6 +4,7 @@
 // the count-up, and the design's icons. Tooltips are built from React elements
 // (never raw HTML), so names coming from the database cannot inject markup.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { pagePoint, pageRect, pageViewport } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import { hrFont } from '../hr-font';
 import s from './people.module.css';
@@ -25,11 +26,12 @@ export function TipProvider({ children }: { children: ReactNode }) {
   // Same placement as the design: 14px below-right of the pointer, flipped near the edges.
   useLayoutEffect(() => {
     if (!tip || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
+    const r = pageRect(ref.current);
+    const viewport = pageViewport();
     let left = tip.x + 14;
     let top = tip.y + 14;
-    if (left + r.width > window.innerWidth - 8) left = tip.x - r.width - 14;
-    if (top + r.height > window.innerHeight - 8) top = tip.y - r.height - 14;
+    if (left + r.width > viewport.width - 8) left = tip.x - r.width - 14;
+    if (top + r.height > viewport.height - 8) top = tip.y - r.height - 14;
     setPos({ left, top });
   }, [tip]);
 
@@ -52,10 +54,10 @@ export function useTip() {
   const { show, hide } = useContext(TipCtx);
   return useCallback(
     (content: ReactNode) => ({
-      onPointerMove: (e: React.PointerEvent) => show(content, e.clientX, e.clientY),
+      onPointerMove: (e: React.PointerEvent) => { const at = pagePoint(e); show(content, at.x, at.y); },
       onPointerLeave: hide,
       onFocus: (e: React.FocusEvent<Element>) => {
-        const r = e.currentTarget.getBoundingClientRect();
+        const r = pageRect(e.currentTarget);
         show(content, r.left + r.width / 2, r.bottom - 8);
       },
       onBlur: hide,
@@ -143,7 +145,7 @@ export const IconCheck = () => (
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="m3 8.5 3 3 7-7" /></svg>
 );
 export const IconSearch = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
 );
 export const IconDownload = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16" /></svg>

@@ -20,7 +20,7 @@ import { departmentsApi, lockedByTopBarHint, useTopBarDepartment } from '@apex/c
 import { useAuthStore } from '@apex/core-identity';
 import { PRIORITY_LABELS } from '@apex/shared-configuration';
 import { Select, TicketPriority, TicketTag, TicketStatusBadge, TicketsHero } from '@apex/shared-ui';
-import { cn, getInitials, formatDate } from '@apex/shared-utilities';
+import { cn, getInitials, formatDate, pageScale } from '@apex/shared-utilities';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import {
   canMoveFromKanbanLane,
@@ -175,7 +175,7 @@ function DraggableCard({ ticket, columnKey, isPending, canMove }: { ticket: any;
   }, [isDragging]);
 
   const style = transform
-    ? { transform: CSS.Translate.toString(transform) }
+    ? { transform: CSS.Translate.toString({ ...transform, x: transform.x / pageScale(), y: transform.y / pageScale() }) }
     : undefined;
 
   return (
@@ -668,13 +668,16 @@ export default function KanbanScreen() {
             </div>
           </div>
 
-          <DragOverlay dropAnimation={{ duration: 200, easing: 'ease' }}>
-            {activeTicket && (
-              <div className="rotate-2 scale-105 shadow-xl">
-                <CardContent ticket={activeTicket} />
-              </div>
-            )}
-          </DragOverlay>
+          {/* dnd-kit places the dragged card in screen pixels, so its layer is put back to 100% and only the card inside is scaled. */}
+          <div style={{ zoom: 1 / pageScale() }}>
+            <DragOverlay dropAnimation={{ duration: 200, easing: 'ease' }}>
+              {activeTicket && (
+                <div className="rotate-2 scale-105 shadow-xl" style={{ zoom: pageScale() }}>
+                  <CardContent ticket={activeTicket} />
+                </div>
+              )}
+            </DragOverlay>
+          </div>
         </DndContext>
       )}
     </div>

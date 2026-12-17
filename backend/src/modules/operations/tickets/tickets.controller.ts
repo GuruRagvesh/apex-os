@@ -6,6 +6,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { AttachmentStorage, TicketsService } from './tickets.service';
+import { formatOf, type ImportFormat } from '../../platform/attendance/import/template-upload';
+import { ticketImportPrompt } from './ticket-import-formats';
 import { UploadsService } from '../../platform/uploads/uploads.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
@@ -35,6 +37,15 @@ const TICKET_ATTACHMENT_UPLOAD = {
     }
   },
 };
+
+/** The ticket import template in one format, as a download. */
+async function sendImportTemplate(tickets: TicketsService, format: ImportFormat, res: Response) {
+  const t = await tickets.importTemplate(format);
+  res.setHeader('Content-Type', t.type);
+  res.setHeader('Content-Disposition', `attachment; filename="${t.filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(t.body);
+}
 
 @ApiTags('Tickets')
 @ApiBearerAuth()
@@ -91,6 +102,27 @@ export class TicketsController {
     res.setHeader('Content-Disposition', 'attachment; filename="apex-ticket-import-template.xlsx"');
     res.setHeader('Content-Length', buffer.length);
     return res.send(buffer);
+  }
+
+  // The template in each format, and the AI prompt for each (no employee data).
+  @Get('import-template.xlsx')
+  importTemplateXlsx(@Res() res: Response) {
+    return sendImportTemplate(this.ticketsService, 'xlsx', res);
+  }
+
+  @Get('import-template.csv')
+  importTemplateCsv(@Res() res: Response) {
+    return sendImportTemplate(this.ticketsService, 'csv', res);
+  }
+
+  @Get('import-template.json')
+  importTemplateJson(@Res() res: Response) {
+    return sendImportTemplate(this.ticketsService, 'json', res);
+  }
+
+  @Get('import-prompts')
+  importPrompts() {
+    return { xlsx: ticketImportPrompt('xlsx'), csv: ticketImportPrompt('csv'), json: ticketImportPrompt('json') };
   }
 
   @Get('pending-approvals')
@@ -173,19 +205,15 @@ export class TicketsController {
   @Post('import-preview')
   @UseInterceptors(FileInterceptor('file', {
     limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
+    // The template or a filled copy from an AI: decided by the name, read by content.
     fileFilter: (_req, file, cb) => {
-      const ALLOWED_MIME = [
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
-        'application/vnd.ms-excel', // .xls (legacy; exceljs can still read many)
-        'application/octet-stream', // some browsers send this for .xlsx
-      ];
-      if (ALLOWED_MIME.includes(file.mimetype)) cb(null, true);
-      else cb(new BadRequestException('Please upload an Excel (.xlsx) file'), false);
+      if (formatOf(file.originalname)) cb(null, true);
+      else cb(new BadRequestException('Upload an Excel (.xlsx), CSV (.csv) or JSON (.json) file.'), false);
     },
   }))
   async importPreview(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: any) {
     if (!file) throw new BadRequestException('No file uploaded');
-    return this.ticketsService.previewImport(file.buffer, user.id, user);
+    return this.ticketsService.previewImport(file.buffer, user.id, user, file.originalname);
   }
 
   // The uploader is always the authenticated user; the body may only say what

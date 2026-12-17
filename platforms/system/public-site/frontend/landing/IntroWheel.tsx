@@ -17,7 +17,7 @@ import s from './landing.module.css';
 // lifted; hovering previews a card and clicking holds it.
 
 // The wheel's light, from the lightest to the darkest shade of the theme.
-const LIGHT = { sky: C.cardOnLine, bright: C.brandBright, mid: C.brandMid, deep: C.brandDark };
+const LIGHT = { sky: C.cardOnLine, bright: C.brandBright, mid: C.brandMid, deep: C.lightEnd };
 
 const SIZE = 600;
 const MID = SIZE / 2;
@@ -61,6 +61,10 @@ const CARD_PATH = (() => {
   const [a, b, c, d] = [at(R_OUT, -o), at(R_OUT, o), at(R_IN, i), at(R_IN, -i)];
   return `M${a.x} ${a.y} A${R_OUT} ${R_OUT} 0 0 1 ${b.x} ${b.y} L${c.x} ${c.y} A${R_IN} ${R_IN} 0 0 0 ${d.x} ${d.y} Z`;
 })();
+// Two faces cut across a card, as on a crystal, and the edge between them.
+const FACET_LIGHT = `M${-R_OUT} ${-R_OUT} H-12 L-62 ${-R_IN + 30} H${-R_OUT} Z`;
+const FACET_SHADE = `M${R_OUT} ${-R_OUT * 0.86} L-38 ${-R_IN + 12} H${R_OUT} Z`;
+const FACET_EDGE = `M-12 ${-R_OUT} L-62 ${-R_IN + 30}`;
 const R_LINE = R_OUT + LIFT + 5;
 // The light on the border: an arc whose tail fades out behind its bright head.
 const COMET_PATH = (() => {
@@ -132,7 +136,7 @@ export function IntroWheel() {
     <div ref={wrapRef} className="relative">
       <div className="relative w-full">
         {/* disc the cards sit on */}
-        <div aria-hidden className={`absolute inset-[2.5%] rounded-full`} style={{ backgroundColor: C.white, boxShadow: `0 30px 70px -20px ${brandA(0.3)}` }} />
+        <div aria-hidden className={`absolute inset-[2.5%] rounded-full ${s.wheelDisc}`} style={{ backgroundColor: C.paper, boxShadow: `0 30px 70px -20px ${brandA(0.3)}` }} />
       <svg
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         className="relative h-auto w-full select-none overflow-visible"
@@ -200,8 +204,13 @@ export function IntroWheel() {
                 onKeyDown={(e) => onKey(e, i)}
               >
                 <g transform={`rotate(${rnd(deg)})`}>
-                  <path d={CARD_PATH} fill="url(#apx-card)" stroke={C.white} strokeWidth={1.5} />
+                  <path d={CARD_PATH} fill="url(#apx-card)" stroke={C.edge} strokeWidth={1.5} />
                   <path d={CARD_PATH} fill="url(#apx-card-on)" stroke={C.cardOnLine} strokeWidth={1.5} className={s.wheelFill} />
+                  <g clipPath="url(#apx-card-clip)" aria-hidden>
+                    <path d={FACET_LIGHT} fill={C.facetLight} />
+                    <path d={FACET_SHADE} fill={C.facetShade} />
+                    <path d={FACET_EDGE} stroke={C.facetEdge} strokeWidth={1.2} />
+                  </g>
                   {on && (
                     <g clipPath="url(#apx-card-clip)" className={s.sparks}>
                       <circle r={74} fill="url(#apx-glow)" className={s.shot} style={{ ['--from']: `${-R_AVATAR + 20}px`, ['--to']: `${-R_OUT - 60}px` } as CSSProperties} />

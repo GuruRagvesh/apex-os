@@ -21,7 +21,7 @@ export function LandingThemeRoot({ theme: fixed, children }: { theme?: LandingTh
       <div
         data-landing-theme={theme}
         className="min-h-screen overflow-x-clip"
-        style={{ ...themeVars(theme), backgroundColor: C.page, backgroundImage: GLOW, color: C.ink } as CSSProperties}
+        style={{ ...themeVars(theme), backgroundColor: C.page, backgroundImage: GLOW, color: C.ink, colorScheme: theme === 'dark' ? 'dark' : undefined } as CSSProperties}
       >
         {/* body sits outside the palette variables, so it gets the colour itself */}
         <style>{`body, ::-webkit-scrollbar-track { background: ${PALETTES[theme].page}; }`}</style>

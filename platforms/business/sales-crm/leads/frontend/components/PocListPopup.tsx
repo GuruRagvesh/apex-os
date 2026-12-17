@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { pageRect, pageViewport } from "@apex/shared-utilities";
 import { createPortal } from "react-dom";
+import { UsersRound, X } from "lucide-react";
 import styles from "../styles/leads.module.css";
 
 /** The extra contact names a lead can hold (owner 2026-12-11): POC 2 to POC 5, kept in the lead's additional information. */
@@ -26,12 +28,14 @@ export function withExtraPocs(customFields: Record<string, string> | null | unde
   return out;
 }
 
-const WIDTH = 520;
+const WIDTH = 340;
+/** The height with all five rows, until the box itself can be measured. */
+const HEIGHT = 456;
 
 /**
- * The POCs pop-up (owner 2026-12-11, layout 2026-12-14): opened by "+ Add More" / "Show All" next to the POC name. A white card titled
- * "POCs": POC 1 is the lead's main POC; POC 2 to POC 5 are text fields (clear one to delete it), one row each with a divider. Cancel and a
- * green Save (enabled once something changed) sit at the bottom right. Escape or a click outside close it without saving. People who
+ * The POCs pop-up (owner 2026-12-11, layout 2026-12-17): opened by "+ Add More" / "Show All" next to the POC name. A narrow card with a
+ * theme-coloured "POCs" title bar, centred under the contact block and kept inside the screen: POC 1 is the lead's main POC; POC 2 to POC 5 are text fields (clear one to delete it), one row each with a divider. Cancel and a
+ * theme-coloured Save (enabled once something changed) sit at the bottom right. Escape or a click outside close it without saving. People who
  * cannot edit see the saved names only. It is drawn on document.body, outside the CRM theme, so its colours do not depend on theme
  * variables (that is what left the old header, fields and buttons invisible).
  */
@@ -52,11 +56,14 @@ export default function PocListPopup({ anchor, mainPoc, initial, canEdit, onSave
 
   useLayoutEffect(() => {
     const measure = () => {
-      const rect = anchor.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(WIDTH, window.innerWidth - 24);
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      setPlace({ top: rect.bottom + 6, left, width });
+      if (!anchor.current) return;
+      const rect = pageRect(anchor.current);
+      const viewport = pageViewport();
+      const width = Math.min(WIDTH, viewport.width - 24);
+      const left = Math.max(12, Math.min(rect.left + (rect.width - width) / 2, viewport.width - width - 12));
+      // Below the contact block; moved up only as far as needed to keep Cancel and Save on the screen.
+      const top = Math.max(12, Math.min(rect.bottom + 6, viewport.height - (box.current?.offsetHeight ?? HEIGHT) - 12));
+      setPlace({ top, left, width });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -85,7 +92,11 @@ export default function PocListPopup({ anchor, mainPoc, initial, canEdit, onSave
   return createPortal(
     <div ref={box} role="dialog" aria-modal="false" aria-labelledby="lead-poc-popup-title" className={styles["lead-poc-popup"]} style={{ top: place.top, left: place.left, width: place.width }}
       onDoubleClick={(event) => event.stopPropagation()}>
-      <h3 id="lead-poc-popup-title" className={styles["lead-poc-popup-title"]}>POCs</h3>
+      <div className={styles["lead-poc-popup-head"]}>
+        <UsersRound size={18} aria-hidden="true" />
+        <h3 id="lead-poc-popup-title" className={styles["lead-poc-popup-title"]}>POCs</h3>
+        <button type="button" className={styles["lead-poc-close"]} aria-label="Close POCs" onClick={onClose}><X size={16} aria-hidden="true" /></button>
+      </div>
       <div className={styles["lead-poc-popup-body"]}>
         <div className={styles["lead-poc-line"]}><span className={styles["lead-poc-key"]}>POC 1:</span><span className={styles["lead-poc-name"]}>{mainPoc || "—"}</span></div>
         {EXTRA_POC_KEYS.map((key) => {

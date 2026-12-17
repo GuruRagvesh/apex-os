@@ -28,13 +28,13 @@ beforeAll(() => {
 beforeEach(() => localStorage.clear());
 
 const show = () => render(<QueryClientProvider client={new QueryClient()}><Sidebar /></QueryClientProvider>);
-const groupHeaders = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-expanded')).map((b) => b.textContent).filter((t) => t?.startsWith('APEX'));
+const groupHeaders = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-expanded')).map((b) => b.textContent).filter((t) => ['HOME', 'BUSINESS', 'WORKFORCE', 'OPERATIONS', 'INTELLIGENCE'].includes(t ?? ''));
 
-it('employee, switches off: APEX HOME and APEX OPERATIONS; Settings is in the profile menu, not the sidebar', () => {
+it('employee, switches off: HOME and OPERATIONS; Settings is in the profile menu, not the sidebar', () => {
   state.user = { id: 'u-emp', name: 'Asha Example', role: { name: 'EMPLOYEE' } };
   state.hr = undefined; state.crm = false; state.path = '/leave'; state.search = '';
   show();
-  expect(groupHeaders()).toEqual(['APEX HOME', 'APEX OPERATIONS']);
+  expect(groupHeaders()).toEqual(['HOME', 'OPERATIONS']);
   // Leave is opened from My Attendance, which stays lit (owner, 14 Dec 2026).
   expect(screen.getByRole('link', { name: 'My Attendance' })).toHaveAttribute('aria-current', 'page');
   expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
@@ -88,23 +88,23 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   state.hr = { visible: true, scope: 'COMPANY', tabs: { people: true, attendance: true, assets: true }, selfService: { myAssets: true }, retireOldPages: true, retireInventory: true };
   state.crm = true; state.waiting = 2; state.path = '/sales-crm/clients/c-1'; state.search = '';
   show();
-  expect(groupHeaders()).toEqual(['APEX HOME', 'APEX BUSINESS', 'APEX WORKFORCE', 'APEX OPERATIONS', 'APEX INTELLIGENCE']);
-  const business = document.getElementById(screen.getByRole('button', { name: 'APEX BUSINESS' }).getAttribute('aria-controls')!)!;
+  expect(groupHeaders()).toEqual(['HOME', 'BUSINESS', 'WORKFORCE', 'OPERATIONS', 'INTELLIGENCE']);
+  const business = document.getElementById(screen.getByRole('button', { name: 'BUSINESS' }).getAttribute('aria-controls')!)!;
   expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Clients']);
   expect(within(business).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page');
   // One section open at a time: only Business (the current page's section).
-  expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['APEX BUSINESS', 'Pipeline']); // Pipeline holds the current page
-  const intelligence = document.getElementById(screen.getByRole('button', { name: 'APEX INTELLIGENCE' }).getAttribute('aria-controls')!)!;
+  expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['BUSINESS', 'Pipeline']); // Pipeline holds the current page
+  const intelligence = document.getElementById(screen.getByRole('button', { name: 'INTELLIGENCE' }).getAttribute('aria-controls')!)!;
   expect(within(intelligence).getAllByRole('link', { hidden: true }).map((a) => a.textContent)).toEqual(['People', 'Attendance', 'Assets']);
   expect(screen.queryByRole('link', { name: 'Attendance Console', hidden: true })).not.toBeInTheDocument();
   // APEX HOME is closed here (one section open at a time); the count is still on My assets.
   expect(within(screen.getByRole('link', { name: /My assets/, hidden: true })).getByText('2')).toBeInTheDocument();
 });
 
-it('HR on /hrms?section=employees: APEX WORKFORCE open with Employees highlighted', () => {
+it('HR on /hrms?section=employees: WORKFORCE open with Employees highlighted', () => {
   state.user = { id: 'u-hr', name: 'Mira Example', role: { name: 'EMPLOYEE' }, isHR: true };
   state.hr = undefined; state.crm = false; state.path = '/hrms'; state.search = 'section=employees';
   show();
-  expect(screen.getByRole('button', { name: 'APEX WORKFORCE' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: 'WORKFORCE' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('link', { name: 'Employees' })).toHaveAttribute('aria-current', 'page');
 });

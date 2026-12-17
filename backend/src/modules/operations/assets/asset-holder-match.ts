@@ -61,6 +61,9 @@ export function holderResolver(people: Person[], linkedRows: Array<{ employeeNam
     const candidates = sureMatches(sheetName, people);
     const person = pickAccount(candidates);
     if (person) return { userId: person.id, how: 'name' };
-    return { userId: null, how: candidates.length > 1 ? 'ambiguous' : 'not-in-apex' };
+    // A first name alone ("Tejas") that fits two or more people is reported as unclear, never linked.
+    const sheet = tokens(sheetName);
+    const sameFirst = sheet.length === 1 ? people.filter((p) => [p.name, p.legalName].some((n) => tokens(n)[0] === sheet[0])).length : 0;
+    return { userId: null, how: candidates.length > 1 || sameFirst > 1 ? 'ambiguous' : 'not-in-apex' };
   };
 }

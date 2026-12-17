@@ -54,7 +54,7 @@ export function LoginUnreadNote() {
     if (count <= 0) return;
     toast(`You have ${count} unread notification${count === 1 ? '' : 's'}`, {
       id: 'login-unread-note',
-      icon: <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: '#F0F7FF', color: '#18468B' }}><Bell size={15} aria-hidden="true" /></span>,
+      icon: <span className="grid h-7 w-7 place-items-center rounded-full" style={{ background: 'var(--apex-note-soft, #F0F7FF)', color: 'var(--apex-note-accent, #18468B)' }}><Bell size={15} aria-hidden="true" /></span>,
       duration: NOTE_MS,
       position: 'top-right',
       // Below the top bar, so it never covers the bell (owner, 2026-11-29). White with a blue bar
@@ -62,9 +62,10 @@ export function LoginUnreadNote() {
       style: {
         marginTop: 56,
         background: '#FFFFFF',
-        color: '#0A1B42',
-        border: '1.5px solid #C9D6EA',
-        borderLeft: '5px solid #18468B',
+        // Theme colours (owner, 17 Dec 2026): green in the Green theme, blue in Blue (globals.css --apex-note-*).
+        color: 'var(--apex-note-ink, #0A1B42)',
+        border: '1.5px solid var(--apex-note-border, #C9D6EA)',
+        borderLeft: '5px solid var(--apex-note-accent, #18468B)',
         borderRadius: '14px',
         padding: '10px 14px',
         fontSize: '14px',

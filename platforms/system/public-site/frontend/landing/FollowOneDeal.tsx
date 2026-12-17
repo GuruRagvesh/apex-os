@@ -99,7 +99,7 @@ export function FollowOneDeal() {
               </div>
             </div>
           </div>
-          <div className={s.dealPhoto} style={{ borderColor: C.white }}>
+          <div className={s.dealPhoto} style={{ borderColor: C.edge }}>
             {DEAL.steps.map(({ photo }, i) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img key={photo} src={`/brand/deal/${photo}.webp`} alt="" loading="lazy" data-on={i === step} data-was={i === before} />

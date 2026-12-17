@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { pageRect } from '@apex/shared-utilities';
 import { Cake, Clock3, List, Loader2, Megaphone, PenLine, Plus, TicketCheck, Trophy, X, type LucideIcon } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -129,7 +130,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
     const viewport = viewportRef.current;
     if (!group || !viewport || !items.length || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const groupWidth = Math.ceil(group.getBoundingClientRect().width);
+      const groupWidth = Math.ceil(pageRect(group).width);
       const viewportWidth = viewport.clientWidth;
       setMeasurements((previous) => previous.groupWidth === groupWidth && previous.viewportWidth === viewportWidth
         ? previous : { groupWidth, viewportWidth });

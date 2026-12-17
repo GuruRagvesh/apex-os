@@ -209,7 +209,7 @@ function LeaveDialog({ days, onClose, onDone }: { days: AbsentDayRow[]; onClose:
   const one = days.length === 1 ? days[0] : null;
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="ad-leave-title">
-      <div className={cx('mbox')} style={{ width: 'min(460px, calc(100vw - 24px))' }}>
+      <div className={cx('mbox')} style={{ width: 'min(460px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))' }}>
         <div className={cx('ch')} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 id="ad-leave-title">{one ? `${one.name} · ${dayText(one.date)}` : `Mark ${days.length} days as leave`}</h3>
           <button type="button" className={cx('ib')} aria-label="Close" disabled={busy} onClick={onClose}>×</button>

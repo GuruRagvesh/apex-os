@@ -69,18 +69,26 @@ const noop = () => undefined;
 describe('asset register', () => {
   it('shows greyed actions with the reason instead of hiding them, and "—" for no value', () => {
     withQuery(<AssetsRegister data={REG} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
-    const issue = screen.getByRole('button', { name: 'Issue (HR or admins only)' });
-    expect(issue).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit L001' })).toBeEnabled();
-    const r2 = screen.getByText('L002').closest('tr')!;
-    expect(within(r2).getByRole('button', { name: 'Return (HR or admins only)' })).toBeDisabled();
+    // Every action sits behind the row's "⋯" button (owner, 17 Dec 2026).
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for L001' }));
+    expect(screen.getByRole('menuitem', { name: 'Issue (HR or admins only)' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeEnabled();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for L002' }));
+    expect(screen.getByRole('menuitem', { name: 'Return (HR or admins only)' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(within(screen.getByText('L001').closest('tr')!).getAllByText('—').length).toBeGreaterThan(0);
     expect(screen.queryByText(/₹0/)).not.toBeInTheDocument();
   });
   it('admins get live buttons', () => {
     withQuery(<AssetsRegister data={{ ...REG, can: ADMIN }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
-    expect(screen.getByRole('button', { name: 'Issue L001' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Return L002' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for L001' }));
+    expect(screen.getByRole('menuitem', { name: 'Issue' })).toBeEnabled();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for L002' }));
+    expect(screen.getByRole('menuitem', { name: 'Return' })).toBeEnabled();
   });
 });
 

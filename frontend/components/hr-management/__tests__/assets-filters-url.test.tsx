@@ -94,23 +94,31 @@ describe('the header filters', () => {
   });
 
   it('reads the filters from the address bar on load and sends them to the server', async () => {
-    window.history.replaceState(null, '', '/analytics/hr/assets?category=Computers&status=MISSING&year=fy2025#register');
+    window.history.replaceState(null, '', '/analytics/hr/assets?model=Dell%205420&status=MISSING#register');
     renderTab();
     await screen.findByRole('search', { name: 'Assets filters' });
-    expect(lastParams()).toMatchObject({ category: 'Computers', status: 'MISSING', year: 'fy2025' });
-    expect(selectedLabel('Category')).toBe('Computers');
+    expect(lastParams()).toMatchObject({ model: 'Dell 5420', status: 'MISSING' });
+    expect(selectedLabel('Model')).toBe('Dell 5420');
     expect(selectedLabel('Status')).toBe('Missing');
+  });
+
+  it('drops the removed filters (Category, Company, Year added, Age) from an old link', async () => {
+    window.history.replaceState(null, '', '/analytics/hr/assets?category=Computers&entity=VRN&year=fy2025&age=unk&status=MISSING#register');
+    renderTab();
+    await screen.findByRole('search', { name: 'Assets filters' });
+    for (const label of ['Category', 'Company', 'Year added', 'Age']) expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
+    await waitFor(() => expect(lastParams()).toEqual({ status: 'MISSING' }));
   });
 
   it('writes a change into the address bar, keeping the #view hash', async () => {
     window.history.replaceState(null, '', '/analytics/hr/assets#analytics');
     renderTab();
     await screen.findByRole('search', { name: 'Assets filters' });
-    chooseOption('Company', 'VRN');
+    chooseOption('Owned or rented', 'Rented');
     chooseOption('Warranty', 'Ending in 60 days');
-    await waitFor(() => expect(window.location.search).toBe('?entity=VRN&warranty=soon'));
+    await waitFor(() => expect(window.location.search).toBe('?ownership=RENTED&warranty=soon'));
     expect(window.location.hash).toBe('#analytics');
-    await waitFor(() => expect(lastParams()).toMatchObject({ entity: 'VRN', warranty: 'soon' }));
+    await waitFor(() => expect(lastParams()).toMatchObject({ ownership: 'RENTED', warranty: 'soon' }));
   });
 
   it('Reset clears every filter and the address bar', async () => {
@@ -127,7 +135,7 @@ describe('the header filters', () => {
 
   it('nothing matches: an empty state with Reset, not cards of zeros', async () => {
     get.mockImplementation(answer(0));
-    window.history.replaceState(null, '', '/analytics/hr/assets?entity=VRN');
+    window.history.replaceState(null, '', '/analytics/hr/assets?ownership=RENTED');
     renderTab();
     expect((await screen.findAllByText('No assets match these filters.')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('region', { name: 'Key numbers' })).not.toBeInTheDocument();

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { pageRect, pageViewport } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
@@ -37,10 +38,9 @@ export function FreeAssetsButton({ requestId, typeKey, label, free, short, title
   });
 
   const measure = useCallback(() => {
-    const rect = button.current?.getBoundingClientRect();
-    if (!rect) return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    if (!button.current) return;
+    const rect = pageRect(button.current);
+    const { width: vw, height: vh } = pageViewport();
     const width = Math.min(WIDTH, vw - EDGE * 2);
     const left = Math.min(Math.max(EDGE, rect.left), vw - width - EDGE);
     const below = vh - rect.bottom - GAP - EDGE;

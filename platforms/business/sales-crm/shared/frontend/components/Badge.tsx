@@ -18,7 +18,7 @@ const PRIORITY_MEDIUM: Tone = { bg: 'var(--crm-priority-medium-bg, var(--nb-bran
 const PRIORITY_HIGH: Tone = { bg: 'var(--crm-priority-high-bg, var(--nb-alert-soft))', text: 'var(--crm-priority-high-text, var(--nb-alert-ink))', border: 'var(--crm-priority-high-line, var(--nb-alert))' };
 
 /** 11px in Night Blue; 12px (the spec's minimum) under TechnoEdge Green. */
-const BADGE_TEXT = 'text-[length:var(--crm-fs-12,11px)]';
+const BADGE_TEXT = 'text-[length:var(--crm-fs-12, 12px)]';
 
 function style(c: Tone) {
   return { backgroundColor: c.bg, color: c.text, border: `1px solid ${c.border}` };

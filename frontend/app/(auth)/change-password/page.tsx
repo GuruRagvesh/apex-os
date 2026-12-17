@@ -57,52 +57,52 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen flex items-center justify-center p-4" style={{ background: 'linear-gradient(105deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%)' }}>
+      <div className="w-full max-w-[420px]">
         {/* Logo */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-7">
           <div
             className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 shadow-lg"
-            style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}
+            style={{ background: 'linear-gradient(135deg, #0B7A58 0%, #3FB58C 100%)' }}
           >
-            <span className="text-white text-2xl font-bold">A</span>
+            <img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" />
           </div>
-          <h1 className="text-3xl font-bold text-white">Apex OS</h1>
-          <p className="text-slate-400 mt-1 text-sm">AI-Powered Business OS · TechnoEdge</p>
+          <h1 className="text-[28px] font-bold text-white leading-tight">Apex OS</h1>
+          <p className="text-white/70 mt-1 text-sm">TechnoEdge</p>
         </div>
 
         {/* Warning banner */}
-        <div className="flex items-start gap-3 bg-amber-500/20 border border-amber-400/30 rounded-xl p-4 mb-4">
-          <ShieldAlert size={20} className="text-amber-400 flex-shrink-0 mt-0.5" />
-          <p className="text-amber-200 text-sm leading-relaxed">
+        <div className="flex items-start gap-3 bg-white/[0.08] border border-white/[0.16] rounded-[14px] p-4 mb-4">
+          <ShieldAlert size={20} className="text-[#FCD34D] flex-shrink-0 mt-0.5" />
+          <p className="text-white text-sm leading-relaxed">
             You must change your default password before continuing. This keeps your account secure.
           </p>
         </div>
 
         {/* Card */}
-        <div className="bg-white rounded-2xl shadow-2xl p-8">
+        <div className="bg-white rounded-[14px] shadow-2xl p-6 sm:p-8">
           <div className="flex items-center gap-2 mb-6">
-            <Lock size={18} className="text-slate-500" />
-            <h2 className="text-xl font-semibold text-slate-800">Set a new password</h2>
+            <Lock size={18} className="text-[#0B7A58]" />
+            <h2 className="text-xl font-bold text-[#0C0F0E]">Set a new password</h2>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Current password */}
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Current password</label>
+              <label className="block text-sm font-semibold text-[#0C0F0E] mb-1.5">Current password</label>
               <div className="relative">
                 <input
                   type={showCurrent ? 'text' : 'password'}
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 pr-10 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3.5 h-11 pr-10 border border-[#D3E3DB] rounded-[10px] text-sm text-[#0C0F0E] placeholder:text-[#8A928E] bg-white focus:outline-none focus:ring-[3px] focus:ring-[#0B7A58]/20 focus:border-[#0B7A58]"
                   placeholder="Your current password"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowCurrent(!showCurrent)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#565E5A] hover:text-[#0C0F0E]"
                 >
                   {showCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -111,16 +111,16 @@ export default function ChangePasswordPage() {
 
             {/* New password */}
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">New password</label>
+              <label className="block text-sm font-semibold text-[#0C0F0E] mb-1.5">New password</label>
               <div className="relative">
                 <input
                   type={showNew ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className={`w-full px-3.5 py-2.5 pr-10 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:border-transparent ${
+                  className={`w-full px-3.5 h-11 pr-10 border rounded-[10px] text-sm text-[#0C0F0E] placeholder:text-[#8A928E] bg-white focus:outline-none focus:ring-[3px] ${
                     newTooShort
-                      ? 'border-red-400 focus:ring-red-400'
-                      : 'border-slate-300 focus:ring-blue-500'
+                      ? 'border-[#B91C1C] focus:ring-[#B91C1C]/10'
+                      : 'border-[#D3E3DB] focus:ring-[#0B7A58]/20 focus:border-[#0B7A58]'
                   }`}
                   placeholder="At least 8 characters"
                   required
@@ -128,13 +128,13 @@ export default function ChangePasswordPage() {
                 <button
                   type="button"
                   onClick={() => setShowNew(!showNew)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#565E5A] hover:text-[#0C0F0E]"
                 >
                   {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
               {newTooShort && (
-                <p className="text-xs text-red-500 mt-1">Password must be at least 8 characters</p>
+                <p className="text-xs text-[#B91C1C] mt-1">Password must be at least 8 characters</p>
               )}
               {/* Strength bar */}
               {newPassword.length > 0 && (
@@ -146,7 +146,7 @@ export default function ChangePasswordPage() {
                       <div
                         key={i}
                         className={`h-1 flex-1 rounded-full transition-colors ${
-                          i < strength ? colors[strength - 1] : 'bg-slate-200'
+                          i < strength ? colors[strength - 1] : 'bg-[#E4EAE6]'
                         }`}
                       />
                     );
@@ -157,16 +157,16 @@ export default function ChangePasswordPage() {
 
             {/* Confirm password */}
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Confirm new password</label>
+              <label className="block text-sm font-semibold text-[#0C0F0E] mb-1.5">Confirm new password</label>
               <div className="relative">
                 <input
                   type={showConfirm ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className={`w-full px-3.5 py-2.5 pr-10 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:border-transparent ${
+                  className={`w-full px-3.5 h-11 pr-10 border rounded-[10px] text-sm text-[#0C0F0E] placeholder:text-[#8A928E] bg-white focus:outline-none focus:ring-[3px] ${
                     mismatch
-                      ? 'border-red-400 focus:ring-red-400'
-                      : 'border-slate-300 focus:ring-blue-500'
+                      ? 'border-[#B91C1C] focus:ring-[#B91C1C]/10'
+                      : 'border-[#D3E3DB] focus:ring-[#0B7A58]/20 focus:border-[#0B7A58]'
                   }`}
                   placeholder="Repeat new password"
                   required
@@ -174,20 +174,20 @@ export default function ChangePasswordPage() {
                 <button
                   type="button"
                   onClick={() => setShowConfirm(!showConfirm)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#565E5A] hover:text-[#0C0F0E]"
                 >
                   {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
               {mismatch && (
-                <p className="text-xs text-red-500 mt-1">Passwords do not match</p>
+                <p className="text-xs text-[#B91C1C] mt-1">Passwords do not match</p>
               )}
             </div>
 
             <button
               type="submit"
               disabled={!canSubmit || loading}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
+              className="w-full bg-[#0B7A58] hover:bg-[#054A37] text-white text-base font-bold h-11 px-4 rounded-[10px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2"
             >
               {loading ? (
                 <>
@@ -201,7 +201,7 @@ export default function ChangePasswordPage() {
           </form>
         </div>
 
-        <p className="text-center text-slate-500 text-xs mt-6">
+        <p className="text-center text-white/60 text-xs mt-5">
           © 2026 TechnoEdge Learning Services. All rights reserved.
         </p>
       </div>

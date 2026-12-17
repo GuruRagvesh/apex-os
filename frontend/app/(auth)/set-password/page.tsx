@@ -77,7 +77,7 @@ export default function SetPasswordPage() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 shadow-lg" style={{ background: 'linear-gradient(135deg, #1e40af 0%, #4f46e5 100%)' }}>
-            <span className="text-white text-2xl font-bold">A</span>
+            <img src="/favicon.svg" alt="Apex OS" className="block h-full w-full" />
           </div>
           <h1 className="text-3xl font-bold text-white">Apex OS</h1>
           <p className="text-slate-400 mt-1 text-sm">Set up your account</p>

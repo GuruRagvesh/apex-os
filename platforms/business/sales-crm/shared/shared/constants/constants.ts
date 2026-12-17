@@ -10,7 +10,7 @@ export const APP_NAME = "Sales CRM";
 export const NAVIGATION_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/sales-crm/dashboard", icon: "dashboard" },
   { label: "Leads", href: "/sales-crm/leads", icon: "leads", description: "Lead management and pipeline" },
-  { label: "Requirements & Sourcing", href: "/sales-crm/requirements-sourcing", icon: "requirements", description: "Requirements and sourcing management" },
+  { label: "Requirement Sourcing", href: "/sales-crm/requirements-sourcing", icon: "requirements", description: "Requirements and sourcing management" },
   { label: "Deals", href: "/sales-crm/deals", icon: "deals", description: "Deal tracking and management" },
   { label: "Database", href: "/sales-crm/database", icon: "database", description: "Master lists and data management" },
   { label: "Settings", href: "/sales-crm/settings", icon: "settings", description: "System settings and configuration" },

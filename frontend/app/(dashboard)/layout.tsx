@@ -93,7 +93,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       // spinner has no dynamic server/client attributes of its own, so ignore
       // only that external mutation here instead of hiding warnings throughout
       // the authenticated dashboard tree.
-      <div suppressHydrationWarning className="flex items-center justify-center min-h-screen">
+      <div suppressHydrationWarning data-apex-app="" className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
       </div>
     );
@@ -174,7 +174,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ];
 
   return (
-    <div className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+    <div data-apex-app="" className="flex h-screen overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
       <RetiredPageRedirect />
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">

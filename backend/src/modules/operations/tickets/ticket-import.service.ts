@@ -1,28 +1,10 @@
-import { Injectable } from '@nestjs/common';
-import { Workbook } from 'exceljs';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import type { Cell } from '../../platform/attendance/import/import-rows';
+import { csvTemplate, jsonTemplate, readTemplateUpload, xlsxTemplate, type ImportFormat, type UploadIssue } from '../../platform/attendance/import/template-upload';
+import { TICKET_SPEC } from './ticket-import-formats';
 
-// Column order matches the published template exactly (apex-ticket-import-template.xlsx).
-// Header lookup below is case-insensitive and accepts a couple of common header
-// variants, so re-ordering or lightly renaming columns in a user's copy still maps.
-const TEMPLATE_COLUMNS = [
-  { header: 'Type', key: 'type', width: 12 },
-  { header: 'Title', key: 'title', width: 36 },
-  { header: 'Description', key: 'description', width: 40 },
-  { header: 'Department', key: 'department', width: 20 },
-  { header: 'Task Type / Category', key: 'taskType', width: 24 },
-  { header: 'Subtype', key: 'subtype', width: 20 },
-  { header: 'Assigned To Email', key: 'assigneeEmail', width: 28 },
-  { header: 'Priority', key: 'priority', width: 12 },
-  { header: 'Due Date', key: 'dueDate', width: 14 },
-  { header: 'Due Time', key: 'dueTime', width: 12 },
-  { header: 'Est Hours', key: 'estHours', width: 10 },
-  { header: 'Est Minutes', key: 'estMinutes', width: 12 },
-  { header: 'Project', key: 'project', width: 20 },
-  { header: 'Schedule Start', key: 'scheduleStart', width: 16 },
-  { header: 'Schedule End', key: 'scheduleEnd', width: 16 },
-  { header: 'Notes', key: 'notes', width: 30 },
-];
-
+// Header lookup is case-insensitive and accepts a few common header variants, so
+// a re-ordered or lightly renamed copy of the template (ticket-import-formats) still maps.
 const HEADER_TO_KEY: Record<string, string> = {
   'type': 'type', 'request type': 'type',
   'title': 'title',
@@ -31,6 +13,8 @@ const HEADER_TO_KEY: Record<string, string> = {
   'task type / category': 'taskType', 'task type': 'taskType', 'category': 'taskType',
   'subtype': 'subtype',
   'assigned to email': 'assigneeEmail', 'assignee email': 'assigneeEmail',
+  'assigned to name': 'assigneeName', 'assignee name': 'assigneeName', 'assigned to': 'assigneeName', 'assignee': 'assigneeName',
+  'source sheet': 'sourceSheet', 'source row': 'sourceRow',
   'priority': 'priority',
   'due date': 'dueDate',
   'due time': 'dueTime',
@@ -74,63 +58,68 @@ export interface ImportRawRow {
 
 @Injectable()
 export class TicketImportService {
+  /** The Excel template (headings only, no example row, plus an ISSUES sheet for an AI's doubts). */
   async generateTemplate(): Promise<Buffer> {
-    const wb = new Workbook();
-    wb.creator = 'Apex OS';
-    wb.created = new Date();
-    const ws = wb.addWorksheet('Tickets');
-    ws.columns = TEMPLATE_COLUMNS as any;
-    ws.getRow(1).font = { bold: true };
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
-
-    ws.addRow({
-      type: 'TASK',
-      title: 'Create poster design',
-      description: 'Need design for campaign',
-      department: 'Marketing',
-      taskType: 'Design',
-      subtype: '',
-      assigneeEmail: 'jane@company.com',
-      priority: 'HIGH',
-      dueDate: '2026-06-26',
-      dueTime: '18:00',
-      estHours: 2,
-      estMinutes: 30,
-      project: '',
-      scheduleStart: '',
-      scheduleEnd: '',
-      notes: 'Example row — delete before importing',
-    });
-    const exampleRow = ws.getRow(2);
-    exampleRow.font = { italic: true, color: { argb: 'FF888888' } };
-
-    const raw = await wb.xlsx.writeBuffer();
-    return Buffer.from(raw);
+    return Buffer.from(await xlsxTemplate(TICKET_SPEC).xlsx.writeBuffer());
   }
 
-  async parseRows(buffer: Buffer): Promise<ImportRawRow[]> {
-    const wb = new Workbook();
-    await wb.xlsx.load(buffer as any, { ignoreNodes: ['dataValidations'] } as any);
-    const ws = wb.worksheets[0];
-    if (!ws) return [];
+  /** The template in one format, as a download body. */
+  async template(format: ImportFormat): Promise<{ filename: string; type: string; body: Buffer | string }> {
+    if (format === 'csv') return { filename: 'apex-ticket-import-template.csv', type: 'text/csv; charset=utf-8', body: csvTemplate(TICKET_SPEC) };
+    if (format === 'json') return { filename: 'apex-ticket-import-template.json', type: 'application/json; charset=utf-8', body: jsonTemplate(TICKET_SPEC) };
+    return { filename: 'apex-ticket-import-template.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: await this.generateTemplate() };
+  }
+
+  async parseRows(buffer: Buffer, fileName = 'tickets.xlsx'): Promise<ImportRawRow[]> {
+    return (await this.parseUpload(buffer, fileName)).rows;
+  }
+
+  /**
+   * The ticket rows of an Excel, CSV or JSON file (the template, or a filled
+   * copy from an AI), and the AI's doubts apart (never imported). The headings
+   * row is the first row with two or more ticket headings; row numbers count
+   * data rows from 1, as before.
+   */
+  async parseUpload(buffer: Buffer, fileName = 'tickets.xlsx'): Promise<{ rows: ImportRawRow[]; issues: UploadIssue[] }> {
+    const { sheets, issues } = await readTemplateUpload(buffer, fileName, TICKET_SPEC);
+    const sheet = sheets.find((x) => x.name.trim().toUpperCase() === TICKET_SPEC.sheet) ?? sheets[0];
+    if (!sheet) throw new BadRequestException('The file has no sheets.');
+    const grid = sheet.grid;
+    const keysOf = (row: Cell[] | undefined) => (row ?? []).map((c) => HEADER_TO_KEY[gridText(c).toLowerCase()]);
+    let headerAt = grid.slice(0, 10).findIndex((r) => keysOf(r).filter(Boolean).length >= 2);
+    if (headerAt < 0) headerAt = Math.max(0, grid.findIndex((r) => (r ?? []).some((c) => gridText(c))));
 
     const colIndexByKey: Record<string, number> = {};
-    ws.getRow(1).eachCell((cell, colNumber) => {
-      const key = HEADER_TO_KEY[String(cell.value ?? '').trim().toLowerCase()];
-      if (key) colIndexByKey[key] = colNumber;
-    });
+    keysOf(grid[headerAt]).forEach((key, i) => { if (key && colIndexByKey[key] === undefined) colIndexByKey[key] = i; });
 
-    const out: ImportRawRow[] = [];
-    ws.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return; // header row
+    const rows: ImportRawRow[] = [];
+    for (let i = headerAt + 1; i < grid.length; i += 1) {
       const raw: Record<string, string> = {};
-      for (const key of Object.keys(colIndexByKey)) {
-        raw[key] = cellText(row.getCell(colIndexByKey[key]));
-      }
-      const isEmpty = Object.values(raw).every((v) => !v);
-      if (isEmpty) return;
-      out.push({ row: rowNumber - 1, raw });
-    });
-    return out;
+      for (const [key, col] of Object.entries(colIndexByKey)) raw[key] = DATE_KEYS.has(key) ? dateText(grid[i]?.[col]) : gridText(grid[i]?.[col]);
+      const data = Object.entries(raw).filter(([k]) => k !== 'sourceSheet' && k !== 'sourceRow');
+      if (data.every(([, v]) => !v)) continue;
+      rows.push({ row: i - headerAt, raw });
+    }
+    return { rows, issues };
   }
+}
+
+const DATE_KEYS = new Set(['dueDate', 'scheduleStart', 'scheduleEnd']);
+const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30);
+
+/**
+ * A date column's cell as text. A real date put into a text-formatted cell
+ * comes back as Excel's day number (46199 = 2026-06-26): read it as that day,
+ * with its time when it has one. Any other value is read as text.
+ */
+function dateText(value: Cell | any): string {
+  if (typeof value === 'number' && value >= 20_000 && value <= 80_000) {
+    return gridText(new Date(EXCEL_EPOCH_UTC + Math.round(value * 86_400) * 1000));
+  }
+  return gridText(value);
+}
+
+/** A cell of a read sheet as text: dates as yyyy-mm-dd (with THH:MM when a time is set), links and rich text as their text. */
+function gridText(value: Cell | any): string {
+  return cellText({ value });
 }

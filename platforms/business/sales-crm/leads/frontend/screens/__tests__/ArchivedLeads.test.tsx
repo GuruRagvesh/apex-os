@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SalesCrmLeads from "../SalesCrmLeads";
 import { ARCHIVE_LEAD_COPY } from "../../components/ArchiveLeadDialog";
-import { ARCHIVED_COLUMNS } from "../../components/ArchivedLeads";
+import ArchivedLeads, { ARCHIVED_COLUMNS } from "../../components/ArchivedLeads";
 import { ADMIN_ACTIONS, OWNER_ACTIONS, api, serverError } from "../../__tests__/test-utils";
 
 const mockApi: ReturnType<typeof api> & { listArchived: jest.Mock } = { ...api(), listArchived: jest.fn() };
@@ -39,7 +39,11 @@ function mount() {
   const { container } = render(<QueryClientProvider client={client}><SalesCrmLeads /></QueryClientProvider>);
   return { client, invalidate, container };
 }
-const openArchived = async () => { fireEvent.click(await screen.findByRole("button", { name: "Archived" })); };
+/** The archived table on its own: no page shows it since the owner removed the Active / Archived switch (17 Dec 2026). */
+function mountArchived() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><ArchivedLeads userId="u1" /></QueryClientProvider>);
+}
 
 const setActiveRows = (items: any[]) => {
   mockApi.getPage.mockResolvedValue({ items, total: items.length, page: 1, pageSize: 50 });
@@ -57,17 +61,8 @@ beforeEach(() => {
   mockApi.remove.mockResolvedValue({ success: true });
 });
 
-describe("Active / Archived control", () => {
-  it("is visible to an administrator, with Active selected by default", async () => {
-    mount();
-    expect(await screen.findByText("Company 1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "false");
-    expect(mockApi.listArchived).not.toHaveBeenCalled(); // nothing is asked until the person opens Archived
-  });
-
-  it("is absent for a caller without leads.delete, who never triggers an archived request", async () => {
-    mockActions = OWNER_ACTIONS;
+describe("The Leads page", () => {
+  it("shows active leads only, with no Active / Archived switch, also for an administrator", async () => {
     mount();
     expect(await screen.findByText("Company 1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archived" })).not.toBeInTheDocument();
@@ -78,8 +73,7 @@ describe("Active / Archived control", () => {
 
 describe("Archived view", () => {
   it("keeps the table schema when nothing is archived and says so", async () => {
-    mount();
-    await openArchived();
+    mountArchived();
     expect(await screen.findByText("No archived leads exist.")).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toEqual([...ARCHIVED_COLUMNS]);
@@ -90,8 +84,7 @@ describe("Archived view", () => {
 
   it("shows readable archived rows with the Archived status, and no internal id", async () => {
     mockApi.listArchived.mockResolvedValue(page([archived(1), archived(2)]));
-    const { container } = mount();
-    await openArchived();
+    const { container } = mountArchived();
     expect(await screen.findByText("Gone Co 1")).toBeInTheDocument();
     const first = screen.getByText("Gone Co 1").closest("tr") as HTMLElement;
     expect(within(first).getByText("Gone POC 1")).toBeInTheDocument();
@@ -104,8 +97,7 @@ describe("Archived view", () => {
 
   it("offers no edit, call, message, transfer, follow-up or restore control on an archived row", async () => {
     mockApi.listArchived.mockResolvedValue(page([archived(1)]));
-    mount();
-    await openArchived();
+    mountArchived();
     const tableRow = (await screen.findByText("Gone Co 1")).closest("tr") as HTMLElement;
     expect(within(tableRow).queryAllByRole("button")).toHaveLength(0);
     expect(within(tableRow).queryAllByRole("link")).toHaveLength(0);
@@ -117,24 +109,21 @@ describe("Archived view", () => {
 
   it("a click on an archived row does not open the editable lead page", async () => {
     mockApi.listArchived.mockResolvedValue(page([archived(1)]));
-    mount();
-    await openArchived();
+    mountArchived();
     fireEvent.click(await screen.findByText("Gone Co 1"));
     expect(mockRouter.push).not.toHaveBeenCalled();
     expect(mockApi.getOne).not.toHaveBeenCalled();
   });
 
   it("states plainly that archived leads are read-only and cannot be restored", async () => {
-    mount();
-    await openArchived();
+    mountArchived();
     const note = await screen.findByText(/Archived leads are read-only/);
     expect(note.textContent).toMatch(/restoring them is not currently available/);
   });
 
   it("searches the archived list and starts again from page 1", async () => {
     mockApi.listArchived.mockResolvedValue(page([archived(1)], 60));
-    mount();
-    await openArchived();
+    mountArchived();
     await screen.findByText("Gone Co 1");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(mockApi.listArchived).toHaveBeenLastCalledWith({ search: undefined, page: 2, pageSize: 25 }, expect.anything()));
@@ -144,16 +133,14 @@ describe("Archived view", () => {
 
   it("pages a long archive, and has no pager for a short one", async () => {
     mockApi.listArchived.mockResolvedValue(page([archived(1)], 60));
-    mount();
-    await openArchived();
+    mountArchived();
     expect(await screen.findByText(/Page 1 of 3 · 60 archived leads/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
   });
 
   it("shows no-match wording for a search with no results, keeping the header", async () => {
     mockApi.listArchived.mockResolvedValue(page([]));
-    mount();
-    await openArchived();
+    mountArchived();
     fireEvent.change(await screen.findByLabelText("Search archived leads"), { target: { value: "zzz" } });
     expect(await screen.findByText("No archived leads match this search.")).toBeInTheDocument();
     expect(screen.getAllByRole("columnheader")).toHaveLength(ARCHIVED_COLUMNS.length);
@@ -161,29 +148,10 @@ describe("Archived view", () => {
 
   it("a server refusal keeps the header and shows a retryable message, never rows", async () => {
     mockApi.listArchived.mockRejectedValue(serverError(403, "You do not have permission"));
-    mount();
-    await openArchived();
+    mountArchived();
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not be loaded/);
     expect(screen.getAllByRole("columnheader")).toHaveLength(ARCHIVED_COLUMNS.length);
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-  });
-
-  it("switching back to Active restores the same filtered list without mixing archived rows", async () => {
-    mockParams = new URLSearchParams("search=Company 2");
-    mockApi.getPage.mockResolvedValue({ items: [row(2)], total: 1, page: 1, pageSize: 50 });
-    mockApi.getSummary.mockResolvedValue({ totalLeads: 1, activeLeads: 1, pendingFollowups: 0, qualifiedLeads: 0 });
-    mockApi.listArchived.mockResolvedValue(page([archived(1)]));
-    mount();
-    expect(await screen.findByText("Company 2")).toBeInTheDocument();
-    expect(screen.queryByText("Company 1")).not.toBeInTheDocument();
-    await openArchived();
-    expect(await screen.findByText("Gone Co 1")).toBeInTheDocument();
-    expect(screen.queryByText("Company 2")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Active" }));
-    expect(await screen.findByText("Company 2")).toBeInTheDocument();
-    expect(screen.queryByText("Company 1")).not.toBeInTheDocument();
-    expect(screen.queryByText("Gone Co 1")).not.toBeInTheDocument();
-    expect(mockRouter.push).not.toHaveBeenCalled(); // the address (Active filters) was never touched
   });
 });
 
@@ -205,7 +173,7 @@ describe("Row menu: Archive Lead", () => {
     expect(screen.queryByRole("button", { name: "Archive Lead" })).not.toBeInTheDocument();
   });
 
-  it("asks first with the accurate wording: reviewable in Archived Leads, no restore, no Database claim", async () => {
+  it("asks first with the accurate wording: history kept, no restore, no Database claim", async () => {
     mount();
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Archive Lead" }));
@@ -214,7 +182,7 @@ describe("Row menu: Archive Lead", () => {
     expect(dialog.textContent).toContain(ARCHIVE_LEAD_COPY);
     expect(dialog.textContent).toMatch(/leaves the active CRM lists/);
     expect(dialog.textContent).toMatch(/history is retained/);
-    expect(dialog.textContent).toMatch(/Archived Leads/);
+    expect(dialog.textContent).not.toMatch(/Archived Leads/); // no page shows them
     expect(dialog.textContent).toMatch(/Restoring an archived lead is not currently available/);
     expect(dialog.textContent).not.toMatch(/Database/i);
     expect(dialog.textContent).not.toMatch(/can restore|will be restored|restore it/i);
@@ -244,7 +212,7 @@ describe("Row menu: Archive Lead", () => {
     fireEvent.click(confirm); // a second click while it runs is ignored
     await waitFor(() => expect(mockApi.remove).toHaveBeenCalledTimes(1));
     expect(mockApi.remove).toHaveBeenCalledWith("l1");
-    expect(await screen.findByRole("status")).toHaveTextContent("Lead archived. It can now be reviewed in Archived Leads.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Lead archived.");
     const keys = invalidate.mock.calls.map((call) => JSON.stringify((call[0] as any).queryKey));
     for (const expected of ['["sales-crm","leads-archived"]', '["sales-crm","dashboard"]', '["sales-crm","analytics"]']) {
       expect(keys).toContain(expected);
@@ -259,17 +227,14 @@ describe("Row menu: Archive Lead", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("the lead leaves Active after the refresh and appears in Archived", async () => {
+  it("the lead leaves the list after the refresh", async () => {
     mockApi.getPage.mockResolvedValueOnce({ items: [row(1), row(2)], total: 2, page: 1, pageSize: 50 }).mockResolvedValue({ items: [row(2)], total: 1, page: 1, pageSize: 50 });
-    mockApi.listArchived.mockResolvedValue(page([archived(1)])); // first fetched only when Archived is opened, after the archive
     mount();
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "Archive Lead" }));
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
     await waitFor(() => expect(screen.queryByText("Company 1")).not.toBeInTheDocument());
     expect(screen.getByText("Company 2")).toBeInTheDocument();
-    await openArchived();
-    expect(await screen.findByText("Gone Co 1")).toBeInTheDocument();
   });
 
   it("a server refusal keeps the lead in Active and says it was not archived", async () => {
@@ -323,6 +288,22 @@ describe("Row menu: keyboard, focus and styling contract", () => {
     expect(group.closest("[data-salescrm-theme]")).toBe(crmRoot);
     view.unmount();
     crmRoot.remove();
+  });
+
+  it("never draws the menu inside the CRM buttons of the Apex top bar, which come first in the page", async () => {
+    const bar = document.createElement("div");
+    bar.setAttribute("data-salescrm-theme", "light");
+    const root = document.createElement("div");
+    root.setAttribute("data-salescrm-theme", "light");
+    root.setAttribute("data-salescrm-root", "");
+    document.body.append(bar, root);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(<QueryClientProvider client={client}><SalesCrmLeads /></QueryClientProvider>, { container: root });
+    fireEvent.click(within((await screen.findByText("Company 1")).closest("tr") as HTMLElement).getByTitle("Actions"));
+    expect(screen.getByRole("group", { name: "Lead actions" }).parentElement).toBe(root);
+    view.unmount();
+    bar.remove();
+    root.remove();
   });
 
   it("falls back to the page body when there is no CRM root (an isolated render)", async () => {

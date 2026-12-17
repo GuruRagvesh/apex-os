@@ -146,6 +146,7 @@ export const ENTITY_TYPE_LABELS: Readonly<Record<string, string>> = {
   communication_template: 'Communication template',
   identity: 'Former CRM identity',
 };
+export const recordTypeName = (entityType: string) => ENTITY_TYPE_LABELS[entityType] ?? humanize(entityType);
 export const AUDIT_ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS);
 
 const MASTER_ENTITY_TYPES = SALES_CRM_MASTER_COLLECTIONS.map((collection) => `${APEX_ENTITY_PREFIX}${collection}`);
@@ -182,6 +183,28 @@ export function isLegacyIdentityAction(action: string): boolean {
 export function actionLabel(source: 'apex' | 'legacy', action: string): string {
   const entry = source === 'apex' ? APEX_BY_ACTION.get(action) : LEGACY_BY_ACTION.get(action);
   return entry?.label ?? humanize(action);
+}
+
+/** Case-insensitive search over the words a person sees: the action's label and its record type. */
+export function catalogueMatches(text: string): { actions: string[]; legacyActions: string[]; entityTypes: string[] } {
+  const plain = (value: string) => value.toLowerCase().replace(/[._]+/g, ' ');
+  const needle = text.trim().toLowerCase();
+  // CRM follow-ups belong to leads, so a search for "lead" finds them too.
+  const words = (entry: CatalogueAction) => `${entry.label} ${entry.action}${entry.entityType === 'followup' ? ' lead' : ''}`.toLowerCase();
+  const hit = (entry: CatalogueAction) => words(entry).includes(needle) || plain(words(entry)).includes(plain(needle));
+  return {
+    actions: APEX_ACTIONS.filter(hit).map((entry) => entry.action),
+    legacyActions: LEGACY_ACTIONS.filter(hit).map((entry) => entry.action),
+    entityTypes: AUDIT_ENTITY_TYPES.filter((key) => ENTITY_TYPE_LABELS[key].toLowerCase().includes(needle)),
+  };
+}
+
+const CRITICAL = /(^|[._])(deleted?|merged)$/;
+const WARNING = /(archived|removed|failed|rejected_duplicate|duplicate_attempt|deactivated|unmatched)$/;
+
+/** How much attention an action deserves in the Apex activity log, which shows a severity on every row. */
+export function actionSeverity(action: string): 'critical' | 'warning' | 'info' {
+  return CRITICAL.test(action) ? 'critical' : WARNING.test(action) ? 'warning' : 'info';
 }
 
 export function apexActionNames(): string[] {

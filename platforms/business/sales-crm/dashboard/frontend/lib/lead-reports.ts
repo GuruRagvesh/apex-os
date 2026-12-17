@@ -85,7 +85,7 @@ export const ACTIVITY_KIND_OPTIONS: Array<{ value: ActivityKind; label: string }
   { value: "follow-up-edited", label: "Follow-up Edited" },
   { value: "lead-created", label: "Lead Created" },
   { value: "lead-edited", label: "Lead Edited" },
-  { value: "owner-changed", label: "Owner Changed" },
+  { value: "owner-changed", label: "Change Owner" },
   { value: "requirement-edited", label: "Requirement Edited" },
   { value: "merged", label: "Leads Merged" },
 ];

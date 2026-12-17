@@ -262,8 +262,8 @@
   background-color: var(--color-table-head);
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border);
@@ -567,12 +567,12 @@
 :global(html[data-palette="green"]) .ui-btn {
   min-height: 40px;
   padding: 0 var(--space-4);
-  font-size: 14px;
+  font-size: var(--crm-fs-14, 14px);
 }
 :global(html[data-palette="green"]) .ui-btn-sm {
   min-height: 32px;
   padding: 0 var(--space-3);
-  font-size: 12px;
+  font-size: var(--crm-fs-12, 12px);
 }
 :global(html[data-palette="green"]) .ui-btn:focus-visible {
   outline: none;
@@ -624,7 +624,7 @@
   box-shadow: var(--crm-shadow-pop);
 }
 :global(html[data-palette="green"]) .ui-modal-title {
-  font-size: 16px;
+  font-size: var(--crm-fs-16, 16px);
   line-height: 24px;
 }
 :global(html[data-palette="green"]) .ui-modal-close {
@@ -633,7 +633,7 @@
 :global(html[data-palette="green"]) .ui-badge,
 :global(html[data-palette="green"]) .ui-chip {
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: var(--crm-fs-12, 12px);
 }
 :global(html[data-palette="green"]) .ui-tab:focus-visible {
   outline: none;
@@ -689,7 +689,7 @@
   margin-bottom: var(--space-4);
 }
 .ui-modal .ui-label {
-  font-size: 13px;
+  font-size: var(--crm-fs-14, 14px);
   font-weight: 600;
   color: var(--color-text-secondary, var(--color-text-primary));
 }
@@ -697,13 +697,13 @@
 .ui-modal .ui-select {
   min-height: 40px;
   padding: 8px 12px;
-  font-size: 14px;
+  font-size: var(--crm-fs-14, 14px);
   border-radius: 10px;
 }
 .ui-modal .ui-textarea {
   min-height: 96px;
   padding: 10px 12px;
-  font-size: 14px;
+  font-size: var(--crm-fs-14, 14px);
   line-height: 1.5;
   border-radius: 10px;
   resize: vertical;

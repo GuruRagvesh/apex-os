@@ -2,8 +2,8 @@
 //
 // Every link opens a Settings tab that exists today, for the same people Settings already shows it to
 // (SettingsCenter's rules): nothing new is opened to anyone, and no empty group or invented page is shown.
-// Activity log is in APEX WORKFORCE, so it is not repeated here. Feature switches are not listed
-// (their controls are hidden in Settings: SHOW_SWITCH_CONTROLS_IN_SETTINGS).
+// Activity log is in WORKFORCE, so it is not repeated here. Feature switches are listed
+// in the Organization settings side box (Super Admin only), not in this pop-up.
 export interface ProfileMenuLink { href: string; label: string }
 export interface ProfileMenuGroup { id: 'profile' | 'general' | 'team' | 'organization'; label: string; hint?: string; items: ProfileMenuLink[] }
 

@@ -237,14 +237,26 @@ describe("embedded in the main Apex screen (the default, owner 14 Dec 2026)", ()
     expect(screen.queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
   });
 
-  it("keeps the page header: title, search and Quick Add (off the Leads page), and the page itself", () => {
-    mockPath = "/sales-crm/deals";
+  it.each([
+    ["/sales-crm", "Sales Dashboard"], ["/sales-crm/dashboard", "Sales Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/deals", "Deals"],
+    ["/sales-crm/clients", "Clients"], ["/sales-crm/trainers", "Trainers"], ["/sales-crm/database", "Database"], ["/sales-crm/settings", "Settings"],
+  ])("%s has no bar, search, theme button or Quick Add of its own; its name stays for screen readers (owner, 17 Dec 2026)", (path, name) => {
+    mockPath = path;
     mountEmbedded();
-    expect(screen.getByRole("banner", { name: "Sales CRM page header" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Deals" })).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search deals, companies" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Quick Add" })).toBeInTheDocument();
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /dark theme|light theme|Quick Add/ })).toBeNull();
+    expect(screen.getByRole("heading", { name })).toHaveClass("sr-only");
     expect(screen.getByText("page")).toBeInTheDocument();
+    expect(document.querySelector('[data-salescrm-layout="embedded"]')).toHaveClass("apex-green-section");
+  });
+
+  it("stays light for someone who saved the dark CRM theme, as there is no button to switch back", () => {
+    window.localStorage.setItem("salescrm-theme", "dark");
+    mountEmbedded();
+    expect(document.querySelector('[data-salescrm-layout="embedded"]')).toHaveAttribute("data-salescrm-theme", "light");
+    expect(window.localStorage.getItem("salescrm-theme")).toBe("dark");
+    window.localStorage.removeItem("salescrm-theme");
   });
 
   it("adds no second main landmark (the Apex screen has one) and keeps the CRM theme tokens", () => {

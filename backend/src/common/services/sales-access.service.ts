@@ -43,6 +43,45 @@ export function kolkataDayRange(day: string): { gte: Date; lt: Date } | null {
   return { gte: start, lt: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+/**
+ * Leads somebody worked on inside the given days (owner, 17 Dec 2026): any activity counts, such as the lead being created, a call, a stage or
+ * owner change, a follow-up or an added requirement. `value` is "from..to" or a single day, several separated by ";", inclusive
+ * Asia/Kolkata days. null when a part is not a real day or is reversed.
+ */
+export function leadActivityDatesCondition(value: string): any | null {
+  const ranges: { gte: Date; lt: Date }[] = [];
+  for (const part of value.split(';')) {
+    const [from, to = from] = part.split('..');
+    const first = kolkataDayRange(from);
+    const last = kolkataDayRange(to);
+    if (!first || !last || first.gte > last.gte) return null;
+    ranges.push({ gte: first.gte, lt: last.lt });
+  }
+  // Adding a requirement writes to the requirement's own history, not the lead's, and some older leads have no "created" entry:
+  // both dates are read directly.
+  return {
+    OR: [
+      { activities: { some: { OR: ranges.map((occurredAt) => ({ occurredAt })) } } },
+      { requirements: { some: { OR: ranges.map((createdAt) => ({ createdAt })) } } },
+      ...ranges.map((createdAt) => ({ createdAt })),
+    ],
+  };
+}
+
+/**
+ * Leads that changed hands (owner, 17 Dec 2026), from the ownership history, seen from the given people: the owners chosen in the Owner
+ * filter, else the caller. `transferred`: one of them owned it before and someone else owns it now. `received`: someone else owned it
+ * before and one of them owns it now.
+ */
+export function leadTransferCondition(transfer: string, people: string[]): any {
+  if (!people.length || !['transferred', 'received'].includes(transfer)) return NO_RECORDS;
+  return {
+    OR: people.map((id) => (transfer === 'transferred'
+      ? { ownerId: { not: id }, ownershipHistory: { some: { previousOwnerId: id } } }
+      : { ownerId: id, ownershipHistory: { some: { previousOwnerId: { not: id } } } })),
+  };
+}
+
 /** Nothing matches: the shape every builder returns when it must fail closed. */
 export const NO_RECORDS = { id: { in: [] as string[] } };
 
@@ -469,15 +508,26 @@ export class SalesAccessService {
     if (filters.leadId) where.id = filters.leadId;
     if (filters.leadSource) where.leadSource = filters.leadSource;
     if (filters.priority) where.priority = filters.priority;
-    if (filters.ownerId) where.ownerId = filters.ownerId;
+    // With "transferred" the chosen owner is who handed the lead over, not who owns it now (leadTransferCondition below).
+    const byFormerOwner = filters.transfer === 'transferred';
+    if (filters.ownerId && !byFormerOwner) where.ownerId = filters.ownerId;
     if (filters.departmentId) where.departmentId = filters.departmentId;
     // The Leads page multi-selects (2026-12-09): several owners and several exact sources, ANDed with everything above.
     const extra: any[] = [];
-    if (Array.isArray(filters.ownerIds) && filters.ownerIds.length) extra.push({ ownerId: { in: filters.ownerIds } });
+    if (Array.isArray(filters.ownerIds) && filters.ownerIds.length && !byFormerOwner) extra.push({ ownerId: { in: filters.ownerIds } });
     // Sources follow the fixed Lead Source list and its "Not specified" choice (2026-12-11), see leadSourcesCondition.
     if (Array.isArray(filters.leadSources) && filters.leadSources.length) extra.push(leadSourcesCondition(filters.leadSources));
+    // The Leads page date filter: leads with any activity on the chosen days.
+    if (filters.activityDates) extra.push(leadActivityDatesCondition(String(filters.activityDates)) ?? NO_RECORDS);
+    if (filters.transfer) {
+      const chosen: string[] = filters.ownerId ? [filters.ownerId] : Array.isArray(filters.ownerIds) ? filters.ownerIds : [];
+      // An administrator with "All Owners" sees every lead that went from one person to another; everyone else starts with their own.
+      if (!chosen.length && this.access.isAdmin(user)) {
+        extra.push({ ownershipHistory: { some: { NOT: { previousOwnerId: { equals: this.prisma.salesCrmLeadOwnershipHistory.fields.newOwnerId } } } } });
+      } else extra.push(leadTransferCondition(String(filters.transfer), chosen.length ? chosen : user?.id ? [user.id] : []));
+    }
     if (extra.length) where.AND = extra;
-    // The Leads page "Created date" filter: one Asia/Kolkata calendar day (the workspace time zone).
+    // Created on one Asia/Kolkata calendar day (the workspace time zone).
     if (filters.createdOn) {
       const day = kolkataDayRange(String(filters.createdOn));
       if (day) where.createdAt = day;

@@ -1,8 +1,8 @@
 /**
  * TechnoEdge Green token contract (spec: "Apex OS — Green Theme", chosen in Apex Settings → Display & theme).
- * Green re-points the brand, neutrals, shadows, radii, type and font only. Data colours (chart series, donut, pie, due, achievement and
- * report accents, heatmap, funnel, status) and the pinned stage / priority / track tokens are identical in Night Blue and Green, and
- * Night Blue light / dark keep exactly today's values.
+ * Green re-points the brand, neutrals, shadows and radii, and since 17 Dec 2026 (owner) the data colours too: chart series, funnel, donut,
+ * pie, heatmap, stage and priority badges are shades of green. Red alerts and the amber "due" scale keep their meaning. Night Blue
+ * light / dark keep exactly today's values.
  */
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
@@ -27,10 +27,16 @@ function cssFiles(dir: string): string[] {
 }
 const allCss = cssFiles(CRM).map((path) => ({ path, css: readFileSync(path, "utf8").replace(/\r\n/g, "\n") }));
 
-describe("Green leaves every data colour alone", () => {
-  // Report banners (--nb-lf-head-*) and achievement accents (--nb-ach-icon/-accent) are UI chrome, so Green re-brands them;
-  // the neutral achievement edge stays.
-  const DATA = /^--(nb-series|nb-donut|nb-blue|nb-due|nb-pie|nb-report-accent|nb-ach-neutral|nb-alert|color-success|color-info|color-warning|color-danger|color-error|an-red|an-green|an-orange)/;
+describe("Green has green data colours (owner, 17 Dec 2026)", () => {
+  // Red and amber mean alert, overdue and due; no theme changes them.
+  const MEANING = /^--(nb-due|nb-alert|color-danger|color-error|crm-priority-high)/;
+  const isBlue = (value: string) => {
+    const hex = value.match(/^#([0-9a-f]{6})$/i)?.[1];
+    if (!hex) return false;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return b > r + 10 && b > g + 5;
+  };
+  const greenRules = (css: string) => Array.from(css.matchAll(/html\[data-palette="green"\][^{]*\{([^}]*)\}/g)).map((m) => m[1]).join("\n");
 
   it("Green re-brands the report banners and achievement accents on the dashboard workspace", () => {
     const sales = allCss.find(({ path }) => path.endsWith("sales-analytics.module.css"))!.css;
@@ -43,34 +49,23 @@ describe("Green leaves every data colour alone", () => {
     });
   });
 
-  it("the Green block declares no data colour", () => {
-    expect(Object.keys(greenDecls).filter((name) => DATA.test(name))).toEqual([]);
+  it("every blue data colour in Night Blue has a Green value that is not blue", () => {
+    const data = Object.keys(baseDecls).filter((name) => /^--(nb-series|nb-funnel|crm-)/.test(name) && !/^--crm-(fs|r|shadow)-/.test(name) && !MEANING.test(name));
+    expect(data.length).toBeGreaterThanOrEqual(30);
+    for (const name of data) expect({ name, set: Boolean(greenDecls[name]) && !isBlue(greenDecls[name]) }).toEqual({ name, set: true });
+    const sales = allCss.find(({ path }) => path.endsWith("sales-analytics.module.css"))!.css;
+    const scales = decls(Array.from(sales.matchAll(/\n\.workspace \{([^}]*)\}/g)).map((m) => m[1]).join("\n"));
+    const greenScales = decls(greenRules(sales));
+    for (const name of Object.keys(scales).filter((key) => isBlue(scales[key]))) {
+      expect({ name, set: Boolean(greenScales[name]) && !isBlue(greenScales[name]) }).toEqual({ name, set: true });
+    }
   });
 
-  it("no Green rule in any CRM stylesheet re-declares a data colour", () => {
+  it("Green changes no red or amber scale, and keeps red for high priority", () => {
     for (const { path, css } of allCss) {
-      const greenRules = Array.from(css.matchAll(/html\[data-palette="green"\][^{]*\{([^}]*)\}/g)).map((m) => m[1]).join("\n");
-      expect({ path, found: Object.keys(decls(greenRules)).filter((name) => DATA.test(name)) }).toEqual({ path, found: [] });
+      const found = Object.entries(decls(greenRules(css))).filter(([name, value]) => MEANING.test(name) && value !== (baseDecls[baseDecls[name]?.match(/^var\((--[\w-]+)\)$/)?.[1] ?? ""] ?? baseDecls[name]));
+      expect({ path, found }).toEqual({ path, found: [] });
     }
-  });
-
-  it("every pinned --crm-* token reads a Night Blue token in Night Blue and is that token's Night Blue light value in Green", () => {
-    const pinned = Object.keys(baseDecls).filter((name) => name.startsWith("--crm-") && !/^--crm-(fs|r|shadow)-/.test(name));
-    expect(pinned.length).toBeGreaterThanOrEqual(20);
-    for (const name of pinned) {
-      const value = baseDecls[name];
-      const ref = value.match(/^var\((--[\w-]+)\)$/)?.[1];
-      const nightBlueLight = ref ? baseDecls[ref] : value;
-      expect({ name, nightBlueLight: nightBlueLight?.toUpperCase() }).toEqual({ name, nightBlueLight: expect.stringMatching(/^#[0-9A-F]{6}$/) });
-      if (name.startsWith("--crm-destructive")) continue; // the destructive button is the spec's #B91C1C in Green (asserted below)
-      expect({ name, green: greenDecls[name]?.toUpperCase() }).toEqual({ name, green: nightBlueLight.toUpperCase() });
-    }
-  });
-
-  it("stage Medium/blue and priority Medium stay the Night Blue blue family in Green", () => {
-    expect(greenDecls["--crm-priority-medium-text"]).toBe("#2447B8");
-    expect(greenDecls["--crm-stage-blue-text"]).toBe("#2447B8");
-    expect(greenDecls["--crm-track"]).toBe("#EEF2FC");
   });
 
   it("the dark block does not touch the pinned tokens (they follow the dark brand tokens they read)", () => {
@@ -92,30 +87,42 @@ describe("Green values follow the spec", () => {
     expect(greenDecls[name]).toBe(value);
   });
 
-  it("uses Hyperlegible Sans, never Inter", () => {
-    expect(greenDecls["--font-sans"]).toBe("'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif");
-    expect(greenDecls["--font-navigation"]).toBe(greenDecls["--font-sans"]);
-    expect(green).not.toMatch(/Inter/);
+});
+
+describe("Type follows DESIGN.md in every theme (owner, 17 Dec 2026)", () => {
+  const SCALE = [12, 14, 16, 20, 28, 40];
+  const px = (value: string) => (value.endsWith("rem") ? parseFloat(value) * 16 : parseFloat(value));
+
+  it("uses Hyperlegible Sans, never Inter, and no theme changes it", () => {
+    expect(baseDecls["--font-sans"]).toBe("'Hyperlegible Sans', 'Atkinson Hyperlegible', system-ui, sans-serif");
+    expect(baseDecls["--font-navigation"]).toBe(baseDecls["--font-sans"]);
+    for (const decl of [greenDecls, darkDecls]) expect(Object.keys(decl).filter((name) => /^--(font-|text-|crm-fs-)/.test(name))).toEqual([]);
   });
 
-  it("every Green font-size step is on the 12/14/16/20/28/40 scale", () => {
-    for (const [, value] of Object.entries(greenDecls).filter(([name]) => name.startsWith("--crm-fs-"))) {
-      const px = value.endsWith("rem") ? parseFloat(value) * 16 : parseFloat(value);
-      expect([12, 14, 16, 20, 28, 40]).toContain(px);
+  it("every size token is on the 12/14/16/20/28/40 scale", () => {
+    const sizes = Object.entries(baseDecls).filter(([name]) => /^--(text-|crm-fs-)/.test(name));
+    expect(sizes.length).toBeGreaterThan(12);
+    for (const [name, value] of sizes) expect({ name, ok: SCALE.includes(px(value)) }).toEqual({ name, ok: true });
+  });
+
+  it("no CRM stylesheet writes a size of its own outside the scale", () => {
+    for (const { path, css } of allCss) {
+      const odd = Array.from(css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/font-size:\s*([0-9.]+(?:px|rem))/g)).map((m) => m[1]).filter((value) => !SCALE.includes(px(value)));
+      expect({ path, odd }).toEqual({ path, odd: [] });
     }
   });
 });
 
 describe("Night Blue keeps today's values", () => {
   it("Green-only tokens are never declared for Night Blue, so every module falls back to its own literal", () => {
-    const greenOnly = (decl: Record<string, string>) => Object.keys(decl).filter((name) => /^--crm-(fs|r|shadow)-/.test(name));
+    const greenOnly = (decl: Record<string, string>) => Object.keys(decl).filter((name) => /^--crm-(r|shadow)-/.test(name));
     expect(greenOnly(baseDecls)).toEqual([]);
     expect(greenOnly(darkDecls)).toEqual([]);
   });
 
   it("every use of a Green-only token in a module carries a Night Blue fallback", () => {
     for (const { path, css } of allCss) {
-      const bare = Array.from(css.matchAll(/var\(--crm-(?:fs|r)-[\w-]+\)/g)).map((m) => m[0]);
+      const bare = Array.from(css.matchAll(/var\(--crm-r-[\w-]+\)/g)).map((m) => m[0]);
       expect({ path, bare }).toEqual({ path, bare: [] });
     }
   });
@@ -123,7 +130,6 @@ describe("Night Blue keeps today's values", () => {
   it("the Night Blue base and dark blocks still hold the Night Blue brand", () => {
     expect(baseDecls["--nb-brand"]).toBe("#2447B8");
     expect(baseDecls["--color-primary"]).toBe("#2447B8");
-    expect(baseDecls["--font-sans"]).toBe('Inter, "Segoe UI", system-ui, Arial, sans-serif');
     expect(darkDecls["--nb-brand"]).toBe("#3D63DB");
   });
 });

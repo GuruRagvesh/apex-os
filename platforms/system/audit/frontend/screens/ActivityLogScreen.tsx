@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { CreatedRangeFilter, SearchableSelect, Select, serializeDateRanges, type PickedDateRange } from '@apex/shared-ui';
+import { changesOf, friendlyToken, readableRows } from '@apex/sales-crm-shared/lib/display-safe';
 import { eventsApi } from '../api';
 import { getCompanyNow, getCompanyStartOfDay, getCompanyTodayStart } from '@/lib/company-date';
 import { InventoryActivityPanel } from './InventoryActivityPanel';
@@ -44,6 +45,11 @@ type AuditEvent = {
   afterValue?: Record<string, unknown> | null;
   ip?: string | null;
   device?: string | null;
+  /** Set on entries from the Sales CRM log, which carry readable before / after values. */
+  origin?: 'sales_crm';
+  formerCrm?: boolean;
+  recordType?: string;
+  status?: string | null;
 };
 
 type AuditResponse = {
@@ -107,6 +113,34 @@ const ACTION_OPTIONS: Array<{ value: string; label: string; category: string }> 
   { value: 'SETTINGS_UPDATED', label: 'Settings updated', category: 'settings' },
   { value: 'EXPORT_PERFORMED', label: 'Data exported', category: 'system' },
 ];
+
+// Apex's own record types; the Sales CRM ones come from the server as "crm:<type>".
+const CRM_RECORD = 'crm:';
+const RECORD_TYPE_OPTIONS: Array<{ value: string; label: string; category: string }> = [
+  { value: 'Ticket', label: 'Ticket', category: 'tickets' },
+  { value: 'WorkdaySession', label: 'Workday', category: 'attendance' },
+  { value: 'AttendancePunchEvidence', label: 'Attendance punch', category: 'attendance' },
+  { value: 'PunchEvidenceReview', label: 'Punch review', category: 'attendance' },
+  { value: 'AttendanceRegularization', label: 'Regularization', category: 'attendance' },
+  { value: 'DailyAttendance', label: 'Daily attendance', category: 'attendance' },
+  { value: 'CompOffCredit', label: 'Comp off', category: 'attendance' },
+  { value: 'LeaveRequest', label: 'Leave request', category: 'leave' },
+  { value: 'Project', label: 'Project', category: 'projects' },
+  { value: 'User', label: 'User', category: 'people' },
+  { value: 'EmployeeProfileChangeRequest', label: 'Profile change request', category: 'people' },
+  { value: 'OrganizationReportingLine', label: 'Reporting line', category: 'people' },
+  { value: 'EmployeeDocument', label: 'Employee document', category: 'tickets' },
+  { value: 'Setting', label: 'Setting', category: 'settings' },
+  { value: 'AppSetting', label: 'Feature switch', category: 'system' },
+  { value: 'AttendanceReport', label: 'Attendance report', category: 'system' },
+  { value: 'AttendanceMonthClose', label: 'Month close', category: 'system' },
+];
+
+/** The choices that can have entries in the chosen section. */
+function inCategory<T extends { category: string }>(options: T[], category: string): T[] {
+  if (!category) return options;
+  return options.filter((item) => item.category === category || (category === 'attendance_leave' && (item.category === 'attendance' || item.category === 'leave')));
+}
 
 const CATEGORY_STYLE: Record<string, { label: string; color: string; dot: string }> = {
   tickets: { label: 'Ticket', color: 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300', dot: '#3b82f6' },
@@ -198,6 +232,8 @@ function ActivityLog() {
   const [category, setCategory] = useState('');
   const [eventType, setEventType] = useState('');
   const [severity, setSeverity] = useState<Severity>('');
+  const [crmAction, setCrmAction] = useState('');
+  const [recordType, setRecordType] = useState('');
   const [pickedDepartmentId, setDepartmentId] = useState('');
   // The admin's top-bar department locks the department filter.
   const topBarDepartment = useTopBarDepartment(isAdmin);
@@ -221,6 +257,17 @@ function ActivityLog() {
     enabled: canFilterPeople,
     staleTime: 60_000,
   });
+  // The Sales CRM log's own Action and Record type choices, for people who may read it (owner, 17 Dec 2026).
+  const { data: crmFilters } = useQuery({
+    queryKey: ['activity-log-crm-filter-options', user?.id],
+    queryFn: () => eventsApi.getCrmFilterOptions(),
+    staleTime: 5 * 60_000,
+  });
+  const crmActions = useMemo(() => (crmFilters?.actions ?? []).map((item) => ({ ...item, category: 'sales' })), [crmFilters]);
+  const recordTypes = useMemo(
+    () => [...(crmFilters?.recordTypes ?? []).map((item) => ({ value: `${CRM_RECORD}${item.value}`, label: item.label, category: 'sales' })), ...RECORD_TYPE_OPTIONS],
+    [crmFilters],
+  );
   const people = useMemo(() => {
     const raw = peopleData as any;
     const rows = Array.isArray(raw) ? raw : raw?.items ?? raw?.data ?? [];
@@ -242,7 +289,9 @@ function ActivityLog() {
     const result: Record<string, unknown> = { paginated: true, page, limit: 30 };
     if (deferredQuery) result.q = deferredQuery;
     if (category) result.category = category;
-    if (eventType) result.action = eventType;
+    if (crmAction || eventType) result.action = crmAction || eventType;
+    if (recordType.startsWith(CRM_RECORD)) result.crmRecordType = recordType.slice(CRM_RECORD.length);
+    else if (recordType) result.entityType = recordType;
     if (severity) result.severity = severity;
     if (departmentId) result.departmentId = departmentId;
     if (personId) result.userId = personId;
@@ -258,21 +307,20 @@ function ActivityLog() {
       result.from = start.toISOString();
     }
     return result;
-  }, [page, deferredQuery, category, eventType, severity, departmentId, personId, dateRange, pickedRanges]);
+  }, [page, deferredQuery, category, eventType, crmAction, recordType, severity, departmentId, personId, dateRange, pickedRanges]);
 
   useEffect(() => {
     setPage(1);
     setExpandedEventId(null);
-  }, [deferredQuery, category, eventType, severity, departmentId, personId, dateRange, pickedRanges]);
+  }, [deferredQuery, category, eventType, crmAction, recordType, severity, departmentId, personId, dateRange, pickedRanges]);
 
   useEffect(() => {
-    if (!eventType || !category) return;
-    const actionCategory = ACTION_OPTIONS.find((item) => item.value === eventType)?.category;
-    const categoryMatches = category === 'attendance_leave'
-      ? actionCategory === 'attendance' || actionCategory === 'leave'
-      : actionCategory === category;
-    if (!categoryMatches) setEventType('');
-  }, [category, eventType]);
+    if (!category) return;
+    const fits = (options: Array<{ value: string; category: string }>, value: string) => inCategory(options, category).some((item) => item.value === value);
+    if (eventType && !fits(ACTION_OPTIONS, eventType)) setEventType('');
+    if (crmAction && !fits(crmActions, crmAction)) setCrmAction('');
+    if (recordType && !fits(recordTypes, recordType)) setRecordType('');
+  }, [category, eventType, crmAction, recordType, crmActions, recordTypes]);
 
   useEffect(() => {
     if (!personId || !departmentId) return;
@@ -289,15 +337,11 @@ function ActivityLog() {
 
   const items = data.items ?? [];
   const groupedItems = useMemo(() => groupActivityEvents(items), [items]);
-  const filteredActions = category
-    ? ACTION_OPTIONS.filter((item) => category === 'attendance_leave'
-      ? item.category === 'attendance' || item.category === 'leave'
-      : item.category === category)
-    : ACTION_OPTIONS;
-  const activeFilters = [deferredQuery, category, eventType, severity, pickedDepartmentId, personId, pickedRanges.length ? 'ranges' : ''].filter(Boolean).length;
+  const actionsHere = inCategory(crmActions, category);
+  const activeFilters = [deferredQuery, category, eventType, severity, crmAction, recordType, pickedDepartmentId, personId, pickedRanges.length ? 'ranges' : ''].filter(Boolean).length;
 
   const resetFilters = () => {
-    setQuery(''); setCategory(''); setEventType(''); setSeverity(''); setDepartmentId(''); setPersonId('');
+    setQuery(''); setCategory(''); setEventType(''); setSeverity(''); setCrmAction(''); setRecordType(''); setDepartmentId(''); setPersonId('');
     setDateRange('last7'); setPickedRanges([]); setPage(1);
   };
 
@@ -364,8 +408,10 @@ function ActivityLog() {
           {canFilterPeople ? (
             <FilterSelect searchable label="Person" value={personId} onChange={setPersonId} options={[{ value: '', label: departmentId ? 'Everyone in department' : (isAdmin ? 'All people' : 'All managed people') }, ...visiblePeople.map((person: any) => ({ value: person.id, label: person.name ?? person.email ?? 'Unnamed user' }))]} />
           ) : <div className="locked flex h-8 items-center rounded-[12px] border border-[var(--border-primary)] bg-[var(--bg-secondary)] px-3 text-xs text-[var(--text-tertiary)]">Your activity only</div>}
-          <FilterSelect label="Event" value={eventType} onChange={setEventType} options={[{ value: '', label: 'All event types' }, ...filteredActions]} />
+          <FilterSelect label="Event" value={eventType} onChange={(value) => { setEventType(value); if (value) setCrmAction(''); }} options={[{ value: '', label: 'All event types' }, ...inCategory(ACTION_OPTIONS, category)]} />
           <FilterSelect label="Severity" value={severity} onChange={(value) => setSeverity(value as Severity)} options={[{ value: '', label: 'All severity levels' }, { value: 'info', label: 'Information' }, { value: 'warning', label: 'Needs attention' }, { value: 'critical', label: 'Critical' }]} />
+          {crmActions.length > 0 && <FilterSelect searchable label="Action" value={crmAction} onChange={(value) => { setCrmAction(value); if (value) setEventType(''); }} lockedHint={actionsHere.length ? undefined : 'Actions belong to Sales CRM entries. Choose All activity or Sales.'} options={[{ value: '', label: 'All actions' }, ...actionsHere]} />}
+          <FilterSelect searchable label="Record type" value={recordType} onChange={setRecordType} options={[{ value: '', label: 'All record types' }, ...inCategory(recordTypes, category)]} />
           <div className="ml-auto flex items-center gap-2">
             {isFetching && !isLoading && <span className="text-caption text-[var(--text-tertiary)]">Updating…</span>}
             <button type="button" onClick={resetFilters} className="inline-flex h-8 items-center gap-1.5 rounded-[12px] px-2.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]"><RotateCcw size={14} /> Reset{activeFilters ? ` (${activeFilters})` : ''}</button>
@@ -416,6 +462,7 @@ function TimelineActivityList({ groups, expandedEventId, onToggle, onOpen }: { g
             <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 lg:col-span-1">
               <span className={`shrink-0 rounded-md px-2 py-1 text-caption font-extrabold uppercase tracking-wide ${category.color}`}>{category.label}</span>
               <span className="min-w-0 truncate text-xs font-semibold text-[var(--text-secondary)]">{event.description ?? humanize(event.action)}</span>
+              {event.recordType && <span className="shrink-0 text-caption text-[var(--text-tertiary)]">{event.recordType}{event.formerCrm ? ' · Former CRM' : ''}</span>}
               {(event.fromState || event.toState) && <span className="basis-full truncate text-caption text-[var(--text-tertiary)]">{humanize(event.fromState ?? 'None')} <ChevronRight size={12} className="inline" /> {humanize(event.toState ?? 'None')}</span>}
             </span>
             <span className={`hidden items-center gap-1 rounded-full border px-2 py-1 text-caption font-bold sm:inline-flex ${severity.className}`}><SeverityIcon size={10} />{severity.label}</span>
@@ -437,7 +484,21 @@ function TimelineActivityList({ groups, expandedEventId, onToggle, onOpen }: { g
   </section>)}</div>;
 }
 
+/** A Sales CRM entry in full: every changed field with its before and after, then every other recorded detail. */
+function crmDetails(event: AuditEvent): Array<[string, string]> {
+  return [
+    ['Event', event.description ?? humanize(event.action)],
+    ['Recorded', exactTimestamp(event.timestamp)],
+    ['Record', event.recordType ?? humanize(event.entityType)],
+    ...(event.formerCrm ? [['Source', 'Former CRM'] as [string, string]] : []),
+    ...(event.status ? [['Status', friendlyToken(event.status)] as [string, string]] : []),
+    ...changesOf(event.beforeValue, event.afterValue).map((change): [string, string] => [change.label, change.before === null ? change.after ?? '—' : `${change.before} → ${change.after ?? '—'}`]),
+    ...readableRows(event.metadata).map((row): [string, string] => [row.label, row.value]),
+  ];
+}
+
 function timelineDetails(event: AuditEvent): Array<[string, string]> {
+  if (event.origin === 'sales_crm') return crmDetails(event);
   const details: Array<[string, string]> = [
     ['Event', humanize(event.action)],
     ['Recorded', exactTimestamp(event.timestamp)],

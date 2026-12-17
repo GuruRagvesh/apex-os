@@ -4,7 +4,7 @@ import { Select } from "@apex/shared-ui";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth, type RequirementQueueView } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, ProtectedValue, classifyCrmError, useAuth, type RequirementQueueView } from "@apex/sales-crm-shared";
 import { salesCrmRequirementsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate, formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -59,34 +59,40 @@ function SourcingQueueContent({ userId, headerActions }: { userId: string; heade
 
   return (
     <div className={styles["req-page"]}>
-      <section className={styles["req-sourcing-summary"]} aria-label="Sourcing summary" aria-busy={query.isPending}>
-        {summaryCards.map((card) => (
-          <button key={card.view} type="button" className={styles["req-summary-card"]} aria-pressed={view === card.view} onClick={() => setView(card.view)} disabled={!data}>
-            <span className={styles["req-summary-copy"]}><strong>{card.label}</strong><small>{card.hint}</small></span>
-            <span className={styles["req-summary-value"]}>{card.value ?? "—"}</span>
-          </button>
-        ))}
-      </section>
-
-      <section className={styles["req-queue-toolbar"]} aria-label="Sourcing queue controls">
-        <div className={styles["req-queue-filters"]}>
-          <div className={styles["req-filter-search"]}>
-            <label className={ui["ui-label"]} htmlFor="requirement-search">Search</label>
-            <input id="requirement-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className={styles["req-filter-status"]}>
-            <label className={ui["ui-label"]} htmlFor="requirement-status-filter">Status</label>
-            <Select id="requirement-status-filter" className="w-full" triggerClassName={`${ui["ui-select"]} !h-[var(--req-control-height)] !min-h-[var(--req-control-height)] !rounded-[var(--radius-md)]`} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
-              {QUEUE_VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </Select>
-          </div>
-        </div>
-        {headerActions && <div className={styles["req-queue-navigation"]}>{headerActions}</div>}
-        <div role="group" aria-label="Queue layout" className={styles["req-view-toggle"]}>
-          <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>Table</button>
-          <button type="button" aria-pressed={layout === "cards"} onClick={() => setLayout("cards")}>Cards</button>
-        </div>
-      </section>
+      <CrmHero
+        label="Requirements summary and filters"
+        cards={
+          <section className={styles["req-sourcing-summary"]} aria-label="Sourcing summary" aria-busy={query.isPending}>
+            {summaryCards.map((card) => (
+              <button key={card.view} type="button" className={styles["req-summary-card"]} aria-pressed={view === card.view} onClick={() => setView(card.view)} disabled={!data}>
+                <span className={styles["req-summary-copy"]}><strong>{card.label}</strong><small>{card.hint}</small></span>
+                <span className={styles["req-summary-value"]}>{card.value ?? "—"}</span>
+              </button>
+            ))}
+          </section>
+        }
+        filters={
+          <section className={styles["req-queue-toolbar"]} aria-label="Sourcing queue controls">
+            <div className={styles["req-queue-filters"]}>
+              <div className={styles["req-filter-search"]}>
+                <label className={ui["ui-label"]} htmlFor="requirement-search">Search</label>
+                <input id="requirement-search" type="search" className={ui["ui-input"]} placeholder="Title or code" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              <div className={styles["req-filter-status"]}>
+                <label className={ui["ui-label"]} htmlFor="requirement-status-filter">Status</label>
+                <Select id="requirement-status-filter" className="w-full" triggerClassName={`${ui["ui-select"]} !h-[var(--req-control-height)] !min-h-[var(--req-control-height)] !rounded-[var(--radius-md)]`} value={view} onChange={(event) => setView(event.target.value as RequirementQueueView)}>
+                  {QUEUE_VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </Select>
+              </div>
+            </div>
+            {headerActions && <div className={styles["req-queue-navigation"]}>{headerActions}</div>}
+            <div role="group" aria-label="Queue layout" className={styles["req-view-toggle"]}>
+              <button type="button" aria-pressed={layout === "table"} onClick={() => setLayout("table")}>Table</button>
+              <button type="button" aria-pressed={layout === "cards"} onClick={() => setLayout("cards")}>Cards</button>
+            </div>
+          </section>
+        }
+      />
 
       <section className={styles["req-panel"]} aria-label="Sourcing queue">
         {query.isPending && <div className={styles["req-panel-body"]}><LoadingSkeleton rows={6} label="Loading requirements" /></div>}

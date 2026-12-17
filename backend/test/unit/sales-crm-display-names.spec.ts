@@ -132,7 +132,7 @@ describe('server projections that build names themselves', () => {
     const source = readFileSync(join(__dirname, '../../src/modules/business/sales-crm/audit/audit-reader.service.ts'), 'utf8');
     const expression = `COALESCE(NULLIF(btrim(sm."displayName"), ''), u."name") AS actor_name`;
     expect(source.split(expression)).toHaveLength(3); // two selects
-    expect(source.split('LEFT JOIN "sales_crm_members" sm ON sm."userId" = u."id"')).toHaveLength(3);
+    expect(source.split('LEFT JOIN "sales_crm_members" sm ON sm."userId" = u."id"')).toHaveLength(4); // the two selects, and the name search of the Apex activity log
     expect(source).not.toMatch(/u\."name" AS actor_name/);
     expect(source).toMatch(/legacy_name/); // legacy free-text actors keep their own label path
   });

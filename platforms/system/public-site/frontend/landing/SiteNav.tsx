@@ -11,7 +11,7 @@ export function ApexMark({ size = 32 }: { size?: number }) {
   return (
     <span
       aria-hidden
-      className="inline-flex items-center justify-center rounded-lg font-black text-white"
+      className={`inline-flex items-center justify-center rounded-lg font-black text-white ${s.mark}`}
       style={{
         width: size,
         height: size,
@@ -72,7 +72,7 @@ export function SiteNav() {
       </div>
 
       {open && (
-        <nav id="site-menu" aria-label="Mobile" className="border-t px-4 pb-4 pt-2 sm:px-6 lg:hidden" style={{ borderColor: C.line, backgroundColor: C.white }}>
+        <nav id="site-menu" aria-label="Mobile" className="border-t px-4 pb-4 pt-2 sm:px-6 lg:hidden" style={{ borderColor: C.line, backgroundColor: C.paper }}>
           <ul className="grid grid-cols-2 gap-1">
             {NAV_LINKS.map((l) => (
               <li key={l.label}>

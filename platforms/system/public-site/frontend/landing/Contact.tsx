@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Building2, ChevronDown, Mail, Send, User, Users, type LucideIcon } from 'lucide-react';
 import s from './landing.module.css';
 import { CONTACT, CONTACT_EMAIL } from './content';
-import { GLASS_FIELD, PhoneField } from './PhoneField';
+import { PhoneField } from './PhoneField';
 import { C } from './theme';
 
 // No backend yet: the form composes an email to TechnoEdge in the visitor's
@@ -50,7 +50,7 @@ export function Contact() {
   };
 
   const input = 'w-full rounded-full py-3 pl-11 pr-4 text-sm text-[color:var(--apx-ink)] outline-none transition-colors focus:ring-2 focus:ring-[color:var(--apx-brand)]';
-  const inputStyle = { backgroundColor: GLASS_FIELD, border: `1px solid ${C.white}` };
+  const inputStyle = { backgroundColor: C.fieldGlass, border: `1px solid ${C.fieldEdge}` };
 
   return (
     <form onSubmit={onSubmit} className={`mx-auto max-w-[710px] rounded-3xl p-5 sm:p-8 ${s.glassCard}`} aria-label="Request a walkthrough">

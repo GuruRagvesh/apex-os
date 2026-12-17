@@ -134,4 +134,12 @@ describe('CelebrationsService', () => {
     prisma.celebrationWish.rows.forEach((row: any) => { row.businessDate = day('2026-12-10'); });
     await expect(service.deleteOldCards()).resolves.toEqual({ deleted: 2 });
   });
+
+  it('still shows the birthday pop-up when the wish cards table is missing', async () => {
+    const { service, prisma } = setup([{ id: 'bday', name: 'Birthday Person', dateOfBirth: '1999-12-11' }]);
+    prisma.celebrationWish.findMany.mockRejectedValueOnce(new Error('The table celebration_wishes does not exist'));
+    const result = await service.today('viewer');
+    expect(result.people).toHaveLength(1);
+    expect(result.people[0]).toMatchObject({ id: 'bday', wishSent: false });
+  });
 });
