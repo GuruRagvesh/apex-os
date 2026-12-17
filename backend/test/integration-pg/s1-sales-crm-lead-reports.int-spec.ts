@@ -349,7 +349,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const result = await build('leads-no-information', {});
       expect(result.records.map((r: any) => r.leadId)).toEqual(['l1', 'l3']); // l2 and l4 were archived above
       const l3 = result.records.find((r: any) => r.leadId === 'l3');
-      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'LinkedIn', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Owner Changed', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
+      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'LinkedIn', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Change Owner', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
       expect(result.records.find((r: any) => r.leadId === 'l1')).toMatchObject({ missing: ['LinkedIn', 'Headquarters'], source: 'Website, Referral' });
       // Every activity counts, stage changes too (owner 2026-12-09); a lead with none shows its creation.
       const l1 = result.records.find((r: any) => r.leadId === 'l1');
