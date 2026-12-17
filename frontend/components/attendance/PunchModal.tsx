@@ -200,7 +200,7 @@ export function PunchModal({
       {/* ONE fixed, full-screen punch screen on every device. Nothing inside
           scrolls: the camera fills the space between a fixed top bar and a
           fixed bottom bar, so it never moves while the photo is taken. */}
-      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: '100dvh' }}>
+      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: 'calc(100dvh / var(--apex-zoom, 1))' }}>
       <div
         role="dialog"
         aria-modal="true"

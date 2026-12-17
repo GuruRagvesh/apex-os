@@ -129,10 +129,12 @@ export function subscribeToPalette(onChange: () => void): () => void {
   };
 }
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
+/** `lightOnly`: inside Apex there is no day/night button (owner, 17 Dec 2026), so a dark choice saved earlier, or a dark system, must not
+ *  leave the CRM dark with no way back. The saved choice itself is kept. */
+export function ThemeProvider({ children, lightOnly = false }: { children: React.ReactNode; lightOnly?: boolean }) {
   const savedTheme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
   const palette = useSyncExternalStore(subscribeToPalette, getPaletteSnapshot, getServerPaletteSnapshot);
-  const theme: Theme = palette === "green" ? "light" : savedTheme;
+  const theme: Theme = lightOnly || palette === "green" ? "light" : savedTheme;
   const setTheme = useCallback((next: Theme) => saveTheme(next), []);
   const toggleTheme = useCallback(() => saveTheme(savedTheme === "light" ? "dark" : "light"), [savedTheme]);
   const value = useMemo(() => ({ theme, savedTheme, palette, toggleTheme, setTheme }), [theme, savedTheme, palette, toggleTheme, setTheme]);

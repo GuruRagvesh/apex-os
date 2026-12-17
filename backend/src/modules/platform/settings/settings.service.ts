@@ -59,7 +59,7 @@ const DEFAULTS: Record<string, any> = {
 };
 
 /** The public home page theme for visitors, and for anyone who has not picked a theme. */
-export const HOME_THEMES = ['blue', 'green'] as const;
+export const HOME_THEMES = ['blue', 'green', 'dark'] as const;
 export type HomeTheme = (typeof HOME_THEMES)[number];
 const HOME_THEME_KEY = 'home_theme_default';
 const isHomeTheme = (value: unknown): value is HomeTheme => HOME_THEMES.includes(value as HomeTheme);
@@ -169,7 +169,7 @@ export class SettingsService {
   }
 
   async setHomeTheme(theme: unknown, updatedBy?: string): Promise<{ theme: HomeTheme }> {
-    if (!isHomeTheme(theme)) throw new BadRequestException('Home theme must be blue or green');
+    if (!isHomeTheme(theme)) throw new BadRequestException('Home theme must be blue, green or dark');
     await this.set(HOME_THEME_KEY, { theme }, updatedBy);
     return { theme };
   }

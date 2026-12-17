@@ -9,7 +9,7 @@ import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
  */
 export const ARCHIVE_LEAD_TITLE = "Archive this lead?";
 export const ARCHIVE_LEAD_COPY =
-  "The lead leaves the active CRM lists. Its history is retained, and it can be reviewed in Archived Leads. Restoring an archived lead is not currently available.";
+  "The lead leaves the active CRM lists. Its history is retained. Restoring an archived lead is not currently available.";
 
 interface ArchiveLeadDialogProps {
   /** The lead's company, shown so the person knows which lead they are archiving. */

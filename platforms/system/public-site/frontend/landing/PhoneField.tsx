@@ -11,9 +11,6 @@ const INDIA: CountryCodeOption = { name: 'India', iso2: 'IN', dialCode: '+91', f
 const loadCountries = () => import('@apex/sales-crm-shared').then((m) => m.getCountryCodes());
 
 /** Country picker, dial code and number in one box. Submits as `dial` and `phone`. */
-/** A field on the glass form: clear enough to look like glass, white enough to read the text on. */
-export const GLASS_FIELD = 'rgb(255 255 255 / 0.72)';
-
 export function PhoneField() {
   const [country, setCountry] = useState(INDIA);
   const [list, setList] = useState<CountryCodeOption[] | null>(null);
@@ -55,7 +52,7 @@ export function PhoneField() {
         className="relative"
         onKeyDown={(e) => { if (e.key === 'Escape' && open) { setOpen(false); number.current?.focus(); } }}
       >
-        <div className="flex items-stretch overflow-hidden rounded-full transition-shadow focus-within:ring-2 focus-within:ring-[color:var(--apx-brand)]" style={{ backgroundColor: GLASS_FIELD, border: `1px solid ${C.white}` }}>
+        <div className="flex items-stretch overflow-hidden rounded-full transition-shadow focus-within:ring-2 focus-within:ring-[color:var(--apx-brand)]" style={{ backgroundColor: C.fieldGlass, border: `1px solid ${C.fieldEdge}` }}>
           <button
             type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open}
             aria-label={`Country code: ${country.name} ${country.dialCode}`}
@@ -77,7 +74,7 @@ export function PhoneField() {
         </div>
 
         {open && (
-          <div role="dialog" aria-label="Choose a country code" className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-xl" style={{ backgroundColor: C.white, border: `1px solid ${C.line}`, boxShadow: C.cardShadow }}>
+          <div role="dialog" aria-label="Choose a country code" className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-xl" style={{ backgroundColor: C.paper, border: `1px solid ${C.line}`, boxShadow: C.cardShadow }}>
             <div className="flex items-center gap-2 px-4" style={{ borderBottom: `1px solid ${C.line}` }}>
               <Search size={15} aria-hidden style={{ color: C.inkSoft }} />
               <input

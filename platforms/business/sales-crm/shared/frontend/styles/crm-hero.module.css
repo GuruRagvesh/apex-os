@@ -1,0 +1,81 @@
+/* The banner at the top of the CRM pages (CrmHero, owner, 17 Dec 2026). Same background as the Dashboard's hero. */
+.hero {
+  position: relative;
+  z-index: 10; /* open filter lists go over the table below */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 18px clamp(16px, 2.4vw, 24px);
+  color: var(--nb-hero-ink);
+  background: var(--nb-hero-gradient);
+  border: 1px solid var(--nb-hero-edge);
+  border-radius: var(--nb-radius-hero);
+  box-shadow: var(--nb-shadow-hero);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  min-width: 0;
+}
+.heading { min-width: 0; }
+.title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 36px;
+  color: #FFFFFF;
+}
+.subtitle { margin: 4px 0 0; font-size: var(--text-sm); color: rgba(255, 255, 255, 0.85); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+
+/* The soft panel around the filters. The filters keep their own layout inside it. */
+.filters {
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--nb-hero-field);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--nb-radius-card);
+}
+.filters label:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *) { color: rgba(255, 255, 255, 0.9); }
+
+/* See-through fields and buttons. Doubled classes and !important: the CRM-wide Green form rules are stronger than any page rule.
+   Open drop-down lists and menus are normal white panels, so they are left out. */
+.hero.hero.hero :is(.filters, .actions) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *),
+.hero .filters button:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *),
+.hero .actions button[class*="ui-btn-secondary"] {
+  color: #FFFFFF !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  box-shadow: none;
+  color-scheme: dark !important;
+}
+.hero.hero.hero :is(.filters, .actions) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *)::placeholder {
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+.hero .filters button:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *):hover,
+.hero .actions button[class*="ui-btn-secondary"]:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+.hero .filters button:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *) svg { color: rgba(255, 255, 255, 0.85); }
+/* The chosen side of a switch, and the main button: white. */
+.hero .filters button[aria-pressed="true"]:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *),
+.hero .filters button[class*="ui-btn-primary"],
+.hero .actions button[class*="ui-btn-primary"] {
+  color: var(--nb-hero-2) !important;
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+}
+.hero .filters button[aria-pressed="true"]:not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *) svg,
+.hero .filters button[class*="ui-btn-primary"] svg { color: inherit !important; }
+.hero .filters button[class*="ui-btn-primary"]:hover,
+.hero .actions button[class*="ui-btn-primary"]:hover { background: rgba(255, 255, 255, 0.9) !important; }
+.hero .filters :is(button, input):not(:is(:global(.apex-dropdown-panel), [data-dropdown-panel]) *):focus-visible,
+.hero .actions :is(button, input):focus-visible {
+  outline: 2px solid #FFFFFF !important;
+  outline-offset: 2px;
+}

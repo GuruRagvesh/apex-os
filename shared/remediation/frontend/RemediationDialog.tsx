@@ -220,7 +220,7 @@ export function RemediationDialog({ result, open, onClose, runAction, onResult, 
           data-remediation-code={r.code}
           aria-describedby="remediation-problem"
           className="fixed left-1/2 top-1/2 z-[91] -translate-x-1/2 -translate-y-1/2 rounded-xl shadow-xl flex flex-col"
-          style={{ width: 'min(32rem, calc(100vw - 2rem))', maxHeight: '85vh', backgroundColor: 'var(--bg-primary, #fff)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
+          style={{ width: 'min(32rem, calc(calc(100vw / var(--apex-zoom, 1)) - 2rem))', maxHeight: 'calc(85vh / var(--apex-zoom, 1))', backgroundColor: 'var(--bg-primary, #fff)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
           // Keys pressed here must not reach the caller's own modal handlers (React
           // events bubble through portals), so Escape closes only this layer.
           onKeyDown={(e) => e.stopPropagation()}

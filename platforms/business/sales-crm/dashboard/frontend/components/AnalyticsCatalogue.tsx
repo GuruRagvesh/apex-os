@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, EyeOff, FilePlus, Heart, Pencil, Search, Settings, Share2, Trash2 } from "lucide-react";
-import { ForbiddenPanel, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
+import { CrmHero, ForbiddenPanel, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
 import { salesCrmTeamDashboardApi, useSalesCrmAccess, type AnalyticsDirectoryResponse } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import { dashboardAccess } from "../lib/dashboard-access";
@@ -117,28 +117,33 @@ function ReportDirectory({ userId }: { userId: string }) {
 
   return (
     <main className={`${styles.workspace} ${dir.page}`}>
-      <header className={dir.header}>
-        <h1 className={dir.title}>Sales Reports</h1>
-        <div className={dir.search} role="search">
-          <Search size={16} aria-hidden="true" className={dir.searchIcon} />
-          <label htmlFor={searchId} className={dir.srOnly}>Search reports</label>
-          <input
-            id={searchId}
-            type="search"
-            className={dir.searchInput}
-            placeholder="Search reports"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            autoComplete="off"
-          />
-        </div>
-        <ActionMenu
-          label="Settings"
-          trigger={<><Settings size={16} strokeWidth={2} aria-hidden="true" /><span>Settings</span></>}
-          triggerClassName={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${dir.settingsButton}`}
-          actions={settings}
-        />
-      </header>
+      <CrmHero
+        label="Sales Reports"
+        title="Sales Reports"
+        actions={
+          <>
+            <div className={dir.search} role="search">
+              <Search size={16} aria-hidden="true" className={dir.searchIcon} />
+              <label htmlFor={searchId} className={dir.srOnly}>Search reports</label>
+              <input
+                id={searchId}
+                type="search"
+                className={dir.searchInput}
+                placeholder="Search reports"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <ActionMenu
+              label="Settings"
+              trigger={<><Settings size={16} strokeWidth={2} aria-hidden="true" /><span>Settings</span></>}
+              triggerClassName={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]} ${dir.settingsButton}`}
+              actions={settings}
+            />
+          </>
+        }
+      />
 
       <p className={dir.srOnly} role="status" aria-live="polite">{status}</p>
       {failure && <p className={dir.failure} role="alert">{failure}</p>}

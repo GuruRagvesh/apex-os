@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Settings } from "lucide-react";
+import { CreatedRangeFilter, parseDateRanges, serializeDateRanges } from "@apex/shared-ui";
 import { moveByKey } from "../api/reorder";
 import MultiSelect from "@apex/sales-crm-shared/components/MultiSelect";
 import { LeadFilterState, SOURCE_SEPARATOR, ownerList, sourceList } from "../api/lead-calculations";
@@ -14,9 +15,9 @@ interface LeadFiltersProps {
   onClear: () => void;
   /** Eligible lead owners inside the caller's scope, from the server (not a user directory and not derived from the loaded leads). */
   assignableUsers?: { id: string; name: string }[];
-  /** Shows only leads with an overdue follow-up (asks the server, like the source). */
+  /** From an address saved while the page had an "Overdue follow-ups only" box (until 17 Dec 2026): shown as a chip that clears it. */
   overdueOnly?: boolean;
-  onToggleOverdue?: (next: boolean) => void;
+  onClearOverdue?: () => void;
   /**
    * Owner and Stage pick one value at a time (2026-12-11: Employees). Source stays a multi-select for everyone.
    */
@@ -24,26 +25,39 @@ interface LeadFiltersProps {
   /** List order by last activity (the server sorts). Shown after the date when a handler is given. */
   sortDirection?: "asc" | "desc";
   onSortDirectionChange?: (next: "asc" | "desc") => void;
-  /** Opens Leads Settings (columns). Shown after "Overdue follow-ups only" when given. */
+  /** Opens Leads Settings (columns). Shown after Transferred / Received when given. */
   onOpenSettings?: () => void;
+  /** The words the list is searched for (from the Apex search), shown as a chip that clears them. */
+  search?: string;
+  onClearSearch?: () => void;
 }
 
-type FilterKey = "owner" | "stage" | "source" | "date" | "sort" | "overdue" | "settings";
-const DEFAULT_FILTER_ORDER: FilterKey[] = ["owner", "stage", "source", "date", "sort", "overdue", "settings"];
-const FILTER_LABELS: Record<FilterKey, string> = { owner: "Owner filter", stage: "Stage filter", source: "Source filter", date: "Created date filter", sort: "Sort order", overdue: "Overdue follow-ups filter", settings: "Leads Settings" };
+type FilterKey = "owner" | "stage" | "source" | "date" | "sort" | "transfer" | "settings";
+const DEFAULT_FILTER_ORDER: FilterKey[] = ["owner", "stage", "source", "date", "sort", "transfer", "settings"];
+const FILTER_LABELS: Record<FilterKey, string> = { owner: "Owner filter", stage: "Stage filter", source: "Source filter", date: "Date filter", sort: "Sort order", transfer: "Transferred/Received filter", settings: "Leads Settings" };
 const FILTER_ORDER_STORAGE_KEY = "sales-crm.leads.filterOrder";
 
 function readFilterOrder(): FilterKey[] {
   try {
     const saved = JSON.parse(window.localStorage.getItem(FILTER_ORDER_STORAGE_KEY) ?? "null");
+    // Orders saved earlier: Transferred / Received took the place of Overdue, and the Active / Archived switch is gone.
+    if (Array.isArray(saved) && saved.includes("overdue")) saved[saved.indexOf("overdue")] = "transfer";
+    if (Array.isArray(saved) && saved.includes("view")) saved.splice(saved.indexOf("view"), 1);
     if (Array.isArray(saved) && saved.length === DEFAULT_FILTER_ORDER.length && DEFAULT_FILTER_ORDER.every((key) => saved.includes(key))) return saved as FilterKey[];
   } catch { /* unreadable: use the default */ }
   return DEFAULT_FILTER_ORDER;
 }
 
+/** Quick choices in the date filter. Days are Asia/Kolkata days, like the server's. */
+const DAY_PRESETS = [{ id: "today", label: "Today", from: 0, to: 0 }, { id: "yesterday", label: "Yesterday", from: 1, to: 1 }, { id: "last7", label: "Last 7 days", from: 6, to: 0 }, { id: "last30", label: "Last 30 days", from: 29, to: 0 }];
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+/** Transferred: the chosen owner (else the viewer; administrators: anyone) had it before, someone else owns it now. Received: the other way round. */
+const TRANSFER_CHOICES = [{ value: "transferred", label: "Transferred Leads" }, { value: "received", label: "Received Leads" }];
+
 const STAGE_CHOICES = Object.keys(STAGE_FORMS).filter((key) => key !== "Custom");
 
-export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onToggleOverdue, singleOwnerStage = false, sortDirection = "desc", onSortDirectionChange, onOpenSettings }: LeadFiltersProps) {
+export default function LeadFilters({ filters, setFilters, onClear, assignableUsers, overdueOnly = false, onClearOverdue, singleOwnerStage = false, sortDirection = "desc", onSortDirectionChange, onOpenSettings, search = "", onClearSearch }: LeadFiltersProps) {
   // The filter boxes can be dragged by their grip into another order; this browser remembers it.
   const [order, setOrderState] = useState<FilterKey[]>(DEFAULT_FILTER_ORDER);
   useEffect(() => {
@@ -61,7 +75,7 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
     try { window.localStorage.setItem(FILTER_ORDER_STORAGE_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
   };
 
-  const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.dateFrom || filters.kpi || overdueOnly
+  const hasActiveFilters = filters.owner || filters.stage || filters.stages?.length || filters.source || filters.alert || filters.activityDates || filters.transfer || filters.kpi || overdueOnly || search
     || filters.inScope || filters.createdFrom || filters.overdueFollowups;
   // Filters that arrive from a team Dashboard card: shown as chips so they are visible, and each can be cleared on its own.
   type Chip = { key: string; label: string; clear: Partial<LeadFilterState> };
@@ -110,13 +124,20 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
       />
     ),
     date: (
-      <input
-        type="date"
-        className={ui["ui-input"]}
-        aria-label="Created date"
-        value={filters.dateFrom || ""}
-        onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })}
-      />
+      // Owner, 17 Dec 2026: the days somebody worked on the lead (any activity), not the day it was created.
+      <div className={styles["lead-filter-dates"]}>
+        <CreatedRangeFilter
+          label="Date"
+          subject="leads by activity date"
+          ranges={parseDateRanges(filters.activityDates ?? "")}
+          onApply={(ranges) => setFilters({ ...filters, activityDates: serializeDateRanges(ranges) || undefined })}
+          presets={DAY_PRESETS}
+          onPreset={(id) => {
+            const preset = DAY_PRESETS.find((item) => item.id === id);
+            if (preset) setFilters({ ...filters, activityDates: serializeDateRanges([{ from: daysAgo(preset.from), to: daysAgo(preset.to) }]) });
+          }}
+        />
+      </div>
     ),
     sort: onSortDirectionChange ? (
       <button
@@ -130,12 +151,16 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
           <span>{sortDirection === "asc" ? "Ascending" : "Descending"}</span>
         </button>
     ) : null,
-    overdue: onToggleOverdue ? (
-      <label className={styles["lead-checkbox-row"]}>
-          <input type="checkbox" checked={overdueOnly} onChange={(e) => onToggleOverdue(e.target.checked)} />
-          <span>Overdue follow-ups only</span>
-        </label>
-    ) : null,
+    // Owner, 17 Dec 2026: leads that went from one owner to another, following the Owner filter (a dropdown like the others).
+    transfer: (
+      <MultiSelect
+        label="Transferred/Received" hideLabel single hideSearch allLabel="All Leads" placeholder="Transferred/Received"
+        classes={{ root: `${styles["lead-filter-multi"]} ${styles["lead-filter-transfer"]}` }}
+        options={TRANSFER_CHOICES}
+        selected={filters.transfer ? [filters.transfer] : undefined}
+        onChange={(next) => setFilters({ ...filters, transfer: next?.[0] as LeadFilterState["transfer"] })}
+      />
+    ),
     settings: onOpenSettings ? (
       <button
           type="button"
@@ -202,6 +227,18 @@ export default function LeadFilters({ filters, setFilters, onClear, assignableUs
           {controls[key]}
         </div>
       ))}
+
+      {search && onClearSearch && (
+        <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} data-testid="lead-filter-chip-search" aria-label={`Clear search: ${search}`} title={search} onClick={onClearSearch}>
+          <span className={styles["lead-filter-search-text"]}>Search: {search}</span> ×
+        </button>
+      )}
+
+      {overdueOnly && onClearOverdue && (
+        <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} data-testid="lead-filter-chip-overdue" aria-label="Remove filter: My overdue follow-ups" onClick={onClearOverdue}>
+          My overdue follow-ups ×
+        </button>
+      )}
 
       {chips.map((chip) => (
         <button

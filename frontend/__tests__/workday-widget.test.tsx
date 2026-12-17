@@ -21,7 +21,7 @@ const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }), usePathname: () => '/tickets' }));
 const mockRequest = jest.fn();
 jest.mock('../components/workday/workday-action-request', () => ({ requestWorkdayAction: (action: string) => mockRequest(action) }));
-jest.mock('@apex/shared-utilities', () => ({ useIsPhone: () => false }));
+jest.mock('@apex/shared-utilities', () => ({ ...jest.requireActual('@apex/shared-utilities'), useIsPhone: () => false }));
 jest.mock('@apex/core-users/api', () => ({ usersApi: { getPreferences: jest.fn(), updatePreferences: jest.fn() } }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../lib/api', () => ({ workdayApi: { getToday: jest.fn(), startBreak: jest.fn(async () => ({})) } }));

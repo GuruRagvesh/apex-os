@@ -47,6 +47,10 @@ export interface SalesCrmLeadSummaryFilters {
   /** Several exact sources (the Source multi-select). */
   leadSources?: string[];
   leadId?: string;
+  /** Leads with any activity on these Asia/Kolkata days: "from..to" or one day, several separated by ";". */
+  activityDates?: string;
+  /** Leads the chosen owners handed over, or were given (no owner chosen: the signed-in person; administrators: everyone). */
+  transfer?: 'transferred' | 'received';
   /** One Asia/Kolkata calendar day, YYYY-MM-DD. */
   createdOn?: string;
   overdueOnly?: boolean;
@@ -70,6 +74,8 @@ export function leadSummaryParams(filters: SalesCrmLeadSummaryFilters): Record<s
   if (filters.leadSource) params.leadSource = filters.leadSource;
   if (filters.leadSources?.length) params.leadSources = JSON.stringify(filters.leadSources);
   if (filters.leadId) params.leadId = filters.leadId;
+  if (filters.activityDates) params.activityDates = filters.activityDates;
+  if (filters.transfer) params.transfer = filters.transfer;
   if (filters.createdOn) params.createdOn = filters.createdOn;
   if (filters.overdueOnly) params.overdueOnly = true;
   if (filters.inScope) params.inScope = true;

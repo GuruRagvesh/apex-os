@@ -3,14 +3,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
-import { BriefcaseBusiness, PanelRightOpen, X } from 'lucide-react';
+import { BriefcaseBusiness, X } from 'lucide-react';
 import { ModalPortal } from '../components/ModalPortal';
+import { QuickAddIcon } from '../components/QuickAddIcon';
 import { dashboardApi } from '../api';
-import { WorkspaceSection } from './WorkspaceSection';
+import { WorkspaceSection, type WorkspaceQuickAction } from './WorkspaceSection';
 import type { HomeWorkspace } from './home-types';
 
-/** Quick access: an icon in the top bar that opens the personal workspace drawer (any page). */
-export function QuickAccessTopbar({ userId }: { userId: string }) {
+/**
+ * Quick access: an icon in the top bar that opens the personal workspace drawer (any page).
+ * `quickActions`: extra tiles the app layer adds before Create Ticket (New Lead and New Activity for Sales CRM people).
+ */
+export function QuickAccessTopbar({ userId, quickActions = [] }: { userId: string; quickActions?: WorkspaceQuickAction[] }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   // Moving to another page (e.g. "Show more" → Profile › Notes) closes the drawer.
@@ -42,13 +46,13 @@ export function QuickAccessTopbar({ userId }: { userId: string }) {
       onPointerEnter={() => { void prefetchWorkspace(); }}
       onFocus={() => { void prefetchWorkspace(); }}
       onClick={() => { void prefetchWorkspace(); setOpen(true); }}
-      className="grid h-10 w-10 place-items-center rounded-[12px] text-[var(--accent)] transition-colors hover:bg-[var(--bg-tertiary)]"
+      className="grid h-10 w-10 place-items-center rounded-[12px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-tertiary)]"
       aria-label="Quick access"
       title="Quick access"
       aria-haspopup="dialog"
       aria-expanded={open}
     >
-      <PanelRightOpen size={20} strokeWidth={1.8} aria-hidden="true" />
+      <QuickAddIcon />
     </button>
 
     {open && <ModalPortal>
@@ -59,7 +63,7 @@ export function QuickAccessTopbar({ userId }: { userId: string }) {
             <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--apex-brand-soft,#dbeafe)] text-[var(--apex-brand,#1d4ed8)]"><BriefcaseBusiness size={18} /></span><div><p className="text-sm font-semibold text-[var(--apex-ink,#0f172a)]">Quick access</p><p className="mt-0.5 text-xs text-slate-500">Your personal workspace</p></div></div>
             <button type="button" onClick={() => setOpen(false)} className="apex-workspace-drawer-close" aria-label="Close quick access"><X size={18} /></button>
           </header>
-          <div className="apex-workspace-drawer-content"><WorkspaceSection userId={userId} drawer /></div>
+          <div className="apex-workspace-drawer-content"><WorkspaceSection userId={userId} drawer quickActions={quickActions.map((action) => ({ ...action, onSelect: () => { setOpen(false); action.onSelect(); } }))} /></div>
         </aside>
       </div>
     </ModalPortal>}

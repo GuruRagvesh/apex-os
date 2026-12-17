@@ -4,7 +4,7 @@ import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type DealRecord } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type DealRecord } from "@apex/sales-crm-shared";
 import { salesCrmDealsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -65,43 +65,43 @@ function DealsContent({ userId }: { userId: string }) {
 
   return (
     <div className={styles["deal-page"]}>
-      <div className={styles["deal-header"]}>
-        <div>
-          <h1 className={styles["deal-title"]}>Deals</h1>
-          <p className={styles["deal-subtitle"]}>The deals of the leads you can reach. Amounts are shown only where your access allows.</p>
-        </div>
-      </div>
+      <CrmHero
+        label="Deals filters"
+        title="Deals"
+        subtitle="The deals of the leads you can reach. Amounts are shown only where your access allows."
+        filters={
+          <div className={styles["deal-filters"]}>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="deal-search">Search</label>
+              <input id="deal-search" type="search" className={ui["ui-input"]} placeholder="Company name" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="deal-filter-stage">Stage</label>
+              <Select id="deal-filter-stage" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={stage} onChange={(e) => setStage(e.target.value)}>
+                <option value="">All stages</option>
+                {DEAL_STAGES.map((item) => <option key={item} value={item}>{item}</option>)}
+              </Select>
+            </div>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="deal-filter-payment">Payment</label>
+              <Select id="deal-filter-payment" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>
+                <option value="">All payments</option>
+                {DEAL_PAYMENT_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
+              </Select>
+            </div>
+            <div>
+              <label className={ui["ui-label"]} htmlFor="deal-filter-status">Status</label>
+              <Select id="deal-filter-status" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">Any status</option>
+                {DEAL_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
+              </Select>
+            </div>
+          </div>
+        }
+      />
       {notice && <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]}`}>{notice}</div>}
 
       <section className={styles["deal-panel"]} aria-label="Deals">
-        <div className={`${styles["deal-panel-body"]} ${styles["deal-filters"]}`}>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="deal-search">Search</label>
-            <input id="deal-search" type="search" className={ui["ui-input"]} placeholder="Company name" value={search} maxLength={200} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="deal-filter-stage">Stage</label>
-            <Select id="deal-filter-stage" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={stage} onChange={(e) => setStage(e.target.value)}>
-              <option value="">All stages</option>
-              {DEAL_STAGES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </Select>
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="deal-filter-payment">Payment</label>
-            <Select id="deal-filter-payment" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>
-              <option value="">All payments</option>
-              {DEAL_PAYMENT_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </Select>
-          </div>
-          <div>
-            <label className={ui["ui-label"]} htmlFor="deal-filter-status">Status</label>
-            <Select id="deal-filter-status" className="w-full" triggerClassName={`${ui["ui-select"]} max-lg:min-h-[44px]`} value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Any status</option>
-              {DEAL_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-            </Select>
-          </div>
-        </div>
-
         {query.isPending && <div className={styles["deal-panel-body"]}><LoadingSkeleton rows={6} label="Loading deals" /></div>}
         {failure && failure.kind !== "cancelled" && (
           <div className={styles["deal-panel-body"]}>

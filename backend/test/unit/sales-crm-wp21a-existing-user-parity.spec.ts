@@ -85,7 +85,7 @@ describe('WP-21A preserved operational surfaces', () => {
   });
 
   it('keeps Leads figures, filters, LinkedIn creation and columns without the retired approval pipeline', () => {
-    for (const marker of ['Total Leads', 'Active Leads', 'Pending Follow-ups', 'Qualified Leads']) expect(source.leadStats).toContain(marker);
+    for (const marker of ['Total Leads', 'Active Leads', 'Overdue Follow-ups', 'Qualified Leads']) expect(source.leadStats).toContain(marker);
     for (const marker of ['Add LinkedIn Lead', 'Add Lead']) expect(source.topbar).toContain(marker);
     for (const marker of ['Columns', '<LeadFilters', '<LeadList']) expect(source.leads).toContain(marker);
     expect(source.leads).not.toContain('OwnershipPipeline');
@@ -116,10 +116,9 @@ describe('WP-21A preserved operational surfaces', () => {
 
 describe('WP-21A secure adaptations and additions', () => {
   it('keeps identity, password and user administration with Apex instead of remounting legacy stores', () => {
-    expect(source.settings).toContain('href="/profile"');
-    expect(source.settings).toContain('href="/settings?tab=security"');
-    expect(source.settings).toContain('href="/users"');
-    for (const marker of ['Profile', 'User Management', 'Role Permissions', 'Activity Logs', 'Integrations', 'Import Data', 'Advanced Configuration', 'Communication Templates']) expect(source.settings).toContain(marker);
+    // Owner 2026-12-17: the four tabs Apex OS already covers, and Integrations, are gone from CRM Settings.
+    for (const label of ['Profile', 'User Management', 'Role Permissions', 'Activity Logs', 'Integrations']) expect(source.settings).not.toContain(`label: "${label}"`);
+    for (const marker of ['Import Data', 'Advanced Configuration', 'Communication Templates']) expect(source.settings).toContain(marker);
     expect(source.settings).toContain('Search settings');
     expect(source.settings).not.toMatch(/<UserManagement|<RolePermissions|<ProfileSettings/);
     expect(source.apexSettings).toContain('Change password');

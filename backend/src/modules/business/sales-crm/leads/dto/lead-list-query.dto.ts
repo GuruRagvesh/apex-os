@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { LEAD_PRIORITIES, LEAD_STAGES } from '../lead.constants';
 import { IsCrmId } from './crm-id.decorator';
 
@@ -24,7 +24,11 @@ export class LeadListQueryDto {
   leadStages?: string[];
   /** One lead (the Leads page "needs attention" alert). */
   @IsOptional() @IsCrmId() leadId?: string;
-  /** The Leads page "Created date" filter: one Asia/Kolkata calendar day, YYYY-MM-DD. */
+  /** The Leads page date filter: leads with any activity on these Asia/Kolkata days, "from..to" or one day, several separated by ";". */
+  @IsOptional() @MaxLength(700) @Matches(/^\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?(;\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?)*$/, { message: 'activityDates must be YYYY-MM-DD..YYYY-MM-DD' }) activityDates?: string;
+  /** Leads handed over (`transferred`) or given (`received`) to the chosen owners, else the caller (administrators: everyone). */
+  @IsOptional() @IsIn(['transferred', 'received']) transfer?: 'transferred' | 'received';
+  /** Created on one Asia/Kolkata calendar day, YYYY-MM-DD. */
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'createdOn must be YYYY-MM-DD' }) createdOn?: string;
   @IsOptional() @IsString() leadSource?: string;
   /** Several owners (the Leads page Owner multi-select), comma separated. */

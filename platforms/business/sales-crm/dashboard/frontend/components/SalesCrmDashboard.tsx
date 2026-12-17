@@ -222,7 +222,7 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
         <div className={styles.heroTop}>
           <div className={styles.heroTitle}>
             <p className={styles.eyebrow}>{routeSection !== undefined ? "Sales Reports" : "Sales CRM"}</p>
-            <h1 className={styles.title}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
+            <h1 className={`${styles.title} ${routeSection === undefined ? styles.greeting : ""}`}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
             <p className={styles.shareStatus} role={shareMessage && !shareMessage.ok ? "alert" : "status"}>{shareMessage?.text ?? ""}</p>
             <p className={styles.asOf} aria-live="polite">
               {section === "overview" ? "Each summary uses the same scope and filters as its report" : asOf ? `Data as of ${asOf}` : "Loading the latest data…"}

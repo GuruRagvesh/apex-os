@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { AlertCircle, Bell, CheckCheck, Clock3, Info, Loader2, Menu, PartyPopper, Search, Star, X } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { QuickAccessTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
+import { useCrmQuickAdd } from '@/components/layout/use-crm-quick-add';
 import { MeetingApprovalsList, useMeetingApprovals } from '@/components/workday/MeetingInviteCenter';
 import { handleApexNotificationNew } from '@/components/notifications/NotificationBell';
 
@@ -31,11 +32,14 @@ function notificationCategoryVisual(category: unknown) {
   return NOTIFICATION_CATEGORY_VISUALS[key] ?? NOTIFICATION_CATEGORY_VISUALS.NOT_IMPORTANT_NOT_URGENT;
 }
 
-// /hrms and /sales-crm are standalone workspace pages (frontend/app/(workspaces)) —
-// they no longer render inside the dashboard shell, so TopBar never mounts for them.
+// Since 14 Dec 2026 /hrms and /sales-crm open inside the Apex screen too, so this is their top bar as well.
 export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => void; menuOpen?: boolean } = {}) {
   const router = useRouter();
   const { user } = useAuthStore();
+  const pathname = usePathname() ?? '';
+  // Sales CRM pages (owner, 17 Dec 2026): search sits at the left, next to the logo.
+  const onSalesCrm = pathname === '/sales-crm' || pathname.startsWith('/sales-crm/');
+  const crmQuickAdd = useCrmQuickAdd(user?.id);
   const qc = useQueryClient();
   const [showNotifs,      setShowNotifs]      = useState(false);
   const [paletteOpen,     setPaletteOpen]     = useState(false);
@@ -124,6 +128,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
   return (
     <>
     <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+    {crmQuickAdd.dialog}
     <header
       className="sticky top-0 z-30 flex h-16 flex-shrink-0 items-center gap-2 px-2.5 sm:gap-3 sm:px-6"
       style={{
@@ -158,13 +163,13 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-[12px] sm:h-10 sm:w-10">
           <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={40} height={40} className="h-full w-full object-contain" priority />
         </span>
-        <span className="hidden min-w-0 max-w-[13rem] xl:block">
+        <span className="apex-topbar-brand hidden min-w-0 max-w-[13rem] xl:block">
           <span className="block truncate text-[14px] font-bold" style={{ color: 'var(--text-primary)' }}>TechnoEdge Learning Services</span>
         </span>
       </Link>
 
-      {/* The command bar keeps global search in the visual centre on every page. */}
-      <div className="flex min-w-0 flex-1 justify-center">
+      {/* The command bar keeps global search in the visual centre; on the Sales CRM pages it sits at the left. */}
+      <div className={`flex min-w-0 flex-1 ${onSalesCrm ? 'justify-start' : 'justify-center'}`}>
         {desktopSearchTrigger}
       </div>
 
@@ -179,8 +184,10 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         >
           <Search size={16} />
         </button>
+        {/* A Sales CRM page's own buttons go here (Leads: Import, Add LinkedIn Lead, Add Lead), before All departments. */}
+        {onSalesCrm && <div id="apex-page-actions" className="apex-page-actions" />}
         <DepartmentFilter />
-        {user?.id && <QuickAccessTopbar userId={user.id} />}
+        {user?.id && <QuickAccessTopbar userId={user.id} quickActions={crmQuickAdd.actions} />}
 
         {/* Notifications bell (Achievements tab removed for now) */}
         <div className="relative">

@@ -98,7 +98,7 @@ export function ManualRecoveryForm({
     <ModalPortal>
       <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4">
         <div className="w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-900"
-             style={{ maxHeight: '90vh' }}>
+             style={{ maxHeight: 'calc(90vh / var(--apex-zoom, 1))' }}>
           <div className="mb-4">
             <h2 className="apex-text text-base font-semibold">Manual Attendance Recovery</h2>
             <p className="apex-text-muted mt-0.5 text-xs">

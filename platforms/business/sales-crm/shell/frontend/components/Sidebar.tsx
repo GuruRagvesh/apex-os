@@ -155,7 +155,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onNavItemClick, e
                   <span className={styles['sidebar-nav-label']}>
                     {item.label}
                     {item.pending && (
-                      <span style={{ marginLeft: 6, fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.7 }}>
+                      <span style={{ marginLeft: 6, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', opacity: 0.7 }}>
                         {preview ? 'Preview' : 'Pending'}
                       </span>
                     )}

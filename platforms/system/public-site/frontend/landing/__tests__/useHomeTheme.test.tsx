@@ -44,6 +44,19 @@ it.each([
   expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/public/home-theme', expect.anything());
 });
 
+it('shows dark when it is the default, but a person\'s own theme still wins', async () => {
+  answer('dark');
+  const root = show();
+  await waitFor(() => expect(root.dataset.landingTheme).toBe('dark'));
+  expect(root.style.getPropertyValue('--apx-page')).toBe(PALETTES.dark.page);
+  expect(root.querySelectorAll('image[href^="/brand/avatar/dark/"]')).toHaveLength(7);
+  signIn('technoedge-green');
+  const own = show();
+  await settle();
+  expect(document.querySelectorAll('[data-landing-theme="green"]')).toHaveLength(1);
+  expect(own).toBeTruthy();
+});
+
 it.each([
   ['the request fails', () => fetchMock.mockRejectedValue(new Error('offline'))],
   ['the server errors', () => answer('green', false)],

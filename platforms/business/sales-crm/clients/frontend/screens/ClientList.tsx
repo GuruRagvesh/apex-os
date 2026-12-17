@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Grid2X2, Layers3, List, MapPin, Plus, Repeat2, ShieldCheck } from "lucide-react";
-import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type ClientListItem, type ClientRecord } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type ClientListItem, type ClientRecord } from "@apex/sales-crm-shared";
 import { salesCrmClientsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import StatStrip from "@apex/sales-crm-shared/components/StatStrip";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -75,33 +75,33 @@ function ClientListContent({ userId }: { userId: string }) {
 
   return (
     <div className={styles["clients-page"]}>
-      <div className={styles["clients-header"]}>
-        <div>
-          <h1 className={styles["clients-title"]}>Clients</h1>
-          <p className={styles["clients-subtitle"]}>Corporate accounts, their contacts and requirements</p>
-        </div>
-        {canManage && (
+      <CrmHero
+        label="Clients"
+        title="Clients"
+        subtitle="Corporate accounts, their contacts and requirements"
+        actions={canManage && (
           <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setCreating(true)}>
             <Plus size={16} aria-hidden="true" /> Add client
           </button>
         )}
-      </div>
+        cards={
+          <StatStrip
+            label="Client figures"
+            items={[
+              { key: "total", label: "Total clients", value: stats?.totalClients ?? null, tone: "primary", Icon: Building2 },
+              { key: "repeat", label: "Repeat clients", value: stats?.repeatClients ?? null, tone: "success", Icon: Repeat2 },
+              { key: "requirements", label: "Total requirements", value: stats?.totalRequirements ?? null, tone: "info", Icon: Layers3 },
+              { key: "empanelled", label: "Empanelled", value: stats?.empanelledClients ?? null, tone: "warning", Icon: ShieldCheck },
+            ]}
+          />
+        }
+      />
 
       {notice && (
         <div role="status" className={`${ui["ui-notice"]} ${ui["ui-notice-success"]} ${styles["clients-notice"]}`}>
           {notice.name} was added. <Link className={styles["clients-link"]} href={`/sales-crm/clients/${notice.id}`}>Open the client</Link>
         </div>
       )}
-
-      <StatStrip
-        label="Client figures"
-        items={[
-          { key: "total", label: "Total clients", value: stats?.totalClients ?? null, tone: "primary", Icon: Building2 },
-          { key: "repeat", label: "Repeat clients", value: stats?.repeatClients ?? null, tone: "success", Icon: Repeat2 },
-          { key: "requirements", label: "Total requirements", value: stats?.totalRequirements ?? null, tone: "info", Icon: Layers3 },
-          { key: "empanelled", label: "Empanelled", value: stats?.empanelledClients ?? null, tone: "warning", Icon: ShieldCheck },
-        ]}
-      />
 
       <section className={styles["clients-panel"]} aria-label="Client directory">
         <header className={styles["clients-panel-head"]}>

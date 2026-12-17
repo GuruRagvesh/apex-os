@@ -87,14 +87,14 @@ beforeEach(() => {
 });
 
 describe('one bell and one socket in the Sales CRM workspace', () => {
-  it('renders exactly one bell, the Apex one; the CRM page header has no bell and no account menu of its own', async () => {
+  it('renders exactly one bell, the Apex one; the CRM page has no second bar, bell or account menu of its own', async () => {
     mountWorkspace();
     await screen.findByTestId('page');
     const bells = await screen.findAllByRole('button', { name: /^Notifications/ });
     expect(bells).toHaveLength(1);
     expect(within(screen.getByRole('toolbar', { name: 'Apex top bar' })).getByRole('button', { name: /^Notifications/ })).toBe(bells[0]);
-    const header = screen.getByRole('banner', { name: 'Sales CRM page header' });
-    expect(within(header).queryByRole('button', { name: /^Notifications/ })).not.toBeInTheDocument();
+    // Since 17 Dec 2026 the CRM pages have no second bar at all inside Apex.
+    expect(screen.queryByRole('banner', { name: 'Sales CRM page header' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Back to Apex' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Phase 1|Local data|Maintenance at 10 PM/)).not.toBeInTheDocument();

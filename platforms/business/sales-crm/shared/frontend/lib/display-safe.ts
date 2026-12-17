@@ -185,6 +185,29 @@ export function readableValue(value: unknown): string | null {
   return null;
 }
 
+export interface ReadableChange {
+  label: string;
+  before: string | null;
+  after: string | null;
+}
+
+/**
+ * The fields of one activity as people read them: a readable label and value for each, with identifiers, foreign keys,
+ * idempotency and storage values, and colour codes left out. When both a before and an after exist only what changed is listed.
+ */
+export function changesOf(before: unknown, after: unknown): ReadableChange[] {
+  const was = readableRows(before);
+  const now = readableRows(after);
+  const byLabel = (rows: ReadableRow[]) => new Map(rows.map((row) => [row.label, row.value]));
+  const wasMap = byLabel(was);
+  const nowMap = byLabel(now);
+  const labels = [...new Set([...now.map((row) => row.label), ...was.map((row) => row.label)])];
+  const hasBefore = was.length > 0;
+  return labels
+    .map((label) => ({ label, before: wasMap.get(label) ?? null, after: nowMap.get(label) ?? null }))
+    .filter((change) => !hasBefore || change.before !== change.after);
+}
+
 /** Label and value pairs from a payload, with every identifier-like key, identifier-like value and colour code left out. */
 export function readableRows(payload: unknown): ReadableRow[] {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];

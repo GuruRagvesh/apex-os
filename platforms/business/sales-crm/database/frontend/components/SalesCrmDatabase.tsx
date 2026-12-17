@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useAuth } from "@apex/sales-crm-shared";
+import { CrmHero, useAuth } from "@apex/sales-crm-shared";
 import { SALES_CRM_DATABASE_CHANGED_EVENT, salesCrmImportExportApi, salesCrmMasterDataApi, type SalesCrmLinkedCollectionPath, type SalesCrmMasterCollectionPath, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { CollectionType, DatabaseRecord } from "../lib/database-schema";
 import { activeRecordCount } from "../lib/database-utils";
@@ -158,17 +158,20 @@ function DatabasePageContent({ embedded = false }: { embedded?: boolean }) {
 
   const selectedRecords = records[selectedDataset] ?? [];
   const exportSelected = async () => { if (!canExport) return setNotice("You do not have permission to export master data."); setMutationBusy(true); try { const result = await salesCrmImportExportApi.exportMaster(PATHS[selectedDataset]); const url = URL.createObjectURL(result.blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = result.fileName; anchor.click(); URL.revokeObjectURL(url); } catch (failure) { setError(messageFrom(failure)); } finally { setMutationBusy(false); } };
+  const exportButton = canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>;
   return (
     <div className={`${styles["db-page-container"]} ${embedded ? styles["db-embedded"] : ""}`} aria-busy={loading || mutationBusy}>
-      <div className={styles["db-page-header"]}>
-        {embedded
-          ? <div><h2 className={styles["db-page-title"]}>Database</h2><p className={styles["db-embedded-subtitle"]}>Master lists: clients, leads master, vendors, trainers and services. Import, export and edit them here.</p></div>
-          : <div><span className={`${ui["ui-badge"]} ${ui["ui-badge-primary"]}`}>Data Hub</span><h1 className={styles["db-page-title"]}>Master Database</h1></div>}
-        <div className={styles["db-header-actions"]}>
-          {embedded && canImport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setImportOpen(true)} disabled={mutationBusy}>Import</button>}
-          {canExport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => void exportSelected()} disabled={mutationBusy}>Export CSV</button>}
+      {embedded ? (
+        <div className={styles["db-page-header"]}>
+          <div><h2 className={styles["db-page-title"]}>Database</h2><p className={styles["db-embedded-subtitle"]}>Master lists: clients, leads master, vendors, trainers and services. Import, export and edit them here.</p></div>
+          <div className={styles["db-header-actions"]}>
+            {canImport && <button className={`${ui["ui-btn"]} ${ui["ui-btn-primary"]}`} onClick={() => setImportOpen(true)} disabled={mutationBusy}>Import</button>}
+            {exportButton}
+          </div>
         </div>
-      </div>
+      ) : (
+        <CrmHero label="Master Database" title="Master Database" subtitle="Clients, leads master, vendors, trainers and services" actions={exportButton} />
+      )}
       <div className={styles["db-switcher-container"]}><div className={styles["db-switcher"]}>{DATASETS.map((item) => (
         <button key={item.name} className={`${styles["db-switch-button"]} ${selectedDataset === item.name ? styles["db-switch-button-active"] : ""}`} onClick={() => setSelectedDataset(item.name)}>
           <span className={styles["db-switch-code"]}>{item.code}</span><span className={styles["db-switch-copy"]}><span className={styles["db-switch-label"]}>{item.name}</span><span className={styles["db-switch-meta"]}>{item.description}</span></span><span className={styles["db-switch-count"]}>{activeRecordCount(records[item.name])}</span>

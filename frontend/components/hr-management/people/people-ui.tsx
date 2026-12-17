@@ -4,6 +4,7 @@
 // the count-up, and the design's icons. Tooltips are built from React elements
 // (never raw HTML), so names coming from the database cannot inject markup.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { pagePoint, pageRect, pageViewport } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import { hrFont } from '../hr-font';
 import s from './people.module.css';
@@ -25,11 +26,12 @@ export function TipProvider({ children }: { children: ReactNode }) {
   // Same placement as the design: 14px below-right of the pointer, flipped near the edges.
   useLayoutEffect(() => {
     if (!tip || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
+    const r = pageRect(ref.current);
+    const viewport = pageViewport();
     let left = tip.x + 14;
     let top = tip.y + 14;
-    if (left + r.width > window.innerWidth - 8) left = tip.x - r.width - 14;
-    if (top + r.height > window.innerHeight - 8) top = tip.y - r.height - 14;
+    if (left + r.width > viewport.width - 8) left = tip.x - r.width - 14;
+    if (top + r.height > viewport.height - 8) top = tip.y - r.height - 14;
     setPos({ left, top });
   }, [tip]);
 
@@ -52,10 +54,10 @@ export function useTip() {
   const { show, hide } = useContext(TipCtx);
   return useCallback(
     (content: ReactNode) => ({
-      onPointerMove: (e: React.PointerEvent) => show(content, e.clientX, e.clientY),
+      onPointerMove: (e: React.PointerEvent) => { const at = pagePoint(e); show(content, at.x, at.y); },
       onPointerLeave: hide,
       onFocus: (e: React.FocusEvent<Element>) => {
-        const r = e.currentTarget.getBoundingClientRect();
+        const r = pageRect(e.currentTarget);
         show(content, r.left + r.width / 2, r.bottom - 8);
       },
       onBlur: hide,

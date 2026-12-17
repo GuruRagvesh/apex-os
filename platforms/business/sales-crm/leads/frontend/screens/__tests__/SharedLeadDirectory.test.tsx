@@ -110,10 +110,9 @@ describe("Leads page for a viewer of someone else's lead", () => {
     await screen.findByText("abcd");
     fireEvent.click(document.querySelector("[data-lead-actions='abcd']") as HTMLElement);
     const menu = await screen.findByRole("group", { name: "Lead actions" });
-    for (const name of [/Email/, /Call/, /Message/, /Change Owner/]) {
-      expect(within(menu).getByRole("button", { name })).toBeDisabled();
-    }
-    expect(within(menu).getByRole("button", { name: /Add Activity/ })).toBeEnabled();
+    expect(within(menu).getByRole("button", { name: /Change Owner/ })).toBeDisabled();
+    // Email, Call and Message are ordinary activities, like Add Activity; no contact detail is shown or used.
+    for (const name of [/Email/, /Call/, /Message/, /Add Activity/]) expect(within(menu).getByRole("button", { name })).toBeEnabled();
     expect(within(menu).queryByRole("button", { name: /Log Call/ })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("button", { name: /Archive/ })).not.toBeInTheDocument();
   });

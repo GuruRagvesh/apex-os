@@ -150,7 +150,7 @@
   align-items: center;
   justify-content: center;
   color: var(--nb-on-brand);
-  font-weight: 800;
+  font-weight: 700;
   font-size: var(--text-sm);
   flex-shrink: 0;
 }
@@ -813,7 +813,7 @@
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -852,7 +852,7 @@
 /* TechnoEdge Green only: why Dark is unavailable, with a link to Apex Settings → Display & theme. */
 .topbar-account-palette-note {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--crm-fs-12, 12px);
   line-height: 16px;
   color: var(--color-text-secondary);
 }
@@ -984,25 +984,39 @@
    so nothing here is fixed to the viewport height and the header is
    a normal page header (not sticky over the Apex top bar).
    ============================================================ */
+/* Every page: no box of its own, so no border, background or extra padding (owner, 17 Dec 2026). Each page's outer element takes
+   its padding from --crm-page-padding, so its edges match Apex Home. */
+.root--embedded[data-salescrm-layout="embedded"] {
+  --crm-page-padding: 0;
+  min-height: 0; /* a short page ends with its content, with no empty scroll below it */
+  background: transparent;
+}
+
 .shell--embedded {
   display: block;
   min-height: 0;
-  border-radius: var(--nb-radius-card, 16px);
-  border: 1px solid var(--color-border);
+  background: transparent;
+}
+
+.shell--embedded .shell-content {
+  padding: 0;
+  overflow: visible;
+}
+
+/* A page's own buttons when they cannot sit in the Apex top bar. */
+.page-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+@media (min-width: 1024px) {
+  .page-actions-row--phone {
+    display: none;
+  }
 }
 
 .shell--embedded .shell-main {
   margin-left: 0;
   min-height: 0;
-}
-
-.shell--embedded .topbar {
-  position: static;
-  z-index: auto;
-}
-
-@media (max-width: 768px) {
-  .shell--embedded .shell-content {
-    padding: var(--space-4) var(--space-3);
-  }
 }

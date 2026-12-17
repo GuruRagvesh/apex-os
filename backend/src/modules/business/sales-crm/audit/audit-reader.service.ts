@@ -9,10 +9,13 @@ import {
   LEGACY_IDENTITY_COLLECTIONS,
   LEGACY_IDENTITY_PREFIXES,
   actionLabel,
+  actionSeverity,
   apexActionNames,
   apexEntityType,
   apexEntityTypesFor,
+  ALL_AUDIT_ACTIONS,
   catalogueFilterOptions,
+  catalogueMatches,
   isApexAction,
   isLegacyAction,
   legacyCollectionsFor,
@@ -44,6 +47,26 @@ export interface AuditSummary {
   actor: AuditActor;
 }
 
+/** What the Apex activity log asks for. `actorIds` narrows inside the caller's scope (null: no person or department filter). */
+export interface AuditFeedFilter {
+  actorIds: string[] | null;
+  ranges: Array<{ gte?: Date; lte?: Date }>;
+  action?: string;
+  /** Canonical record type, as in the catalogue ("lead", "master_data"). */
+  entityType?: string;
+  severity?: string;
+  search?: string;
+}
+
+export interface AuditFeedItem extends AuditSummary {
+  severity: 'critical' | 'warning' | 'info';
+  before: unknown;
+  after: unknown;
+  metadata: unknown;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
 interface Row {
   source: 'apex' | 'legacy';
   id: string;
@@ -58,6 +81,8 @@ interface Row {
   legacy_user_id: string | null;
   legacy_name: string | null;
 }
+
+type DetailRow = Row & { before: unknown; after: unknown; metadata: unknown; ip_address: string | null; user_agent: string | null };
 
 interface Cursor {
   t: string;
@@ -137,7 +162,7 @@ export class AuditReaderService {
     const branches = this.branches(scope, user.id, { source } as AuditQueryDto, null, id);
     const branch = source === 'apex' ? branches.apex : branches.legacy;
     if (!branch) throw notFound();
-    const rows = await this.prisma.$queryRaw<Array<Row & { before: unknown; after: unknown; metadata: unknown; ip_address: string | null; user_agent: string | null }>>(source === 'apex' ? this.apexDetailSql(branch) : this.legacyDetailSql(branch));
+    const rows = await this.prisma.$queryRaw<DetailRow[]>(source === 'apex' ? this.apexDetailSql(branch) : this.legacyDetailSql(branch));
     const row = rows[0];
     if (!row) throw notFound();
     const visibility: AuditFieldVisibility = visibilityFromActions(user?.salesCrmEntitlement?.actions);
@@ -170,6 +195,113 @@ export class AuditReaderService {
       ],
       ...catalogueFilterOptions(),
     };
+  }
+
+  /**
+   * The same rows for the Apex activity log (owner, 17 Dec 2026), which shows every Sales CRM entry beside Apex's own events.
+   * Scope and redaction are exactly those of the CRM log; null means the caller may not read it. `scopeActorIds` is null for
+   * COMPANY. `newest(n)` gives the first n rows in order and `open` adds the redacted details of the rows being shown.
+   */
+  async feed(user: any, filter: AuditFeedFilter) {
+    const scope = await this.access.resolveAuditScope(user);
+    if (!scope) return null;
+    const company = scope.level === 'COMPANY';
+    const scopeActorIds = company ? null : this.actorIds(scope, user.id);
+    const where = this.feedBranches(scope, user.id, filter);
+    const visibility = visibilityFromActions(user?.salesCrmEntitlement?.actions);
+    const any = Boolean(where.apex || where.legacy);
+    return {
+      scopeActorIds,
+      /** Exact numbers for the whole selection: in all, and by severity. */
+      counts: async (): Promise<{ total: number; bySeverity: Record<string, number> }> => {
+        const groups = any ? await this.prisma.$queryRaw<Array<{ action: string; n: bigint }>>(this.actionCountsSql(where)) : [];
+        const bySeverity: Record<string, number> = {};
+        let total = 0;
+        for (const group of groups) {
+          const n = Number(group.n);
+          const severity = actionSeverity(group.action);
+          total += n;
+          bySeverity[severity] = (bySeverity[severity] ?? 0) + n;
+        }
+        return { total, bySeverity };
+      },
+      actorIds: async (): Promise<string[]> => (any ? (await this.prisma.$queryRaw<Array<{ id: string }>>(this.actorsSql(where))).map((row) => row.id) : []),
+      newest: async (take: number): Promise<AuditSummary[]> => (any ? (await this.prisma.$queryRaw<Row[]>(this.pageSql(where, null, take))).map((row) => this.summary(row)) : []),
+      open: async (rows: AuditSummary[]): Promise<AuditFeedItem[]> => {
+        const idsOf = (source: 'apex' | 'legacy') => rows.filter((row) => row.source === source).map((row) => row.recordId.slice(source.length + 1));
+        const load = async (source: 'apex' | 'legacy') => {
+          const ids = idsOf(source);
+          const branch = where[source];
+          if (!ids.length || !branch) return [];
+          const column = source === 'apex' ? Prisma.sql`a."id"` : Prisma.sql`l."id"`;
+          const only = Prisma.sql`${branch} AND ${column} IN (${Prisma.join(ids)})`;
+          return this.prisma.$queryRaw<DetailRow[]>(source === 'apex' ? this.apexDetailSql(only, ids.length) : this.legacyDetailSql(only, ids.length));
+        };
+        const details = new Map([...(await load('apex')), ...(await load('legacy'))].map((row) => [`${row.source}.${row.id}`, row]));
+        return rows.map((row) => {
+          const detail = details.get(row.recordId);
+          return {
+            ...row,
+            severity: actionSeverity(row.action),
+            before: redactAuditPayload(detail?.before ?? null, visibility),
+            after: redactAuditPayload(detail?.after ?? null, visibility),
+            metadata: redactAuditPayload(detail?.metadata ?? null, visibility),
+            ipAddress: company ? detail?.ip_address ?? null : null,
+            userAgent: company ? detail?.user_agent ?? null : null,
+          };
+        });
+      },
+    };
+  }
+
+  /** The scoped WHERE of each store with the Apex log's own filters added: people, several date ranges, severity and search. */
+  private feedBranches(scope: ResolvedCrmScope, userId: string, filter: AuditFeedFilter): { apex: Prisma.Sql | null; legacy: Prisma.Sql | null } {
+    if (filter.actorIds && !filter.actorIds.length) return { apex: null, legacy: null };
+    if (filter.action && !(ALL_AUDIT_ACTIONS as string[]).includes(filter.action)) return { apex: null, legacy: null };
+    const base = this.branches(scope, userId, { source: 'all', action: filter.action, entityType: filter.entityType } as AuditQueryDto, null);
+    const severityActions = filter.severity ? ALL_AUDIT_ACTIONS.filter((action) => actionSeverity(action) === filter.severity) : null;
+    const found = filter.search ? catalogueMatches(filter.search) : null;
+
+    const extend = (where: Prisma.Sql | null, source: 'apex' | 'legacy'): Prisma.Sql | null => {
+      if (!where) return null;
+      const t = source === 'apex' ? Prisma.sql`a` : Prisma.sql`l`;
+      const clauses = [where];
+      if (filter.actorIds) clauses.push(Prisma.sql`${t}."userId" IN (${Prisma.join(filter.actorIds)})`);
+      if (severityActions) clauses.push(severityActions.length ? Prisma.sql`${t}."action" IN (${Prisma.join(severityActions)})` : Prisma.sql`FALSE`);
+      if (filter.ranges.length) {
+        const at = (date: Date) => (source === 'apex' ? Prisma.sql`(${date}::timestamptz AT TIME ZONE 'UTC')` : Prisma.sql`${date}::timestamptz`);
+        const each = filter.ranges.map((range) => Prisma.sql`(${range.gte ? Prisma.sql`${t}."createdAt" >= ${at(range.gte)}` : Prisma.sql`TRUE`} AND ${range.lte ? Prisma.sql`${t}."createdAt" <= ${at(range.lte)}` : Prisma.sql`TRUE`})`);
+        clauses.push(Prisma.sql`(${Prisma.join(each, ' OR ')})`);
+      }
+      if (found && filter.search) {
+        const text = filter.search.trim().toLowerCase();
+        const actions = source === 'apex' ? found.actions : found.legacyActions;
+        const entityTypes = found.entityTypes.flatMap((type) => (source === 'apex' ? apexEntityTypesFor(type) : legacyCollectionsFor(type)));
+        const any: Prisma.Sql[] = [
+          Prisma.sql`${t}."userId" IN (SELECT u."id" FROM "users" u LEFT JOIN "sales_crm_members" sm ON sm."userId" = u."id" WHERE position(${text} in lower(u."name")) > 0 OR position(${text} in lower(coalesce(sm."displayName", ''))) > 0)`,
+        ];
+        if (actions.length) any.push(Prisma.sql`${t}."action" IN (${Prisma.join(actions)})`);
+        if (entityTypes.length) any.push(source === 'apex' ? Prisma.sql`a."entityType" IN (${Prisma.join(entityTypes)})` : Prisma.sql`l."collection" IN (${Prisma.join(entityTypes)})`);
+        if (source === 'legacy') any.push(Prisma.sql`l."legacyUserId" IN (SELECT m."legacyUserId" FROM "sales_crm_legacy_user_maps" m WHERE position(${text} in lower(coalesce(m."legacyFullName", ''))) > 0)`);
+        clauses.push(Prisma.sql`(${Prisma.join(any, ' OR ')})`);
+      }
+      return Prisma.join(clauses, ' AND ');
+    };
+    return { apex: extend(base.apex, 'apex'), legacy: extend(base.legacy, 'legacy') };
+  }
+
+  private actionCountsSql(branches: { apex: Prisma.Sql | null; legacy: Prisma.Sql | null }): Prisma.Sql {
+    const parts: Prisma.Sql[] = [];
+    if (branches.apex) parts.push(Prisma.sql`SELECT a."action" AS action FROM "activity_logs" a WHERE ${branches.apex}`);
+    if (branches.legacy) parts.push(Prisma.sql`SELECT l."action" AS action FROM "sales_crm_legacy_audit_logs" l WHERE ${branches.legacy}`);
+    return Prisma.sql`SELECT action, count(*) AS n FROM (${Prisma.join(parts, ' UNION ALL ')}) entries GROUP BY action`;
+  }
+
+  private actorsSql(branches: { apex: Prisma.Sql | null; legacy: Prisma.Sql | null }): Prisma.Sql {
+    const parts: Prisma.Sql[] = [];
+    if (branches.apex) parts.push(Prisma.sql`SELECT a."userId" AS id FROM "activity_logs" a WHERE ${branches.apex}`);
+    if (branches.legacy) parts.push(Prisma.sql`SELECT l."userId" AS id FROM "sales_crm_legacy_audit_logs" l WHERE l."userId" IS NOT NULL AND ${branches.legacy}`);
+    return Prisma.sql`SELECT DISTINCT id FROM (${Prisma.join(parts, ' UNION ALL ')}) people`;
   }
 
   private async scopeFor(user: any): Promise<ResolvedCrmScope> {
@@ -304,12 +436,12 @@ export class AuditReaderService {
     return Prisma.sql`SELECT count(*) AS n FROM (${Prisma.join(parts, ' UNION ALL ')}) counted`;
   }
 
-  private apexDetailSql(where: Prisma.Sql) {
-    return this.apexSelect(where, Prisma.sql`TRUE`, 1, Prisma.sql`, a."details"->'before' AS before, a."details"->'after' AS after, a."details"->'metadata' AS metadata, NULL::text AS ip_address, NULL::text AS user_agent`);
+  private apexDetailSql(where: Prisma.Sql, take = 1) {
+    return this.apexSelect(where, Prisma.sql`TRUE`, take, Prisma.sql`, a."details"->'before' AS before, a."details"->'after' AS after, a."details"->'metadata' AS metadata, NULL::text AS ip_address, NULL::text AS user_agent`);
   }
 
-  private legacyDetailSql(where: Prisma.Sql) {
-    return this.legacySelect(where, Prisma.sql`TRUE`, 1, Prisma.sql`, l."beforeJson" AS before, l."afterJson" AS after, l."metadata" AS metadata, l."ipAddress" AS ip_address, l."userAgent" AS user_agent`);
+  private legacyDetailSql(where: Prisma.Sql, take = 1) {
+    return this.legacySelect(where, Prisma.sql`TRUE`, take, Prisma.sql`, l."beforeJson" AS before, l."afterJson" AS after, l."metadata" AS metadata, l."ipAddress" AS ip_address, l."userAgent" AS user_agent`);
   }
 
   private summary(row: Row): AuditSummary {

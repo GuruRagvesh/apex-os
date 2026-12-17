@@ -32,7 +32,7 @@ export function StatCard({
           </div>
         )}
       </div>
-      <div className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
+      <div className="text-[28px] font-bold" style={{ color: 'var(--color-text-primary)' }}>
         {value}
       </div>
       {sub && (

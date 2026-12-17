@@ -447,7 +447,7 @@ export function LifecycleNumbers({
               Sort by
               <Select
                 value={sortBy}
-                triggerClassName="!min-h-[34px] !rounded-[8px] !border !border-solid !border-[color:var(--an-border)] !bg-[var(--an-panel)] !px-[10px] !py-[7px] !text-[10px] !font-bold !text-[color:var(--an-text)]"
+                triggerClassName="!min-h-[34px] !rounded-[8px] !border !border-solid !border-[color:var(--an-border)] !bg-[var(--an-panel)] !px-[10px] !py-[7px] !text-[12px] !font-bold !text-[color:var(--an-text)]"
                 onChange={(event) =>
                   setSortBy(event.target.value as LifecycleSort)
                 }

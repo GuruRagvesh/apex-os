@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--crm-page-padding, var(--space-4));
   min-width: 0;
   max-width: 100%;
 }
@@ -18,9 +18,6 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
-
-.trainers-title { margin: 0; font-size: var(--text-xl); font-weight: 700; color: var(--color-text-primary); }
-.trainers-subtitle { margin: var(--space-1) 0 0; color: var(--color-text-muted); font-size: var(--text-sm); }
 
 .trainers-toolbar {
   display: flex;
@@ -67,7 +64,7 @@
 
 /* Table that becomes cards below 768px, so the page never scrolls sideways. */
 .trainers-table { width: 100%; border-collapse: collapse; }
-.trainers-table th { text-align: left; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); padding: var(--space-3); background: var(--color-surface-hover); }
+.trainers-table th { text-align: left; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); padding: var(--space-3); background: var(--color-surface-hover); }
 .trainers-table td { padding: var(--space-3); border-top: 1px solid var(--color-border); vertical-align: top; color: var(--color-text-primary); overflow-wrap: anywhere; }
 
 .trainers-name-cell { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
@@ -114,8 +111,8 @@
 .trainers-fact:first-child { border-top: 0; padding-top: 0; }
 .trainers-fact dt { margin: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--color-text-muted); font-weight: 500; }
 .trainers-fact dd { margin: 0; min-width: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--color-text-primary); overflow-wrap: anywhere; }
-.trainers-identity h1 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-xl); overflow-wrap: anywhere; color: var(--color-text-primary); }
-.trainers-aside-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
+.trainers-identity h1 { margin: var(--space-2) 0 var(--space-1); font-size: var(--text-xl); font-weight: 700; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.trainers-aside-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
 .trainers-aside-section p, .trainers-aside-section div { overflow-wrap: anywhere; }
 .trainers-aside-line { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; color: var(--color-text-primary); }
 .trainers-hidden { color: var(--color-text-muted); font-style: italic; }
@@ -127,7 +124,7 @@
 .trainers-tab-count { margin-left: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
 
 .trainers-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
-.trainers-section-head h2 { margin: 0; font-size: var(--text-lg); color: var(--color-text-primary); }
+.trainers-section-head h2 { margin: 0; font-size: var(--text-xl); line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
 
 .trainers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .trainers-item { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
@@ -135,7 +132,7 @@
 .trainers-item-body { white-space: pre-wrap; color: var(--color-text-primary); }
 .trainers-item-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.trainers-form-section { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); color: var(--color-text-primary); }
+.trainers-form-section { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-base); color: var(--color-text-primary); }
 .trainers-form-section:first-child { margin-top: 0; }
 .trainers-field-error { color: var(--color-danger, var(--color-warning)); font-size: var(--text-sm); margin-top: var(--space-1); }
 .trainers-field-invalid { border-color: var(--color-danger, var(--color-warning)) !important; }
@@ -148,7 +145,7 @@
 }
 
 @media (max-width: 1023px) {
-  .trainers-page { padding: var(--space-3); }
+  .trainers-page { padding: var(--crm-page-padding, var(--space-3)); }
   .trainers-directory-controls { grid-template-columns: minmax(180px, 1fr) minmax(140px, 0.6fr) minmax(160px, 0.7fr) max-content; }
 }
 
@@ -169,7 +166,7 @@
   .trainers-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .trainers-table tr { border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: var(--space-3); padding: var(--space-2); }
   .trainers-table td { border-top: 0; padding: var(--space-2); }
-  .trainers-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); margin-bottom: 2px; }
+  .trainers-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); margin-bottom: 2px; }
   .trainers-panel-body, .trainers-card-grid { padding: var(--space-3); }
 }
 

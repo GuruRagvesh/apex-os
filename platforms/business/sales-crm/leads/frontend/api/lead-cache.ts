@@ -91,15 +91,26 @@ const isInfiniteLeadData = (value: unknown): value is InfiniteLeadData => Boolea
   value && typeof value === "object" && Array.isArray((value as InfiniteLeadData).pages) && Array.isArray((value as InfiniteLeadData).pageParams),
 );
 
-function rowMatchesFilters(row: Row | null, userId: string, filters: Record<string, any>, now: number): boolean {
+function rowMatchesFilters(row: Row | null, userId: string, filters: Record<string, any>, now: number, listed: boolean): boolean {
   if (!belongsToLeadList(row, userId, Boolean(filters.overdueOnly), now) || !row) return false;
-  if (filters.ownerId && row.ownerId !== filters.ownerId) return false;
+  // "Transferred" and "Received" depend on earlier owners, which a row does not hold: a listed lead stays and no other joins until the
+  // server answers (patchLeadLists asks again).
+  if (filters.transfer && !listed) return false;
+  if (filters.ownerId && !filters.transfer && row.ownerId !== filters.ownerId) return false;
   if (filters.leadStage && row.leadStage !== filters.leadStage) return false;
   if (Array.isArray(filters.leadStages) && filters.leadStages.length && !filters.leadStages.includes(row.leadStage)) return false;
   if (filters.leadSource && row.leadSource !== filters.leadSource) return false;
-  if (Array.isArray(filters.ownerIds) && filters.ownerIds.length && !filters.ownerIds.includes(row.ownerId)) return false;
+  if (Array.isArray(filters.ownerIds) && filters.ownerIds.length && !filters.transfer && !filters.ownerIds.includes(row.ownerId)) return false;
   if (Array.isArray(filters.leadSources) && filters.leadSources.length && !filters.leadSources.includes(row.leadSource)) return false;
   if (filters.leadId && row.id !== filters.leadId) return false;
+  // A row carries only its newest activity. One already in the list was matched by the server and stays; another joins when its newest
+  // activity is on the chosen days.
+  if (filters.activityDates && !listed) {
+    const at = new Date(String(row.lastActivityDate ?? ""));
+    const day = Number.isFinite(at.getTime()) ? at.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "";
+    const chosen = String(filters.activityDates).split(";").some((part) => { const [from, to = from] = part.split(".."); return day >= from && day <= to; });
+    if (!day || !chosen) return false;
+  }
   if (filters.createdOn) {
     const created = new Date(String(row.createdAt ?? row.createdDate ?? ""));
     if (!Number.isFinite(created.getTime()) || created.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== filters.createdOn) return false;
@@ -122,10 +133,17 @@ function rowMatchesFilters(row: Row | null, userId: string, filters: Record<stri
   return true;
 }
 
+/** The change may move this lead into or out of a "Transferred" or "Received" list: it is not in the list yet, or its owner changed. */
+function changesTransferList(data: unknown, leadId: string, row: Row, filters: Record<string, any>): boolean {
+  if (!filters.transfer || !isInfiniteLeadData(data)) return false;
+  const listed = data.pages.flatMap((page) => page.items).find((item) => item?.id === leadId);
+  return !listed || listed.ownerId !== row.ownerId;
+}
+
 /** Reconciles one row across already-loaded InfiniteData pages without fetching or duplicating it. */
 function applyRowToInfinite(data: InfiniteLeadData, leadId: string, row: Row | null, userId: string, filters: Record<string, any>, now: number): InfiniteLeadData {
   const existed = data.pages.some((page) => page.items.some((item) => item?.id === leadId));
-  const member = rowMatchesFilters(row, userId, filters, now);
+  const member = rowMatchesFilters(row, userId, filters, now, existed);
   let inserted = false;
   let changed = false;
   const pages = data.pages.map((page, pageIndex) => {
@@ -208,6 +226,7 @@ export function patchLeadLists(qc: QueryClient, userId: string, leadId: string, 
       ? applyRowToInfinite(data, leadId, row, userId, filters, now)
       : Array.isArray(data) ? applyRowToList(data, leadId, row, userId, query.queryKey[3] === true, now) : data;
     if (next !== data) qc.setQueryData(query.queryKey, next);
+    if (row && changesTransferList(data, leadId, row, filters)) void qc.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false });
   }
   // Counts are small aggregate reads, not list downloads; every lead mutation can change one or more cards.
   void qc.invalidateQueries({ queryKey: ["sales-crm", "leads", userId, "summary"] }, { cancelRefetch: false });

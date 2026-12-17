@@ -499,11 +499,9 @@ function Result({ slug, result, timeZone, canOpenLeads, canMerge, canDelete, off
             rowKey={(row) => row.key}
             empty="Every lead in this view has been worked on."
             columns={[
-              // Owner 2026-12-10: Person, Number of Leads with No Task (unique leads, opens the list), Created At, Last Activity.
+              // Owner 2026-12-17: only Person and Number of Leads with No Task (unique leads, opens the list). One date per person said nothing about many leads.
               { key: "person", label: "Person", render: (r) => r.label },
               { key: "leads", label: "Number of Leads with No Task", render: (r) => <CountButton value={r.leads} label={`leads with no task for ${r.label}`} onOpen={() => onOpen({ title: `${r.label} · Leads with No Task`, metric: "leads", row: r.key })} /> },
-              { key: "created", label: "Created At", render: (r) => formatDateTime(r.createdAt, timeZone) },
-              { key: "last", label: "Last Activity", render: (r) => <span className={styles.stack}><span>{r.lastActivity.type}</span><span className={styles.muted}>{formatDateTime(r.lastActivity.at, timeZone)}</span></span> },
             ]}
           />
           <Pager label="People" total={data.total} offset={offset} pageSize={data.pageSize} onOffset={onOffset} />

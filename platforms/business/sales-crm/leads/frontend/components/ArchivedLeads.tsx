@@ -25,6 +25,7 @@ interface ArchivedLeadRow {
 }
 
 /**
+ * Not shown anywhere since 17 Dec 2026 (the owner removed the Active / Archived switch from the Leads page); kept for a later place.
  * The read-only Archived Leads view (administrators: leads.view + leads.delete, checked again by the server). It offers
  * search and paging only: no edit, call, message, transfer, follow-up or restore control, and a row never opens the
  * editable lead page. Internal ids are used only as React keys, never shown.

@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import Topbar, { importActionFor, isPageOrChild, shellSearchPlaceholder, shellSearchTarget } from "../components/Topbar";
+import Topbar, { PAGE_ACTIONS_SLOT_ID, importActionFor, isPageOrChild, shellSearchPlaceholder, shellSearchTarget } from "../components/Topbar";
 import { CRM_ROUTES } from "../lib/crm-routes";
 import { SALES_CRM_SAFE_PATHS } from "@apex/sales-crm-shared/api";
 
@@ -204,7 +204,7 @@ describe("page heading for every live page, list and detail", () => {
 
   it.each([
     ["/sales-crm", "Sales Dashboard"], ["/sales-crm/dashboard", "Sales Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/leads/abc", "Leads"],
-    ["/sales-crm/requirements-sourcing", "Requirements & Sourcing"], ["/sales-crm/requirements-sourcing/r1", "Requirements & Sourcing"],
+    ["/sales-crm/requirements-sourcing", "Requirement Sourcing"], ["/sales-crm/requirements-sourcing/r1", "Requirement Sourcing"],
     ["/sales-crm/deals", "Deals"], ["/sales-crm/database", "Database"], ["/sales-crm/settings", "Settings"],
     ["/sales-crm/clients", "Clients"], ["/sales-crm/clients/c1", "Clients"],
     ["/sales-crm/trainers", "Trainers"], ["/sales-crm/trainers/t1", "Trainers"],
@@ -715,5 +715,38 @@ describe("TechnoEdge Green (chosen in Apex Settings) has no dark version", () =>
     expect(link).toHaveAttribute("href", "/settings?tab=appearance");
     fireEvent.click(link);
     expect(push).toHaveBeenCalledWith("/settings?tab=appearance");
+  });
+});
+
+describe("Leads buttons in the Apex top bar (owner, 17 Dec 2026)", () => {
+  const show = () => render(<QueryClientProvider client={new QueryClient()}><Topbar embedded onToggleMobile={jest.fn()} /></QueryClientProvider>);
+  const withSlot = () => { const slot = document.createElement("div"); slot.id = PAGE_ACTIONS_SLOT_ID; document.body.appendChild(slot); return slot; };
+  afterEach(() => document.getElementById(PAGE_ACTIONS_SLOT_ID)?.remove());
+  const names = (root: HTMLElement) => within(root).queryAllByRole("button").map((b) => b.getAttribute("aria-label"));
+
+  it("puts Import, Add LinkedIn Lead and Add Lead there, in that order, only for the actions held", () => {
+    mockPath = "/sales-crm/leads";
+    const slot = withSlot();
+    entitle(["leads.import", "leads.create"]);
+    const { unmount } = show();
+    expect(names(slot)).toEqual(["Import leads", "Add LinkedIn lead", "Add lead"]);
+    fireEvent.click(within(slot).getByRole("button", { name: "Add lead" }));
+    expect(push).toHaveBeenCalledWith("/sales-crm/leads?action=add");
+    unmount();
+    entitle(["leads.view"]);
+    show();
+    expect(names(slot)).toEqual([]);
+  });
+
+  it("keeps them on the page when there is no such bar", () => {
+    mockPath = "/sales-crm/leads";
+    entitle(["leads.create"]);
+    const { container } = show();
+    expect(names(container)).toEqual(["Add LinkedIn lead", "Add lead"]);
+  });
+
+  it("the slot's name matches the Apex top bar's element", () => {
+    const apex = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "..", "frontend", "components", "layout", "topbar.tsx"), "utf8");
+    expect(apex).toContain(`id="${PAGE_ACTIONS_SLOT_ID}"`);
   });
 });

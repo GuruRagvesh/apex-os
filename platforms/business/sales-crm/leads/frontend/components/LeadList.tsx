@@ -1,14 +1,14 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { pageRect, pageViewport } from "@apex/shared-utilities";
+import { crmRoot } from "@apex/sales-crm-shared";
 import { createPortal } from "react-dom";
-import { Lead, LeadStage, ColumnConfig, useAuth, classifyCrmError } from "@apex/sales-crm-shared";
+import { Lead, LeadStage, ColumnConfig, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { GripVertical, MoreVertical, Mail, Phone, PhoneCall, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
-import CallActionModal, { CallData } from "./CallActionModal";
-import MessageComposer from "./MessageComposer";
+import { GripVertical, MoreVertical, Mail, Phone, PlusCircle, UserCog, MessageSquare, Archive } from "lucide-react";
+import type { ActivityShortcut } from "./ActivityModal";
 import ArchiveLeadDialog from "./ArchiveLeadDialog";
-import { buildCallLogBody } from "../api/lead-actions";
 import { moveByKey } from "../api/reorder";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
@@ -24,7 +24,8 @@ interface LeadListProps {
   selectedIds: string[];
   onToggleSelect: (leadId: string) => void;
   onToggleSelectAll: () => void;
-  onQuickAddActivity: (leadId: string) => void;
+  /** Opens Add Activity on the lead; a shortcut (Email, Call, Message) opens it with that type already chosen. */
+  onQuickAddActivity: (leadId: string, shortcut?: ActivityShortcut) => void;
   /** People a lead can be handed to (WP-10a); empty when the signed-in person may not reassign. */
   assignableUsers?: { id: string; name: string }[];
   /**
@@ -34,16 +35,6 @@ interface LeadListProps {
   onArchiveLead?: (leadId: string) => void | Promise<void>;
   /** Saves a new column order after a header is dragged onto another (the same preference Leads Settings saves). */
   onReorderColumns?: (columns: ColumnConfig[]) => void;
-}
-
-/**
- * Where the row menu is drawn. The CRM's spacing and colour tokens (--space-*, --color-*) and its light/dark theme live on the
- * .salesCrmRoot wrapper, so a menu portaled to <body> sits outside them: its padding collapses to 0 and its surface goes
- * transparent. It is portaled into the CRM root instead (position: fixed keeps it out of the table's overflow). Without a
- * CRM root (an isolated render) it falls back to <body>.
- */
-function popoverRoot(): HTMLElement {
-  return document.querySelector<HTMLElement>("[data-salescrm-theme]") ?? document.body;
 }
 
 export default function LeadList({
@@ -60,11 +51,8 @@ export default function LeadList({
   onArchiveLead,
   onReorderColumns,
 }: LeadListProps) {
-  const { user } = useAuth();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const ownerChoices = assignableUsers ?? [];
-  const [callLead, setCallLead] = useState<Lead | null>(null);
-  const [messageLead, setMessageLead] = useState<Lead | null>(null);
   const [archiveLead, setArchiveLead] = useState<Lead | null>(null);
 
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -179,8 +167,9 @@ export default function LeadList({
     if (openMenuId && menuPos) {
       const el = ownerChangeId ? ownerRef.current : menuRef.current;
       if (el) {
-        const rect = el.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - menuPos.bottom;
+        const rect = pageRect(el);
+        const viewport = pageViewport();
+        const spaceBelow = viewport.height - menuPos.bottom;
         const spaceAbove = menuPos.top;
 
         let topPx = 0;
@@ -190,11 +179,11 @@ export default function LeadList({
           topPx = menuPos.top - rect.height - 4;
         }
 
-        const maxTop = Math.max(4, window.innerHeight - rect.height - 4);
+        const maxTop = Math.max(4, viewport.height - rect.height - 4);
         const boundedTop = Math.min(Math.max(4, topPx), maxTop);
         // Anchor to the right of the trigger button, but don't clip viewport edges.
         const leftPx = Math.max(4, menuPos.right - rect.width);
-        const maxLeft = Math.max(4, window.innerWidth - rect.width - 4);
+        const maxLeft = Math.max(4, viewport.width - rect.width - 4);
         const boundedLeft = Math.min(leftPx, maxLeft);
 
         el.style.top = `${boundedTop}px`;
@@ -233,7 +222,7 @@ export default function LeadList({
       return;
     }
     const target = e.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
+    const rect = pageRect(target);
 
     setMenuPos({
       top: rect.top,
@@ -247,43 +236,9 @@ export default function LeadList({
 
   };
 
-  const handleEmail = (lead: Lead) => {
-    const subject = encodeURIComponent(
-      `SalesCRM follow-up - ${lead.company}`
-    );
-    const body = encodeURIComponent(
-      [
-        `Company: ${lead.company}`,
-        `POC: ${lead.poc}`,
-        `From / Logged in user: ${user?.name || "Unknown"} (${user?.email || ""})`,
-      ].join("\n")
-    );
-    const mailto = `mailto:${lead.email || ""}?subject=${subject}&body=${body}`;
-
-
-    const anchor = document.createElement("a");
-    anchor.href = mailto;
-    anchor.click();
+  const handleAddActivity = (lead: Lead, shortcut?: ActivityShortcut) => {
     closeAll();
-  };
-
-  const handleCall = (lead: Lead) => {
-    if (!lead.phone) {
-      showToast("No phone number available for this lead.");
-      closeAll();
-      return;
-    }
-
-
-    const anchor = document.createElement("a");
-    anchor.href = `tel:${lead.phone}`;
-    anchor.click();
-    closeAll();
-  };
-
-  const handleAddActivity = (lead: Lead) => {
-    closeAll();
-    onQuickAddActivity(lead.id);
+    onQuickAddActivity(lead.id, shortcut);
   };
 
   const handleChangeOwner = async (lead: Lead, newOwnerId: string) => {
@@ -300,12 +255,6 @@ export default function LeadList({
     onUpdateLead({ ...lead, leadOwner: newOwnerId }, updated); // the canonical row, redacted for this viewer by the server
     showToast(`Owner changed to ${newOwner?.name || "the selected person"}`);
     closeAll();
-  };
-
-  const handleLogCall = async (call: CallData, idempotencyKey: string) => {
-    if (!callLead) return;
-    await salesCrmLeadsApi.logCall(callLead.id, buildCallLogBody(call), idempotencyKey);
-    onUpdateLead(callLead);
   };
 
   const getOwnerDisplay = (lead: Lead) => {
@@ -410,13 +359,11 @@ export default function LeadList({
     const lead = leads.find(l => l.id === openMenuId);
     if (!lead) return null;
 
-    const hasContact = canSeeContact(lead);
     const canWrite = canWriteLead(lead);
     // The server derives this narrow capability for the individual lead. Do not require the
     // broad leads.activity.create entitlement here: that action also governs unrelated owner-only
     // communication operations, while canAddActivity permits only an ordinary activity.
     const canAddActivity = Boolean(lead.access?.canAddActivity);
-    const canLogCall = canAddActivity && hasContact && Boolean(lead.phone);
     const ownerAllowed = canChangeOwner(lead);
     const isOwnerOpen = ownerChangeId === lead.id;
 
@@ -441,82 +388,28 @@ export default function LeadList({
             </button>
           ))}
         </div>,
-        popoverRoot()
+        crmRoot()
       );
     }
 
     return createPortal(
       <div className={styles["lead-action-popover"]} ref={menuRef} role="group" aria-label="Lead actions" onKeyDown={handleMenuKeys}>
-        {/* Why Email and Call are unavailable, as visible text (a title alone is not shown to touch or keyboard users). */}
-        {!hasContact && <p id={`lead-${lead.id}-contact-hidden`} className={styles["lead-action-reason"]}>Contact details are hidden for you</p>}
-        <button
-          className={styles["lead-action-item"]}
-          disabled={!hasContact}
-          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasContact) handleEmail(lead);
-          }}
-          title={hasContact ? "Send Email" : "Contact details are hidden for you"}
-        >
-          <Mail size={14} />
-          <span>Email</span>
-        </button>
-        <button
-          className={styles["lead-action-item"]}
-          disabled={!hasContact}
-          aria-describedby={hasContact ? undefined : `lead-${lead.id}-contact-hidden`}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasContact) handleCall(lead);
-          }}
-          title={hasContact ? "Call Lead" : "Contact details are hidden for you"}
-        >
-          <Phone size={14} />
-          <span>Call</span>
-        </button>
-        <button
-          className={styles["lead-action-item"]}
-          disabled={!canAddActivity}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (canAddActivity) handleAddActivity(lead);
-          }}
-          title={canAddActivity ? "Add Activity" : "You cannot add activities to this lead"}
-        >
-          <PlusCircle size={14} />
-          <span>Add Activity</span>
-        </button>
-        {actions.includes("leads.activity.create") && (
+        {/* Email, Call and Message record an activity on the lead (owner, 17 Dec 2026): the same access as Add Activity, and no contact detail is used. */}
+        {([["email", "Email", Mail], ["call", "Call", Phone], [undefined, "Add Activity", PlusCircle], ["message", "Message", MessageSquare]] as const).map(([shortcut, label, Icon]) => (
           <button
+            key={label}
             className={styles["lead-action-item"]}
-            disabled={!canWrite}
+            disabled={!canAddActivity}
             onClick={(e) => {
               e.stopPropagation();
-              if (!canWrite) return;
-              setMessageLead(lead);
-              closeAll();
+              if (canAddActivity) handleAddActivity(lead, shortcut);
             }}
-            title={canWrite ? "Log a message (not sent)" : "Only the lead owner or an admin can log a message"}
+            title={canAddActivity ? (shortcut ? `Add ${label} activity` : label) : "You cannot add activities to this lead"}
           >
-            <MessageSquare size={14} />
-            <span>Message</span>
+            <Icon size={14} />
+            <span>{label}</span>
           </button>
-        )}
-        {canLogCall && (
-          <button
-            className={styles["lead-action-item"]}
-            onClick={(e) => {
-              e.stopPropagation();
-              setCallLead(lead);
-              closeAll();
-            }}
-            title="Log a call"
-          >
-            <PhoneCall size={14} />
-            <span>Log Call</span>
-          </button>
-        )}
+        ))}
         <button
           className={styles["lead-action-item"]}
           disabled={!ownerAllowed}
@@ -549,7 +442,7 @@ export default function LeadList({
           </>
         )}
       </div>,
-      popoverRoot()
+      crmRoot()
     );
   };
 
@@ -660,21 +553,6 @@ export default function LeadList({
             const id = archiveLead.id;
             await onArchiveLead(id);
             setArchiveLead(null);
-          }}
-        />
-      )}
-      {callLead && (
-        <CallActionModal isOpen onClose={() => setCallLead(null)} lead={callLead} onLogCall={handleLogCall} onStartCall={(phone) => { window.location.href = `tel:${phone}`; }} />
-      )}
-      {messageLead && (
-        <MessageComposer
-          leadId={messageLead.id}
-          leadName={messageLead.company}
-          onClose={() => {
-            const id = messageLead.id;
-            setMessageLead(null);
-            // The menu item that opened the composer is gone; focus returns to that row's Actions button.
-            requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lead-actions="${CSS.escape(id)}"]`)?.focus());
           }}
         />
       )}

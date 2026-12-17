@@ -291,7 +291,7 @@ describe("Lead Funnel as an inverted triangle (2026-12-02)", () => {
     { groupName: "Closed", stages: ["Closed"], count: 0, meaning: "Ended", color: "#94A3B8", isBottleneck: false },
   ];
 
-  it("one blue band per group, narrowing evenly to a point whatever the counts; count and share beside each band; links to Leads", () => {
+  it("one band per group, narrowing evenly to a point whatever the counts; count and share beside each band; links to Leads", () => {
     renderOverview({ data: data({ funnel: groups }) });
     const funnel = screen.getByRole("list", { name: "Lead funnel" });
     const rows = within(funnel).getAllByTestId("funnel-row");
@@ -302,8 +302,8 @@ describe("Lead Funnel as an inverted triangle (2026-12-02)", () => {
       "polygon(16.666666666666664% 0, 83.33333333333334% 0, 66.66666666666667% 100%, 33.33333333333333% 100%)",
       "polygon(33.33333333333333% 0, 66.66666666666667% 0, 50% 100%, 50% 100%)",
     ]);
-    // Shades of blue, pale at the top to deep at the tip; never the old per-group colours.
-    expect(bands.map((band) => band.style.background)).toEqual(["rgb(191, 211, 247)", "rgb(157, 186, 242)", "rgb(122, 160, 234)"]);
+    // The theme's own shades, pale at the top to deep at the tip: blue or green.
+    expect(bands.map((band) => band.style.background)).toEqual(["var(--nb-funnel-1)", "var(--nb-funnel-2)", "var(--nb-funnel-3)"]);
     expect(rows[1]).toHaveTextContent("Level 2");
     expect(rows[1]).toHaveTextContent("30");
     expect(rows[1]).toHaveTextContent("75%");

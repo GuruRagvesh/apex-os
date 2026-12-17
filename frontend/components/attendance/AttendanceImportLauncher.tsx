@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { pageRect } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
 import { useAuthStore } from '@apex/core-identity';
 import { canApprove, canPrepare } from './import-presentation';
@@ -140,7 +141,7 @@ export function AttendanceImportModal({
 
   useLayoutEffect(() => {
     const main = document.getElementById('apex-main-content');
-    const measure = () => setConsoleLeft(main?.getBoundingClientRect().left ?? 0);
+    const measure = () => setConsoleLeft(main ? pageRect(main).left : 0);
     measure();
     const observer = typeof ResizeObserver === 'undefined' || !main ? null : new ResizeObserver(measure);
     observer?.observe(main);

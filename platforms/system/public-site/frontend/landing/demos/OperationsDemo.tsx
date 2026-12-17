@@ -48,7 +48,7 @@ export function OperationsDemo() {
               <p className="text-[11px] font-semibold" style={{ color: C.inkSoft }}>TKT-1207 · Owner: Meera</p>
               <p className="mt-1 text-base font-bold" style={{ color: C.ink }}>Set up LMS access for the Acme batch</p>
             </div>
-            <span className="inline-flex items-center gap-2 rounded-sm px-2 py-1 text-[11px] font-semibold tabular-nums" style={{ backgroundColor: done ? C.brandSoft : 'rgba(241,182,43,0.14)', color: done ? C.brand : '#7A4F00' }}>
+            <span className="inline-flex items-center gap-2 rounded-sm px-2 py-1 text-[11px] font-semibold tabular-nums" style={{ backgroundColor: done ? C.brandSoft : 'rgba(241,182,43,0.14)', color: done ? C.brand : C.warn }}>
               <Timer size={12} aria-hidden /> {done ? 'Closed within SLA' : `SLA ${fmt(sla)}`}
             </span>
           </div>

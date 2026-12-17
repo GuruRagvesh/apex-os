@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -29,10 +29,13 @@ function noteDateTime(value: string | null) {
 /** Quick access shows the newest few notes; all of them are in Settings › Profile (owner, 10 Dec 2026). */
 const RECENT_NOTES = 5;
 
+/** A tile the app layer adds to Get Things Done, before Create Ticket. */
+export type WorkspaceQuickAction = { id: string; label: string; icon: ReactNode; onSelect: () => void };
+
 /**
  * `notesOnly`: just the notes, every one of them (Profile › Notes).
  */
-export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: { userId: string; drawer?: boolean; notesOnly?: boolean }) {
+export function WorkspaceSection({ userId, drawer = false, notesOnly = false, quickActions = [] }: { userId: string; drawer?: boolean; notesOnly?: boolean; quickActions?: WorkspaceQuickAction[] }) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const ticketGate = useTicketCreationGate({ enabled: drawer });
@@ -141,6 +144,10 @@ export function WorkspaceSection({ userId, drawer = false, notesOnly = false }: 
       {drawer && <section className="apex-workspace-actions-box" aria-labelledby="get-things-done-title">
         <h3 id="get-things-done-title" className="apex-workspace-actions-title">Get Things Done</h3>
         <nav className="apex-workspace-action-strip" aria-label="Get Things Done quick actions">
+        {quickActions.map((action) => <button key={action.id} type="button" className="apex-workspace-action" onClick={action.onSelect} title={action.label}>
+          <span className="apex-workspace-action-icon">{action.icon}</span>
+          <span className="apex-workspace-action-label">{action.label}</span>
+        </button>)}
         <button
           type="button"
           className="apex-workspace-action apex-workspace-action-ticket"
