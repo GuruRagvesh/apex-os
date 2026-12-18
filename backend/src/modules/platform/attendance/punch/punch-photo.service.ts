@@ -4,6 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { SettingsService } from '../../settings/settings.service';
 import { PunchPhotoStorage } from './punch-photo.storage';
+import { punchPhotoDelivery } from './punch-photo-mirror';
 import { IMAGE_REJECTION_TEXT, checkPunchPhotoBytes } from './image-header';
 import {
   ATTENDANCE_V2_DEFAULTS,
@@ -106,6 +107,8 @@ export class PunchPhotoService {
     userId: string,
     file: { buffer: Buffer; mimetype: string; size: number },
     clientCapturedAt?: string | Date | null,
+    /** The client saved the capture as its mirrored preview showed it (owner, 18 Dec 2026). */
+    capturedAsShown = false,
   ) {
     if (!(await this.isEnabled())) throw new PunchFeatureDisabledError();
 
@@ -135,6 +138,7 @@ export class PunchPhotoService {
         mimeType: file.mimetype,
         byteSize: file.buffer.length,
         clientCapturedAt: captured,
+        capturedAsShown: capturedAsShown === true,
         receivedAt: now,
         expiresAt: new Date(now.getTime() + PHOTO_TTL_MINUTES * 60_000),
       },
@@ -149,11 +153,22 @@ export class PunchPhotoService {
    * wave.
    */
   async signedUrlForOwnEvidence(userId: string, evidenceId: string): Promise<string | null> {
+    return (await this.ownEvidencePhoto(userId, evidenceId))?.url ?? null;
+  }
+
+  /**
+   * The signed URL plus whether to flip the photo on screen. Photos saved before captures were stored
+   * as their mirrored preview showed them come out flipped (owner, 18 Dec 2026): Cloudinary flips them
+   * in the signed URL, and local development photos are flipped on screen (see punchPhotoDelivery).
+   * The stored bytes are never changed.
+   */
+  async ownEvidencePhoto(userId: string, evidenceId: string): Promise<{ url: string; mirror: boolean } | null> {
     const evidence = await this.prisma.attendancePunchEvidence.findFirst({
       where: { id: evidenceId, userId },
-      select: { photoObjectKey: true },
+      select: { photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
     });
     if (!evidence?.photoObjectKey) return null;
-    return this.storage.signedUrl(evidence.photoObjectKey);
+    const delivery = punchPhotoDelivery(evidence.photoObjectKey, evidence.photoAsset);
+    return { url: this.storage.signedUrl(evidence.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
   }
 }

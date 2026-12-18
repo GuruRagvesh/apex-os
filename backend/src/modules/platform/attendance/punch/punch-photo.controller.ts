@@ -103,7 +103,7 @@ export class PunchPhotoController {
   async upload(
     @CurrentUser() user: any,
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: { clientCapturedAt?: string; handoffId?: string; handoffToken?: string },
+    @Body() body: { clientCapturedAt?: string; capturedAsShown?: string; handoffId?: string; handoffToken?: string },
   ) {
     const sessionUserId = user?.id ?? user?.sub ?? null;
 
@@ -124,7 +124,7 @@ export class PunchPhotoController {
     }
 
     try {
-      const asset = await this.punchPhoto.upload(userId, file as any, body?.clientCapturedAt);
+      const asset = await this.punchPhoto.upload(userId, file as any, body?.clientCapturedAt, body?.capturedAsShown === 'true');
       // Only the opaque id and its expiry leave the server. Never the object
       // key, never a URL, never the hash.
       return { photoAssetId: asset.id, expiresAt: asset.expiresAt };

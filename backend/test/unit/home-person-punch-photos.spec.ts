@@ -30,15 +30,22 @@ const at = (iso: string) => new Date(iso);
 describe('TeamInsightsService.personPunchPhotos', () => {
   it('returns the first punch-in and last punch-out photo of a team member', async () => {
     const { service, prisma } = setup(['emp'], [
-      { id: 'a', type: 'PUNCH_IN', serverOccurredAt: at('2026-12-17T04:30:00Z'), photoObjectKey: 'local-private:in1' },
+      { id: 'a', type: 'PUNCH_IN', serverOccurredAt: at('2026-12-17T04:30:00Z'), photoObjectKey: 'local-private:in1', photoAsset: { capturedAsShown: false } },
       { id: 'b', type: 'PUNCH_OUT', serverOccurredAt: at('2026-12-17T08:00:00Z'), photoObjectKey: 'local-private:out1' },
       { id: 'c', type: 'PUNCH_IN', serverOccurredAt: at('2026-12-17T09:00:00Z'), photoObjectKey: 'local-private:in2' },
-      { id: 'd', type: 'PUNCH_OUT', serverOccurredAt: at('2026-12-17T13:30:00Z'), photoObjectKey: 'local-private:out2' },
+      { id: 'd', type: 'PUNCH_OUT', serverOccurredAt: at('2026-12-17T13:30:00Z'), photoObjectKey: 'local-private:out2', photoAsset: { capturedAsShown: true } },
     ]);
     const result = await service.personPunchPhotos(manager, 'emp', '2026-12-17');
     expect(prisma.attendancePunchEvidence.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'emp' }) }));
-    expect(result.punchIn).toEqual({ at: at('2026-12-17T04:30:00Z'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:in1' });
-    expect(result.punchOut).toEqual({ at: at('2026-12-17T13:30:00Z'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:out2' });
+    expect(result.punchIn).toEqual({ at: at('2026-12-17T04:30:00Z'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:in1', mirror: true });
+    expect(result.punchOut).toEqual({ at: at('2026-12-17T13:30:00Z'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:out2', mirror: false });
+  });
+
+  it('flips photos saved before captures were stored as shown; never newer ones (owner, 18 Dec 2026)', async () => {
+    // The punch-in above (capturedAsShown false) came back mirror: true and the punch-out (true) mirror: false.
+    const { service, prisma } = setup(['emp'], []);
+    await service.personPunchPhotos(manager, 'emp', '2026-12-17');
+    expect(prisma.attendancePunchEvidence.findMany.mock.calls[0][0].select.photoAsset).toEqual({ select: { capturedAsShown: true } });
   });
 
   it('refuses a person outside the leader\'s scope and reads nothing', async () => {

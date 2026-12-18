@@ -240,7 +240,12 @@ export function useAttendanceCamera(handoff?: PhotoHandoffAuth | null): Attendan
       setError('The captured image could not be processed.');
       return null;
     }
+    // Mirrored, as the live preview shows it: the stored photo looks exactly like
+    // what the person saw when they took it (owner, 18 Dec 2026).
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     // Judge the frame that was actually drawn, not the one the preview showed.
     // Downscaled first: quality is a whole-image property and measuring every

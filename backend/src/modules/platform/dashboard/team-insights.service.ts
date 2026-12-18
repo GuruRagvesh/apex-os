@@ -13,6 +13,7 @@ import type { MyAttendanceDayV2 } from '../attendance/v2/my-attendance-v2.contra
 import { HALF_DAY_REQUIRED_MINUTES } from '../attendance/evaluation/refined-attendance-policy';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
+import { punchPhotoDelivery } from '../attendance/punch/punch-photo-mirror';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 const PERSONAL_INSIGHT_ROLES = ['INTERN', 'EMPLOYEE', 'TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -325,7 +326,7 @@ export class TeamInsightsService {
     const rows = await this.prisma.attendancePunchEvidence.findMany({
       where: { userId: personId, businessDate: this.tva.companyDateOnly(new Date(`${date}T00:00:00.000Z`)) },
       orderBy: { serverOccurredAt: 'asc' },
-      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true },
+      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
     });
     const punchIn = rows.find((row) => row.type === 'PUNCH_IN') ?? null;
     const punchOut = [...rows].reverse().find((row) => row.type === 'PUNCH_OUT') ?? null;
@@ -334,7 +335,9 @@ export class TeamInsightsService {
       if (!row.photoObjectKey) return { at: row.serverOccurredAt, photo: 'NONE' as const, url: null };
       try {
         if (!this.punchPhotoStorage) throw new Error('storage unavailable');
-        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(row.photoObjectKey) };
+        // mirror: show it flipped, so it looks as it did in the camera (owner, 18 Dec 2026).
+        const delivery = punchPhotoDelivery(row.photoObjectKey, row.photoAsset);
+        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(row.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
       } catch {
         // Taken, but this server cannot reach the store it lives in (for example a
         // local copy of production data without the production storage keys).
