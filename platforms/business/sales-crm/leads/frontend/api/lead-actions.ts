@@ -4,8 +4,7 @@
 // in India Standard Time (the workspace's time zone, +05:30, no daylight
 // saving). The server wants a zoned instant, so they are joined here, once.
 
-import { Activity } from "@apex/sales-crm-shared";
-import { REQUIREMENT_CAPTURE_FIELD_KEYS } from "../../shared/types/stage-forms";
+import { Activity, type LeadRequirementInput } from "@apex/sales-crm-shared";
 
 const IST_OFFSET = "+05:30";
 
@@ -14,19 +13,10 @@ export function istInstant(date: string, time?: string): string {
   return `${date}T${time && time.trim() ? time.trim() : "09:00"}:00${IST_OFFSET}`;
 }
 
-/**
- * Empty values are dropped. The requirement-capture fields travel only together with a non-blank title (the server creates the
- * requirement from the title; details, a priority or a fulfilment owner without one are ignored by it, so they are not sent).
- */
+/** Empty values are dropped. */
 export function cleanStageDetails(details?: Record<string, string>): Record<string, string> | undefined {
   if (!details) return undefined;
-  const capture = new Set<string>(REQUIREMENT_CAPTURE_FIELD_KEYS);
-  const hasTitle = typeof details.requirementTitle === "string" && details.requirementTitle.trim() !== "";
-  const kept = Object.fromEntries(
-    Object.entries(details)
-      .filter(([key, value]) => (hasTitle || !capture.has(key)) && typeof value === "string" && value.trim() !== "")
-      .map(([key, value]) => [key, capture.has(key) ? value.trim() : value]),
-  );
+  const kept = Object.fromEntries(Object.entries(details).filter(([, value]) => typeof value === "string" && value.trim() !== ""));
   return Object.keys(kept).length ? kept : undefined;
 }
 
@@ -39,6 +29,8 @@ export interface StageChangeBody {
   stageChangeRequestId: string;
   /** The stage the person was looking at; the server answers 409 if the lead has moved since. */
   expectedStage?: string;
+  /** Requirements created together with the stage change (Level 3(A), 4(A) and 6). */
+  requirements?: LeadRequirementInput[];
 }
 
 /**
@@ -46,7 +38,7 @@ export interface StageChangeBody {
  * created when the modal opens and reused on every retry, so a double click or
  * a retried request is one stage change on the server.
  */
-export function buildStageChangeBody(activity: Activity, requestId: string, expectedStage?: string): StageChangeBody {
+export function buildStageChangeBody(activity: Activity, requestId: string, expectedStage?: string, requirements?: LeadRequirementInput[]): StageChangeBody {
   return {
     stage: activity.stage,
     expectedStage,
@@ -55,7 +47,17 @@ export function buildStageChangeBody(activity: Activity, requestId: string, expe
     followupDueAt: activity.followupDate ? istInstant(activity.followupDate, activity.followupTime) : undefined,
     followupNote: activity.followupNote || undefined,
     stageChangeRequestId: requestId,
+    ...(requirements?.length ? { requirements } : {}),
   };
+}
+
+const COMMENT_MAX = 5000;
+
+/** The activity text of a stage that has no comment box but adds requirements. */
+export function requirementsStageComment(stageTitle: string, requirements: ReadonlyArray<{ title: string }>): string {
+  if (!requirements.length) return `Stage changed to ${stageTitle}`;
+  const label = requirements.length === 1 ? "Requirement added" : `${requirements.length} requirements added`;
+  return `${label}: ${requirements.map((item) => item.title).join(", ")}`.slice(0, COMMENT_MAX);
 }
 
 export const MEETING_SET = "Meeting Set";

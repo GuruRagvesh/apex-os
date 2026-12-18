@@ -10,6 +10,7 @@
 // or localStorage, import a store, or import frontend/lib/api.ts.
 
 import { api, unwrap as r } from '@apex/shared-auth';
+import type { LeadRequirementInput } from '../../shared/types/requirements';
 
 export interface SalesCrmLeadPage<T = any> {
   items: T[];
@@ -145,7 +146,7 @@ export const salesCrmLeadsApi = {
   getOwnerFilterOptions: () => r<Array<{ id: string; name: string }>>(api.get('/sales-crm/lead-owners/filter-options')),
 
   // ── stage, activities, calls, notes ─────────────────────────────────────
-  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string }) =>
+  changeStage: (id: string, data: { stage: string; comment: string; stageDetails?: Record<string, string>; followupDueAt?: string; followupType?: string; followupAction?: string; followupNote?: string; completedFollowupId?: string; stageChangeRequestId: string; expectedStage?: string; requirements?: LeadRequirementInput[] }) =>
     r(api.post(`/sales-crm/leads/${id}/stage-change`, data)),
   addActivity: (id: string, data: any) => r(api.post(`/sales-crm/leads/${id}/activities`, data)),
   updateActivity: (id: string, activityId: string, data: any) => r(api.patch(`/sales-crm/leads/${id}/activities/${activityId}`, data)),

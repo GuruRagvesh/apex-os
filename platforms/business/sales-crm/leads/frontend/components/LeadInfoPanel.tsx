@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useRef, useState } from "react";
-import { Lead, LeadStage, Activity, Role, classifyCrmError } from "@apex/sales-crm-shared";
+import { Lead, LeadStage, Activity, Role, classifyCrmError, type LeadRequirementInput } from "@apex/sales-crm-shared";
 import { salesCrmLeadsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { SearchableSelect, Select } from "@apex/shared-ui";
 import ActivityModal, { activityTypeFromShortcut } from "./ActivityModal";
@@ -167,14 +167,14 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
     }
   };
 
-  const handleSaveActivity = async (act: Activity) => {
+  const handleSaveActivity = async (act: Activity, requirements?: LeadRequirementInput[]) => {
     if (saving.current) return;
     saving.current = true;
     setActionError("");
     try {
       if (pendingStage && !pendingNoteOnly) {
         stageRequestId.current ??= crypto.randomUUID();
-        await salesCrmLeadsApi.changeStage(lead.id, buildStageChangeBody(act, stageRequestId.current, expectedStage.current));
+        await salesCrmLeadsApi.changeStage(lead.id, buildStageChangeBody(act, stageRequestId.current, expectedStage.current, requirements));
       } else if (pendingNoteOnly) {
         await salesCrmLeadsApi.addNote(lead.id, act.comment);
       } else {
@@ -590,6 +590,7 @@ export default function LeadInfoPanel({ lead, onUpdate, assignableUsers, archive
           initialActivityType={presetType}
           noteOnlyMode={pendingNoteOnly}
           stageChangeMode={Boolean(pendingStage)}
+          requirementLead={{ id: lead.id, companyId: lead.companyId, companyName: lead.company, pocName: lead.poc }}
         />
       )}
       <CallActionModal

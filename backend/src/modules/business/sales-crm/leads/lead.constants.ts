@@ -28,6 +28,8 @@ export type LeadEntryType = (typeof LEAD_ENTRY_TYPES)[number];
 export const FOLLOWUP_STATUSES = ['Pending', 'Completed'] as const;
 
 /** Stages whose change may create a requirement (WP-12). */
-export const REQUIREMENT_CAPTURE_STAGES = ['Level 3(A)', 'Level 4(A)'] as const;
+export const REQUIREMENT_CAPTURE_STAGES = ['Level 3(A)', 'Level 4(A)', 'Level 6'] as const;
+/** How many requirements one stage change can create. */
+export const STAGE_REQUIREMENTS_MAX = 20;
 
 export const REDACTED = '******';

@@ -13,8 +13,7 @@ export type StageFieldType =
   | "date"
   | "time"
   | "number"
-  | "owner"
-  | "sourcing-owner";
+  | "owner";
 
 export interface StageFieldConfig {
   key: string;
@@ -30,19 +29,10 @@ export interface StageFieldConfig {
     field: string;
     equals: string;
   };
-  /**
-   * The field captures a requirement while the stage changes (WP-12). It is offered only to people whose entitlement includes
-   * `requirements.manage`, and the requirement is created in the same server transaction as the stage change. Leaving the
-   * title blank changes the stage without one.
-   */
-  captures?: "requirement";
 }
 
-/** The stage-detail keys that capture a requirement. They are sent only together with a non-blank title. */
-export const REQUIREMENT_CAPTURE_FIELD_KEYS = ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"] as const;
-
-/** The title limit the server enforces for a captured requirement. */
-export const REQUIREMENT_TITLE_MAX = 250;
+/** How many requirements one stage change can create; the server enforces the same limit. */
+export const STAGE_REQUIREMENTS_MAX = 20;
 
 export interface ScheduledActionConfig {
   dateField: string;
@@ -63,7 +53,15 @@ export interface StageFormConfig {
    * and it is not repeated in stageDetails, so the timeline shows it once.
    */
   commentField?: string;
+  /**
+   * The stage offers "Add Requirement": the same form as the lead's Requirements tab, as many times as needed, created in the
+   * same server transaction as the stage change (owner 2026-12-17). It has no Stage Comment; the activity names what was added.
+   */
+  addsRequirements?: boolean;
 }
+
+/** Options that are stored exactly as they are shown. */
+const sameLabel = (...values: string[]) => values.map((value) => ({ value, label: value }));
 
 // Ensure every single LeadStage + "Custom" is supported
 export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
@@ -96,7 +94,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "callAttemptDate", label: "Call Attempt Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "callAttemptTime", label: "Call Attempt Time", type: "time", required: true },
-      { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}], required: true },
+      { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "LinkedIn", label: "LinkedIn"}], required: true },
       { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "nextRetryTime", label: "Next Retry Time", type: "time", required: true }
     ],
@@ -108,7 +106,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "coldCallAttemptDate", label: "Cold Call Attempt Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "coldCallAttemptTime", label: "Cold Call Attempt Time", type: "time", required: true },
-      { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}], required: true },
+      { key: "contactMode", label: "Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "SMS", label: "SMS"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "LinkedIn", label: "LinkedIn"}], required: true },
       { key: "nextRetryDate", label: "Next Retry Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "nextRetryTime", label: "Next Retry Time", type: "time", required: true }
     ],
@@ -120,7 +118,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "callbackTime", label: "Callback Time", type: "time", required: true },
-      { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
+      { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "LinkedIn", label: "LinkedIn"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackReason", label: "Callback Reason", type: "text", required: true, fullWidth: true }
     ],
     scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackReason" },
@@ -132,7 +130,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "callbackDate", label: "Callback Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "callbackTime", label: "Callback Time", type: "time", required: true },
-      { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "Meeting", label: "Meeting"}], required: true },
+      { key: "preferredContactMode", label: "Preferred Contact Mode", type: "select", options: [{value: "Call", label: "Call"}, {value: "Email", label: "Email"}, {value: "WhatsApp", label: "WhatsApp"}, {value: "LinkedIn", label: "LinkedIn"}, {value: "Meeting", label: "Meeting"}], required: true },
       { key: "callbackNote", label: "Callback Note", type: "textarea", required: true, fullWidth: true }
     ],
     scheduledAction: { dateField: "callbackDate", timeField: "callbackTime", followupType: "Follow-up", noteField: "callbackNote" },
@@ -156,7 +154,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     fields: [
       { key: "meetingDate", label: "Meeting Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "meetingTime", label: "Meeting Time", type: "time", required: true },
-      { key: "meetingMode", label: "Meeting Mode", type: "select", options: [{value: "Online", label: "Online"}, {value: "Onsite", label: "Onsite"}, {value: "Phone", label: "Phone"}], required: true },
+      { key: "meetingMode", label: "Meeting Mode", type: "select", options: sameLabel("Google Meet", "Teams Call", "Zoom Call", "Onsite", "Phone Call"), required: true },
       { key: "meetingLinkOrLocation", label: "Meeting Link/Location", type: "text", required: true },
       { key: "meetingAgenda", label: "Meeting Agenda", type: "textarea", required: true, fullWidth: true }
     ],
@@ -166,11 +164,8 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
   "Level 3(A)": {
     stage: "Level 3(A)",
     title: "Level 3(A) - Requirement received before meeting",
-    fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
-      { key: "requirementDetails", label: "Requirement Details/Description", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" }
-    ]
+    fields: [],
+    addsRequirements: true
   },
   "Level 4": {
     stage: "Level 4",
@@ -180,17 +175,14 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
       { key: "meetingOutcome", label: "Meeting Outcome", type: "select", options: [{value: "Positive", label: "Positive"}, {value: "Neutral", label: "Neutral"}, {value: "Negative", label: "Negative"}, {value: "Follow-up required", label: "Follow-up required"}], required: true },
       { key: "decisionMakerPresent", label: "Decision Maker Present?", type: "select", options: [{value: "Yes", label: "Yes"}, {value: "No", label: "No"}], required: true },
       { key: "nextAction", label: "Next Action", type: "text", required: true, fullWidth: true }
-    ]
+    ],
+    commentField: "nextAction"
   },
   "Level 4(A)": {
     stage: "Level 4(A)",
     title: "Level 4(A) - Requirement received, fulfillment in progress",
-    fields: [
-      { key: "requirementTitle", label: "Requirement Title", type: "text", required: false, fullWidth: true, captures: "requirement" },
-      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: false, fullWidth: true, captures: "requirement" },
-      { key: "requirementPriority", label: "Requirement Priority", type: "select", options: [{value: "High", label: "High"}, {value: "Medium", label: "Medium"}, {value: "Low", label: "Low"}], required: false, captures: "requirement" },
-      { key: "fulfillmentOwner", label: "Fulfillment Owner", type: "sourcing-owner", required: false, captures: "requirement" }
-    ]
+    fields: [],
+    addsRequirements: true
   },
   "Level 4(B)": {
     stage: "Level 4(B)",
@@ -216,18 +208,14 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
   "Level 6": {
     stage: "Level 6",
     title: "Level 6 - Repeat requirement received",
-    fields: [
-      { key: "repeatRequirementTitle", label: "Repeat Requirement Title", type: "text", required: true, fullWidth: true },
-      { key: "previousClientReference", label: "Previous Client Reference", type: "text", required: false, fullWidth: true },
-      { key: "expectedTimeline", label: "Expected Timeline", type: "text", required: true },
-      { key: "requirementDetails", label: "Requirement Details", type: "textarea", required: true, fullWidth: true }
-    ]
+    fields: [],
+    addsRequirements: true
   },
   "Closed": {
     stage: "Closed",
     title: "Closed - Not interested / wrong number",
     fields: [
-      { key: "closureReason", label: "Closure Reason", type: "select", options: [{value: "Not interested", label: "Not interested"}, {value: "Wrong number", label: "Wrong number"}, {value: "Budget", label: "Budget"}, {value: "Timing", label: "Timing"}, {value: "Competitor", label: "Competitor"}, {value: "Other", label: "Other"}], required: true },
+      { key: "closureReason", label: "Closure Reason", type: "select", options: sameLabel("Closed → Not Interested", "Closed → Irrelevant", "Closed → Wrong Number", "Closed → No Response"), required: true },
       { key: "closedDate", label: "Closed Date", type: "date", datePolicy: "today-or-past", required: true },
       { key: "canRecontact", label: "Can Re-contact?", type: "select", options: [{value: "Yes", label: "Yes"}, {value: "No", label: "No"}], required: true },
       { key: "recontactDate", label: "Re-contact Date", type: "date", datePolicy: "today-or-future", required: true, visibleWhen: { field: "canRecontact", equals: "Yes" } },
@@ -242,7 +230,7 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Invalid",
     title: "Invalid - Irrelevant or wrong contact",
     fields: [
-      { key: "invalidReason", label: "Invalid Reason", type: "select", options: [{value: "Irrelevant contact", label: "Irrelevant contact"}, {value: "Wrong contact", label: "Wrong contact"}, {value: "Invalid number", label: "Invalid number"}, {value: "Duplicate", label: "Duplicate"}, {value: "Other", label: "Other"}], required: true },
+      { key: "invalidReason", label: "Invalid Reason", type: "select", options: sameLabel("Irrelevant POC", "Wrong Number", "Duplicate"), required: true },
       { key: "correctContactAvailable", label: "Correct Contact Available?", type: "select", options: [{value: "Yes", label: "Yes"}, {value: "No", label: "No"}], required: true },
       { key: "replacementContactDetails", label: "Replacement Contact Details", type: "text", required: true, visibleWhen: { field: "correctContactAvailable", equals: "Yes" }, fullWidth: true }
     ]
@@ -251,13 +239,13 @@ export const STAGE_FORMS: Record<LeadStage | "Custom", StageFormConfig> = {
     stage: "Hold",
     title: "Hold - Parked for future need",
     fields: [
-      { key: "holdReason", label: "Hold Reason", type: "text", required: true },
+      { key: "holdReason", label: "Hold Reason", type: "select", options: sameLabel("Hold → Call in Future", "Hold → No Response"), required: true },
       { key: "revisitDate", label: "Revisit Date", type: "date", datePolicy: "today-or-future", required: true },
       { key: "revisitTime", label: "Revisit Time", type: "time", required: true },
       { key: "futureRequirementNote", label: "Future Requirement Note", type: "textarea", required: true, fullWidth: true }
     ],
     scheduledAction: { dateField: "revisitDate", timeField: "revisitTime", followupType: "Follow-up", noteField: "futureRequirementNote" },
-    commentField: "holdReason"
+    commentField: "futureRequirementNote"
   },
   "Custom": {
     stage: "Custom",

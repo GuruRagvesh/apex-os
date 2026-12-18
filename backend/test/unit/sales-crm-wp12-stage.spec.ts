@@ -1,3 +1,6 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { StageChangeDto } from '../../src/modules/business/sales-crm/leads/dto/stage-change.dto';
 import { BadRequestException, ForbiddenException, NotImplementedException } from '@nestjs/common';
 import { LeadStageService } from '../../src/modules/business/sales-crm/leads/lead-stage.service';
 import { SalesCrmIdempotencyService } from '../../src/modules/business/sales-crm/common/sales-crm-idempotency.service';
@@ -128,5 +131,36 @@ describe('WP-12 stage capture: the backend path (the frontend control stays disa
     const ctx = build({ withCreation: false });
     await expect(ctx.service.changeStage('l1', body(), owner())).rejects.toBeInstanceOf(NotImplementedException);
     expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['Level 3(A)', 'Level 4(A)', 'Level 6'])('%s: several full requirements in one stage change (owner 2026-12-17)', (stage) => {
+  const many = (over: Record<string, any> = {}) => body({ stage, stageDetails: undefined, requirements: [{ title: 'AWS', clientId: 'c1', sourcingLeadId: 'src1' }, { title: 'Azure', clientId: 'c1', sourcingLeadId: 'src1' }], ...over });
+
+  it('creates each one inside the same transaction under its own key, then matches each after commit', async () => {
+    const ctx = build({ ownerEligible: true });
+    await ctx.service.changeStage('l1', many(), owner());
+    const inputs = ctx.creation.createInTransaction.mock.calls.map((call: any[]) => call[1]);
+    expect(inputs.map((input: any) => input.dto.title)).toEqual(['AWS', 'Azure']);
+    expect(inputs[0].lead).toHaveProperty('clientId');
+    expect(new Set(inputs.map((input: any) => input.dto.creationRequestId)).size).toBe(2);
+    expect(ctx.order.filter((step) => step === 'requirement.create')).toHaveLength(2);
+    expect(ctx.order.lastIndexOf('requirement.create')).toBeLessThan(ctx.order.indexOf('tx:commit'));
+    expect(ctx.postCommit.afterCreate).toHaveBeenCalledTimes(2);
+    expect(ctx.sourcingOwners.assertEligible).toHaveBeenCalledTimes(1); // the same person is checked once
+  });
+
+  it('needs requirements.manage, and is refused on a stage that adds none, before anything is written', async () => {
+    const ctx = build();
+    await expect(ctx.service.changeStage('l1', many(), owner(['leads.update']))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(ctx.service.changeStage('l1', many({ stage: 'Level 4' }), owner())).rejects.toBeInstanceOf(BadRequestException);
+    expect(ctx.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('validates each requirement and the number of them', async () => {
+    const errors = async (requirements: unknown[]) => (await validate(plainToInstance(StageChangeDto, { stage, comment: 'c', requirements }))).length;
+    expect(await errors([{ title: 'AWS' }])).toBe(0);
+    expect(await errors([{ title: 'AWS' }, { title: ' ' }])).toBe(1);
+    expect(await errors(Array.from({ length: 21 }, () => ({ title: 'AWS' })))).toBe(1);
   });
 });
