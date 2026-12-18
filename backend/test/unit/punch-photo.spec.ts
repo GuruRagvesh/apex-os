@@ -310,15 +310,27 @@ describe('PunchPhotoService (PE-3)', () => {
       expect(created.map((row) => row.capturedAsShown)).toEqual([true, false]);
     });
 
-    it('flips older photos on screen only: mirror is true unless saved as shown', async () => {
+    it('old Cloudinary photo: Cloudinary flips it in the URL, so the screen does not (mirror false)', async () => {
       const { service, prisma, storage } = photoRig();
-      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'k-old', photoAsset: { capturedAsShown: false } });
-      expect(await service.ownEvidencePhoto('emp-1', 'ev-1')).toEqual({ url: expect.stringContaining('sig='), mirror: true });
-      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'k-new', photoAsset: { capturedAsShown: true } });
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'cloudinary:authenticated:image:old:jpg', photoAsset: { capturedAsShown: false } });
+      expect(await service.ownEvidencePhoto('emp-1', 'ev-1')).toEqual({ url: expect.stringContaining('sig='), mirror: false });
+      expect(storage.signedUrl).toHaveBeenCalledWith('cloudinary:authenticated:image:old:jpg', undefined, { flip: true });
+    });
+
+    it('new Cloudinary photo: no flip anywhere', async () => {
+      const { service, prisma, storage } = photoRig();
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'cloudinary:authenticated:image:new:jpg', photoAsset: { capturedAsShown: true } });
       expect(await service.ownEvidencePhoto('emp-1', 'ev-2')).toEqual({ url: expect.stringContaining('sig='), mirror: false });
-      // The stored file and its signed URL are the same either way.
-      expect(storage.signedUrl).toHaveBeenCalledWith('k-old');
-      expect(storage.signedUrl).toHaveBeenCalledWith('k-new');
+      expect(storage.signedUrl).toHaveBeenCalledWith('cloudinary:authenticated:image:new:jpg', undefined, { flip: false });
+    });
+
+    it('old local development photo: flipped on screen (mirror true); new one is not', async () => {
+      const { service, prisma, storage } = photoRig();
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'local-private:a.jpg:image%2Fjpeg', photoAsset: { capturedAsShown: false } });
+      expect(await service.ownEvidencePhoto('emp-1', 'ev-3')).toMatchObject({ mirror: true });
+      expect(storage.signedUrl).toHaveBeenCalledWith('local-private:a.jpg:image%2Fjpeg', undefined, { flip: false });
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'local-private:b.jpg:image%2Fjpeg', photoAsset: { capturedAsShown: true } });
+      expect(await service.ownEvidencePhoto('emp-1', 'ev-4')).toMatchObject({ mirror: false });
     });
   });
 
@@ -350,7 +362,8 @@ describe('PunchPhotoService (PE-3)', () => {
         photoObjectKey: 'cloudinary:authenticated:image:x:jpg',
       });
       const url = await service.signedUrlForOwnEvidence('emp-1', 'ev-1');
-      expect(storage.signedUrl).toHaveBeenCalledWith('cloudinary:authenticated:image:x:jpg');
+      // Old photo (no capturedAsShown): Cloudinary flips it in the URL (owner, 18 Dec 2026).
+      expect(storage.signedUrl).toHaveBeenCalledWith('cloudinary:authenticated:image:x:jpg', undefined, { flip: true });
       expect(url).not.toBe('cloudinary:authenticated:image:x:jpg');
     });
   });

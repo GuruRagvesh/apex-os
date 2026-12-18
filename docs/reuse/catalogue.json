@@ -3450,7 +3450,7 @@
       "backend/src/modules/platform/attendance/punch/punch-evidence.types.ts#PunchPhotoValidationError",
       "backend/src/modules/platform/attendance/punch/punch-evidence.types.ts#PunchValidationError",
       "backend/src/modules/platform/attendance/punch/punch-handoff.service.ts#PunchHandoffService",
-      "backend/src/modules/platform/attendance/punch/punch-photo-mirror.ts#punchPhotoNeedsMirror",
+      "backend/src/modules/platform/attendance/punch/punch-photo-mirror.ts#punchPhotoDelivery",
       "backend/src/modules/platform/attendance/punch/punch-photo.service.ts#MAX_PHOTO_BYTES",
       "backend/src/modules/platform/attendance/punch/punch-photo.service.ts#PunchPhotoService",
       "backend/src/modules/platform/attendance/punch/punch-photo.storage.ts#PunchPhotoStorage",

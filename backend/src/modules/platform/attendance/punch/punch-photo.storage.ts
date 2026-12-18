@@ -120,7 +120,7 @@ export class PunchPhotoStorage {
    * Never persisted and never logged: it is minted per authorised request and
    * expires on its own.
    */
-  signedUrl(objectKey: string, ttlSeconds = 300): string {
+  signedUrl(objectKey: string, ttlSeconds = 300, options: { flip?: boolean } = {}): string {
     if (objectKey.startsWith('local-private:')) {
       if (this.provider !== 'local-private' || !this.signingSecret) {
         throw new ServiceUnavailableException('Local attendance photo storage is not available.');
@@ -145,6 +145,9 @@ export class PunchPhotoStorage {
       sign_url: true,
       expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
       format: format ? decodeURIComponent(format) : undefined,
+      // Delivery-time horizontal flip (a_hflip) for photos saved before captures were stored as their
+      // mirrored preview showed them (owner, 18 Dec 2026). The stored file is never changed.
+      ...(options.flip ? { transformation: [{ angle: 'hflip' }] } : {}),
     });
   }
 

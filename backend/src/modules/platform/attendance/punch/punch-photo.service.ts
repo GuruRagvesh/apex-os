@@ -4,7 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { SettingsService } from '../../settings/settings.service';
 import { PunchPhotoStorage } from './punch-photo.storage';
-import { punchPhotoNeedsMirror } from './punch-photo-mirror';
+import { punchPhotoDelivery } from './punch-photo-mirror';
 import { IMAGE_REJECTION_TEXT, checkPunchPhotoBytes } from './image-header';
 import {
   ATTENDANCE_V2_DEFAULTS,
@@ -157,9 +157,10 @@ export class PunchPhotoService {
   }
 
   /**
-   * The signed URL plus whether to show the photo flipped: photos saved before captures were stored
-   * as their mirrored preview showed them are flipped on screen, so every photo looks the same way
-   * round as it did in the camera (owner, 18 Dec 2026). The stored bytes are never changed.
+   * The signed URL plus whether to flip the photo on screen. Photos saved before captures were stored
+   * as their mirrored preview showed them come out flipped (owner, 18 Dec 2026): Cloudinary flips them
+   * in the signed URL, and local development photos are flipped on screen (see punchPhotoDelivery).
+   * The stored bytes are never changed.
    */
   async ownEvidencePhoto(userId: string, evidenceId: string): Promise<{ url: string; mirror: boolean } | null> {
     const evidence = await this.prisma.attendancePunchEvidence.findFirst({
@@ -167,6 +168,7 @@ export class PunchPhotoService {
       select: { photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
     });
     if (!evidence?.photoObjectKey) return null;
-    return { url: this.storage.signedUrl(evidence.photoObjectKey), mirror: punchPhotoNeedsMirror(evidence.photoAsset) };
+    const delivery = punchPhotoDelivery(evidence.photoObjectKey, evidence.photoAsset);
+    return { url: this.storage.signedUrl(evidence.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
   }
 }
