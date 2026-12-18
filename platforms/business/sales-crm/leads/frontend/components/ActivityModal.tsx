@@ -1,14 +1,14 @@
 "use client";
 
 import { Select } from "@apex/shared-ui";
-import { useState } from "react";
-import { Activity, LeadStage } from "@apex/sales-crm-shared";
+import { useRef, useState } from "react";
+import { Activity, LeadStage, type LeadRequirementInput } from "@apex/sales-crm-shared";
+import { RequirementForm, type RequirementDraftHandle } from "@apex/sales-crm-requirements";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
-import { REQUIREMENT_CAPTURE_FIELD_KEYS, REQUIREMENT_TITLE_MAX, STAGE_FORMS, type StageFieldConfig } from "../../shared/types/stage-forms";
+import { STAGE_FORMS, STAGE_REQUIREMENTS_MAX, type StageFieldConfig } from "../../shared/types/stage-forms";
 import { getLocalTodayISO, isFutureDateTime, isTodayOrFutureDate, isTodayOrPastDate, minTimeForDate } from "../../shared/types/date-utils";
-import FulfillmentOwnerPicker from "./FulfillmentOwnerPicker";
-import { MEETING_SET } from "../api/lead-actions";
-import { X } from "lucide-react";
+import { MEETING_SET, requirementsStageComment } from "../api/lead-actions";
+import { Plus, Trash2, X } from "lucide-react";
 import styles from "../styles/leads.module.css";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 
@@ -45,16 +45,18 @@ export const activityTypeFromShortcut = (value: string | null | undefined): stri
 export interface ActivityModalProps {
   onClose: () => void;
   /** May be async; the caller keeps the dialog open and passes the reason back through submitError on failure. */
-  onSave: (act: Activity) => void | Promise<void>;
+  onSave: (act: Activity, requirements?: LeadRequirementInput[]) => void | Promise<void>;
   submitError?: string;
   initialStage?: LeadStage;
   /** The type of activity chosen when the dialog opens; the person can still change it. */
   initialActivityType?: string;
   noteOnlyMode?: boolean;
   stageChangeMode?: boolean;
+  /** The lead the requirements of a Level 3(A), 4(A) or 6 change belong to. */
+  requirementLead?: { id: string; companyId?: string; companyName: string; pocName?: string };
 }
 
-export default function ActivityModal({ onClose, onSave, initialStage, initialActivityType, noteOnlyMode, stageChangeMode, submitError }: ActivityModalProps) {
+export default function ActivityModal({ onClose, onSave, initialStage, initialActivityType, noteOnlyMode, stageChangeMode, submitError, requirementLead }: ActivityModalProps) {
   const currentStage = initialStage || "Created";
   // Capturing a requirement needs `requirements.manage`; the server checks it again and creates the requirement in the same transaction as the stage change.
   const canCapture = (useSalesCrmAccess((state) => state.entitlement?.actions) ?? []).includes("requirements.manage");
@@ -70,11 +72,20 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
 
   const [stageDetails, setStageDetails] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Level 3(A), 4(A) and 6: one entry per open requirement form; each form holds its own values and hands them over on save.
+  const [requirementKeys, setRequirementKeys] = useState<number[]>([]);
+  const nextRequirementKey = useRef(1);
+  const requirementForms = useRef(new Map<number, RequirementDraftHandle>());
+  const addRequirement = () => {
+    const key = nextRequirementKey.current++;
+    setRequirementKeys((keys) => [...keys, key]);
+  };
 
   const handleStageChange = (stage: LeadStage | "Custom") => {
     setActivityType(stage);
     setStageDetails({});
     setErrors({});
+    setRequirementKeys([]);
   };
 
   const handleFieldChange = (key: string, value: string) => {
@@ -95,8 +106,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
   };
 
   // Normal activity save (non-stage change)
+  // Meeting Set has no Comment: the meeting note is the activity's text (owner 2026-12-17).
+  const activityText = (isMeetingSet ? followupNote : comment).trim();
   const handleNormalActivitySave = () => {
-    if (!comment.trim()) return;
+    if (!activityText) return;
 
     let hasErr = false;
     const newErr: Record<string, string> = {};
@@ -118,10 +131,10 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
       id: "a-temp-modal-id",
       dateTime: systemDateTime,
       activityType: normalActivityType,
-      comment: comment.trim(),
+      comment: activityText,
       stage: currentStage,
       createdBy: "Current User",
-      message: comment.trim(),
+      message: activityText,
       followupDate: schedules ? followupDate : undefined,
       followupTime: schedules ? followupTime : undefined,
       followupNote: schedules ? followupNote.trim() : undefined,
@@ -129,7 +142,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
   };
 
   const isNormalActivity = !stageChangeMode && !noteOnlyMode;
-  const canSaveNormalActivity = Boolean(comment.trim());
+  const canSaveNormalActivity = Boolean(activityText);
 
   // Stage change save
   const handleStageSave = () => {
@@ -137,7 +150,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
     const formConfig = noteOnlyMode ? { ...STAGE_FORMS[activityType], fields: [], commentField: undefined } : STAGE_FORMS[activityType];
     // A stage whose form already has its own reason / remark / note uses that text as the stage comment (one field, stored once).
     const commentField = formConfig.commentField;
-    if (!commentField && !comment.trim()) {
+    const addsRequirements = Boolean(formConfig.addsRequirements) && !noteOnlyMode;
+    if (!commentField && !addsRequirements && !comment.trim()) {
       setErrors({ _comment: "Comment is required" });
       return;
     }
@@ -186,19 +200,18 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
       }
     }
 
-    // Requirement capture: the title is what asks for a requirement; details or a priority alone would be silently ignored.
-    const captured = formConfig.fields.some(field => field.captures);
-    if (captured && canCapture) {
-      const title = (stageDetails.requirementTitle || "").trim();
-      const others = REQUIREMENT_CAPTURE_FIELD_KEYS.filter(key => key !== "requirementTitle").some(key => (stageDetails[key] || "").trim());
-      if (!title && others) { newErrors.requirementTitle = "Add a title to create the requirement, or clear the other requirement fields"; hasErrors = true; }
-      else if (title.length > REQUIREMENT_TITLE_MAX) { newErrors.requirementTitle = `Use ${REQUIREMENT_TITLE_MAX} characters or fewer`; hasErrors = true; }
-    }
-
     if (hasErrors) {
       setErrors(newErrors);
       return;
     }
+
+    // Every open requirement is checked, so each form shows its own mistakes at once; one incomplete form stops the save.
+    const drafts = addsRequirements && canCapture ? requirementKeys.map((key) => requirementForms.current.get(key)?.collect() ?? null) : [];
+    if (drafts.includes(null)) {
+      setErrors({ _requirements: "Complete the marked fields, or remove the requirement you do not need" });
+      return;
+    }
+    const requirements = drafts as LeadRequirementInput[];
 
     // Prepare followup fields if scheduledAction exists
     let fDate, fTime, fNote;
@@ -218,15 +231,14 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
       id: "a-temp-modal-id",
       dateTime: new Date().toISOString(),
       activityType: activityType === "Custom" ? (initialStage || "Created") : activityType,
-      comment: commentField ? (stageDetails[commentField] || "").trim() : comment.trim(),
+      comment: addsRequirements ? requirementsStageComment(formConfig.title, requirements) : commentField ? (stageDetails[commentField] || "").trim() : comment.trim(),
       stage: activityType === "Custom" ? (initialStage || "Created") : activityType,
       createdBy: "Current User",
-      stageDetails: Object.fromEntries(Object.entries(stageDetails).filter(([key]) =>
-        key !== commentField && (canCapture || !(REQUIREMENT_CAPTURE_FIELD_KEYS as readonly string[]).includes(key)))),
+      stageDetails: Object.fromEntries(Object.entries(stageDetails).filter(([key]) => key !== commentField)),
       followupDate: fDate,
       followupTime: fTime,
       followupNote: fNote
-    });
+    }, requirements.length ? requirements : undefined);
   };
 
   const systemDateLabel = new Date(systemDateTime).toLocaleString(undefined, {
@@ -275,6 +287,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
                 </Select>
               </div>
 
+              {!isMeetingSet && (
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`}>
                 <label className={ui["ui-label"]}>Comment *</label>
                 <textarea
@@ -285,6 +298,7 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
                   onChange={e => setComment(e.target.value)}
                 />
               </div>
+              )}
 
               {!isMeetingSet && (
               <div className={`${ui["ui-form-group"]} ${styles["lead-activity-followup-toggle"]} ${styles["lead-activity-full-span"]}`}>
@@ -340,8 +354,9 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
                     {errors.followupTime && <div className={styles["lead-field-error-text"]}>{errors.followupTime}</div>}
                   </div>
                   <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginBottom: 0 }}>
-                    <label className={ui["ui-label"]}>{isMeetingSet ? "Meeting note" : "Follow-up note"}</label>
+                    <label className={ui["ui-label"]} htmlFor="followupNote">{isMeetingSet ? "Meeting note *" : "Follow-up note"}</label>
                     <textarea
+                      id="followupNote"
                       className={ui["ui-textarea"]}
                       placeholder={isMeetingSet ? "Add meeting note" : "Add follow-up note"}
                       rows={3}
@@ -367,9 +382,8 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
 
   // Stage change logic rendering
   const activeConfig = noteOnlyMode ? { ...STAGE_FORMS[activityType], fields: [], commentField: undefined } : STAGE_FORMS[activityType];
-  const captureFields = activeConfig.fields.filter(field => field.captures);
+  const addsRequirements = Boolean(activeConfig.addsRequirements) && !noteOnlyMode;
   const renderStageField = (field: StageFieldConfig) => {
-              if (field.captures && !canCapture) return null; // requirement capture needs requirements.manage
               if (field.visibleWhen) {
                 if (stageDetails[field.visibleWhen.field] !== field.visibleWhen.equals) return null;
               }
@@ -382,10 +396,6 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
               if (field.datePolicy === "today-or-future") min = getLocalTodayISO();
               if (field.type === "time" && activeConfig.scheduledAction?.timeField === field.key) min = minTimeForDate(stageDetails[activeConfig.scheduledAction.dateField] || "");
               if (field.datePolicy === "today-or-past") max = getLocalTodayISO();
-
-              if (field.type === "sourcing-owner") {
-                return <FulfillmentOwnerPicker key={field.key} id={field.key} label={field.label} value={value} error={err} fullWidth={Boolean(field.fullWidth)} onChange={(userId) => handleFieldChange(field.key, userId)} />;
-              }
 
               return (
                 <div key={field.key} className={`${ui["ui-form-group"]} ${spanClass}`} style={{ marginBottom: 0 }}>
@@ -449,22 +459,37 @@ export default function ActivityModal({ onClose, onSave, initialStage, initialAc
               </div>
             )}
 
-            {activeConfig.fields.filter(field => !field.captures).map(renderStageField)}
+            {activeConfig.fields.map(renderStageField)}
 
-            {captureFields.length > 0 && (
-              <fieldset className={`${styles["lead-activity-full-span"]} ${styles["lead-capture-panel"]}`}>
-                <legend className={styles["lead-capture-legend"]}>Requirement (optional)</legend>
-                <p role="note" className={styles["lead-capture-hint"]}>
-                  {canCapture
-                    ? "Add a requirement title to create the requirement together with this stage change. Leave it blank to change the stage only."
-                    : "Your access does not include creating requirements, so the stage will change without one."}
-                </p>
-                {canCapture && <div className={styles["lead-capture-grid"]}>{captureFields.map(renderStageField)}</div>}
-              </fieldset>
+            {addsRequirements && !canCapture && (
+              <p role="note" className={`${styles["lead-activity-full-span"]} ${styles["lead-capture-hint"]}`}>Your access does not include creating requirements, so the stage will change without one.</p>
+            )}
+            {addsRequirements && canCapture && requirementLead && (
+              <div className={`${styles["lead-activity-full-span"]} ${styles["lead-requirement-list"]}`}>
+                {requirementKeys.map((key, index) => (
+                  <section key={key} className={styles["lead-capture-panel"]} aria-label={`Requirement ${index + 1}`}>
+                    <div className={styles["lead-requirement-head"]}>
+                      <h4>Requirement {index + 1}</h4>
+                      <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-ghost"]} ${ui["ui-btn-sm"]}`} aria-label={`Remove requirement ${index + 1}`} onClick={() => { setRequirementKeys((keys) => keys.filter((item) => item !== key)); setErrors({}); }}>
+                        <Trash2 size={14} aria-hidden="true" /> Remove
+                      </button>
+                    </div>
+                    <RequirementForm
+                      mode="draft"
+                      id={`stage-requirement-${key}`}
+                      leadContext={requirementLead}
+                      handle={(form) => { if (form) requirementForms.current.set(key, form); else requirementForms.current.delete(key); }}
+                    />
+                  </section>
+                ))}
+                {errors._requirements && <div role="alert" className={styles["lead-field-error-text"]}>{errors._requirements}</div>}
+                <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={addRequirement} disabled={requirementKeys.length >= STAGE_REQUIREMENTS_MAX}>
+                  <Plus size={16} aria-hidden="true" /> {requirementKeys.length ? "Add Another Requirement" : "Add Requirement"}
+                </button>
+              </div>
             )}
 
-
-            {!activeConfig.commentField && (
+            {!activeConfig.commentField && !addsRequirements && (
             <div className={`${ui["ui-form-group"]} ${styles["lead-activity-full-span"]}`} style={{ marginTop: '16px', marginBottom: 0 }}>
               <label className={ui["ui-label"]} htmlFor="stage-comment">{noteOnlyMode ? "Note *" : "Stage Comment *"}</label>
               <textarea

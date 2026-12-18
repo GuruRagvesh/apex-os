@@ -2243,29 +2243,15 @@
   background: var(--color-bg);
   min-width: 0;
 }
-.lead-capture-legend {
-  padding: 0 6px;
-  font-size: var(--crm-fs-14, 14px);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
+.lead-requirement-list { display: grid; gap: 16px; justify-items: start; margin-top: 4px; }
+.lead-requirement-list > section { width: 100%; margin: 0; }
+.lead-requirement-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.lead-requirement-head h4 { margin: 0; font-size: var(--crm-fs-14, 14px); font-weight: 600; color: var(--color-text-primary); }
 .lead-capture-hint {
   margin: 0 0 10px;
   font-size: var(--crm-fs-12, 12px);
   line-height: 1.45;
   color: var(--color-text-muted);
-}
-.lead-capture-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 14px;
-  align-items: start;
-}
-.lead-capture-grid > * { min-width: 0; margin-bottom: 0 !important; }
-.lead-capture-grid select,
-.lead-capture-grid input { width: 100%; }
-@media (max-width: 520px) {
-  .lead-capture-grid { grid-template-columns: 1fr; }
 }
 
 /* (2026-12-08) Filters bar: sort order after the date, Leads Settings after "Overdue follow-ups only". */

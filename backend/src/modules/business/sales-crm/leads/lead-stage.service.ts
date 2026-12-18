@@ -8,6 +8,7 @@ import { SalesCrmDeliveryEnvelope } from '../common/sales-crm-common.types';
 import { SALES_CRM_ERROR } from '../common/sales-crm-errors';
 import { hasAction } from '../common/sales-crm-record-access';
 import { REQUIREMENT_PRIORITIES } from '../requirements/requirement.constants';
+import { CreateLeadRequirementDto } from '../requirements/dto/requirement.dto';
 import { RequirementCreationService } from '../requirements/requirement-creation.service';
 import { SourcingOwnerEligibilityService } from '../requirements/sourcing-owner-eligibility.service';
 import { RequirementPostCommitService } from '../sourcing/requirement-post-commit.service';
@@ -20,6 +21,9 @@ import { recordActivityMonotonically } from './lead-activity-clock';
 import { leadAccessInclude, leadDetailInclude } from './lead-includes';
 import { toLeadDetailView } from './lead-response.mapper';
 import { containsSensitiveText } from './lead-response.mapper';
+
+/** Up to STAGE_REQUIREMENTS_MAX requirements are written in the stage transaction, which Prisma's default 5 s may not cover. */
+const STAGE_TRANSACTION_TIMEOUT_MS = 20_000;
 
 /**
  * Lead stage change (ported from the standalone CRM's changeStage).
@@ -57,8 +61,8 @@ export class LeadStageService {
     }
 
     // Requirement capture (Level 3(A) / 4(A) with a requirement title). Validated and authorised before any write.
-    const capture = this.requirementCapture(dto);
-    if (capture) {
+    const captures = this.requirementCaptures(dto);
+    if (captures.length) {
       if (!this.creation) {
         throw new NotImplementedException({
           code: SALES_CRM_ERROR.REQUIREMENT_CAPTURE_PENDING,
@@ -97,7 +101,9 @@ export class LeadStageService {
     }
     if (lead.leadStage === dto.stage) throw new BadRequestException('Lead is already in the selected stage');
     // A Fulfillment Owner who stopped being eligible after the form loaded is refused before anything is written.
-    if (capture?.sourcingLeadId && this.sourcingOwners) await this.sourcingOwners.assertEligible(capture.sourcingLeadId, 'The fulfilment owner');
+    if (this.sourcingOwners) {
+      for (const ownerId of new Set(captures.flatMap((capture) => capture.sourcingLeadId ?? []))) await this.sourcingOwners.assertEligible(ownerId, 'The fulfilment owner');
+    }
 
     // The scheduled action is classified by the backend from the stage, never by the client (stage-followup-mapping.ts).
     const scheduleRequired = requiresScheduledAction(dto.stage, dto.stageDetails);
@@ -164,28 +170,37 @@ export class LeadStageService {
         actorId: user.id,
         leadId: id,
       });
-      // The requirement is created inside the same transaction: if it fails (an inactive sourcing lead, a duplicate request
+      // Every requirement is created inside the same transaction: if it fails (an inactive sourcing lead, a duplicate request
       // key) the stage change, follow-up and events roll back with it, and a replay finds both or neither.
-      let requirementId: string | undefined;
+      const requirementIds: string[] = [];
       const requirementEnvelopes: SalesCrmDeliveryEnvelope[] = [];
-      if (capture && this.creation) {
-        const created = await this.creation.createInTransaction(tx, {
-          dto: { ...capture, creationRequestId: requestId ? `stage-${createHash('sha256').update(requestId).digest('hex').slice(0, 40)}` : undefined },
+      for (const [index, capture] of this.creation ? captures.entries() : []) {
+        const created = await this.creation!.createInTransaction(tx, {
+          // One key per requirement, derived from the stage key (the first one as it always was), so a replay never adds a second set.
+          dto: { ...capture, creationRequestId: requestId ? `stage-${createHash('sha256').update(index ? `${requestId}:${index}` : requestId).digest('hex').slice(0, 40)}` : undefined },
           actor: user,
           origin: 'LEAD',
-          lead: { id, company: lead.company, ownerId: lead.ownerId },
+          lead: { id, company: lead.company, ownerId: lead.ownerId, clientId: lead.companyId },
         });
-        requirementId = created.id;
+        requirementIds.push(created.id);
         requirementEnvelopes.push(...created.envelopes);
       }
-      return { replay: false, envelopes: [...result.envelopes, ...stageEnvelopes, ...requirementEnvelopes], requirementId };
-    });
+      return { replay: false, envelopes: [...result.envelopes, ...stageEnvelopes, ...requirementEnvelopes], requirementIds };
+    }, { timeout: STAGE_TRANSACTION_TIMEOUT_MS });
 
     // Delivery only after the transaction committed (WP-07 contract).
     this.events.deliverAfterCommit(outcome.envelopes);
     // Trainer matching follows the commit (idempotent, never throws): a matching failure leaves the requirement in place.
-    if ((outcome as any).requirementId && this.postCommit) await this.postCommit.afterCreate((outcome as any).requirementId, user);
+    for (const requirementId of outcome.requirementIds ?? []) await this.postCommit?.afterCreate(requirementId, user);
     return this.detail(id, user);
+  }
+
+  /** Everything this change asks to create: the single title typed into the stage form, then the full requirement forms. */
+  private requirementCaptures(dto: StageChangeDto): Array<CreateLeadRequirementDto> {
+    const single = this.requirementCapture(dto);
+    const added = dto.requirements ?? [];
+    if (added.length && !(REQUIREMENT_CAPTURE_STAGES as readonly string[]).includes(dto.stage)) throw new BadRequestException(`${dto.stage} does not add requirements`);
+    return single ? [single, ...added] : added;
   }
 
   /** The requirement the person typed into a Level 3(A) / 4(A) stage form, validated; null when no requirement was asked for. */

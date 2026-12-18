@@ -4,9 +4,9 @@ import { STAGE_FORMS } from "../../../shared/types/stage-forms";
 import { chooseOption, optionLabels } from "../../__tests__/select-helpers";
 
 let mockActions: string[] = [];
-const mockOwners = jest.fn(async (..._args: unknown[]) => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }]);
 jest.mock("@apex/sales-crm-shared/api", () => ({
-  salesCrmRequirementsApi: { sourcingOwners: (...args: unknown[]) => mockOwners(...args) },
+  salesCrmRequirementsApi: { sourcingOwners: async () => [{ id: "u9", name: "Uma Sourcing", department: "Sourcing" }] },
+  salesCrmClientsApi: { options: async () => [], contacts: async () => [] },
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));
 beforeEach(() => { mockActions = []; });
@@ -26,81 +26,11 @@ describe("ActivityModal: stage change", () => {
     expect(options.filter((o) => o !== "Custom")).toHaveLength(17);
   });
 
-  it.each(["Level 3(A)", "Level 4(A)"])("%s: without requirements.manage there are no requirement inputs, a note says so, and the stage still changes with just a comment", (stage) => {
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage(stage);
-    expect(screen.getByRole("note")).toHaveTextContent("does not include creating requirements");
-    for (const id of ["requirementTitle", "requirementDetails", "requirementPriority", "fulfillmentOwner"]) {
-      expect(document.getElementById(id)).toBeNull();
-    }
-    comment("Requirement received");
-    saveStage();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage, comment: "Requirement received" });
-    expect(JSON.stringify((onSave.mock.calls[0][0] as any).stageDetails)).not.toMatch(/requirement/);
-  });
-
-  it.each(["Level 3(A)", "Level 4(A)"])("%s: with requirements.manage the requirement title, details and priority are offered (the Fulfillment Owner picker only on Level 4(A))", (stage) => {
-    mockActions = ["requirements.manage"];
-    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
-    pickStage(stage);
-    for (const id of ["requirementTitle", "requirementDetails", "requirementPriority"]) expect(document.getElementById(id)).not.toBeNull();
-    expect(document.getElementById("fulfillmentOwner") !== null).toBe(stage === "Level 4(A)");
-    expect(mockOwners).toHaveBeenCalledTimes(stage === "Level 4(A)" ? 1 : 0);
-    expect(screen.getByRole("note")).toHaveTextContent("Add a requirement title to create the requirement");
-  });
-
   it.each(["Created", "Level 2", "Level 3", "Level 4", "Level 4(B)", "Hold"])("%s does not offer requirement capture, even with requirements.manage", (stage) => {
     mockActions = ["requirements.manage"];
     render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
     pickStage(stage);
-    expect(document.getElementById("requirementTitle")).toBeNull();
-    expect(screen.queryByText(/Add a requirement title/)).not.toBeInTheDocument();
-  });
-
-  it("a title is saved with its details and priority, trimmed by the cleaner when the body is built", () => {
-    mockActions = ["requirements.manage"];
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 4(A)");
-    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "AWS training" } });
-    fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
-    chooseOption(document.getElementById("requirementPriority")!, "High");
-    comment("Requirement received");
-    saveStage();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect((onSave.mock.calls[0][0] as any).stageDetails).toEqual({ requirementTitle: "AWS training", requirementDetails: "15 people", requirementPriority: "High" });
-  });
-
-  it("details or a priority without a title are refused with an explanation instead of being silently dropped; a title over 250 characters too", () => {
-    mockActions = ["requirements.manage"];
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 3(A)");
-    fireEvent.change(document.getElementById("requirementDetails")!, { target: { value: "15 people" } });
-    comment("Requirement received");
-    saveStage();
-    expect(screen.getByText(/Add a title to create the requirement/)).toBeInTheDocument();
-    expect(onSave).not.toHaveBeenCalled();
-    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "x".repeat(251) } });
-    saveStage();
-    expect(screen.getByText("Use 250 characters or fewer")).toBeInTheDocument();
-    expect(onSave).not.toHaveBeenCalled();
-    fireEvent.change(document.getElementById("requirementTitle")!, { target: { value: "x".repeat(250) } });
-    saveStage();
-    expect(onSave).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaving the title blank changes the stage without a requirement", () => {
-    mockActions = ["requirements.manage"];
-    const onSave = jest.fn();
-    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
-    pickStage("Level 3(A)");
-    comment("Stage only");
-    saveStage();
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect((onSave.mock.calls[0][0] as any).stageDetails).toEqual({});
+    expect(screen.queryByRole("button", { name: "Add Requirement" })).toBeNull();
   });
 
   it("requires a stage comment when the stage has no reason, remark or note of its own", () => {
@@ -117,7 +47,7 @@ describe("ActivityModal: stage change", () => {
 
   it.each([
     ["Level 1", "callbackReason"], ["Level 1(A)", "callbackNote"], ["Level 4(B)", "confirmationNote"],
-    ["Closed", "finalRemark"], ["Hold", "holdReason"], ["Level 3", "meetingAgenda"], ["Level 5", "invoiceOrStatusNote"],
+    ["Closed", "finalRemark"], ["Hold", "futureRequirementNote"], ["Level 3", "meetingAgenda"], ["Level 4", "nextAction"], ["Level 5", "invoiceOrStatusNote"],
   ])("%s shows one remark field, no Stage Comment, and requires it", (stage, field) => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
@@ -140,7 +70,7 @@ describe("ActivityModal: stage change", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
     pickStage("Closed");
-    chooseOption(document.getElementById("closureReason")!, "Not interested");
+    chooseOption(document.getElementById("closureReason")!, "Closed → Not Interested");
     fireEvent.change(document.getElementById("closedDate")!, { target: { value: "2000-01-01" } });
     chooseOption(document.getElementById("canRecontact")!, "No");
     fireEvent.change(document.getElementById("finalRemark")!, { target: { value: "Not the decision maker" } });
@@ -148,19 +78,19 @@ describe("ActivityModal: stage change", () => {
     const saved = onSave.mock.calls[0][0] as any;
     expect(saved.comment).toBe("Not the decision maker");
     expect(saved.stageDetails).not.toHaveProperty("finalRemark");
-    expect(saved.stageDetails).toMatchObject({ closureReason: "Not interested", canRecontact: "No" });
+    expect(saved.stageDetails).toMatchObject({ closureReason: "Closed → Not Interested", canRecontact: "No" });
   });
 
   it("turns a stage's scheduled action into follow-up date, time and note on the activity", () => {
     const onSave = jest.fn();
     render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
     pickStage("Hold");
-    fireEvent.change(document.getElementById("holdReason")!, { target: { value: "Budget freeze" } });
+    chooseOption(document.getElementById("holdReason")!, "Hold → Call in Future");
     fireEvent.change(document.getElementById("revisitDate")!, { target: { value: "2099-02-03" } });
     fireEvent.change(document.getElementById("revisitTime")!, { target: { value: "11:15" } });
     fireEvent.change(document.getElementById("futureRequirementNote")!, { target: { value: "Call after budget" } });
     saveStage();
-    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage: "Hold", comment: "Budget freeze", followupDate: "2099-02-03", followupTime: "11:15", followupNote: "Call after budget" });
+    expect((onSave.mock.calls[0][0] as any)).toMatchObject({ stage: "Hold", comment: "Call after budget", stageDetails: { holdReason: "Hold → Call in Future" }, followupDate: "2099-02-03", followupTime: "11:15", followupNote: "Call after budget" });
   });
 
   it("shows the reason a failed save came back with, above the buttons", () => {
@@ -200,7 +130,7 @@ describe("ActivityModal: scheduling today (today and future dates, with time)", 
     fireEvent.change(document.getElementById("meetingDate")!, { target: { value: "2026-12-10" } });
     expect(document.getElementById("meetingTime")).toHaveAttribute("min", "12:00");
     fireEvent.change(document.getElementById("meetingTime")!, { target: { value: "10:00" } });
-    chooseOption(document.getElementById("meetingMode")!, "Online");
+    chooseOption(document.getElementById("meetingMode")!, "Google Meet");
     fireEvent.change(document.getElementById("meetingLinkOrLocation")!, { target: { value: "Meet link" } });
     fireEvent.change(document.getElementById("meetingAgenda")!, { target: { value: "Demo" } });
     saveStage();
@@ -256,6 +186,56 @@ describe("ActivityModal: ordinary activity and note", () => {
     // One Note box only: no Custom Activity Name / Description and no second comment.
     expect(document.getElementById("customDescription")).toBeNull();
     expect(screen.getByLabelText(/^Note/)).toBeInTheDocument();
+  });
+});
+
+describe("ActivityModal: the option lists and Meeting Set (owner 2026-12-17)", () => {
+  it.each([["Level 0", "contactMode"], ["Level 0(A)", "contactMode"], ["Level 1", "preferredContactMode"], ["Level 1(A)", "preferredContactMode"]])("%s offers LinkedIn as a contact mode", (stage, field) => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage(stage);
+    expect(optionLabels(document.getElementById(field)!)).toContain("LinkedIn");
+  });
+
+  it.each([
+    ["Closed", "closureReason", ["Closed → Not Interested", "Closed → Irrelevant", "Closed → Wrong Number", "Closed → No Response"]],
+    ["Invalid", "invalidReason", ["Irrelevant POC", "Wrong Number", "Duplicate"]],
+    ["Hold", "holdReason", ["Hold → Call in Future", "Hold → No Response"]],
+  ])("%s offers exactly the owner's reasons", (stage, field, reasons) => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage(stage);
+    expect(optionLabels(document.getElementById(field)!).slice(1)).toEqual(reasons);
+  });
+
+  it("Level 3 offers the named meeting modes", () => {
+    render(<ActivityModal onClose={jest.fn()} onSave={jest.fn()} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 3");
+    expect(optionLabels(document.getElementById("meetingMode")!)).toEqual(["Select Meeting Mode", "Google Meet", "Teams Call", "Zoom Call", "Onsite", "Phone Call"]);
+  });
+
+  it("Level 4 stores Next Action as the comment, once", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" stageChangeMode />);
+    pickStage("Level 4");
+    fireEvent.change(document.getElementById("meetingCompletedDate")!, { target: { value: "2000-01-01" } });
+    chooseOption(document.getElementById("meetingOutcome")!, "Positive");
+    chooseOption(document.getElementById("decisionMakerPresent")!, "Yes");
+    fireEvent.change(document.getElementById("nextAction")!, { target: { value: "Send the proposal" } });
+    saveStage();
+    expect(onSave.mock.calls[0][0].comment).toBe("Send the proposal");
+    expect(onSave.mock.calls[0][0].stageDetails).toEqual({ meetingCompletedDate: "2000-01-01", meetingOutcome: "Positive", decisionMakerPresent: "Yes" });
+  });
+
+  it("Meeting Set has no Comment: the meeting note is required and saved as the activity's text", () => {
+    const onSave = jest.fn();
+    render(<ActivityModal onClose={jest.fn()} onSave={onSave} initialStage="Cold" initialActivityType="Meeting Set" />);
+    expect(screen.queryByPlaceholderText(/Add the activity note/)).toBeNull();
+    const button = screen.getByRole("button", { name: "Save Activity" });
+    expect(button).toBeDisabled();
+    fireEvent.change(document.getElementById("followupDate")!, { target: { value: "2099-01-01" } });
+    fireEvent.change(document.getElementById("followupTime")!, { target: { value: "10:00" } });
+    fireEvent.change(screen.getByLabelText("Meeting note *"), { target: { value: "Demo for the HR team" } });
+    fireEvent.click(button);
+    expect(onSave.mock.calls[0][0]).toMatchObject({ activityType: "Meeting Set", comment: "Demo for the HR team", followupNote: "Demo for the HR team" });
   });
 });
 
