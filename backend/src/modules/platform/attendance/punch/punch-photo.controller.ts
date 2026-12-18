@@ -59,6 +59,10 @@ export class PunchPhotoController {
       const photo = await this.storage.readLocalSignedPhoto(token);
       response.setHeader('Cache-Control', 'private, max-age=60');
       response.setHeader('X-Content-Type-Options', 'nosniff');
+      // Helmet's default (same-origin) stops the app on another local port
+      // (localhost:3000) from showing this image from localhost:3001. Same-site
+      // still refuses every other site; the link itself stays signed and short-lived.
+      response.setHeader('Cross-Origin-Resource-Policy', 'same-site');
       return new StreamableFile(photo.content, { type: photo.mimeType, length: photo.content.length });
     } catch {
       throw new NotFoundException('Photo link is invalid or has expired');
@@ -99,7 +103,7 @@ export class PunchPhotoController {
   async upload(
     @CurrentUser() user: any,
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: { clientCapturedAt?: string; handoffId?: string; handoffToken?: string },
+    @Body() body: { clientCapturedAt?: string; capturedAsShown?: string; handoffId?: string; handoffToken?: string },
   ) {
     const sessionUserId = user?.id ?? user?.sub ?? null;
 
@@ -120,7 +124,7 @@ export class PunchPhotoController {
     }
 
     try {
-      const asset = await this.punchPhoto.upload(userId, file as any, body?.clientCapturedAt);
+      const asset = await this.punchPhoto.upload(userId, file as any, body?.clientCapturedAt, body?.capturedAsShown === 'true');
       // Only the opaque id and its expiry leave the server. Never the object
       // key, never a URL, never the hash.
       return { photoAssetId: asset.id, expiresAt: asset.expiresAt };

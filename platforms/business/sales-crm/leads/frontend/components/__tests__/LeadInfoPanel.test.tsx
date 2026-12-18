@@ -32,10 +32,6 @@ const openStageDialog = () => {
   fireEvent.click(screen.getByRole("button", { name: /More/ }));
   fireEvent.click(screen.getByRole("button", { name: /Change Stage/ }));
 };
-const stageDialog = (stage: string, comment: string) => {
-  pickStage(stage);
-  fireEvent.change(screen.getByLabelText(/Stage Comment/), { target: { value: comment } });
-};
 const saveDialog = () => fireEvent.click(screen.getByRole("button", { name: "Save Activity" }));
 
 describe("LeadInfoPanel: what the server says the person may do", () => {
@@ -77,13 +73,13 @@ describe("LeadInfoPanel: stage change", () => {
     const lead = makeLead();
     render(<LeadInfoPanel lead={lead} onUpdate={onUpdate} />);
     openStageDialog();
-    stageDialog("Level 3(A)", "Requirement received");
+    pickStage("Level 3(A)");
     saveDialog();
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(lead));
     expect(mockApi.changeStage).toHaveBeenCalledTimes(1);
     const [id, body] = mockApi.changeStage.mock.calls[0] as unknown as [string, any];
     expect(id).toBe("l1");
-    expect(body).toMatchObject({ stage: "Level 3(A)", expectedStage: "Cold", comment: "Requirement received" });
+    expect(body).toMatchObject({ stage: "Level 3(A)", expectedStage: "Cold", comment: expect.stringContaining("Stage changed to Level 3(A)") });
     expect(body.stageChangeRequestId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(JSON.stringify(body)).not.toMatch(/requirement(Title|Details|Priority)|fulfillmentOwner/);
     expect(screen.queryByLabelText("New Stage")).not.toBeInTheDocument(); // the dialog closed
@@ -93,17 +89,18 @@ describe("LeadInfoPanel: stage change", () => {
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
     openStageDialog();
     pickStage("Hold");
-    fireEvent.change(document.getElementById("holdReason")!, { target: { value: "Budget" } });
+    chooseOption(document.getElementById("holdReason")!, "Hold → No Response");
     fireEvent.change(document.getElementById("revisitDate")!, { target: { value: "2099-02-03" } });
     fireEvent.change(document.getElementById("revisitTime")!, { target: { value: "11:15" } });
     fireEvent.change(document.getElementById("futureRequirementNote")!, { target: { value: "After budget" } });
-    // Hold already asks for a reason, so there is no separate Stage Comment: the reason is the stored comment, once.
+    // Hold has its own note, so there is no separate Stage Comment: the note is the stored comment, once.
     expect(screen.queryByLabelText(/Stage Comment/)).toBeNull();
     saveDialog();
     await waitFor(() => expect(mockApi.changeStage).toHaveBeenCalled());
     const body = (mockApi.changeStage.mock.calls[0] as unknown as [string, any])[1];
-    expect(body).toMatchObject({ comment: "Budget", followupDueAt: "2099-02-03T11:15:00+05:30", followupNote: "After budget" });
-    expect(body.stageDetails).not.toHaveProperty("holdReason");
+    expect(body).toMatchObject({ comment: "After budget", followupDueAt: "2099-02-03T11:15:00+05:30", followupNote: "After budget" });
+    expect(body.stageDetails).toMatchObject({ holdReason: "Hold → No Response" });
+    expect(body.stageDetails).not.toHaveProperty("futureRequirementNote");
   });
 
   it("a stale stage (409) shows the server's message, keeps the dialog, and reloads the lead", async () => {
@@ -112,7 +109,7 @@ describe("LeadInfoPanel: stage change", () => {
     const lead = makeLead();
     render(<LeadInfoPanel lead={lead} onUpdate={onUpdate} />);
     openStageDialog();
-    stageDialog("Level 3(A)", "Moving on");
+    pickStage("Level 3(A)");
     saveDialog();
     expect(await screen.findByRole("alert")).toHaveTextContent("stage changed while you were saving");
     expect(onUpdate).toHaveBeenCalledWith(lead);
@@ -123,7 +120,7 @@ describe("LeadInfoPanel: stage change", () => {
     mockApi.changeStage.mockRejectedValueOnce({ message: "Network Error" });
     render(<LeadInfoPanel lead={makeLead()} onUpdate={jest.fn()} />);
     openStageDialog();
-    stageDialog("Level 3(A)", "Moving on");
+    pickStage("Level 3(A)");
     saveDialog();
     saveDialog();
     await screen.findByRole("alert");

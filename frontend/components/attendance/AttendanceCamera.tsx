@@ -4,12 +4,13 @@ import { useEffect, type ReactNode } from 'react';
 import { useAttendanceCamera } from './useAttendanceCamera';
 
 /**
- * The live preview and the still shown straight after capture are mirrored,
- * like a selfie camera or a mirror, because that is what people expect to see.
- * Only these two elements are flipped. The photo that is uploaded and stored
- * is drawn from the raw video frame in useAttendanceCamera and stays a true,
- * unmirrored image: it is attendance evidence. Buttons and messages are
- * siblings of the flipped elements, so they are never flipped.
+ * The live preview is mirrored, like a selfie camera or a mirror, because that
+ * is what people expect to see. The stored photo matches it: useAttendanceCamera
+ * draws the frame mirrored, so the saved photo looks exactly like the preview
+ * at the moment it was taken (owner, 18 Dec 2026; it used to be stored
+ * unmirrored, which looked reversed). The still shown after capture is that
+ * stored image, so it is not flipped again. Only the live video is flipped
+ * here; buttons and messages are its siblings, so they are never flipped.
  */
 export const MIRROR_PREVIEW_CLASS = '-scale-x-100';
 
@@ -86,7 +87,7 @@ export function AttendanceCamera({
       <div className="relative h-full w-full overflow-hidden bg-black">
         {cam.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={cam.previewUrl} alt="Captured photo preview" className={`${media} ${MIRROR_PREVIEW_CLASS}`} />
+          <img src={cam.previewUrl} alt="Captured photo preview" className={media} />
         ) : (
           <video ref={cam.videoRef} playsInline muted autoPlay className={`${media} ${MIRROR_PREVIEW_CLASS}`} />
         )}
@@ -171,7 +172,7 @@ export function AttendanceCamera({
       <div className="relative overflow-hidden rounded-xl bg-black aspect-[4/3]">
         {cam.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={cam.previewUrl} alt="Captured photo preview" className={`${media} ${MIRROR_PREVIEW_CLASS}`} />
+          <img src={cam.previewUrl} alt="Captured photo preview" className={media} />
         ) : (
           <video
             ref={cam.videoRef}

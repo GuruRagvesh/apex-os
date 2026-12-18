@@ -87,14 +87,12 @@ describe('WP-10 Leads frontend: later work-package contracts', () => {
     expect(detail).toContain('RequirementDetailPage');
   });
 
-  it('requirement capture is active (WP-12): the stage form captures a requirement only with a title, and the stage-details cleaner keeps those keys only then', () => {
+  it('Level 3(A), 4(A) and 6 add full requirements through the shared form, never as stage details (owner 2026-12-17)', () => {
     const stageForms = read(join(root, 'platforms/business/sales-crm/leads/shared/types/stage-forms.ts'));
-    expect(stageForms).toContain('REQUIREMENT_CAPTURE_FIELD_KEYS');
-    expect(stageForms).not.toContain('GATED_STAGE_FIELD_KEYS');
+    expect(stageForms.match(/addsRequirements: true/g)).toHaveLength(3);
+    expect(stageForms).not.toMatch(/key: "requirementTitle"/);
     const actions = text.get(join(leadsFrontend, 'api/lead-actions.ts')) as string;
-    expect(actions).toContain('cleanStageDetails');
-    expect(actions).toContain('hasTitle');
-    expect(actions).not.toMatch(/requirementTitle\s*:/);
+    expect(actions).toContain('requirements');
   });
 });
 

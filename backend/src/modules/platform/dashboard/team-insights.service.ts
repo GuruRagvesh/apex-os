@@ -12,6 +12,8 @@ import { MyAttendanceV2Service } from '../attendance/v2/my-attendance-v2.service
 import type { MyAttendanceDayV2 } from '../attendance/v2/my-attendance-v2.contract';
 import { HALF_DAY_REQUIRED_MINUTES } from '../attendance/evaluation/refined-attendance-policy';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
+import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
+import { punchPhotoDelivery } from '../attendance/punch/punch-photo-mirror';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 const PERSONAL_INSIGHT_ROLES = ['INTERN', 'EMPLOYEE', 'TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -199,6 +201,7 @@ export class TeamInsightsService {
     @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
     @Optional() private readonly myAttendance?: MyAttendanceV2Service,
     @Optional() private readonly hierarchyScope?: OperationalHierarchyScopeService,
+    @Optional() private readonly punchPhotoStorage?: PunchPhotoStorage,
   ) {}
 
   private async scheduledDates(range: Range) {
@@ -305,6 +308,43 @@ export class TeamInsightsService {
       mode: selected ? 'WEEK' : 'MONTH',
       range: { from, to, start, end, days: Math.round((end.getTime() - start.getTime()) / 86_400_000) },
     };
+  }
+
+  /**
+   * The punch-in and punch-out photos of one person's day, for a leader viewing
+   * that person on the Home calendar. Same scope as the calendar itself
+   * (allowedScope), so a leader sees photos for exactly the people whose
+   * attendance they can already open. Short-lived signed URLs, minted per request
+   * and never stored; storage keys never leave the server.
+   */
+  async personPunchPhotos(viewer: any, personId: string, date: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) throw new BadRequestException('date must be a yyyy-MM-dd date');
+    if (!personId) throw new BadRequestException('personId is required');
+    const scope = await this.allowedScope(viewer);
+    if (!scope.userIds.includes(personId)) throw new ForbiddenException('That person is outside your team-insights scope.');
+
+    const rows = await this.prisma.attendancePunchEvidence.findMany({
+      where: { userId: personId, businessDate: this.tva.companyDateOnly(new Date(`${date}T00:00:00.000Z`)) },
+      orderBy: { serverOccurredAt: 'asc' },
+      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
+    });
+    const punchIn = rows.find((row) => row.type === 'PUNCH_IN') ?? null;
+    const punchOut = [...rows].reverse().find((row) => row.type === 'PUNCH_OUT') ?? null;
+    const view = (row: typeof rows[number] | null) => {
+      if (!row) return null;
+      if (!row.photoObjectKey) return { at: row.serverOccurredAt, photo: 'NONE' as const, url: null };
+      try {
+        if (!this.punchPhotoStorage) throw new Error('storage unavailable');
+        // mirror: show it flipped, so it looks as it did in the camera (owner, 18 Dec 2026).
+        const delivery = punchPhotoDelivery(row.photoObjectKey, row.photoAsset);
+        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(row.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
+      } catch {
+        // Taken, but this server cannot reach the store it lives in (for example a
+        // local copy of production data without the production storage keys).
+        return { at: row.serverOccurredAt, photo: 'UNAVAILABLE' as const, url: null };
+      }
+    };
+    return { personId, date, punchIn: view(punchIn), punchOut: view(punchOut) };
   }
 
   private async allowedScope(viewer: any, departmentId?: string) {

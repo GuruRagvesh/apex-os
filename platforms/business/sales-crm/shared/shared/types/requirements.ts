@@ -196,6 +196,12 @@ export interface RequirementFields {
   sourcingLeadId?: string;
 }
 
+/** A requirement added from a lead. The contact is optional: the lead's client may have none. */
+export interface LeadRequirementInput extends RequirementFields {
+  clientId: string;
+  pocId?: string;
+}
+
 export interface CreateRequirementInput extends RequirementFields {
   clientId: string;
   pocId: string;

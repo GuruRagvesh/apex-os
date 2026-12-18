@@ -9,4 +9,4 @@ export { default as FulfilledRequirements } from "./screens/FulfilledRequirement
 export { default as RequirementsHub } from "./screens/RequirementsHub";
 export { default as RequirementDetailPage } from "./screens/RequirementDetailPage";
 export { default as NewRequirementDialog } from "./components/NewRequirementDialog";
-export { default as RequirementForm } from "./components/RequirementForm";
+export { default as RequirementForm, type RequirementDraftHandle } from "./components/RequirementForm";

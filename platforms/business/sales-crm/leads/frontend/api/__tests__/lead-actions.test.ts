@@ -7,13 +7,9 @@ describe("lead action bodies", () => {
     expect(new Date(istInstant("2026-11-05", "10:30")).toISOString()).toBe("2026-11-05T05:00:00.000Z");
   });
 
-  it("keeps the requirement-capture fields (including the fulfilment owner) only together with a title, and drops blanks", () => {
-    expect(cleanStageDetails({ requirementTitle: " x ", requirementDetails: " y ", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online", empty: "  " })).toEqual({ requirementTitle: "x", requirementDetails: "y", requirementPriority: "High", fulfillmentOwner: "z", meetingMode: "Online" });
-    expect(cleanStageDetails({ requirementTitle: "x", fulfillmentOwner: "  " })).toEqual({ requirementTitle: "x" });
-    expect(cleanStageDetails({ requirementTitle: "x" })).toEqual({ requirementTitle: "x" });
-    expect(cleanStageDetails({ requirementTitle: "   ", requirementDetails: "y", requirementPriority: "High", meetingMode: "Online" })).toEqual({ meetingMode: "Online" });
-    expect(cleanStageDetails({ requirementDetails: "y" })).toBeUndefined();
-    expect(cleanStageDetails({ fulfillmentOwner: "z" })).toBeUndefined();
+  it("drops blank details and keeps the rest", () => {
+    expect(cleanStageDetails({ meetingMode: "Onsite", requirementDetails: "y", empty: "  " })).toEqual({ meetingMode: "Onsite", requirementDetails: "y" });
+    expect(cleanStageDetails({ empty: " " })).toBeUndefined();
     expect(cleanStageDetails(undefined)).toBeUndefined();
   });
 
