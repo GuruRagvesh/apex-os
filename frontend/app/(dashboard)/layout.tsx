@@ -181,8 +181,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <TopBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
         {/* While the viewer's own review timer runs (from the ledger), on every page */}
         <ActiveReviewBanner />
-        {/* One frame for every page: the same side margins (16 / 24 / 32px) and the same left edge; content stops growing at 1600px. */}
-        <main id="apex-main-content" className="relative flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full max-w-[1600px]"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
+        {/* One frame for every page: the same side margins (16 / 24 / 32px) and the same left edge. Content fills the full width at any
+            browser zoom (owner, 18 Dec 2026): the former 1600px cap left an empty strip on the right when zoomed out. */}
+        <main id="apex-main-content" className="relative flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-6"><div className="apex-page-frame w-full"><PageCrumbProvider>{children}</PageCrumbProvider></div></main>
       </div>
       <ColdStartBanner />
       {/* New command palette — Alt+K */}
