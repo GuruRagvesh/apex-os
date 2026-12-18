@@ -114,7 +114,9 @@ export class SalesCrmRecipientResolverService {
     const consider = async (userId: string, requireOversightAction: boolean) => {
       if (allowed.size >= SALES_CRM_MAX_RECIPIENTS || allowed.has(userId)) return;
       if (userId === input.actorId && !config.includeActor) return;
-      const entitlement = await this.authorization.snapshot(userId);
+      // On the transaction connection: a lookup from the pool while this transaction holds its connection made concurrent
+      // writes wait on each other past the 5 s limit once administrators are told about follow-ups (s19, 18 Dec 2026).
+      const entitlement = await this.authorization.snapshot(userId, undefined, tx);
       if (!entitlement?.hasWorkspaceAccess) return;
       if (requireOversightAction && !(entitlement.actions ?? []).includes(OVERSIGHT_ACTION)) return;
       if (await this.hasRecordScope(tx, userId, entitlement, input, config.entityType, followupLeadId)) allowed.add(userId);
