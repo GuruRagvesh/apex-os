@@ -23,11 +23,16 @@ describe('punch photo delivery flip', () => {
   });
 
   it.each([
-    ['cloudinary:authenticated:image:x:jpg', false, { flipInUrl: true, mirror: false }],
-    ['cloudinary:authenticated:image:x:jpg', true, { flipInUrl: false, mirror: false }],
-    ['local-private:a.jpg:image%2Fjpeg', false, { flipInUrl: false, mirror: true }],
-    ['local-private:a.jpg:image%2Fjpeg', true, { flipInUrl: false, mirror: false }],
+    ['cloudinary:authenticated:image:x:jpg', false, { key: 'cloudinary:authenticated:image:x:jpg', flipInUrl: true, mirror: false }],
+    ['cloudinary:authenticated:image:x:jpg', true, { key: 'cloudinary:authenticated:image:x:jpg', flipInUrl: false, mirror: false }],
+    ['local-private:a.jpg:image%2Fjpeg', false, { key: 'local-private:a.jpg:image%2Fjpeg', flipInUrl: false, mirror: true }],
+    ['local-private:a.jpg:image%2Fjpeg', true, { key: 'local-private:a.jpg:image%2Fjpeg', flipInUrl: false, mirror: false }],
   ])('%s, capturedAsShown %s', (objectKey, capturedAsShown, expected) => {
     expect(punchPhotoDelivery(objectKey, { capturedAsShown })).toEqual(expected);
+  });
+
+  it('a flipped copy made by the script is shown as it is, never flipped again', () => {
+    expect(punchPhotoDelivery('cloudinary:authenticated:image:orig:jpg', { capturedAsShown: false, displayObjectKey: 'cloudinary:authenticated:image:copy:jpg' }))
+      .toEqual({ key: 'cloudinary:authenticated:image:copy:jpg', flipInUrl: false, mirror: false });
   });
 });

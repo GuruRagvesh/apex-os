@@ -1530,6 +1530,12 @@ model AttendancePunchPhoto {
   /// Photos saved before that are the unmirrored frame and are shown flipped, so all photos look the
   /// same way round. The stored bytes are never changed.
   capturedAsShown  Boolean   @default(false)
+  /// A horizontally flipped COPY of an older photo, made in Cloudinary by scripts/attendance/flip-punch-photos.ts
+  /// (owner, 18 Dec 2026). The app shows it when set. objectKey and sha256 stay the original evidence, which
+  /// the archive and reconciliation keep using; clearing these three columns undoes it.
+  displayObjectKey String?
+  displaySha256    String?
+  displayFlippedAt DateTime?
   receivedAt       DateTime  @default(now())
   expiresAt        DateTime
   createdAt        DateTime  @default(now())

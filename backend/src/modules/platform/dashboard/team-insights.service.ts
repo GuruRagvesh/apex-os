@@ -326,7 +326,7 @@ export class TeamInsightsService {
     const rows = await this.prisma.attendancePunchEvidence.findMany({
       where: { userId: personId, businessDate: this.tva.companyDateOnly(new Date(`${date}T00:00:00.000Z`)) },
       orderBy: { serverOccurredAt: 'asc' },
-      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
+      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true, photoAsset: { select: { capturedAsShown: true, displayObjectKey: true } } },
     });
     const punchIn = rows.find((row) => row.type === 'PUNCH_IN') ?? null;
     const punchOut = [...rows].reverse().find((row) => row.type === 'PUNCH_OUT') ?? null;
@@ -337,7 +337,7 @@ export class TeamInsightsService {
         if (!this.punchPhotoStorage) throw new Error('storage unavailable');
         // mirror: show it flipped, so it looks as it did in the camera (owner, 18 Dec 2026).
         const delivery = punchPhotoDelivery(row.photoObjectKey, row.photoAsset);
-        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(row.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
+        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(delivery.key, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
       } catch {
         // Taken, but this server cannot reach the store it lives in (for example a
         // local copy of production data without the production storage keys).
