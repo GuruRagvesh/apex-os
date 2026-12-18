@@ -59,6 +59,10 @@ export class PunchPhotoController {
       const photo = await this.storage.readLocalSignedPhoto(token);
       response.setHeader('Cache-Control', 'private, max-age=60');
       response.setHeader('X-Content-Type-Options', 'nosniff');
+      // Helmet's default (same-origin) stops the app on another local port
+      // (localhost:3000) from showing this image from localhost:3001. Same-site
+      // still refuses every other site; the link itself stays signed and short-lived.
+      response.setHeader('Cross-Origin-Resource-Policy', 'same-site');
       return new StreamableFile(photo.content, { type: photo.mimeType, length: photo.content.length });
     } catch {
       throw new NotFoundException('Photo link is invalid or has expired');

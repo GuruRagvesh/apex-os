@@ -58,6 +58,26 @@ export async function uploadPunchPhoto(
  * scopes it to the authenticated user, so an id belonging to somebody else
  * simply does not match.
  */
+/** One punch of a team member's day, as a leader sees it on the Home calendar. */
+export interface PersonPunchPhoto {
+  at: string;
+  /** AVAILABLE: url is set. NONE: no photo was taken. UNAVAILABLE: taken, but this server cannot reach its store. */
+  photo: 'AVAILABLE' | 'NONE' | 'UNAVAILABLE';
+  url: string | null;
+}
+
+/**
+ * The punch-in and punch-out photos of a team member's day, for a leader.
+ * The server checks the same team scope as the Home calendar; the URLs are
+ * short-lived and held in memory only.
+ */
+export async function getPersonPunchPhotos(personId: string, date: string): Promise<{
+  punchIn: PersonPunchPhoto | null;
+  punchOut: PersonPunchPhoto | null;
+}> {
+  return r(api.get('/home/team-insights/punch-photos', { params: { personId, date } }));
+}
+
 export async function getOwnPunchPhotoUrl(evidenceId: string): Promise<string> {
   const res = await r<{ url: string }>(
     api.get(`/attendance/punch-evidence/${evidenceId}/photo`),

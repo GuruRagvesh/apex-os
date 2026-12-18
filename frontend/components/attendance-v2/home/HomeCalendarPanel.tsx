@@ -22,6 +22,7 @@ import { compOffApi, leaveApi } from '@apex/workforce-leave/api';
 import { monthLabel, presentDay, formatTime } from '../status-presentation';
 import { CorrectionDialog } from '../CorrectionDialog';
 import { TinyPunchPhoto } from './TinyPunchPhoto';
+import { getPersonPunchPhotos } from '../../attendance/punch-photo-api';
 import {
   addDays, attendanceWeek, clockLabel, datesBetween, hoursLabel, monthOf,
   shiftMonth,
@@ -95,13 +96,17 @@ function monthBounds(month: string): { start: string; end: string } {
 }
 
 /** First punch-in and last punch-out evidence per business date. */
-function evidenceByDate(rows: OwnPunchEvidence[] | undefined) {
+export function evidenceByDate(rows: OwnPunchEvidence[] | undefined) {
   const map = new Map<string, { in: OwnPunchEvidence | null; out: OwnPunchEvidence | null }>();
   for (const row of [...(rows ?? [])].sort((a, b) => a.serverOccurredAt.localeCompare(b.serverOccurredAt))) {
-    const entry = map.get(row.businessDate) ?? { in: null, out: null };
+    // The API sends the business date as a UTC-midnight timestamp
+    // ("2026-12-18T00:00:00.000Z"); the calendar keys days by "2026-12-18".
+    // The date part is the business date itself, so no time-zone shift applies.
+    const date = String(row.businessDate).slice(0, 10);
+    const entry = map.get(date) ?? { in: null, out: null };
     if (row.type === 'PUNCH_IN' && !entry.in) entry.in = row;
     if (row.type === 'PUNCH_OUT') entry.out = row;
-    map.set(row.businessDate, entry);
+    map.set(date, entry);
   }
   return map;
 }
@@ -414,7 +419,8 @@ export function HomeCalendarPanel() {
           punch={viewingAnotherPerson ? undefined : punches.get(popup.date)}
           personMetrics={viewingAnotherPerson ? selectedPersonMetricsByDate.get(popup.date) : undefined}
           personName={viewingAnotherPerson ? selectedPersonQuery.data?.identity?.name ?? 'Selected employee' : userName}
-          showPunchPhotos={!viewingAnotherPerson}
+          showPunchPhotos
+          photoPersonId={viewingAnotherPerson ? selectedPersonId : null}
           canUsePersonalActions={!viewingAnotherPerson}
           correctionAllowed={canCorrect(popup.date)}
           leaveRange={leaveRange}
@@ -712,10 +718,17 @@ function CalendarGrid({
               {birthdayLabel && <BirthdayDayArt />}
               <div className={s.dayTop}>
                 <span className={s.dayNumber}>{dayNum}</span>
+                {/* The status words sit next to the date; the colour dot keeps its
+                    place in the top-right corner of the day box. */}
+                {status && displayOutcome && (
+                  <span className={s.dayStatusText} aria-hidden="true">{softHyphenate(homeDayStatusLabel(displayOutcome, status.label))}</span>
+                )}
                 {status && displayOutcome && <span className={s.statusDot} style={{ background: status.color }} title={day?.calendar?.holidayName ?? `${status.label}${needsReview && status.label !== 'Needs review' ? ' · needs review' : ''}`} />}
               </div>
-              {displayOutcome && ['WEEKLY_OFF', 'HOLIDAY'].includes(displayOutcome) && (
-                <span className={s.plannedDayLabel}>{day?.calendar?.holidayName ?? status?.label}</span>
+              {/* The status label above already says "Weekly off" / "Holiday"; only a
+                  holiday's own name (for example Christmas) adds anything here. */}
+              {displayOutcome === 'HOLIDAY' && day?.calendar?.holidayName && (
+                <span className={s.plannedDayLabel}>{day.calendar.holidayName}</span>
               )}
               {/* Punch in / out as two plain times, each with a faint 'in' / 'out'
                   tag (option L, 10 Dec) — no coloured line. The punch photos are on the day pop-up's punch
@@ -736,6 +749,31 @@ function CalendarGrid({
       </div>
     </div>
   );
+}
+
+/**
+ * The words shown next to the date in each Home calendar day, in the legend's
+ * vocabulary: every late or short-hours variant reads "Late / Short hours", so the
+ * day matches its orange legend chip. Presentation only; `label` is `presentDay`'s.
+ */
+export function homeDayStatusLabel(displayOutcome: string, label: string): string {
+  if (displayOutcome === 'PRESENT' && label !== 'Present' && label !== 'Regularized' && label !== 'Working') {
+    return 'Late / Short hours';
+  }
+  return label;
+}
+
+// Break points for the longer words, used only when a phone-width day box cannot hold
+// the whole word (a soft hyphen is invisible otherwise).
+const SOFT_HYPHENS: Record<string, string> = {
+  Regularized: 'Regular\u00ADized',
+  applicable: 'appli\u00ADcable',
+  review: 're\u00ADview',
+  Working: 'Work\u00ADing',
+  Present: 'Pre\u00ADsent',
+};
+function softHyphenate(label: string): string {
+  return label.split(' ').map((word) => SOFT_HYPHENS[word] ?? word).join(' ');
 }
 
 function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceFilter): boolean {
@@ -1079,7 +1117,7 @@ function AttendanceSide({ monthLabel: selectedMonthLabel, monthDays, monthLoadin
 // ── Day popup ────────────────────────────────────────────────────────────────
 
 function DayPopup({
-  date, anchor, day, punch, personMetrics, personName, showPunchPhotos, canUsePersonalActions, correctionAllowed, leaveRange,
+  date, anchor, day, punch, personMetrics, personName, showPunchPhotos, photoPersonId, canUsePersonalActions, correctionAllowed, leaveRange,
   availableCompOff, onCorrection, onApplyLeave, onClose,
 }: {
   date: string;
@@ -1089,6 +1127,8 @@ function DayPopup({
   personMetrics: PersonAttendanceDay | undefined;
   personName: string;
   showPunchPhotos: boolean;
+  /** Set when a leader views a team member: their photos come from the team route. */
+  photoPersonId: string | null;
   canUsePersonalActions: boolean;
   correctionAllowed: boolean;
   leaveRange: { startDate: string; endDate: string } | null;
@@ -1098,6 +1138,35 @@ function DayPopup({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  // A team member's punch photos, for the leader viewing them: fetched when the
+  // pop-up opens. The URLs are short-lived and kept in memory only.
+  const personPhotos = useQuery({
+    queryKey: ['home-person-punch-photos', photoPersonId, date],
+    queryFn: () => getPersonPunchPhotos(photoPersonId!, date),
+    enabled: !!photoPersonId && date <= localToday(),
+    staleTime: 60_000,
+    gcTime: 120_000,
+    retry: false,
+  });
+  // The signed-in person's own punches for this day, read fresh when the pop-up
+  // opens: the month-wide list above is cached, so a punch made after the page
+  // loaded (for example this morning's punch-in) would otherwise look photo-less.
+  const ownDayEvidence = useQuery({
+    queryKey: ['my-punch-evidence-v2', date],
+    queryFn: () => getMyPunchEvidence(20, date),
+    enabled: showPunchPhotos && !photoPersonId && date <= localToday(),
+    staleTime: 15_000,
+    retry: false,
+  });
+  const ownPunch = (ownDayEvidence.data ? evidenceByDate(ownDayEvidence.data).get(date) : undefined) ?? punch;
+  const ownEvidenceLoading = !photoPersonId && ownDayEvidence.isLoading && !ownPunch;
+  const personPhotoView = photoPersonId
+    ? (which: 'in' | 'out') => ({
+        loading: personPhotos.isLoading,
+        failed: personPhotos.isError,
+        punch: which === 'in' ? personPhotos.data?.punchIn : personPhotos.data?.punchOut,
+      })
+    : undefined;
   const [pos, setPos] = useState({ top: 12, left: 12, maxHeight: 400, placement: 'bottom' as 'top' | 'bottom', ready: false });
 
   useLayoutEffect(() => {
@@ -1141,8 +1210,14 @@ function DayPopup({
   }, [anchor, date]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
+    // A punch photo opened from this pop-up sits in its own layer on top; clicks and
+    // Escape there close the photo only, not this pop-up.
+    const photoOpen = () => !!document.querySelector('[data-punch-photo-viewer]');
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !photoOpen()) onClose(); };
+    const onDown = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-punch-photo-viewer]')) return;
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onDown);
     return () => {
@@ -1189,11 +1264,11 @@ function DayPopup({
           </div>}
           {!future && <div className={s.punchPair}>
             <div className={s.punchCard}>
-              {showPunchPhotos ? <TinyPunchPhoto large evidenceId={photoId(punch?.in)} label={`Punch in ${formatTime(day?.punchInAt ?? null)}`} /> : <span className={s.popupMetricIcon}><LogIn size={17} /></span>}
+              {showPunchPhotos ? <TinyPunchPhoto large evidenceId={photoId(ownPunch?.in)} evidenceLoading={ownEvidenceLoading} person={personPhotoView?.('in')} hasPunch={!!day?.punchInAt || !!ownPunch?.in} label={`Punch in ${formatTime(day?.punchInAt ?? null)}`} /> : <span className={s.popupMetricIcon}><LogIn size={17} /></span>}
               <div><span className={s.punchLabel}>Punch in</span><strong>{formatTime(day?.punchInAt ?? null)}</strong></div>
             </div>
             <div className={s.punchCard}>
-              {showPunchPhotos ? <TinyPunchPhoto large evidenceId={photoId(punch?.out)} label={`Punch out ${formatTime(day?.punchOutAt ?? null)}`} /> : <span className={s.popupMetricIcon}><LogOut size={17} /></span>}
+              {showPunchPhotos ? <TinyPunchPhoto large evidenceId={photoId(ownPunch?.out)} evidenceLoading={ownEvidenceLoading} person={personPhotoView?.('out')} hasPunch={!!day?.punchOutAt || !!ownPunch?.out} label={`Punch out ${formatTime(day?.punchOutAt ?? null)}`} /> : <span className={s.popupMetricIcon}><LogOut size={17} /></span>}
               <div><span className={s.punchLabel}>Punch out</span><strong>{day?.punchOutAt ? formatTime(day.punchOutAt) : day?.isInProgress ? 'Working' : '—'}</strong></div>
             </div>
           </div>}
