@@ -105,9 +105,9 @@ describe('WP-07 Sales CRM common services', () => {
     });
 
     it('ports the complete approved lifecycle catalogue and returns post-commit envelopes', async () => {
-      // The 19 source codes notify; the codes added in WP-09 (complete catalogue) are audit-only.
+      // The 19 source codes plus lead.updated and lead.note_added notify; the other codes added in WP-09 are audit-only.
       const notifying = Object.values(SALES_CRM_LIFECYCLE_EVENTS).filter((config) => config.notifyAdmins || config.notifyStakeholders);
-      expect(notifying).toHaveLength(19);
+      expect(notifying).toHaveLength(21); // 18 Dec 2026: lead.updated and lead.note_added now tell the owner ("information added")
       expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toHaveLength(50); // was 53: the three ownership-approval events (lead.owner_transfer_requested, _partially_approved, _rejected) were removed with the approval flow; direct transfer keeps lead.owner_changed
       for (const removed of ['lead.owner_transfer_requested', 'lead.owner_transfer_partially_approved', 'lead.owner_transfer_rejected']) expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).not.toContain(removed);
       expect(Object.keys(SALES_CRM_LIFECYCLE_EVENTS)).toContain('lead.owner_changed');

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { AlertCircle, Bell, CheckCheck, Clock3, Info, Loader2, Menu, PartyPopper, Search, Star, X } from 'lucide-react';
+import { AlertCircle, Bell, CheckCheck, Clock3, Handshake, Info, Loader2, Menu, PartyPopper, Search, Star, X } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi } from '@/lib/api';
@@ -25,6 +25,7 @@ const NOTIFICATION_CATEGORY_VISUALS = {
   NOT_IMPORTANT_URGENT: { label: 'Time-sensitive', color: '#CA8A04', icon: Clock3 },
   NOT_IMPORTANT_NOT_URGENT: { label: 'General update', color: '#2563EB', icon: Info },
   CELEBRATION: { label: 'Celebration', color: '#7C3AED', icon: PartyPopper },
+  SALES_CRM: { label: 'Sales CRM', color: '#C026D3', icon: Handshake },
 } as const;
 
 function notificationCategoryVisual(category: unknown) {

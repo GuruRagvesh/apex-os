@@ -6,6 +6,8 @@ export const NotificationCategory = {
   NOT_IMPORTANT_URGENT: 'NOT_IMPORTANT_URGENT',
   NOT_IMPORTANT_NOT_URGENT: 'NOT_IMPORTANT_NOT_URGENT',
   CELEBRATION: 'CELEBRATION',
+  /** Every Sales CRM notification (magenta, owner 18 Dec 2026): one group, never red because its text says "overdue". */
+  SALES_CRM: 'SALES_CRM',
 } as const;
 export type NotificationCategory = typeof NotificationCategory[keyof typeof NotificationCategory];
 
@@ -42,6 +44,8 @@ export function classifyNotification(input: NotificationClassificationInput): No
   const eventKey = String(input.eventKey ?? '');
   const entityType = String(input.entityType ?? '');
   const text = `${input.title ?? ''} ${input.message ?? ''}`.toLowerCase();
+
+  if (entityType === 'sales_crm' || entityType === 'sales_crm_digest' || eventKey.startsWith('salesCrm.')) return NotificationCategory.SALES_CRM;
 
   if (CELEBRATION_EVENTS.has(eventKey) || CELEBRATION_ENTITIES.has(entityType) ||
       /\b(birthday|work anniversary|company anniversary|celebration)\b/.test(text)) {

@@ -71,7 +71,7 @@ function chain(options: { recipients?: string[]; popup?: boolean | Error; gatewa
   const prisma = {}; // The observer lookup itself is mocked; this only enables the after-commit refresh.
   const events = new SalesCrmEventsService(audit as any, recipients as any, notifications, prisma as any);
   const tx: any = {
-    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: `crm-${create.targetUserId}`, ...create })) },
+    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: `crm-${create.targetUserId}`, ...create })), findFirst: jest.fn(async () => null) },
     notification: { upsert: jest.fn(async ({ create }: any) => ({ id: `apex-${create.userId}`, ...create })) },
   };
   return { events, notifications, gateway, notificationEvents, audit, audits, recipients, tx, emitted };

@@ -20,6 +20,8 @@ export interface CreateRequirementInput {
   origin: RequirementOrigin;
   /** The lead the requirement comes from (lead origin only). */
   lead?: { id: string; company?: string | null; ownerId?: string | null; clientId?: string | null } | null;
+  /** The stage that captured it (Level 3(A) / 4(A) / 6), named in the notification. */
+  stage?: string | null;
 }
 
 const CODE_ATTEMPTS = 3;
@@ -102,7 +104,7 @@ export class RequirementCreationService {
     await tx.salesCrmRequirementActivity.create({ data: { requirementId: created.id, activityType: 'CREATED', comment: `Requirement created: ${created.title}`, createdById: actor.id } });
     const envelopes = await this.events.record(tx, {
       eventType: 'requirement.received', aggregateId: created.id, actorId: actor.id, requirementId: created.id, leadId: lead?.id,
-      metadata: { requirementId: created.id, origin },
+      metadata: { requirementId: created.id, origin, ...(input.stage ? { stage: input.stage } : {}) },
     });
     return { id: created.id, envelopes };
   }

@@ -6,6 +6,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TVAService } from '../../../common/services/tva.service';
 
 const SALES_CRM_ENTITY_TYPE = 'sales_crm';
+/** The daily Sales CRM overdue summary (one bell row per person per day). */
+const SALES_CRM_DIGEST_ENTITY_TYPE = 'sales_crm_digest';
 /** WP-20: Sales CRM push is off unless SALES_CRM_PUSH_ENABLED is exactly 'true'. */
 export const salesCrmPushEnabled = () => process.env.SALES_CRM_PUSH_ENABLED === 'true';
 
@@ -95,6 +97,8 @@ export class PushNotificationService {
     if (!this.configured || notification.pushDeliveredAt || notification.isRead) return false;
     // WP-20: Sales CRM rows are not pushed unless explicitly enabled; nothing is marked attempted.
     if (notification.entityType === SALES_CRM_ENTITY_TYPE && !salesCrmPushEnabled()) return false;
+    // The daily Sales CRM overdue summary stays in the bell only (owner, 18 Dec 2026).
+    if (notification.entityType === SALES_CRM_DIGEST_ENTITY_TYPE) return false;
     const now = this.tva.now();
     if (!forceDelivery && !(await this.pushAllowed(notification.userId, now))) return false;
     const subscriptions = await this.prisma.pushSubscription.findMany({
@@ -164,7 +168,11 @@ export class PushNotificationService {
         OR: [{ pushAttemptedAt: null }, { pushAttemptedAt: { lte: retryBefore } }],
         // WP-20: skip Sales CRM rows unless enabled. `not` alone would also drop
         // rows whose entityType is null (most non-CRM rows), so keep them explicitly.
-        ...(salesCrmPushEnabled() ? {} : { AND: [{ OR: [{ entityType: null }, { entityType: { not: SALES_CRM_ENTITY_TYPE } }] }] }),
+        // The daily overdue summary is never pushed.
+        AND: [
+          { OR: [{ entityType: null }, { entityType: { not: SALES_CRM_DIGEST_ENTITY_TYPE } }] },
+          ...(salesCrmPushEnabled() ? [] : [{ OR: [{ entityType: null }, { entityType: { not: SALES_CRM_ENTITY_TYPE } }] }]),
+        ],
       },
       orderBy: { createdAt: 'asc' },
       take: 100,

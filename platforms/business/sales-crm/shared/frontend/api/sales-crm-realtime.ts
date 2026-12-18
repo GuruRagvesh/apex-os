@@ -208,7 +208,8 @@ export const SALES_CRM_SAFE_PATHS: readonly string[] = [
 ];
 /** Detail pages that take one opaque id: `/sales-crm/<segment>/<id>`. */
 const DETAIL_SEGMENTS = new Set(['requirements-sourcing', 'clients', 'trainers']);
-const SAFE_QUERY_KEYS = new Set(['leadId', 'tab', 'view']);
+// `overdue` opens Leads on "My overdue follow-ups" (the daily overdue summary, 18 Dec 2026).
+const SAFE_QUERY_KEYS = new Set(['leadId', 'tab', 'view', 'overdue']);
 /** Record ids and tab/view names are opaque tokens; anything else (spaces, dots, slashes, percent escapes) is rejected. */
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TARGET_LENGTH = 300;
@@ -219,7 +220,7 @@ export const SALES_CRM_HOME = '/sales-crm';
 /**
  * True only for a same-origin Sales CRM path the server's catalogue can produce:
  *   - a known page, or `/sales-crm/{requirements-sourcing|clients|trainers}/<id>`;
- *   - optionally followed by a query using only `leadId`, `tab` and `view`, each at most once, with opaque values;
+ *   - optionally followed by a query using only `leadId`, `tab`, `view` and `overdue`, each at most once, with opaque values;
  *   - no scheme, host, backslash, percent escape, dot segment, double slash, fragment or control character.
  * It never throws.
  */

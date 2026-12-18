@@ -4,7 +4,7 @@ import { SalesAccessService } from '../../../../common/services/sales-access.ser
 import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from './sales-crm-lifecycle-events';
 
-export interface SalesCrmRecipientInput { eventType: SalesCrmLifecycleEventCode; actorId?: string | null; leadId?: string | null; requirementId?: string | null; followupId?: string | null; explicitTargetUserIds?: string[]; previousSourcingLeadId?: string | null; newSourcingLeadId?: string | null; }
+export interface SalesCrmRecipientInput { eventType: SalesCrmLifecycleEventCode; actorId?: string | null; leadId?: string | null; requirementId?: string | null; followupId?: string | null; explicitTargetUserIds?: string[]; previousSourcingLeadId?: string | null; newSourcingLeadId?: string | null; /** lead.owner_changed only: the owner the lead was taken from. */ previousOwnerId?: string | null; }
 
 /** Recipients per event (plan 18/19). The oversight scan is bounded too, so a large profile table cannot stall a write. */
 export const SALES_CRM_MAX_RECIPIENTS = 200;
@@ -63,12 +63,20 @@ export class SalesCrmRecipientResolverService {
     const config = SALES_CRM_LIFECYCLE_EVENTS[input.eventType];
     const direct = new Set<string>((input.explicitTargetUserIds ?? []).filter(Boolean));
     let followupLeadId: string | null = null;
+    let leadOwnerId: string | null = null;
     if (input.requirementId) {
       const requirement: any = await (tx as any).requirement.findUnique({ where: { id: input.requirementId }, select: { ownerId: true, createdById: true, sourcingLeadId: true, lead: { select: { ownerId: true } } } });
+      leadOwnerId = requirement?.lead?.ownerId ?? null;
       if (requirement && config.notifyStakeholders) [requirement.ownerId, requirement.createdById, requirement.sourcingLeadId, requirement.lead?.ownerId].filter(Boolean).forEach((id: string) => direct.add(id));
     } else if (input.leadId) {
       const lead: any = await (tx as any).lead.findUnique({ where: { id: input.leadId }, select: { ownerId: true } });
+      leadOwnerId = lead?.ownerId ?? null;
       if (lead?.ownerId && config.notifyStakeholders) direct.add(lead.ownerId);
+    }
+    // 18 Dec 2026: the owner's team lead and manager hear about new leads, stage moves, requirements and reassignments.
+    // Candidates come from team and department links (never role names); each still passes the scope check below.
+    if (config.notifyLeaders && leadOwnerId) {
+      for (const id of await this.leaderCandidates(tx, leadOwnerId)) direct.add(id);
     }
     if (input.followupId) {
       const followup: any = await (tx as any).followUp.findUnique({ where: { id: input.followupId }, select: { createdById: true, leadId: true, lead: { select: { ownerId: true } } } });
@@ -82,9 +90,12 @@ export class SalesCrmRecipientResolverService {
     }
     // Defence in depth: whoever the candidate came from, only active, non-system accounts can receive anything.
     // The entitlement evaluator also refuses them; this pins it here so a change there cannot widen recipients.
+    // The previous owner is told only while the lead is still in their scope (e.g. a team lead who handed it to a member):
+    // the bell hides a row whose lead the reader cannot see, so there is no exemption from the scope check.
+    const previousOwnerId = input.eventType === 'lead.owner_changed' && input.previousOwnerId && !direct.has(input.previousOwnerId) ? input.previousOwnerId : null;
     const eligibleDirect = new Set<string>();
-    if (direct.size) {
-      const rows: any[] = await (tx as any).user.findMany({ where: { id: { in: [...direct] }, isActive: true, isSystemAccount: false }, select: { id: true } });
+    if (direct.size || previousOwnerId) {
+      const rows: any[] = await (tx as any).user.findMany({ where: { id: { in: [...direct, ...(previousOwnerId ? [previousOwnerId] : [])] }, isActive: true, isSystemAccount: false }, select: { id: true } });
       for (const row of rows) eligibleDirect.add(row.id);
     }
     const oversight = new Set<string>();
@@ -109,8 +120,30 @@ export class SalesCrmRecipientResolverService {
       if (await this.hasRecordScope(tx, userId, entitlement, input, config.entityType, followupLeadId)) allowed.add(userId);
     };
     for (const userId of direct) if (eligibleDirect.has(userId)) await consider(userId, false);
+    if (previousOwnerId && eligibleDirect.has(previousOwnerId)) await consider(previousOwnerId, false);
     for (const userId of oversight) await consider(userId, true);
     return [...allowed];
+  }
+
+  /**
+   * Team leads of the owner's active teams and managers with access to the owner's departments. Bounded and read on
+   * the transaction client; failures return no candidates rather than failing the business write.
+   */
+  private async leaderCandidates(tx: Prisma.TransactionClient, ownerId: string): Promise<string[]> {
+    try {
+      const db = tx as any;
+      const owner: any = await db.user.findUnique({ where: { id: ownerId }, select: { departmentId: true, salesCrmMember: { select: { departmentId: true } }, departmentMemberships: { select: { departmentId: true } } } });
+      if (!owner) return [];
+      const departmentIds = [...new Set([owner.departmentId, owner.salesCrmMember?.departmentId, ...(owner.departmentMemberships ?? []).map((m: any) => m.departmentId)].filter(Boolean))];
+      const [teams, managers] = await Promise.all([
+        db.team.findMany({ where: { isActive: true, teamLeadId: { not: null }, members: { some: { userId: ownerId } } }, select: { teamLeadId: true }, take: 20 }),
+        departmentIds.length ? db.managerDeptAccess.findMany({ where: { departmentId: { in: departmentIds } }, select: { managerId: true }, take: 20 }) : Promise.resolve([]),
+      ]);
+      const ids = [...(teams as any[]).map((t) => t.teamLeadId), ...(managers as any[]).map((m) => m.managerId)].filter((id) => id && id !== ownerId);
+      return [...new Set<string>(ids)];
+    } catch {
+      return [];
+    }
   }
 
   /**

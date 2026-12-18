@@ -166,7 +166,7 @@ describe('WP-20 S2 recipient resolver', () => {
 function chain(recipients: string[]) {
   const rows: any[] = [];
   const tx: any = {
-    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: 'crm', ...create })) },
+    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: 'crm', ...create })), findFirst: jest.fn(async () => null) },
     notification: {
       upsert: jest.fn(async ({ where, create }: any) => {
         const key = `${where.userId_dedupeKey.userId}:${where.userId_dedupeKey.dedupeKey}`;

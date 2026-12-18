@@ -436,6 +436,7 @@ export class LeadsService {
         return this.events.record(tx, {
           eventType: 'lead.owner_changed', aggregateId: id, actorId: user.id, leadId: id,
           explicitTargetUserIds: [newOwner.id], // D7: the new owner only
+          previousOwnerId: lead.ownerId, // 18 Dec 2026: and a "Lead moved" note for the person who had it
           metadata: { fromOwnerId: lead.ownerId, toOwnerId: newOwner.id },
         });
       });
@@ -490,6 +491,7 @@ export class LeadsService {
           envelopes.push(...(await this.events.record(tx, {
             eventType: 'lead.owner_changed', aggregateId: original.id, actorId: user.id, leadId: original.id,
             explicitTargetUserIds: [newOwner.id],
+            previousOwnerId: original.ownerId,
             metadata: { fromOwnerId: original.ownerId, toOwnerId: newOwner.id },
           })));
         }
