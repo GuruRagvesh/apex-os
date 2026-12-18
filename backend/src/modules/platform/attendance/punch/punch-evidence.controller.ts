@@ -206,8 +206,9 @@ export class PunchEvidenceController {
   @Get(':id/photo')
   async ownPhoto(@CurrentUser() user: any, @Param('id') id: string) {
     const userId = user?.id ?? user?.sub;
-    const url = await this.punchPhoto.signedUrlForOwnEvidence(userId, id);
-    if (!url) throw new NotFoundException('No photo is available for this punch');
-    return { url };
+    const photo = await this.punchPhoto.ownEvidencePhoto(userId, id);
+    if (!photo) throw new NotFoundException('No photo is available for this punch');
+    // mirror: show it flipped, so it looks as it did in the camera (owner, 18 Dec 2026).
+    return { url: photo.url, mirror: photo.mirror };
   }
 }

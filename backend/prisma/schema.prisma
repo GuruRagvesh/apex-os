@@ -1526,6 +1526,10 @@ model AttendancePunchPhoto {
   mimeType         String
   byteSize         Int
   clientCapturedAt DateTime?
+  /// True when the capture was saved exactly as its mirrored preview showed it (owner, 18 Dec 2026).
+  /// Photos saved before that are the unmirrored frame and are shown flipped, so all photos look the
+  /// same way round. The stored bytes are never changed.
+  capturedAsShown  Boolean   @default(false)
   receivedAt       DateTime  @default(now())
   expiresAt        DateTime
   createdAt        DateTime  @default(now())

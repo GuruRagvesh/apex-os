@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImageOff, X } from 'lucide-react';
 import { ModalPortal } from '../../ui/ModalPortal';
-import { getOwnPunchPhotoUrl, type PersonPunchPhoto } from '../../attendance/punch-photo-api';
+import { getOwnPunchPhoto, punchPhotoMirrorStyle, type PersonPunchPhoto } from '../../attendance/punch-photo-api';
 import s from './home-calendar.module.css';
 
 type PhotoState = 'NO_PUNCH' | 'LOADING' | 'READY' | 'NONE' | 'UNAVAILABLE';
@@ -38,6 +38,7 @@ export function TinyPunchPhoto({
   const ref = useRef<HTMLButtonElement | null>(null);
   const [visible, setVisible] = useState(false);
   const [ownUrl, setOwnUrl] = useState<string | null>(null);
+  const [ownMirror, setOwnMirror] = useState(false);
   const [ownFailed, setOwnFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -57,13 +58,15 @@ export function TinyPunchPhoto({
   useEffect(() => {
     if (!own || !visible || !evidenceId) return;
     let cancelled = false;
-    getOwnPunchPhotoUrl(evidenceId)
-      .then((u) => { if (!cancelled) setOwnUrl(u); })
+    getOwnPunchPhoto(evidenceId)
+      .then((p) => { if (!cancelled) { setOwnUrl(p.url); setOwnMirror(p.mirror); } })
       .catch(() => { if (!cancelled) setOwnFailed(true); });
     return () => { cancelled = true; };
   }, [own, visible, evidenceId]);
 
   const url = own ? ownUrl : person?.punch?.url ?? null;
+  // Older photos are flipped on screen so every photo looks as it did in the camera (owner, 18 Dec 2026).
+  const mirrorStyle = punchPhotoMirrorStyle(own ? ownMirror : person?.punch?.mirror);
   let state: PhotoState;
   if (own) {
     state = evidenceId
@@ -106,7 +109,7 @@ export function TinyPunchPhoto({
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {state === 'READY' && url
-          ? <img src={url} alt="" onError={() => setImageFailed(true)} />
+          ? <img src={url} alt="" style={mirrorStyle} onError={() => setImageFailed(true)} />
           : state === 'UNAVAILABLE' ? <ImageOff size={icon} aria-hidden="true" /> : <Camera size={icon} aria-hidden="true" />}
       </button>
       {open && (
@@ -122,7 +125,7 @@ export function TinyPunchPhoto({
             <figure className={s.zoom} onClick={(e) => e.stopPropagation()}>
               <button type="button" className={s.zoomClose} onClick={() => setOpen(false)} aria-label="Close photo"><X size={16} /></button>
               {state === 'READY' && url ? (
-                <img src={url} alt={`${label} photo`} onError={() => setImageFailed(true)} />
+                <img src={url} alt={`${label} photo`} style={mirrorStyle} onError={() => setImageFailed(true)} />
               ) : (
                 <div className={s.zoomEmpty}>
                   {state === 'LOADING' ? <Camera size={28} aria-hidden="true" /> : <ImageOff size={28} aria-hidden="true" />}

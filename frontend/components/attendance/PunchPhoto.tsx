@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ImageOff, Loader2, RefreshCw } from 'lucide-react';
 import { ModalPortal } from '../ui/ModalPortal';
-import { getOwnPunchPhotoUrl } from './punch-photo-api';
+import { getOwnPunchPhoto, punchPhotoMirrorStyle } from './punch-photo-api';
 
 /**
  * A punch photo, fetched only when it is actually going to be seen.
@@ -36,6 +36,7 @@ export function PunchPhoto({
   label: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [mirror, setMirror] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [enlarged, setEnlarged] = useState(false);
   // One automatic refresh only. A URL that fails twice is not an expiry
@@ -46,7 +47,9 @@ export function PunchPhoto({
   const load = useCallback(async () => {
     setPhase('loading');
     try {
-      setUrl(await getOwnPunchPhotoUrl(evidenceId));
+      const photo = await getOwnPunchPhoto(evidenceId);
+      setUrl(photo.url);
+      setMirror(photo.mirror);
       setPhase('ready');
     } catch {
       setUrl(null);
@@ -111,6 +114,7 @@ export function PunchPhoto({
           src={url}
           alt={`${label} evidence`}
           className="h-40 w-full object-cover"
+          style={punchPhotoMirrorStyle(mirror)}
           onError={() => {
             // A signed URL expires on its own schedule. Refresh once, then
             // report it as a preview problem rather than missing evidence.
@@ -135,6 +139,7 @@ export function PunchPhoto({
               src={url}
               alt={`${label} evidence, enlarged`}
               className="max-h-full max-w-full rounded-lg object-contain"
+              style={punchPhotoMirrorStyle(mirror)}
             />
           </div>
         </ModalPortal>

@@ -302,6 +302,26 @@ describe('PunchPhotoService (PE-3)', () => {
     });
   });
 
+  describe('saved as shown (owner, 18 Dec 2026)', () => {
+    it('records whether the capture was saved as its mirrored preview showed it', async () => {
+      const { service, created } = photoRig();
+      await service.upload('emp-1', file(jpeg(), 'image/jpeg'), null, true);
+      await service.upload('emp-1', file(jpeg(), 'image/jpeg'));
+      expect(created.map((row) => row.capturedAsShown)).toEqual([true, false]);
+    });
+
+    it('flips older photos on screen only: mirror is true unless saved as shown', async () => {
+      const { service, prisma, storage } = photoRig();
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'k-old', photoAsset: { capturedAsShown: false } });
+      expect(await service.ownEvidencePhoto('emp-1', 'ev-1')).toEqual({ url: expect.stringContaining('sig='), mirror: true });
+      prisma.attendancePunchEvidence.findFirst.mockResolvedValue({ photoObjectKey: 'k-new', photoAsset: { capturedAsShown: true } });
+      expect(await service.ownEvidencePhoto('emp-1', 'ev-2')).toEqual({ url: expect.stringContaining('sig='), mirror: false });
+      // The stored file and its signed URL are the same either way.
+      expect(storage.signedUrl).toHaveBeenCalledWith('k-old');
+      expect(storage.signedUrl).toHaveBeenCalledWith('k-new');
+    });
+  });
+
   describe('photo viewing authorization', () => {
     it('32. an employee can view their own punch photo', async () => {
       const { service, prisma, storage } = photoRig();
