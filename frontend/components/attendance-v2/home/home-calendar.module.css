@@ -755,11 +755,27 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
   .applyLeaveFormGrid { grid-template-columns: 1fr; }
 }
 
-.zoom { max-width: min(92vw, 520px); border-radius: 18px; overflow: hidden; background: var(--surface-card); }
-.zoom img { display: block; width: 100%; height: auto; }
-.zoom p { padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--text-primary); }
+/* Punch photo pop-up (18 Dec): the photo in its own shape, square from a laptop or
+   tall from a phone, never cropped and never taller than the screen. */
+.zoom { position: relative; margin: 0; max-width: min(92vw, 520px); border-radius: 18px; overflow: hidden; background: var(--surface-card); box-shadow: 0 24px 60px rgba(2, 6, 23, .35); }
+.zoom img { display: block; width: auto; height: auto; max-width: 100%; max-height: 76vh; margin: 0 auto; object-fit: contain; background: #0b1220; }
+.zoom figcaption { padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--text-primary); }
+.zoomClose {
+  position: absolute; top: 8px; right: 8px; z-index: 1;
+  width: 30px; height: 30px; border-radius: 50%; border: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, .92); color: #172b50; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, .25);
+}
+.zoomEmpty {
+  width: min(80vw, 300px); min-height: 180px; padding: 28px 20px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  color: var(--text-tertiary, #6b7280); font-size: 13px; font-weight: 600; text-align: center;
+  background: var(--bg-tertiary, #f3f5f9);
+}
+button.photo { padding: 0; font: inherit; }
 .zoomBackdrop {
-  position: fixed; inset: 0; z-index: 70;
+  position: fixed; inset: 0; z-index: 1100;
   background: rgba(2, 6, 23, .6);
   display: flex; align-items: center; justify-content: center;
   padding: 16px;
@@ -827,6 +843,21 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
 .punchWorking { color: var(--apex-brand, #18468B); }
 /* Option L (10 Dec): a faint in / out tag after each time instead of the coloured line. */
 .punchTag { margin-left: 4px; font-size: 9px; font-weight: 600; letter-spacing: .02em; color: var(--text-tertiary, #A3ADA8); }
+
+/* Day status in words next to the date (18 Dec): date, then the legend's name
+   ("Present", "Late / Short hours", "Weekly off" …), and the colour dot stays in
+   its old top-right corner. The words wrap between the date and the dot instead
+   of running past the day box's edge, at every calendar width. */
+.dayTop { justify-content: flex-start; align-items: flex-start; gap: 6px; min-width: 0; }
+.dayNumber { flex-shrink: 0; line-height: 14px; }
+.dayTop > .statusDot { margin-left: auto; margin-top: 4px; }
+.dayStatusText {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: color-mix(in srgb, var(--day-status, #6F7F94) 72%, #0b1b33);
+  font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0;
+  white-space: normal; overflow-wrap: break-word; hyphens: manual;
+}
 
 /* The Trailer: same height as the calendar; tiles show label then number. */
 .kpiScore { padding: 16px; border-radius: 20px; border-color: var(--border-primary); }
@@ -918,6 +949,27 @@ button.dimmedDay:hover, button.dimmedDay:focus-visible { opacity: 1; }
 }
 @container apexcal (max-width: 539px) {
   .scroll > .weekdays, .scroll > .grid { gap: 4px; }
+}
+/* Status words by calendar width: smaller in the tighter size; in the compact (phone)
+   size the date and the dot share the top line and the words take the full width
+   under them, breaking inside a long word if they must, so they never leave the box. */
+@container apexcal (max-width: 649px) {
+  .dayTop { gap: 4px; }
+  .dayStatusText { font-size: 10px; line-height: 12px; }
+  .dayNumber { line-height: 12px; }
+  .dayTop > .statusDot { margin-top: 3px; }
+}
+@container apexcal (max-width: 539px) {
+  .dayTop { flex-direction: row; flex-wrap: wrap; align-items: center; width: 100%; row-gap: 3px; }
+  /* Phones: the small balloons sit in the corner above the words, so the words get
+     the whole day box width (beats the birthday ring's right padding). */
+  .grid .day .dayTop { padding-right: 0; }
+  .dayTop > .statusDot { order: 2; margin-top: 0; }
+  .dayStatusText { order: 3; flex-basis: 100%; font-size: 8px; line-height: 10px; text-align: center; hyphens: manual; overflow-wrap: anywhere; }
+  .grid .day { padding-left: 2px; padding-right: 2px; }
+  /* Birthday days: room at the bottom for the small gift so it never covers the words. */
+  .grid .day:has(> svg) { padding-bottom: 16px; }
+  .grid .day:has(> svg) .dayNumber { margin-right: 14px; }
 }
 /* The old 630px minimum is no longer needed: the full / tighter / compact sizes above
    keep each day box readable at every width, so the calendar never scrolls sideways. */

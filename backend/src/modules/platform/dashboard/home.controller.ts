@@ -70,6 +70,12 @@ export class HomeController {
     return this.teamInsights.getInsights(user, { departmentId, personId, month, week, date, calculationVersion });
   }
 
+  /** Punch-in / punch-out photos of one person's day, within the caller's team scope. */
+  @Get('team-insights/punch-photos')
+  getPersonPunchPhotos(@CurrentUser() user: any, @Query('personId') personId: string, @Query('date') date: string) {
+    return this.teamInsights.personPunchPhotos(user, personId, date);
+  }
+
   @Get('personal-highlights')
   getPersonalHighlights(@CurrentUser() user: any, @Query('month') month?: string) {
     return this.teamInsights.getPersonalHighlights(user, month);
