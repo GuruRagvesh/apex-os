@@ -17,7 +17,9 @@
   --wd-pulse: #9CC0F0;
   --wd-apex: linear-gradient(135deg, #1e40af 0%, #4f46e5 100%);
 
-  position: relative;
+  /* No position here: the widget places the card (fixed in the corner). The built app may load
+     this file after the widget's own, and a position here then pinned the card into the page,
+     stretched to the window's full height (owner's report, 18 Dec 2026). */
   box-sizing: border-box;
   padding: 0.875em 1em 1em;
   border-radius: 1.375em;
