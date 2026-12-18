@@ -73,6 +73,12 @@ describe('catalogue', () => {
     expect(SALES_CRM_LIFECYCLE_EVENTS['lead.updated'].notifyStakeholders).toBe(true);
     expect(SALES_CRM_LIFECYCLE_EVENTS['lead.note_added'].notifyStakeholders).toBe(true);
   });
+
+  it('sends every lead notification to Sales CRM administrators too (owner: "all notifications should go to the super admin")', () => {
+    for (const code of ['lead.created', 'lead.stage_changed', 'followup.created', 'followup.completed', 'requirement.received', 'lead.owner_changed', 'lead.updated', 'lead.note_added'] as const) {
+      expect({ code, notifyAdmins: SALES_CRM_LIFECYCLE_EVENTS[code].notifyAdmins }).toEqual({ code, notifyAdmins: true });
+    }
+  });
 });
 
 describe('Sales CRM group in the bell', () => {
@@ -162,22 +168,22 @@ describe('recipients: team lead and manager', () => {
       lead: { findUnique: jest.fn(async () => ({ ownerId: 'owner' })), count: jest.fn(async () => 1) },
       user: {
         findUnique: jest.fn(async () => ({ departmentId: 'd1', salesCrmMember: { departmentId: 'd1' }, departmentMemberships: [] })),
-        findMany: jest.fn(async ({ where }: any) => where.id.in.map((id: string) => ({ id }))),
+        findMany: jest.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id })) : [{ id: 'admin' }])),
       },
       team: { findMany: jest.fn(async () => [{ teamLeadId: 'tl' }]) },
       managerDeptAccess: { findMany: jest.fn(async () => [{ managerId: 'mgr' }, { managerId: 'owner' }]) },
     };
-    const resolver = new SalesCrmRecipientResolverService({ snapshot: jest.fn(async () => ({ hasWorkspaceAccess: true, actions: [] })) } as any, { buildLeadWhereForUser: jest.fn(async () => ({})) } as any);
+    const resolver = new SalesCrmRecipientResolverService({ snapshot: jest.fn(async (id: string) => ({ hasWorkspaceAccess: true, actions: id === 'admin' ? ['crm.access.admin'] : [] })) } as any, { buildLeadWhereForUser: jest.fn(async () => ({})) } as any);
     return resolver.resolve(tx, { eventType, actorId: 'actor', leadId: 'lead1' });
   }
 
-  it('adds the owner\'s team lead and manager to a new lead and a stage change', async () => {
-    expect((await resolverFor('lead.created')).sort()).toEqual(['mgr', 'owner', 'tl']);
-    expect((await resolverFor('lead.stage_changed')).sort()).toEqual(['mgr', 'owner', 'tl']);
+  it('adds the owner\'s team lead and manager, and the CRM administrator, to a new lead and a stage change', async () => {
+    expect((await resolverFor('lead.created')).sort()).toEqual(['admin', 'mgr', 'owner', 'tl']);
+    expect((await resolverFor('lead.stage_changed')).sort()).toEqual(['admin', 'mgr', 'owner', 'tl']);
   });
 
-  it('leaves them out of follow-ups and edits', async () => {
-    expect(await resolverFor('lead.updated')).toEqual(['owner']);
+  it('leaves team lead and manager out of edits; the administrator still gets them', async () => {
+    expect((await resolverFor('lead.updated')).sort()).toEqual(['admin', 'owner']);
   });
 });
 

@@ -8,14 +8,16 @@ const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = nor
 const explicitOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => ({ ...event(code, entityType, normal, false, false, false), explicitOnly: true });
 /** Also tells the lead owner's team lead and manager. */
 const withLeaders = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyLeaders: true });
+/** 18 Dec 2026 (owner): Sales CRM administrators (the evaluated crm.access.admin action) get every lead notification too. */
+const withAdmins = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyAdmins: true });
 const auditOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => event(code, entityType, normal, false, false, false);
 
 export const SALES_CRM_LIFECYCLE_EVENTS = {
-  'lead.created': withLeaders(event('lead.created', 'lead')),
-  'lead.stage_changed': withLeaders(event('lead.stage_changed', 'lead')),
+  'lead.created': withAdmins(withLeaders(event('lead.created', 'lead'))),
+  'lead.stage_changed': withAdmins(withLeaders(event('lead.stage_changed', 'lead'))),
   'lead.transferred': event('lead.transferred', 'lead', high),
-  'followup.created': event('followup.created', 'followup'),
-  'followup.completed': event('followup.completed', 'followup'),
+  'followup.created': withAdmins(event('followup.created', 'followup')),
+  'followup.completed': withAdmins(event('followup.completed', 'followup')),
   'requirement.received': withLeaders(event('requirement.received', 'requirement', high, true)),
   'requirement.matched': event('requirement.matched', 'requirement', normal, true, true, true),
   'requirement.unmatched': event('requirement.unmatched', 'requirement', normal, true, true, true),
@@ -32,7 +34,7 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'import.completed': event('import.completed', 'system', normal, false, true, true),
   // ── Audit-only codes (complete catalogue added in WP-09) ──────────────────
   // 18 Dec 2026: lead edits and notes tell the owner ("information added"), grouped per actor and lead for 30 minutes.
-  'lead.updated': event('lead.updated', 'lead'),
+  'lead.updated': withAdmins(event('lead.updated', 'lead')),
   'lead.archived': auditOnly('lead.archived', 'lead'),
   'lead.creation_rejected_duplicate': auditOnly('lead.creation_rejected_duplicate', 'lead'),
   'lead.activity_added': auditOnly('lead.activity_added', 'lead'),
@@ -41,8 +43,8 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'lead.call_logged': auditOnly('lead.call_logged', 'lead'),
   // WP-19: a message recorded on the lead (LOG_ONLY, nothing delivered). Audit only: no notification is created.
   'lead.communication_logged': auditOnly('lead.communication_logged', 'lead'),
-  'lead.note_added': event('lead.note_added', 'lead'),
-  'lead.owner_changed': withLeaders(explicitOnly('lead.owner_changed', 'lead')),
+  'lead.note_added': withAdmins(event('lead.note_added', 'lead')),
+  'lead.owner_changed': withAdmins(withLeaders(explicitOnly('lead.owner_changed', 'lead'))),
   'followup.updated': auditOnly('followup.updated', 'followup'),
   'followup.deleted': auditOnly('followup.deleted', 'followup'),
   'requirement.updated': auditOnly('requirement.updated', 'requirement'),

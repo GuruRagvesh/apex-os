@@ -107,7 +107,7 @@ export class SalesCrmRecipientResolverService {
         orderBy: { id: 'asc' },
         take: MAX_OVERSIGHT_CANDIDATES,
       });
-      for (const row of rows) if (!direct.has(row.id)) oversight.add(row.id);
+      for (const row of rows ?? []) if (!direct.has(row.id)) oversight.add(row.id);
     }
 
     const allowed = new Set<string>();
