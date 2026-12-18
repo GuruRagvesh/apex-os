@@ -202,7 +202,7 @@ export function makeSignedUrlFactory(ttlSeconds = 120) {
   };
 }
 
-async function streamDownload(url: string, destination: string): Promise<void> {
+export async function streamDownload(url: string, destination: string): Promise<void> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   if (!res.body) throw new Error('Response had no body');

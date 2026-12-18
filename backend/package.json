@@ -11,6 +11,8 @@
   "scripts": {
     "postinstall": "npx prisma generate",
     "backup:database": "ts-node --transpile-only scripts/backup/run-database-backup.ts",
+    "photos:flip-copies": "ts-node --transpile-only scripts/attendance/flip-punch-photos.ts",
+    "backup:download-photos": "ts-node --transpile-only scripts/backup/download-punch-photos.ts",
     "audit:duplicate-users": "ts-node scripts/audit-duplicate-users.ts",
     "backup:pre-migration": "ts-node --transpile-only scripts/backup/run-database-backup.ts --type=PRE_MIGRATION",
     "backup:retention": "ts-node --transpile-only scripts/backup/run-retention-sweep.ts",

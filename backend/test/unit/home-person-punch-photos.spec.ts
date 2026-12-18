@@ -45,7 +45,7 @@ describe('TeamInsightsService.personPunchPhotos', () => {
     // The punch-in above (capturedAsShown false) came back mirror: true and the punch-out (true) mirror: false.
     const { service, prisma } = setup(['emp'], []);
     await service.personPunchPhotos(manager, 'emp', '2026-12-17');
-    expect(prisma.attendancePunchEvidence.findMany.mock.calls[0][0].select.photoAsset).toEqual({ select: { capturedAsShown: true } });
+    expect(prisma.attendancePunchEvidence.findMany.mock.calls[0][0].select.photoAsset).toEqual({ select: { capturedAsShown: true, displayObjectKey: true } });
   });
 
   it('refuses a person outside the leader\'s scope and reads nothing', async () => {

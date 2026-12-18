@@ -165,10 +165,10 @@ export class PunchPhotoService {
   async ownEvidencePhoto(userId: string, evidenceId: string): Promise<{ url: string; mirror: boolean } | null> {
     const evidence = await this.prisma.attendancePunchEvidence.findFirst({
       where: { id: evidenceId, userId },
-      select: { photoObjectKey: true, photoAsset: { select: { capturedAsShown: true } } },
+      select: { photoObjectKey: true, photoAsset: { select: { capturedAsShown: true, displayObjectKey: true } } },
     });
     if (!evidence?.photoObjectKey) return null;
     const delivery = punchPhotoDelivery(evidence.photoObjectKey, evidence.photoAsset);
-    return { url: this.storage.signedUrl(evidence.photoObjectKey, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
+    return { url: this.storage.signedUrl(delivery.key, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
   }
 }
