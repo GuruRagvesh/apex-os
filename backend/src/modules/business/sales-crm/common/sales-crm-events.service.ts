@@ -70,7 +70,8 @@ export class SalesCrmEventsService {
     // fixed copy, or (18 Dec 2026) contextual copy built from what the server reads here (contextCopyFor).
     const fixed = copyFor(input.eventType);
     const context = targetUserIds.length && CONTEXT_CODES.has(input.eventType) ? await this.copyContext(tx, input) : null;
-    const copyForUser = (userId: string) => (context && contextCopyFor(input.eventType, context, this.roleOf(userId, context))) || fixed;
+    // An administrator's copy of their own change says "You" (notifyAdminActor).
+    const copyForUser = (userId: string) => (context && contextCopyFor(input.eventType, userId === input.actorId ? { ...context, actorName: 'You' } : context, this.roleOf(userId, context))) || fixed;
     const actionUrl = targetFor(input.eventType, { leadId: input.leadId, requirementId: input.requirementId, clientId: config.entityType === 'client' ? input.aggregateId : null, trainerId: config.entityType === 'trainer' ? input.aggregateId : null });
     const inputs = targetUserIds.map((targetUserId) => {
       const copy = copyForUser(targetUserId);
@@ -94,6 +95,8 @@ export class SalesCrmEventsService {
     const envelopes = GROUPED_CODES.includes(input.eventType)
       ? await this.persistInformationAdded(tx, inputs, context)
       : await this.notifications.persistNewBatch(tx, inputs);
+    // Your own change never pops up; it is only in the bell.
+    for (const envelope of envelopes) if (envelope.userId === input.actorId) envelope.popup = false;
     // One echo (n: null) so the actor's other tabs refresh. Skipped when the actor
     // already has a recipient envelope for this event, which refreshes them too
     // and must not be dropped by the client's duplicate-id check.
@@ -113,7 +116,8 @@ export class SalesCrmEventsService {
         const before = Array.isArray(previous?.fields) ? (previous!.fields as unknown[]).filter((f): f is string => typeof f === 'string') : [];
         const fields = [...new Set([...before, ...(context?.fields ?? [])])].slice(0, 20);
         const noteAdded = previous?.noteAdded === true || item.eventType === 'lead.note_added';
-        const copy = (context && contextCopyFor('lead.updated', { ...context, fields, noteAdded }, this.roleOf(item.targetUserId, context))) || { title: item.title, message: item.message };
+        const own = item.targetUserId === item.actorId ? { actorName: 'You' } : {};
+        const copy = (context && contextCopyFor('lead.updated', { ...context, fields, noteAdded, ...own }, this.roleOf(item.targetUserId, context))) || { title: item.title, message: item.message };
         // Field names and a flag only; values and note text never go into the stored metadata.
         return { title: copy.title, message: copy.message, metadata: { fields, noteAdded } };
       }));

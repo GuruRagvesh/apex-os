@@ -1,6 +1,6 @@
 export enum SalesCrmNotificationPriority { HIGH = 'HIGH', NORMAL = 'NORMAL', LOW = 'LOW' }
 export type SalesCrmLifecycleEntity = 'lead' | 'requirement' | 'followup' | 'trainer' | 'client' | 'deal' | 'system';
-export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; /** D7: notifies only the explicitTargetUserIds the producer names (each scope-checked). */ explicitOnly?: boolean; /** 18 Dec 2026: also the lead owner's team lead and manager (each scope-checked). */ notifyLeaders?: boolean; }
+export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; /** D7: notifies only the explicitTargetUserIds the producer names (each scope-checked). */ explicitOnly?: boolean; /** 18 Dec 2026: also the lead owner's team lead and manager (each scope-checked). */ notifyLeaders?: boolean; /** 18 Dec 2026 (owner): an administrator who made the change also gets it, without a popup. */ notifyAdminActor?: boolean; }
 const normal = SalesCrmNotificationPriority.NORMAL;
 const high = SalesCrmNotificationPriority.HIGH;
 const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = normal, notifyAdmins = false, notifyStakeholders = true, includeActor = false): SalesCrmLifecycleEventConfig => ({ code, entityType, priority, notifyAdmins, notifyStakeholders, includeActor });
@@ -9,7 +9,7 @@ const explicitOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesC
 /** Also tells the lead owner's team lead and manager. */
 const withLeaders = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyLeaders: true });
 /** 18 Dec 2026 (owner): Sales CRM administrators (the evaluated crm.access.admin action) get every lead notification too. */
-const withAdmins = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyAdmins: true });
+const withAdmins = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyAdmins: true, notifyAdminActor: true });
 const auditOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => event(code, entityType, normal, false, false, false);
 
 export const SALES_CRM_LIFECYCLE_EVENTS = {
@@ -18,7 +18,7 @@ export const SALES_CRM_LIFECYCLE_EVENTS = {
   'lead.transferred': event('lead.transferred', 'lead', high),
   'followup.created': withAdmins(event('followup.created', 'followup')),
   'followup.completed': withAdmins(event('followup.completed', 'followup')),
-  'requirement.received': withLeaders(event('requirement.received', 'requirement', high, true)),
+  'requirement.received': withAdmins(withLeaders(event('requirement.received', 'requirement', high, true))),
   'requirement.matched': event('requirement.matched', 'requirement', normal, true, true, true),
   'requirement.unmatched': event('requirement.unmatched', 'requirement', normal, true, true, true),
   'requirement.matching_failed': event('requirement.matching_failed', 'requirement', high, true, true, true),

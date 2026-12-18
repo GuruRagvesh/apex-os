@@ -187,6 +187,33 @@ describe('recipients: team lead and manager', () => {
   });
 });
 
+describe('administrators see their own changes', () => {
+  function world(eventType: any) {
+    const tx: any = {
+      lead: { findUnique: jest.fn(async () => ({ ownerId: 'boss' })), count: jest.fn(async () => 1) },
+      user: { findUnique: jest.fn(async () => null), findMany: jest.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id })) : [{ id: 'boss' }, { id: 'rep' }])) },
+    };
+    const snapshot = jest.fn(async (id: string) => ({ hasWorkspaceAccess: true, actions: id === 'boss' ? ['crm.access.admin'] : [] }));
+    const resolver = new SalesCrmRecipientResolverService({ snapshot } as any, { buildLeadWhereForUser: jest.fn(async () => ({})), buildRequirementWhere: jest.fn(async () => ({})) } as any);
+    return resolver.resolve(tx, { eventType, actorId: 'boss', leadId: 'lead1' });
+  }
+
+  it('an administrator who made a lead change (and owns the lead) still gets it', async () => {
+    expect(await world('lead.stage_changed')).toEqual(['boss']);
+  });
+
+  it('only for the lead notifications, not other administrator events', async () => {
+    expect(await world('requirement.status_changed')).toEqual([]);
+  });
+
+  it('their copy says "You" and never pops up', async () => {
+    const h = harness(['actor', 'owner']);
+    const out = await h.events.record(h.tx, { eventType: 'lead.stage_changed', aggregateId: 'lead1', actorId: 'actor', leadId: 'lead1', metadata: { fromStage: 'Level 0', toStage: 'Level 1' } });
+    expect(h.rows.map((r) => [r.userId, r.message])).toEqual([['actor', 'You moved it from Level 0 to Level 1.'], ['owner', 'Rahul moved it from Level 0 to Level 1.']]);
+    expect(out.find((e: any) => e.userId === 'actor')).toMatchObject({ popup: false });
+  });
+});
+
 describe('recipients: previous owner on reassignment', () => {
   it('checks scope on the transaction, so the read grant written in the same transaction counts', async () => {
     const tx: any = {

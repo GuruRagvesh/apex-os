@@ -109,13 +109,14 @@ export class SalesCrmRecipientResolverService {
         orderBy: { id: 'asc' },
         take: MAX_OVERSIGHT_CANDIDATES,
       });
-      for (const row of rows ?? []) if (!direct.has(row.id)) oversight.add(row.id);
+      // An administrator who made the change is checked here too (notifyAdminActor), even when they are also a stakeholder.
+      for (const row of rows ?? []) if (!direct.has(row.id) || (config.notifyAdminActor && row.id === input.actorId)) oversight.add(row.id);
     }
 
     const allowed = new Set<string>();
     const consider = async (userId: string, requireOversightAction: boolean) => {
       if (allowed.size >= SALES_CRM_MAX_RECIPIENTS || allowed.has(userId)) return;
-      if (userId === input.actorId && !config.includeActor) return;
+      if (userId === input.actorId && !config.includeActor && !(requireOversightAction && config.notifyAdminActor)) return;
       // On the transaction connection: a lookup from the pool while this transaction holds its connection made concurrent
       // writes wait on each other past the 5 s limit once administrators are told about follow-ups (s19, 18 Dec 2026).
       const entitlement = await this.authorization.snapshot(userId, undefined, tx);
