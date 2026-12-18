@@ -15,6 +15,7 @@ import { SalesCrmEventsService } from '../../src/modules/business/sales-crm/comm
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from '../../src/modules/business/sales-crm/common/sales-crm-lifecycle-events';
 import { SALES_CRM_NOTIFICATION_COPY, copyFor, targetFor } from '../../src/modules/business/sales-crm/common/sales-crm-notification-copy';
 import { SalesCrmNotificationService } from '../../src/modules/business/sales-crm/common/sales-crm-notification.service';
+import { CRM_ROLE_ADMIN_MEMBER_WHERE } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { SALES_CRM_MAX_RECIPIENTS, SalesCrmRecipientResolverService } from '../../src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service';
 
 const COMMON = path.join(__dirname, '../../src/modules/business/sales-crm/common');
@@ -42,7 +43,8 @@ function build(world: World) {
         const eligible = (u: any) => u.active !== false && !u.system;
         if (where.id) return where.id.in.filter((id: string) => world.users[id] && eligible(world.users[id])).map((id: string) => ({ id }));
         if (where.salesCrmMember) return Object.entries(world.users).filter(([, u]) => eligible(u)).map(([id]) => ({ id }));
-        expect(where.salesCrmAccessProfile).toEqual({ is: { endedAt: null } });
+        // A live access profile, or an ACTIVE member whose CRM access comes from the Apex role (narrowing only; the action decides).
+        expect(where.OR).toEqual([{ salesCrmAccessProfile: { is: { endedAt: null } } }, CRM_ROLE_ADMIN_MEMBER_WHERE]);
         return Object.entries(world.users).filter(([, u]) => eligible(u) && u.profile !== false).map(([id]) => ({ id }));
       }),
     },

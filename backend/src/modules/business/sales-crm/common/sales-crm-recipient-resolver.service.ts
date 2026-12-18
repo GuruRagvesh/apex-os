@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SalesCrmAuthorizationService } from '../access/sales-crm-authorization.service';
+import { CRM_ROLE_ADMIN_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from './sales-crm-lifecycle-events';
 
 export interface SalesCrmRecipientInput { eventType: SalesCrmLifecycleEventCode; actorId?: string | null; leadId?: string | null; requirementId?: string | null; followupId?: string | null; explicitTargetUserIds?: string[]; previousSourcingLeadId?: string | null; newSourcingLeadId?: string | null; /** lead.owner_changed only: the owner the lead was taken from. */ previousOwnerId?: string | null; }
@@ -100,9 +101,10 @@ export class SalesCrmRecipientResolverService {
     }
     const oversight = new Set<string>();
     if (config.notifyAdmins) {
-      // Active, non-system users with a live CRM access profile; the evaluated action decides below.
+      // Active, non-system candidates; the evaluated action decides below.
       const rows: any[] = await (tx as any).user.findMany({
-        where: { isActive: true, isSystemAccount: false, salesCrmAccessProfile: { is: { endedAt: null } } },
+        // A live access profile, or CRM access through the Apex role (admins usually have no profile row; found in local testing).
+        where: { isActive: true, isSystemAccount: false, OR: [{ salesCrmAccessProfile: { is: { endedAt: null } } }, CRM_ROLE_ADMIN_MEMBER_WHERE] },
         select: { id: true },
         orderBy: { id: 'asc' },
         take: MAX_OVERSIGHT_CANDIDATES,
