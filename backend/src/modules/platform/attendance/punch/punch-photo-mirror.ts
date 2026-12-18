@@ -11,9 +11,17 @@ export function punchPhotoNeedsMirror(asset: { capturedAsShown?: boolean | null 
   return asset?.capturedAsShown !== true;
 }
 
-/** How one photo is delivered: flipped in the Cloudinary URL, or flipped on screen. */
-export function punchPhotoDelivery(objectKey: string, asset: { capturedAsShown?: boolean | null } | null | undefined) {
+/**
+ * How one photo is delivered: which stored file to sign, and whether it is flipped in the Cloudinary URL or
+ * on screen. A flipped copy made by scripts/attendance/flip-punch-photos.ts (displayObjectKey) is already the
+ * right way round and is shown as it is; the original stays the evidence record.
+ */
+export function punchPhotoDelivery(
+  objectKey: string,
+  asset: { capturedAsShown?: boolean | null; displayObjectKey?: string | null } | null | undefined,
+) {
+  if (asset?.displayObjectKey) return { key: asset.displayObjectKey, flipInUrl: false, mirror: false };
   const needs = punchPhotoNeedsMirror(asset);
   const cloudinary = objectKey.startsWith('cloudinary:');
-  return { flipInUrl: needs && cloudinary, mirror: needs && !cloudinary };
+  return { key: objectKey, flipInUrl: needs && cloudinary, mirror: needs && !cloudinary };
 }

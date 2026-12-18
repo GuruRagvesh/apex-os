@@ -89,7 +89,7 @@ export function InsightsShell({ children }: { children: ReactNode }) {
   return (
     <div
       data-nb="insights-root"
-      className="mx-auto flex w-full max-w-[1600px] flex-col rounded-[20px] p-3 sm:p-4"
+      className="flex w-full flex-col rounded-[20px] p-3 sm:p-4"
       style={{ background: NB.pageBg, color: NB.text, fontFamily: NB_FONT, '--font-sans': NB_FONT, gap: NB_GAP } as CSSProperties}
     >
       {/* React hoists this into <head> once (href + precedence). */}
