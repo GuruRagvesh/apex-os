@@ -88,13 +88,14 @@
 .smoke > span { font-size: clamp(1.1rem, 2.2vw, 2rem); }
 /* No time running (Not started, Day ended, On leave): a small pill, not the
    smoke-sized text, which read as a large unstyled label over every page. */
-.plainStatus {
+/* Two classes, so the pill's size wins over the card style whatever order the files load in. */
+.minimized .plainStatus {
   font-size: clamp(.75rem, calc(var(--w) / 16), 1rem);
   padding: .3em;
   border-radius: 999px;
   white-space: nowrap;
 }
-.plainStatus > span {
+.minimized .plainStatus > span {
   display: flex;
   align-items: center;
   gap: .5em;
