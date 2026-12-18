@@ -159,7 +159,9 @@ export class SalesCrmRecipientResolverService {
       }
       const leadId = followupLeadId ?? input.leadId;
       if (leadId) {
-        const where = await this.access.buildLeadWhereForUser({}, user);
+        // Grants are read on the transaction client too: a reassignment writes the previous owner's read grant in the same
+        // transaction, and without it that person was dropped from "Lead moved" (found in local testing, 18 Dec 2026).
+        const where = await this.access.buildLeadWhereForUser({}, user, { db: tx });
         return (await (tx as any).lead.count({ where: { AND: [{ id: leadId }, where] } })) > 0;
       }
       // Workspace-level events (system.alert, import.completed) carry no record. Client, trainer and deal events have no

@@ -187,6 +187,20 @@ describe('recipients: team lead and manager', () => {
   });
 });
 
+describe('recipients: previous owner on reassignment', () => {
+  it('checks scope on the transaction, so the read grant written in the same transaction counts', async () => {
+    const tx: any = {
+      lead: { findUnique: jest.fn(async () => ({ ownerId: 'b' })), count: jest.fn(async () => 1) },
+      user: { findUnique: jest.fn(async () => null), findMany: jest.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id })) : [])) },
+    };
+    const access = { buildLeadWhereForUser: jest.fn(async () => ({})) };
+    const resolver = new SalesCrmRecipientResolverService({ snapshot: jest.fn(async () => ({ hasWorkspaceAccess: true, actions: [] })) } as any, access as any);
+    const ids = await resolver.resolve(tx, { eventType: 'lead.owner_changed', actorId: 'actor', leadId: 'lead1', explicitTargetUserIds: ['b'], previousOwnerId: 'a' });
+    expect(ids.sort()).toEqual(['a', 'b']);
+    for (const call of access.buildLeadWhereForUser.mock.calls as any[]) expect(call[2]).toEqual({ db: tx });
+  });
+});
+
 describe('daily overdue summary', () => {
   it('counts yesterday separately and names the oldest lead', () => {
     expect(overdueDigestCopy({ yesterday: 2, older: 3, oldestLead: NAME, oldestDays: 6 }))
