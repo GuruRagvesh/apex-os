@@ -208,3 +208,10 @@ export const SALES_CRM_ERROR = {
  * derives from this, so the wider Apex directory (global ADMIN / SUPER_ADMIN included) never leaks into the CRM.
  */
 export const CRM_ACTIVE_MEMBER_WHERE = { salesCrmMember: { is: { state: 'ACTIVE' as const } } } as const;
+
+/**
+ * Candidates for Sales CRM oversight notifications whose access comes from their Apex role (ACTIVE members who are
+ * ADMIN / SUPER_ADMIN, usually with no access profile row). Only narrows the scan: the evaluated `crm.access.admin`
+ * action still decides who is told (18 Dec 2026, "all notifications should go to the super admin").
+ */
+export const CRM_ROLE_ADMIN_MEMBER_WHERE = { ...CRM_ACTIVE_MEMBER_WHERE, role: { name: { in: ['ADMIN', 'SUPER_ADMIN'] } } } as const;

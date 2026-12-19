@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { QrCode, X } from 'lucide-react';
 import { AttendanceCamera } from './AttendanceCamera';
 import { useLocationAcquisition } from './useLocationAcquisition';
@@ -9,7 +9,7 @@ import { newIdempotencyKey, submitPunch, type PunchResult, type PunchType } from
 import { ModalPortal } from '../ui/ModalPortal';
 import { RemediationDialog, useRemediation } from '@apex/shared-remediation';
 import { currentDeviceEvidence } from './device-evidence';
-import { useIsPhone } from '@apex/shared-utilities';
+import { usePunchLayout } from './punch-layout';
 
 /**
  * The employee-facing punch flow (PE-4).
@@ -35,61 +35,6 @@ const TITLES: Record<PunchType, string> = {
   PUNCH_OUT: 'Punch out',
 };
 
-/**
- * The laptop layout (camera 3/4, QR 1/4) needs a wide, landscape screen. It is
- * chosen by the SHAPE of the screen, not by what the device says it is, so no
- * phone can end up with it, whatever its browser reports (Desktop site, a fine
- * pointer, an unusual screen size). Any of these gets the phone layout:
- * - held upright (taller than wide): every phone in portrait;
- * - narrower than 1024px: phones, small tablets, a narrow window;
- * - shorter than 500px: a phone held sideways.
- * A narrow laptop window gets it too, which is fine: the camera fills the
- * screen and the QR code is one tap away.
- */
-const COMPACT_SCREEN_QUERY = '(orientation: portrait), (max-width: 1023.98px), (max-height: 500px)';
-function subscribeCompactScreen(onChange: () => void) {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const media = window.matchMedia(COMPACT_SCREEN_QUERY);
-  media.addEventListener('change', onChange);
-  return () => media.removeEventListener('change', onChange);
-}
-function useIsCompactScreen(): boolean {
-  return useSyncExternalStore(
-    subscribeCompactScreen,
-    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_SCREEN_QUERY).matches,
-    () => false,
-  );
-}
-
-/**
- * Some phones fail both checks above: "Desktop site" makes the window ~980px
- * wide, and some browsers (stylus phones, some Samsung/Xiaomi builds) report a
- * fine main pointer. The device's own screen does not change with either, so
- * any touch input plus a short screen side under 600px is a phone too.
- * Tablets and touch laptops are wider than that and keep the laptop layout.
- */
-const PHONE_SCREEN_SIDE = 600;
-function subscribePhoneScreen(onChange: () => void) {
-  if (typeof window === 'undefined') return () => {};
-  window.addEventListener('resize', onChange);
-  window.addEventListener('orientationchange', onChange);
-  return () => {
-    window.removeEventListener('resize', onChange);
-    window.removeEventListener('orientationchange', onChange);
-  };
-}
-function isPhoneScreen(): boolean {
-  if (typeof window === 'undefined' || !window.screen) return false;
-  const touch =
-    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
-    (typeof window.matchMedia === 'function' && window.matchMedia('(any-pointer: coarse)').matches);
-  const shortSide = Math.min(window.screen.width, window.screen.height);
-  return touch && shortSide > 0 && shortSide < PHONE_SCREEN_SIDE;
-}
-function useIsPhoneScreen(): boolean {
-  return useSyncExternalStore(subscribePhoneScreen, isPhoneScreen, () => false);
-}
-
 /** Verdicts that are recorded, reviewable, and explicitly not a penalty. */
 const REVIEW_VERDICTS = ['OUTSIDE_GEOFENCE', 'LOW_ACCURACY', 'UNAVAILABLE'];
 
@@ -105,9 +50,9 @@ export function PunchModal({
   const geo = useLocationAcquisition();
   // Phone and desktop share the same full-screen frame; they differ only in
   // how the QR handoff is offered.
-  const isCompactScreen = useIsCompactScreen();
-  const isPhoneByScreen = useIsPhoneScreen();
-  const isPhone = useIsPhone() || isCompactScreen || isPhoneByScreen;
+  // One rule for every device: see punch-layout.ts and its device tests.
+  const layout = usePunchLayout();
+  const isPhone = layout === 'phone';
   const [phase, setPhase] = useState<Phase>('location');
   const [error, setError] = useState<string | null>(null);
   // A structured server decision opens the remediation dialog over this modal.
@@ -292,12 +237,15 @@ export function PunchModal({
           scrolls while the photo is taken: the camera fills its box edge to
           edge and its buttons float over it, clear of the notch and home bar.
           Phone: the camera is the whole screen. Laptop: camera 3/4, QR 1/4. */}
-      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ height: 'calc(100dvh / var(--apex-zoom, 1))' }}>
+      {/* Full size on every screen: the page's 90% view (--apex-zoom) is undone
+          here, so buttons keep a full finger-sized target on tablets too. */}
+      <div className="fixed inset-0 z-50 overflow-hidden overscroll-none" style={{ zoom: 'calc(1 / var(--apex-zoom, 1))', height: '100dvh' }}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="punch-screen-title"
         data-punch-frame=""
+        data-punch-layout={layout}
         className="relative flex h-full w-full overflow-hidden overscroll-none bg-black"
         style={{ touchAction: 'none' }}
       >

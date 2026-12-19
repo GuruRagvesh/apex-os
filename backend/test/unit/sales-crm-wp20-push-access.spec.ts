@@ -73,7 +73,8 @@ describe('WP-20 S1 push gate (B-U6)', () => {
   it('deliverPending excludes sales_crm rows but keeps rows whose entityType is null', async () => {
     await service().deliverPending();
     const where = prisma.notification.findMany.mock.calls[0][0].where;
-    expect(where.AND).toEqual([{ OR: [{ entityType: null }, { entityType: { not: 'sales_crm' } }] }]);
+    // The daily overdue summary (sales_crm_digest) is never pushed, whatever the CRM push switch says.
+    expect(where.AND).toEqual([{ OR: [{ entityType: null }, { entityType: { not: 'sales_crm_digest' } }] }, { OR: [{ entityType: null }, { entityType: { not: 'sales_crm' } }] }]);
     // The existing retry window filter is unchanged.
     expect(where.OR).toEqual([{ pushAttemptedAt: null }, { pushAttemptedAt: { lte: new Date(now.getTime() - 5 * 60_000) } }]);
     expect(where).toMatchObject({ isRead: false, pushDeliveredAt: null });
@@ -85,10 +86,17 @@ describe('WP-20 S1 push gate (B-U6)', () => {
     expect(webPush.sendNotification).toHaveBeenCalledTimes(2);
   });
 
-  it('deliverPending has no CRM filter when CRM push is enabled', async () => {
+  it('deliverPending has no CRM filter when CRM push is enabled (only the overdue summary stays out)', async () => {
     process.env.SALES_CRM_PUSH_ENABLED = 'true';
     await service().deliverPending();
-    expect(prisma.notification.findMany.mock.calls[0][0].where).not.toHaveProperty('AND');
+    expect(prisma.notification.findMany.mock.calls[0][0].where.AND).toEqual([{ OR: [{ entityType: null }, { entityType: { not: 'sales_crm_digest' } }] }]);
+  });
+
+  it('the daily overdue summary is never pushed, even with CRM push enabled', async () => {
+    process.env.SALES_CRM_PUSH_ENABLED = 'true';
+    prisma.notification.findMany.mockResolvedValueOnce([row({ id: 'digest', entityType: 'sales_crm_digest' })]);
+    await service().deliverPending();
+    expect(webPush.sendNotification).not.toHaveBeenCalled();
   });
 
   it('a sales_crm row returned by the query is still never pushed with the flag off (defence in depth)', async () => {

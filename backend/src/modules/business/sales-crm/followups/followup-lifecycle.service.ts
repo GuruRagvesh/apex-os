@@ -121,6 +121,8 @@ export class FollowupLifecycleService {
           followupId: createdFollowupId,
           // Where the follow-up came from (FollowUp has no source column; no migration): MANUAL, STAGE_CHANGE, ... and the stage.
           metadata: { source: params.source, sourceStage: params.sourceStage ?? null, type: params.type },
+          // A follow-up set while changing stage is named in the stage notification instead of a second one.
+          silent: params.source === 'STAGE_CHANGE',
         })),
       );
     }

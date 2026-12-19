@@ -36,6 +36,7 @@ import { InfoTip, SettingsBox, Segmented, UnsavedPopup, btnPrimary, btnOutline, 
 import { BackButton, Select, useConfirmDialog } from '@apex/shared-ui';
 import { ActivityLogScreen } from '@apex/system-audit';
 import { ProfileNotes } from '@/components/profile/ProfileNotes';
+import { showsSalesCrmWorkspace, useSalesCrmAccess } from '@apex/sales-crm-shared/api';
 
 // ── Shared CSS-variable-aware styles ──────────────────────────────────────────
 const inputCls  = 'apex-input';
@@ -484,6 +485,19 @@ const NOTIF_EVENTS: { group: 'Tickets' | 'Leave' | 'Workday & attendance' | 'Pro
   { group: 'Projects', key: 'projectCreated', label: 'New project', desc: 'A project is created for your team' },
 ];
 
+// Sales CRM (owner, 18 Dec 2026). Keys are the server's `salesCrm.<event>` preference keys; the bell keeps every row and
+// these switches decide the popup. Sales CRM push is switched on for the whole company on the server (SALES_CRM_PUSH_ENABLED),
+// and the daily overdue summary is never a popup or push, so neither has a switch here.
+const SALES_CRM_NOTIF_EVENTS: { key: string; label: string; desc: string }[] = [
+  { key: 'salesCrm.lead.created', label: 'Lead created', desc: 'A new lead is added for you or your team' },
+  { key: 'salesCrm.lead.stage_changed', label: 'Stage change', desc: 'A lead moves to another stage, with the next follow-up' },
+  { key: 'salesCrm.followup.created', label: 'Follow-up added', desc: 'A follow-up is scheduled on your lead' },
+  { key: 'salesCrm.followup.completed', label: 'Follow-up done', desc: 'A follow-up on your lead is marked done' },
+  { key: 'salesCrm.requirement.received', label: 'Requirement received', desc: 'A requirement is captured at Level 3(A), 4(A) or 6' },
+  { key: 'salesCrm.lead.owner_changed', label: 'Owner change', desc: 'A lead is assigned to you or moved from you' },
+  { key: 'salesCrm.lead.updated', label: 'Information added', desc: 'Someone edits your lead or adds a note' },
+];
+
 function ChannelSwitch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
   return (
     <button
@@ -531,6 +545,8 @@ function notificationPreferencesOnly(value: unknown): Partial<typeof NOTIF_DEFAU
 
 function NotificationsSection({ isManager }: { isManager: boolean }) {
   const userId = useAuthStore((state) => state.user?.id);
+  const salesCrmAccess = useSalesCrmAccess();
+  const showSalesCrm = showsSalesCrmWorkspace(salesCrmAccess, userId);
   const [prefs, setPrefs] = useState(NOTIF_DEFAULTS);
   const [channels, setChannels] = useState<Record<string, Partial<Record<ChannelKey | 'email', boolean>>>>({});
   const [savedSnapshot, setSavedSnapshot] = useState('');
@@ -598,6 +614,12 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
   };
   const toggleChannel = (eventKey: string, c: ChannelKey) =>
     setChannels((ch) => ({ ...ch, [eventKey]: { ...(ch[eventKey] ?? {}), [c]: !channelOn(eventKey, c) } }));
+  // "Information added" covers lead edits and notes, which the server records under two event keys.
+  const toggleSalesCrmPopup = (eventKey: string) => {
+    const next = !channelOn(eventKey, 'popup');
+    const keys = eventKey === 'salesCrm.lead.updated' ? [eventKey, 'salesCrm.lead.note_added'] : [eventKey];
+    setChannels((ch) => ({ ...ch, ...Object.fromEntries(keys.map((key) => [key, { ...(ch[key] ?? {}), popup: next }])) }));
+  };
 
   const handleSave = async () => {
     if (!userId || loadState === 'loading') return;
@@ -677,6 +699,31 @@ function NotificationsSection({ isManager }: { isManager: boolean }) {
               </div>}
             </div>
           ))}
+          {showSalesCrm && (
+            <div className="overflow-hidden rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)]" data-testid="notif-matrix-sales-crm">
+              <button type="button" aria-expanded={!!expandedGroups['Sales CRM']} onClick={() => setExpandedGroups((current) => ({ ...current, 'Sales CRM': !current['Sales CRM'] }))}
+                className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]">
+                <span className="text-[16px] font-bold" style={{ color: 'var(--text-primary)' }}>Sales CRM</span>
+                <span className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-secondary)' }}>{SALES_CRM_NOTIF_EVENTS.length} events {expandedGroups['Sales CRM'] ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</span>
+              </button>
+              {expandedGroups['Sales CRM'] && <div className="border-t px-5 pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex items-center gap-3 py-3">
+                  <span className="flex-1 text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>Event</span>
+                  <span className="w-14 text-center text-[12px] font-bold uppercase tracking-[0.06em]" style={{ color: 'var(--text-tertiary)' }}>Popup</span>
+                </div>
+                {SALES_CRM_NOTIF_EVENTS.map((e) => (
+                  <div key={e.key} className="flex items-center gap-3 border-t py-3" style={{ borderColor: 'var(--border-subtle)' }} data-event={e.key}>
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>{e.label}</p>
+                      <InfoTip text={e.desc} />
+                    </div>
+                    <span className="flex w-14 justify-center"><ChannelSwitch label={`${e.label}: popup`} checked={channelOn(e.key, 'popup')} disabled={!prefs.inApp} onChange={() => toggleSalesCrmPopup(e.key)} /></span>
+                  </div>
+                ))}
+                <p className="border-t pt-3 text-[12px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>The daily overdue follow-up summary (9:30 AM) stays in the bell only.</p>
+              </div>}
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">

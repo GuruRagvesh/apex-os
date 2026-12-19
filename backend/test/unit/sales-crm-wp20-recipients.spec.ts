@@ -15,6 +15,7 @@ import { SalesCrmEventsService } from '../../src/modules/business/sales-crm/comm
 import { SALES_CRM_LIFECYCLE_EVENTS, SalesCrmLifecycleEventCode } from '../../src/modules/business/sales-crm/common/sales-crm-lifecycle-events';
 import { SALES_CRM_NOTIFICATION_COPY, copyFor, targetFor } from '../../src/modules/business/sales-crm/common/sales-crm-notification-copy';
 import { SalesCrmNotificationService } from '../../src/modules/business/sales-crm/common/sales-crm-notification.service';
+import { CRM_ROLE_ADMIN_MEMBER_WHERE } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { SALES_CRM_MAX_RECIPIENTS, SalesCrmRecipientResolverService } from '../../src/modules/business/sales-crm/common/sales-crm-recipient-resolver.service';
 
 const COMMON = path.join(__dirname, '../../src/modules/business/sales-crm/common');
@@ -42,7 +43,8 @@ function build(world: World) {
         const eligible = (u: any) => u.active !== false && !u.system;
         if (where.id) return where.id.in.filter((id: string) => world.users[id] && eligible(world.users[id])).map((id: string) => ({ id }));
         if (where.salesCrmMember) return Object.entries(world.users).filter(([, u]) => eligible(u)).map(([id]) => ({ id }));
-        expect(where.salesCrmAccessProfile).toEqual({ is: { endedAt: null } });
+        // A live access profile, or an ACTIVE member whose CRM access comes from the Apex role (narrowing only; the action decides).
+        expect(where.OR).toEqual([{ salesCrmAccessProfile: { is: { endedAt: null } } }, CRM_ROLE_ADMIN_MEMBER_WHERE]);
         return Object.entries(world.users).filter(([, u]) => eligible(u) && u.profile !== false).map(([id]) => ({ id }));
       }),
     },
@@ -98,7 +100,8 @@ describe('WP-20 S2 recipient resolver', () => {
     // system.alert has notifyStakeholders false and carries a lead id here only to exercise the scope check
     expect(ids).toEqual(['inScope']);
     const lead = await resolver.resolve(tx, { eventType: 'lead.created', actorId: 'actor', leadId: 'l1', explicitTargetUserIds: ['outOfScope', 'gone', 'noAccess'] });
-    expect(lead).toEqual(['owner']);
+    // 18 Dec 2026 (owner): Sales CRM administrators get every lead notification; the out-of-scope, inactive and no-access ones still do not.
+    expect(lead).toEqual(['owner', 'inScope']);
   });
 
   it('B-U8 follow-ups are checked through their lead and requirements through the requirement scope', async () => {
@@ -150,23 +153,22 @@ describe('WP-20 S2 recipient resolver', () => {
     await expect(resolver.resolve(tx, { eventType: 'requirement.received', actorId: 'actor', requirementId: 'r1', explicitTargetUserIds: Object.keys(bad) })).resolves.toEqual([]);
   });
 
-  it('D7 ownership codes notify only the explicit targets and never the lead owner or oversight', async () => {
+  it('D7 ownership codes notify the explicit targets and administrators, never the lead owner', async () => {
     const world: World = {
       users: { newOwner: {}, oldOwner: {}, boss: { actions: ['crm.access.admin'] }, requester: {} },
       scope: new Set(['newOwner:l1', 'oldOwner:l1', 'boss:l1', 'requester:l1']), lead: { ownerId: 'oldOwner' },
     };
     const { tx, resolver } = build(world);
     const ids = await resolver.resolve(tx, { eventType: 'lead.owner_changed', actorId: 'actor', leadId: 'l1', explicitTargetUserIds: ['newOwner', 'requester'] });
-    expect(ids.sort()).toEqual(['newOwner', 'requester']);
-    // Only the direct-eligibility lookup runs; no oversight scan.
-    expect(tx.user.findMany.mock.calls.every(([arg]: any) => arg.where.id && !arg.where.salesCrmAccessProfile)).toBe(true);
+    // 18 Dec 2026 (owner): administrators (crm.access.admin) are told about every lead notification, reassignments included.
+    expect(ids.sort()).toEqual(['boss', 'newOwner', 'requester']);
   });
 });
 
 function chain(recipients: string[]) {
   const rows: any[] = [];
   const tx: any = {
-    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: 'crm', ...create })) },
+    salesCrmNotification: { upsert: jest.fn(async ({ create }: any) => ({ id: 'crm', ...create })), findFirst: jest.fn(async () => null) },
     notification: {
       upsert: jest.fn(async ({ where, create }: any) => {
         const key = `${where.userId_dedupeKey.userId}:${where.userId_dedupeKey.dedupeKey}`;

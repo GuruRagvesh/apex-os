@@ -15,6 +15,7 @@ jest.mock('@apex/core-identity/api', () => ({ authApi: mockApi() }));
 jest.mock('@apex/core-users/api', () => ({ usersApi: mockApi() }));
 jest.mock('@apex/core-organization-departments/api', () => ({ departmentsApi: mockApi() }));
 jest.mock('@apex/shared-auth', () => ({ api: mockApi(), unwrap: (p: unknown) => p }));
+jest.mock('@apex/sales-crm-shared/api', () => ({ useSalesCrmAccess: () => ({ entitlement: null }), showsSalesCrmWorkspace: () => false }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
