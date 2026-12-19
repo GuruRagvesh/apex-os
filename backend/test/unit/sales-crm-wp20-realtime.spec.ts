@@ -274,7 +274,8 @@ describe('WP-20 S1 safe realtime envelope', () => {
       expect(h.order.slice(0, 2)).toEqual(['begin', 'commit']);
       expect(h.committed).toEqual(expect.arrayContaining(['lead', 'audit', 'crm-notification', 'apex-notification']));
       // A failed popup check means no popup, never a missing bell row.
-      expect(h.tx.notification.upsert).toHaveBeenCalledTimes(1);
+      // One bell row for the owner and (19 Dec 2026) one for the admin who created the lead.
+      expect(h.tx.notification.upsert).toHaveBeenCalledTimes(2);
     });
 
     it('B-U2 the push path for the committed CRM row is gated off and cannot fail the call', async () => {

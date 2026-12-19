@@ -177,13 +177,13 @@ describe('recipients: team lead and manager', () => {
     return resolver.resolve(tx, { eventType, actorId: 'actor', leadId: 'lead1' });
   }
 
-  it('adds the owner\'s team lead and manager, and the CRM administrator, to a new lead and a stage change', async () => {
-    expect((await resolverFor('lead.created')).sort()).toEqual(['admin', 'mgr', 'owner', 'tl']);
-    expect((await resolverFor('lead.stage_changed')).sort()).toEqual(['admin', 'mgr', 'owner', 'tl']);
+  it('adds the owner\'s team lead and manager, the CRM administrator and the person who made the change, to a new lead and a stage change', async () => {
+    expect((await resolverFor('lead.created')).sort()).toEqual(['actor', 'admin', 'mgr', 'owner', 'tl']);
+    expect((await resolverFor('lead.stage_changed')).sort()).toEqual(['actor', 'admin', 'mgr', 'owner', 'tl']);
   });
 
   it('leaves team lead and manager out of edits; the administrator still gets them', async () => {
-    expect((await resolverFor('lead.updated')).sort()).toEqual(['admin', 'owner']);
+    expect((await resolverFor('lead.updated')).sort()).toEqual(['actor', 'admin', 'owner']);
   });
 });
 
@@ -223,7 +223,7 @@ describe('recipients: previous owner on reassignment', () => {
     const access = { buildLeadWhereForUser: jest.fn(async () => ({})) };
     const resolver = new SalesCrmRecipientResolverService({ snapshot: jest.fn(async () => ({ hasWorkspaceAccess: true, actions: [] })) } as any, access as any);
     const ids = await resolver.resolve(tx, { eventType: 'lead.owner_changed', actorId: 'actor', leadId: 'lead1', explicitTargetUserIds: ['b'], previousOwnerId: 'a' });
-    expect(ids.sort()).toEqual(['a', 'b']);
+    expect(ids.sort()).toEqual(['a', 'actor', 'b']);
     for (const call of access.buildLeadWhereForUser.mock.calls as any[]) expect(call[2]).toEqual({ db: tx });
   });
 });
