@@ -24,6 +24,8 @@ describe('F-U8 accepted targets', () => {
     ['/sales-crm/requirements-sourcing?view=fulfilled'],
     [`/sales-crm/clients/${ID}?tab=requirements`],
     ['/sales-crm/leads?leadId=a_b-C9'],
+    // The daily overdue summary opens Leads on "My overdue follow-ups" (18 Dec 2026).
+    ['/sales-crm/leads?overdue=1'],
   ])('accepts %s', (target) => {
     expect(isSafeCrmTarget(target)).toBe(true);
   });

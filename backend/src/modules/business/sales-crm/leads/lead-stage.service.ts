@@ -164,11 +164,20 @@ export class LeadStageService {
         containsSensitiveData: containsSensitiveText(dto.comment),
       });
 
+      // One notification per action (18 Dec 2026): the stage notification names the follow-up scheduled with it, and a
+      // stage change that captures a requirement is announced by "New requirement" alone.
+      const capturing = Boolean(this.creation && captures.length);
       const stageEnvelopes = await this.events.record(tx, {
         eventType: 'lead.stage_changed',
         aggregateId: id,
         actorId: user.id,
         leadId: id,
+        silent: capturing,
+        metadata: {
+          fromStage: lead.leadStage,
+          toStage: dto.stage,
+          ...(result.createdFollowupId && dueAt && followupType ? { nextFollowup: { type: followupType, dueAt: dueAt.toISOString() } } : {}),
+        },
       });
       // Every requirement is created inside the same transaction: if it fails (an inactive sourcing lead, a duplicate request
       // key) the stage change, follow-up and events roll back with it, and a replay finds both or neither.
@@ -181,6 +190,7 @@ export class LeadStageService {
           actor: user,
           origin: 'LEAD',
           lead: { id, company: lead.company, ownerId: lead.ownerId, clientId: lead.companyId },
+          stage: dto.stage,
         });
         requirementIds.push(created.id);
         requirementEnvelopes.push(...created.envelopes);

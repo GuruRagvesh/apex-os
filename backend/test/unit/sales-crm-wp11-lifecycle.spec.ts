@@ -24,9 +24,12 @@ describe('WP-11 user lifecycle: ownership data survives account removal', () => 
 });
 
 describe('WP-11 events: direct owner changes and follow-up edits are audit-only', () => {
-  const codes = ['lead.owner_changed', 'followup.updated', 'followup.deleted'] as const;
+  const codes = ['followup.updated', 'followup.deleted'] as const;
   it.each(codes)('%s writes an audit record but notifies nobody', (code) => {
     expect(SALES_CRM_LIFECYCLE_EVENTS[code]).toMatchObject({ notifyAdmins: false, notifyStakeholders: false, includeActor: false });
+  });
+  it('lead.owner_changed tells only the named people and, since 18 Dec 2026 (owner), Sales CRM administrators', () => {
+    expect(SALES_CRM_LIFECYCLE_EVENTS['lead.owner_changed']).toMatchObject({ explicitOnly: true, notifyAdmins: true, notifyStakeholders: false, includeActor: false });
   });
   it('follow-up creation and completion still notify, as in the source', () => {
     expect(SALES_CRM_LIFECYCLE_EVENTS['followup.created'].notifyStakeholders).toBe(true);

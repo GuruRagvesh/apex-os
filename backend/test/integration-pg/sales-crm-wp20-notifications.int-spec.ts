@@ -142,8 +142,9 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     expect(await n(`SELECT count(*) AS n FROM sales_leads WHERE company = 'S20 Concurrent Co'`)).toBe(1);
     expect(await crmRows(OWNER)).toBe(1);
     expect(await crmApex(OWNER)).toBe(1);
-    expect(await crmRows(ADMIN)).toBe(0); // the actor is not a recipient
-    expect(await n(`SELECT count(*) AS n FROM sales_crm_notifications WHERE "eventType" = 'lead.created'`)).toBe(1);
+    // 18 Dec 2026 (owner): an administrator who made a lead change also gets one copy in their bell (no popup).
+    expect(await crmRows(ADMIN)).toBe(1);
+    expect(await n(`SELECT count(*) AS n FROM sales_crm_notifications WHERE "eventType" = 'lead.created'`)).toBe(2);
   });
 
   it('B-PG1 control: the unique indexes are what stops a second row for the same event and recipient', async () => {
@@ -192,7 +193,9 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
   it('B-PG4 pending push skips CRM rows (control: the flag admits them); historical and import paths create no Apex notification', async () => {
     await createLead();
     const plain = await prismaA.notification.create({ data: { userId: OWNER, title: 'Plain', message: 'Not CRM' } });
-    const crm = await prismaA.notification.findFirstOrThrow({ where: { entityType: 'sales_crm' } });
+    const crm = await prismaA.notification.findFirstOrThrow({ where: { entityType: 'sales_crm', userId: OWNER } });
+    // The administrator who created the lead has their own copy too (18 Dec 2026).
+    const own = await prismaA.notification.findFirstOrThrow({ where: { entityType: 'sales_crm', userId: ADMIN } });
     const push = new PushNotificationService(prismaA, { get: (key: string) => ({ VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' } as any)[key] } as any, { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata' } as any);
     const deliver = jest.spyOn(push, 'deliver').mockResolvedValue(true as any);
     delete process.env.SALES_CRM_PUSH_ENABLED;
@@ -202,7 +205,7 @@ describe('S20 Sales CRM notification visibility (PostgreSQL)', () => {
     try {
       process.env.SALES_CRM_PUSH_ENABLED = 'true';
       await push.deliverPending();
-      expect(deliver.mock.calls.map(([row]: any) => row.id).sort()).toEqual([plain.id, crm.id].sort());
+      expect(deliver.mock.calls.map(([row]: any) => row.id).sort()).toEqual([plain.id, crm.id, own.id].sort());
     } finally { delete process.env.SALES_CRM_PUSH_ENABLED; }
 
     const before = await crmApex(OWNER);

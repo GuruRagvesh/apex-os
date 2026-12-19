@@ -48,6 +48,39 @@ export class SalesCrmNotificationService {
     return envelopes;
   }
 
+  /**
+   * "Information added" grouping (18 Dec 2026): repeated edits or notes by the same person on the same lead within
+   * `windowMs` update the recipient's still-unread notification instead of adding another. `build` gets the open
+   * group's stored metadata (or null for a new group) and returns the wording and metadata to store. An updated group
+   * refreshes the bell silently (no second popup).
+   */
+  async persistGrouped(
+    tx: Prisma.TransactionClient,
+    input: SalesCrmNotificationInput,
+    groupEventTypes: readonly string[],
+    windowMs: number,
+    build: (previous: Record<string, unknown> | null) => { title: string; message: string; metadata: Prisma.InputJsonValue },
+  ): Promise<SalesCrmDeliveryEnvelope> {
+    const db = tx as any;
+    if (input.leadId && input.actorId) {
+      const open = await db.salesCrmNotification.findFirst({
+        where: { targetUserId: input.targetUserId, actorId: input.actorId, leadId: input.leadId, eventType: { in: [...groupEventTypes] }, sourceEventId: { not: null }, createdAt: { gte: new Date(Date.now() - windowMs) } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, sourceEventId: true, metadata: true },
+      });
+      const apex = open ? await db.notification.findFirst({ where: { userId: input.targetUserId, dedupeKey: open.sourceEventId, isRead: false }, select: { id: true } }) : null;
+      if (open && apex) {
+        const previous = open.metadata && typeof open.metadata === 'object' && !Array.isArray(open.metadata) ? open.metadata as Record<string, unknown> : {};
+        const next = build(previous);
+        await db.salesCrmNotification.update({ where: { id: open.id }, data: { title: next.title, message: next.message, metadata: next.metadata } });
+        await db.notification.update({ where: { id: apex.id }, data: { title: next.title, message: next.message } });
+        return { userId: input.targetUserId, eventId: input.sourceEventId!, notificationId: apex.id, topics: topicsForEvent(input.eventType), popup: false };
+      }
+    }
+    const fresh = build(null);
+    return this.persistNew(tx, { ...input, title: fresh.title, message: fresh.message, metadata: fresh.metadata });
+  }
+
   /** Echo for the actor's other tabs: no notification, no popup. */
   actorEcho(actorId: string, eventId: string, eventType: string): SalesCrmDeliveryEnvelope {
     return { userId: actorId, eventId, notificationId: null, topics: topicsForEvent(eventType), popup: false };
