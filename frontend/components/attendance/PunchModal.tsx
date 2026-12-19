@@ -36,23 +36,58 @@ const TITLES: Record<PunchType, string> = {
 };
 
 /**
- * A phone held sideways is wider than the shared phone check allows, but it is
- * still a phone: a touch screen that is short counts too, so landscape keeps
- * the full-screen camera instead of squeezing in the laptop QR panel.
+ * The laptop layout (camera 3/4, QR 1/4) needs a wide, landscape screen. It is
+ * chosen by the SHAPE of the screen, not by what the device says it is, so no
+ * phone can end up with it, whatever its browser reports (Desktop site, a fine
+ * pointer, an unusual screen size). Any of these gets the phone layout:
+ * - held upright (taller than wide): every phone in portrait;
+ * - narrower than 1024px: phones, small tablets, a narrow window;
+ * - shorter than 500px: a phone held sideways.
+ * A narrow laptop window gets it too, which is fine: the camera fills the
+ * screen and the QR code is one tap away.
  */
-const SHORT_TOUCH_QUERY = '(pointer: coarse) and (max-height: 500px)';
-function subscribeShortTouch(onChange: () => void) {
+const COMPACT_SCREEN_QUERY = '(orientation: portrait), (max-width: 1023.98px), (max-height: 500px)';
+function subscribeCompactScreen(onChange: () => void) {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const media = window.matchMedia(SHORT_TOUCH_QUERY);
+  const media = window.matchMedia(COMPACT_SCREEN_QUERY);
   media.addEventListener('change', onChange);
   return () => media.removeEventListener('change', onChange);
 }
-function useIsShortTouchScreen(): boolean {
+function useIsCompactScreen(): boolean {
   return useSyncExternalStore(
-    subscribeShortTouch,
-    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(SHORT_TOUCH_QUERY).matches,
+    subscribeCompactScreen,
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_SCREEN_QUERY).matches,
     () => false,
   );
+}
+
+/**
+ * Some phones fail both checks above: "Desktop site" makes the window ~980px
+ * wide, and some browsers (stylus phones, some Samsung/Xiaomi builds) report a
+ * fine main pointer. The device's own screen does not change with either, so
+ * any touch input plus a short screen side under 600px is a phone too.
+ * Tablets and touch laptops are wider than that and keep the laptop layout.
+ */
+const PHONE_SCREEN_SIDE = 600;
+function subscribePhoneScreen(onChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('resize', onChange);
+  window.addEventListener('orientationchange', onChange);
+  return () => {
+    window.removeEventListener('resize', onChange);
+    window.removeEventListener('orientationchange', onChange);
+  };
+}
+function isPhoneScreen(): boolean {
+  if (typeof window === 'undefined' || !window.screen) return false;
+  const touch =
+    (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(any-pointer: coarse)').matches);
+  const shortSide = Math.min(window.screen.width, window.screen.height);
+  return touch && shortSide > 0 && shortSide < PHONE_SCREEN_SIDE;
+}
+function useIsPhoneScreen(): boolean {
+  return useSyncExternalStore(subscribePhoneScreen, isPhoneScreen, () => false);
 }
 
 /** Verdicts that are recorded, reviewable, and explicitly not a penalty. */
@@ -70,8 +105,9 @@ export function PunchModal({
   const geo = useLocationAcquisition();
   // Phone and desktop share the same full-screen frame; they differ only in
   // how the QR handoff is offered.
-  const isShortTouch = useIsShortTouchScreen();
-  const isPhone = useIsPhone() || isShortTouch;
+  const isCompactScreen = useIsCompactScreen();
+  const isPhoneByScreen = useIsPhoneScreen();
+  const isPhone = useIsPhone() || isCompactScreen || isPhoneByScreen;
   const [phase, setPhase] = useState<Phase>('location');
   const [error, setError] = useState<string | null>(null);
   // A structured server decision opens the remediation dialog over this modal.
