@@ -8,7 +8,7 @@ import type { TeamFilterParams } from "@apex/sales-crm-shared/api";
  *   datePreset   one of DATE_PRESET_KEYS (absent = the page default: Today on the Dashboard, All time on a report page)
  *   date         yyyy-MM-dd, with datePreset=date
  *   from, to     yyyy-MM-dd, with datePreset=custom (From not after To)
- *   personId, stage, source
+ *   personId, stage, activityType, source
  */
 export const DATE_PRESET_OPTIONS = [
   { key: "all-time", label: "All time" },
@@ -31,7 +31,7 @@ export const DEFAULT_PRESET: DatePresetKey = "today";
 /** Report pages open on All time (owner 2026-12-10); the Dashboard keeps Today. */
 export const REPORT_DEFAULT_PRESET: DatePresetKey = "all-time";
 
-export const TEAM_FILTER_KEYS = ["datePreset", "date", "from", "to", "personId", "stage", "source"] as const;
+export const TEAM_FILTER_KEYS = ["datePreset", "date", "from", "to", "personId", "stage", "activityType", "source"] as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -60,6 +60,7 @@ export function parseTeamFilters(params: ParamsLike, defaultPreset: DatePresetKe
   const people = value("personId").split(",").map((id) => id.trim()).filter(Boolean);
   if (people.length && people.every((id) => ID.test(id))) out.personId = [...new Set(people)].join(",");
   if (value("stage")) out.stage = value("stage").slice(0, 1000);
+  if (value("activityType")) out.activityType = value("activityType").slice(0, 1000);
   if (value("source")) out.source = value("source").slice(0, 2000);
   return out;
 }

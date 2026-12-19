@@ -21,7 +21,7 @@ import { DealsService } from './deals/deals.service';
 import { CreateDealDto } from './deals/dto/deal.dto';
 import { RequirementCreationService } from './requirements/requirement-creation.service';
 import { RequirementPostCommitService } from './sourcing/requirement-post-commit.service';
-import { leadEntryType, normalizeIdentityText, phoneRows, validateLeadIdentity } from './leads/lead-identity';
+import { leadEntryType, linkedinKey, normalizeIdentityText, normalizePhone, phoneIdentity, phoneRows, samePhoneForms, validateLeadIdentity } from './leads/lead-identity';
 import { toLeadDetailView, toLeadView } from './leads/lead-response.mapper';
 import { CRM_PERSON, crmDisplayName } from './common/sales-crm-person';
 import { ArchivedLeadsQueryDto } from './leads/dto/archived-leads-query.dto';
@@ -34,6 +34,16 @@ const OPTIONAL_TEXT_FIELDS = [
 ] as const;
 const REQUIRED_TEXT_FIELDS = ['company', 'poc', 'email'] as const;
 const DUPLICATE_MESSAGE = 'This lead already exists. Please add a distinct lead.';
+
+/** Owner 2026-12-19: a lead is unique by phone and e-mail, and by its LinkedIn URL. */
+const CONTACT_DUPLICATE_MESSAGE = {
+  email: 'A lead with this email already exists.',
+  linkedin: 'A lead with this LinkedIn URL already exists.',
+} as const;
+type ContactField = keyof typeof CONTACT_DUPLICATE_MESSAGE;
+class DuplicateContactException extends ConflictException {
+  constructor(field: ContactField) { super(CONTACT_DUPLICATE_MESSAGE[field]); }
+}
 
 export interface DuplicateWarning { type: 'EMAIL' | 'COMPANY_CONTACT'; count: number }
 
@@ -153,8 +163,9 @@ export class LeadsService {
   }
 
   async checkIdentity(dto: CheckLeadIdentityDto, user?: any) {
-    const rows = phoneRows(dto.phone);
-    const ids = await this.matchingPhoneLeadIds(rows.map(r => r.normalizedPhone));
+    if (!dto.phone && !dto.email && !dto.linkedin) throw new BadRequestException('A phone number, e-mail or LinkedIn URL is required');
+    const ids = dto.phone ? await this.matchingPhoneLeadIds(phoneRows(dto.phone).map(r => r.normalizedPhone)) : [];
+    if (dto.email || dto.linkedin) ids.push(...(await this.contactMatches(this.prisma, dto)).map((match) => match.id));
     const matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> = [];
     if (ids.length && user?.salesCrmEntitlement?.actions?.includes('leads.view')) {
       const scope = await this.access.buildLeadWhereForUser({}, user);
@@ -212,6 +223,7 @@ export class LeadsService {
     try {
       const outcome = await this.prisma.$transaction(async (tx) => {
         if (key && (await this.idempotency.claim('lead-create', key, payload, tx)).replay) return null;
+        await this.assertContactUnique(tx, dto);
         const lead = await tx.lead.create({
           data: {
             ...this.scalarData(dto),
@@ -258,6 +270,10 @@ export class LeadsService {
         const replayed = await this.replayCreate(key, rawKey as string, payload, user).catch(() => null);
         if (replayed) return replayed;
       }
+      if (error instanceof DuplicateContactException) {
+        await this.recordRejectedDuplicate(user);
+        throw error;
+      }
       if (this.isPhoneConflict(error)) {
         await this.recordRejectedDuplicate(user);
         throw new ConflictException(DUPLICATE_MESSAGE);
@@ -278,7 +294,7 @@ export class LeadsService {
   }
 
   /** Import preview uses the canonical identity, owner, client and duplicate rules without writing. */
-  async validateImport(dto: CreateLeadDto, user: any, seenPhones?: Set<string>) {
+  async validateImport(dto: CreateLeadDto, user: any, seen?: Set<string>) {
     validateLeadIdentity(dto);
     if (dto.companyId) await this.assertActiveClient(dto.companyId);
     let ownerId = user.id;
@@ -288,11 +304,16 @@ export class LeadsService {
     }
     await this.resolveActiveUser(ownerId, 'Owner', ownerId !== user.id);
     const rows = phoneRows(dto.phone, dto.alternatePhone);
-    const normalized = rows.map((row) => row.normalizedPhone);
+    const normalized = samePhoneForms(rows.map((row) => row.normalizedPhone));
     // An earlier valid row of the same file would already exist when an apply reaches this one.
-    if (seenPhones && normalized.some((phone) => seenPhones.has(phone))) throw new ConflictException(DUPLICATE_MESSAGE);
+    if (seen && normalized.some((phone) => seen.has(phone))) throw new ConflictException(DUPLICATE_MESSAGE);
     if (await this.phoneExists(normalized, [dto.phone, dto.alternatePhone])) throw new ConflictException(DUPLICATE_MESSAGE);
-    normalized.forEach((phone) => seenPhones?.add(phone));
+    const contact = this.contactKeys(dto);
+    for (const field of ['email', 'linkedin'] as const) if (contact[field] && seen?.has(`${field}:${contact[field]}`)) throw new DuplicateContactException(field);
+    const [match] = await this.contactMatches(this.prisma, dto);
+    if (match) throw new DuplicateContactException(match.field);
+    normalized.forEach((phone) => seen?.add(phone));
+    for (const field of ['email', 'linkedin'] as const) if (contact[field]) seen?.add(`${field}:${contact[field]}`);
     return true;
   }
 
@@ -352,7 +373,10 @@ export class LeadsService {
       const alternate = 'alternatePhone' in dto ? dto.alternatePhone : lead.alternatePhone;
       if (lead.entryType !== 'LINKEDIN' && !primary?.trim()) throw new BadRequestException('Standard leads require: phone');
       rows = phoneRows(primary, alternate);
-      if (await this.phoneExists(rows.map((r) => r.normalizedPhone), [primary, alternate], id)) throw new ConflictException(DUPLICATE_MESSAGE);
+      // Only a number the lead does not already hold is checked, so an old pair saved with and without +91 can still be edited.
+      const held = new Set([lead.phone, lead.alternatePhone].map(phoneIdentity));
+      const added = [primary, alternate].filter((value): value is string => Boolean(value?.trim()) && !held.has(phoneIdentity(value)));
+      if (await this.phoneExists(added.map(normalizePhone), added, id)) throw new ConflictException(DUPLICATE_MESSAGE);
       data.phone = primary?.trim() || null;
       data.alternatePhone = alternate?.trim() || null;
     }
@@ -361,6 +385,13 @@ export class LeadsService {
     let envelopes: SalesCrmDeliveryEnvelope[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Only a value that really changes is checked, so a lead that already shares one can still be edited.
+        const before = this.contactKeys(lead);
+        const after = this.contactKeys(data);
+        await this.assertContactUnique(tx, {
+          email: after.email !== before.email ? data.email : undefined,
+          linkedin: after.linkedin !== before.linkedin ? data.linkedin : undefined,
+        }, id);
         await tx.lead.update({ where: { id }, data });
         if (phonesChanged) {
           await tx.salesCrmLeadPhone.deleteMany({ where: { leadId: id } });
@@ -586,6 +617,7 @@ export class LeadsService {
    */
   private async phoneExists(normalized: string[], raw: Array<string | null | undefined>, excludeLeadId?: string): Promise<boolean> {
     if (normalized.length === 0) return false;
+    normalized = samePhoneForms(normalized);
     const notSelf = excludeLeadId ? { leadId: { not: excludeLeadId } } : {};
     const row = await this.prisma.salesCrmLeadPhone.findFirst({ where: { normalizedPhone: { in: normalized }, ...notSelf }, select: { id: true } });
     if (row) return true;
@@ -598,9 +630,10 @@ export class LeadsService {
     return (await this.matchingPhoneLeadIds(normalized)).some(id => id !== excludeLeadId);
   }
 
-  /** Exact canonical digits, including pre-index legacy columns; never suffix/country-code guessing. Read-only. */
+  /** The same number (with or without +91 or a leading 0), including pre-index legacy columns. Read-only. */
   private async matchingPhoneLeadIds(normalized: string[]): Promise<string[]> {
     if (!normalized.length) return [];
+    normalized = samePhoneForms(normalized);
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "leadId" AS id FROM sales_crm_lead_phones WHERE "normalizedPhone" IN (${Prisma.join(normalized)})
       UNION
@@ -609,6 +642,41 @@ export class LeadsService {
          OR ('+' || regexp_replace(COALESCE("alternatePhone", ''), '[^0-9]', '', 'g')) IN (${Prisma.join(normalized)})
     `);
     return [...new Set(rows.map(row => row.id))];
+  }
+
+  private contactKeys(input: { email?: string | null; linkedin?: string | null }): Record<ContactField, string> {
+    return { email: input.email?.trim().toLowerCase() ?? '', linkedin: linkedinKey(input.linkedin) };
+  }
+
+  /** Active leads with the same e-mail or the same LinkedIn profile, however the URL was written. */
+  private async contactMatches(db: Pick<Prisma.TransactionClient, 'lead'>, input: { email?: string | null; linkedin?: string | null }, excludeLeadId?: string): Promise<Array<{ id: string; field: ContactField }>> {
+    const keys = this.contactKeys(input);
+    const or: Prisma.LeadWhereInput[] = [];
+    if (keys.email) or.push({ email: { equals: keys.email, mode: 'insensitive' } });
+    if (keys.linkedin) {
+      const profile = keys.linkedin.split('/').pop() as string;
+      for (const contains of new Set([profile, encodeURIComponent(profile)])) or.push({ linkedin: { contains, mode: 'insensitive' } });
+    }
+    if (!or.length) return [];
+    const rows = await db.lead.findMany({
+      where: { deletedAt: null, ...(excludeLeadId ? { id: { not: excludeLeadId } } : {}), OR: or },
+      select: { id: true, email: true, linkedin: true },
+    });
+    return rows.flatMap((row): Array<{ id: string; field: ContactField }> => {
+      const own = this.contactKeys(row);
+      if (keys.email && own.email === keys.email) return [{ id: row.id, field: 'email' }];
+      return keys.linkedin && own.linkedin === keys.linkedin ? [{ id: row.id, field: 'linkedin' }] : [];
+    });
+  }
+
+  /** Inside the write's transaction, under a lock per value, so two people adding the same lead at once still make one. */
+  private async assertContactUnique(tx: Prisma.TransactionClient, input: { email?: string | null; linkedin?: string | null }, excludeLeadId?: string): Promise<void> {
+    const keys = this.contactKeys(input);
+    for (const field of ['email', 'linkedin'] as const) {
+      if (keys[field]) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lead-unique:${field}:${keys[field]}`}))`;
+    }
+    const [match] = await this.contactMatches(tx, input, excludeLeadId);
+    if (match) throw new DuplicateContactException(match.field);
   }
 
   private isPhoneConflict(error: unknown): boolean {
@@ -628,7 +696,8 @@ export class LeadsService {
   }
 
   /**
-   * Email and company+contact matches are warnings, never blockers (D09-3).
+   * Company+contact matches are warnings, never blockers (D09-3). A new repeated e-mail is refused before this (owner 2026-12-19);
+   * the e-mail warning remains for leads that already shared one.
    * Idempotent: the candidate row for a match key is found-or-created under an
    * advisory lock, and only ever gains record ids.
    */

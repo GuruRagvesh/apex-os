@@ -11,6 +11,8 @@ export interface TeamFilterParams {
   to?: string;
   personId?: string;
   stage?: string;
+  /** The Dashboard's Activity Type: Add Activity types, and `kind:` names from "Other". */
+  activityType?: string;
   source?: string;
 }
 
@@ -24,6 +26,7 @@ export interface TeamFilterOptions {
   scopeLevel: string;
   people: Array<{ id: string; name: string }>;
   stages: string[];
+  activityTypes: string[];
   sources: string[];
   datePresets: Array<{ key: string; label: string }>;
 }
@@ -48,6 +51,8 @@ export interface TeamDashboardResponse {
   };
 }
 
+/** The clicked column of a person table: Done or Planned calls, or the leads behind the stage changes / activities. */
+export type TeamRecordsMeasure = "done" | "planned" | "leads";
 export interface TeamRecordsResponse {
   panel: TeamPanelId;
   status: 'ok' | 'pending';
@@ -129,7 +134,7 @@ function clean(params: Record<string, unknown>): Record<string, string> {
 export const salesCrmTeamDashboardApi = {
   options: (signal?: AbortSignal) => r<TeamFilterOptions>(api.get('/sales-crm/dashboard/team/options', { signal })),
   dashboard: (params: TeamFilterParams, signal?: AbortSignal) => r<TeamDashboardResponse>(api.get('/sales-crm/dashboard/team', { params: clean({ ...params }), signal })),
-  records: (panel: TeamPanelId, params: TeamFilterParams & { subjectId?: string; subjectStage?: string; offset?: number }, signal?: AbortSignal) =>
+  records: (panel: TeamPanelId, params: TeamFilterParams & { subjectId?: string; subjectStage?: string; measure?: TeamRecordsMeasure; offset?: number }, signal?: AbortSignal) =>
     r<TeamRecordsResponse>(api.get(`/sales-crm/dashboard/team/records/${encodeURIComponent(panel)}`, { params: clean({ ...params }), signal })),
   report: (slug: string, params: TeamFilterParams & { basis?: string; offset?: number }, signal?: AbortSignal) =>
     r<ReportResponse>(api.get(`/sales-crm/analytics/reports/${encodeURIComponent(slug)}`, { params: clean({ ...params }), signal })),

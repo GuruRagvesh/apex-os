@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { chooseOption, getSelect } from "@apex/shared-ui/testing/select-helpers";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -87,7 +87,7 @@ beforeEach(() => {
   mockPath = "/sales-crm/dashboard";
   mockEntitlement = entitle(TEAM_LEAD);
   mockDashboard.mockResolvedValue(dashboardPayload);
-  mockOptions.mockResolvedValue({ scopeLevel: "TEAM", people: [{ id: "u2", name: "Mona" }], stages: ["Cold", "Level 1"], sources: ["Web"], datePresets: [] });
+  mockOptions.mockResolvedValue({ scopeLevel: "TEAM", people: [{ id: "u2", name: "Mona" }], stages: ["Cold", "Level 1"], activityTypes: ["Call", "Email"], sources: ["Web"], datePresets: [] });
   mockRecords.mockResolvedValue({ panel: "activities", status: "ok", range: RANGE, total: 1, offset: 0, pageSize: 100, label: "5 activities across 2 leads", records: [{ leadId: "l1", lead: "Acme", activityType: "Call", occurredAt: "2026-12-07T05:00:00.000Z", activities: 5 }] });
 });
 
@@ -142,12 +142,63 @@ describe("Team Dashboard (Team Lead and above)", () => {
     expect(new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]).has("datePreset")).toBe(false);
   });
 
+  it("Activity Type sits after Stage, keeps the previous names under Other, and travels in the address (owner 2026-12-19)", async () => {
+    mockParams = new URLSearchParams("activityType=Call,kind:note");
+    renderUi(<SalesCrmDashboard />);
+    await screen.findByTestId("team-row-1");
+    expect(mockDashboard).toHaveBeenLastCalledWith({ activityType: "Call,kind:note" }, expect.anything());
+    const bar = screen.getByRole("region", { name: "Filters" });
+    const names = within(bar).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.parentElement?.textContent ?? "");
+    const at = (label: string) => names.findIndex((name) => name.startsWith(label));
+    expect(at("Stage")).toBeGreaterThan(-1);
+    expect([at("Activity Type"), at("Source")]).toEqual([at("Stage") + 1, at("Stage") + 2]);
+    const trigger = within(bar).getByRole("button", { name: /^Activity Type/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    expect(trigger).toHaveTextContent("2 selected");
+    fireEvent.click(trigger);
+    fireEvent.click(within(bar).getByRole("button", { name: "Other" }));
+    fireEvent.click(within(bar).getByRole("checkbox", { name: "Add Note" }));
+    expect(new URLSearchParams(String(push.mock.calls.at(-1)?.[0]).split("?")[1]).get("activityType")).toBe("Call");
+  });
+
   it("a person row opens its popup with the same filters and the person as subject", async () => {
     renderUi(<SalesCrmDashboard />);
     const row2 = await screen.findByTestId("team-row-2");
     await userEvent.click(within(row2).getByRole("button", { name: "Mona: 5. Show the records" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(mockRecords).toHaveBeenCalledWith("activities", expect.objectContaining({ subjectId: "u2" }), expect.anything());
+  });
+
+  it.each([
+    ["team-row-1", / planned\. Show the records/, "calls-by-person", "planned"],
+    ["team-row-2", /^Mona: \d+ leads\. Show the records/, "stage-changes", "leads"],
+  ])("the second column opens its own list (%s, owner 2026-12-19)", async (rowId, name, panel, measure) => {
+    renderUi(<SalesCrmDashboard />);
+    const row = await screen.findByTestId(rowId);
+    await userEvent.click(within(row).getAllByRole("button", { name })[0]);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(mockRecords).toHaveBeenLastCalledWith(panel, expect.objectContaining({ measure, subjectId: expect.any(String) }), expect.anything());
+  });
+
+  it("the Leads list names each lead once, with how many activities it has", async () => {
+    mockRecords.mockResolvedValue({ panel: "activities", status: "ok", range: RANGE, total: 1, offset: 0, pageSize: 100, records: [{ leadId: "l1", lead: "Asha", company: "Acme", currentStage: "Cold", entries: 5, lastAt: "2026-12-07T05:00:00.000Z" }] });
+    renderUi(<SalesCrmDashboard />);
+    const row2 = await screen.findByTestId("team-row-2");
+    const buttons = within(row2).getAllByRole("button", { name: /^Mona: \d+ leads\. Show the records/ });
+    await userEvent.click(buttons[buttons.length - 1]);
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/^1 lead/)).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Lead", "Company", "Current stage", "Activities", "Last activity"]);
+  });
+
+  it("Leads by Person lists each lead's Source: Add Lead or Add LinkedIn Lead (owner 2026-12-19)", async () => {
+    mockRecords.mockResolvedValue({ panel: "leads-by-person", status: "ok", range: RANGE, total: 1, offset: 0, pageSize: 100, records: [{ leadId: "l1", lead: "Asha", company: "Acme", addedThrough: "Add LinkedIn Lead", stage: "Cold", creator: "Mona", createdAt: "2026-12-07T05:00:00.000Z" }] });
+    renderUi(<SalesCrmDashboard />);
+    const row1 = await screen.findByTestId("team-row-1");
+    await userEvent.click(within(row1).getAllByRole("button", { name: /^Mona: \d+\. Show the records/ })[0]);
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByRole("cell", { name: "Add LinkedIn Lead" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Lead", "Company", "Source", "Current stage", "Created by", "Created"]);
   });
 
   it("if the server ever answers a date as pending (an unconfirmed preset), the page shows the note, no panels and no invented New Leads figure", async () => {

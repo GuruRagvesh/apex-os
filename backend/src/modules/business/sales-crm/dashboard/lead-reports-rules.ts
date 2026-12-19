@@ -4,6 +4,7 @@ import { ANALYTICS_STAGES } from '../analytics/analytics.constants';
 import { normalizeLabel } from './dashboard-overview';
 import { DATE_PRESET_LABELS, DateFilterError, DatePreset, DATE_PRESETS, MAX_RANGE_DAYS, isCalendarDay, resolveDateFilter } from './crm-date-presets';
 import { sourcesOf } from './team-dashboard-rules';
+import { linkedinKey, phoneIdentity } from '../leads/lead-identity';
 
 /**
  * The six lead reports of Analytics and Reports (2026-12-08): Lead Follow-up Analysis by User, Leads with No Contact, Lead Stage
@@ -175,10 +176,31 @@ export function isDoneFollowup(status: string | null | undefined): boolean {
   return normalizeLabel(status) === 'completed';
 }
 
-/** A type selection, matched on the normalised label ("Follow-up", "follow up" and "Follow_up" are one type). Empty = every type. */
+/** Names saved before the current Add Activity list, and the choice that finds them. */
+const OLDER_ACTIVITY_NAMES: ReadonlyMap<string, string> = new Map(([
+  ['First Call', 'Call'], ['Teams Call', 'Call'], ['Missed Call', 'Ringing / No Response'], ['Call Dropped', 'Disconnected'],
+  ['Meeting', 'Meeting Set'], ['WhatsApp', 'SMS / WhatsApp'], ['SMS', 'SMS / WhatsApp'], ['LinkedIn', 'LinkedIn Text'], ['LinkedIn Message', 'LinkedIn Text'],
+] as const).map(([older, current]) => [normalizeLabel(older), normalizeLabel(current)]));
+
+/**
+ * A type selection, matched on the normalised label ("Follow-up", "follow up" and "Follow_up" are one type). A name saved before the
+ * current list also matches its current choice (Meeting → Meeting Set). Empty = every type.
+ */
 export function typeMatcher(selected: readonly string[] | undefined) {
   const wanted = new Set((selected ?? []).map((type) => normalizeLabel(type)).filter(Boolean));
-  return (type: string | null | undefined) => wanted.size === 0 || wanted.has(normalizeLabel(type));
+  return (type: string | null | undefined) => {
+    const name = normalizeLabel(type);
+    return wanted.size === 0 || wanted.has(name) || wanted.has(OLDER_ACTIVITY_NAMES.get(name) ?? name);
+  };
+}
+
+/** The choice a move to Closed or Hold counts under, from the reason picked in the stage pop-up ("Closed → No Response"); null when none. */
+export function stageReasonType(newStage: string | null | undefined, stageDetails: unknown): string | null {
+  const stage = (newStage ?? '').trim();
+  const details = stageDetails && typeof stageDetails === 'object' ? (stageDetails as Record<string, unknown>) : {};
+  const reason = stage === 'Closed' ? details.closureReason : stage === 'Hold' ? details.holdReason : null;
+  if (typeof reason !== 'string' || !reason.trim()) return null;
+  return reason.includes('→') ? reason.trim() : `${stage} → ${reason.trim()}`;
 }
 
 /**
@@ -248,13 +270,13 @@ export const qualifiesIncomplete = (missing: readonly string[]) => missing.lengt
 // ── duplicates ────────────────────────────────────────────────────────────────
 
 /**
- * Duplicate rules (owner 2026-12-09): Lead Name (the default), Email or Phone Number. Lead Name means the same POC at the same company:
+ * Duplicate rules (owner 2026-12-09): Lead Name (the default), Email, Phone Number or LinkedIn URL (2026-12-19). Lead Name means the same POC at the same company:
  * both must match, so two people at one company, or one name at two companies, are not duplicates. Company alone is not a rule.
  */
-export const DUPLICATE_FIELDS = ['poc', 'email', 'phone'] as const;
+export const DUPLICATE_FIELDS = ['poc', 'email', 'phone', 'linkedin'] as const;
 export type DuplicateField = (typeof DUPLICATE_FIELDS)[number];
 export const DEFAULT_DUPLICATE_FIELD: DuplicateField = 'poc';
-export const DUPLICATE_FIELD_LABELS: Record<DuplicateField, string> = { poc: 'Lead Name (POC + Company)', email: 'Email', phone: 'Phone Number' };
+export const DUPLICATE_FIELD_LABELS: Record<DuplicateField, string> = { poc: 'Lead Name (POC + Company)', email: 'Email', phone: 'Phone Number', linkedin: 'LinkedIn URL' };
 
 /** Lead Name key: POC and company, each compared like textKey; empty when either is missing or a placeholder. */
 export function leadNameKey(poc: string | null | undefined, company: string | null | undefined): string {
@@ -275,12 +297,11 @@ export function emailKey(value: string | null | undefined): string {
 }
 
 /**
- * Phone: the CRM's canonical normalisation (`+` and the digits, 7 to 15 of them). Formatting differences disappear; no country code
- * is guessed and numbers are never matched on their last digits. A value outside 7 to 15 digits has no key (it cannot be compared).
+ * Phone: the number a lead is unique by (phoneIdentity), so "+91 98765 43210" and "9876543210" are one number (owner 2026-12-19). A value
+ * outside 7 to 15 digits has no key (it cannot be compared).
  */
 export function phoneKey(value: string | null | undefined): string {
-  const digits = (value ?? '').replace(/\D/g, '');
-  return digits.length >= 7 && digits.length <= 15 ? `+${digits}` : '';
+  return phoneIdentity(value);
 }
 
 export interface DuplicateCandidateLead {
@@ -290,6 +311,7 @@ export interface DuplicateCandidateLead {
   email: string | null;
   phone: string | null;
   alternatePhone: string | null;
+  linkedin?: string | null;
   indexedPhones: readonly string[];
 }
 
@@ -297,6 +319,7 @@ export interface DuplicateCandidateLead {
 export function duplicateKeys(lead: DuplicateCandidateLead, field: DuplicateField): string[] {
   if (field === 'poc') return [leadNameKey(lead.poc, lead.company)].filter(Boolean);
   if (field === 'email') return [emailKey(lead.email)].filter(Boolean);
+  if (field === 'linkedin') return [linkedinKey(lead.linkedin)].filter(Boolean);
   return [...new Set([lead.phone, lead.alternatePhone, ...lead.indexedPhones].map((value) => phoneKey(value)).filter(Boolean))];
 }
 
@@ -398,21 +421,50 @@ export function sourceMatcher(selected: readonly string[] | undefined) {
 
 
 /**
- * The activity and follow-up types the report filters offer (owner 2026-12-09): the types a person can pick in Add Activity and Add
- * Follow-up. Free-text names saved through "Custom" or by older imports (notes such as "random" or "Retry") are not offered as filters.
+ * The Activity Type choices of every report filter: exactly the types of the Add Activity pop-up, in its order (owner 2026-12-19). Keep
+ * in step with ADD_ACTIVITY_TYPES in the leads ActivityModal (a unit test compares the two).
  */
-export const STANDARD_ACTIVITY_TYPES: readonly string[] = [
-  'Call', 'Missed Call', 'Call Dropped', 'Reconnected', 'Teams Call',
-  'Email', 'WhatsApp', 'SMS', 'LinkedIn Message', 'Campaign Response',
-  'Meeting', 'Demo', 'Site Visit',
-  'Follow-up', 'Proposal', 'Quotation', 'Deal Update',
-  'Lead Updated', 'Contact Details Incorrect',
+export const REPORT_ACTIVITY_TYPES: readonly string[] = [
+  'Call', 'Ringing / No Response', 'Meeting Set', 'Disconnected', 'Email', 'SMS / WhatsApp', 'LinkedIn Text',
+  'Closed → Not Interested', 'Closed → Irrelevant', 'Closed → Wrong Number', 'Hold → Call in Future', 'Requirement Received',
+  'Hold → No Response', 'Closed → No Response',
 ];
-const STANDARD_ACTIVITY_KEYS = new Map(STANDARD_ACTIVITY_TYPES.map((type) => [normalizeLabel(type), type]));
 
-/** The standard label for a saved type, or null when it is not one of the standard types. */
-export function standardActivityType(type: string | null | undefined): string | null {
-  return STANDARD_ACTIVITY_KEYS.get(normalizeLabel(type ?? '')) ?? null;
+/**
+ * The choices under "Other" in Lead Follow-up Analysis and Leads with No Contact (owner 2026-12-19): the names those filters offered before
+ * the Add Activity list and that no current choice finds. Offered only where a record carries them.
+ */
+export const OTHER_ACTIVITY_TYPES: readonly string[] = [
+  'Reconnected', 'Campaign Response', 'Demo', 'Site Visit', 'Follow-up', 'Proposal', 'Quotation', 'Deal Update', 'Lead Updated', 'Contact Details Incorrect',
+];
+
+const isReportActivityType = typeMatcher(REPORT_ACTIVITY_TYPES);
+/** Which of the previous names (a kind of work) a current choice sits under. */
+const kindOfType = (type: string): ActivityKind => (/^(Closed|Hold) →/.test(type) ? 'stage-change' : type === 'Requirement Received' ? 'requirement' : 'activity');
+
+/**
+ * The Activity Report's Activity Type filter: current types, the previous names under "Other" (kinds of work), or both (owner 2026-12-19).
+ * Nothing picked counts everything. One list alone counts exactly what it names. With both, an entry counts when its type or its kind is
+ * ticked, except that an unticked type stays out while other types of the same kind are ticked: with everything ticked but Call, calls are
+ * left out even though "Add Activity" is ticked.
+ */
+export function activitySelection(types: readonly string[] | undefined, kinds: readonly string[] | undefined) {
+  const typed = Boolean(types?.length);
+  const picked = new Set(kinds ?? []);
+  const any = typed || picked.size > 0;
+  const ofType = typeMatcher(types);
+  const typedKinds = new Set(typed ? types!.map(kindOfType) : []);
+  return {
+    /** Whether records of this kind can count at all (what has to be read). */
+    reads: (kind: ActivityKind) => !any || picked.has(kind) || typedKinds.has(kind) || (typed && kind === 'activity'),
+    /** `name`: the entry's activity type, or the reason choice of a move to Closed or Hold; null when it has none. */
+    counts: (kind: ActivityKind, name: string | null) => {
+      if (!any) return true;
+      if (typed && name && ofType(name)) return true;
+      if (!picked.has(kind)) return false;
+      return !(typedKinds.has(kind) && name && isReportActivityType(name));
+    },
+  };
 }
 
 // ── Lead Stage Change Report (owner 2026-12-09) ───────────────────────────────
@@ -487,18 +539,6 @@ export function missingDataFields(lead: LeadDataInput, picked?: readonly string[
     leadSource: sourcesOf(lead.leadSource).some((source) => isMeaningful(source)),
   };
   return LEAD_DATA_FIELDS.filter(([key]) => (!wanted || wanted.has(key)) && !present[key]).map(([, label]) => label);
-}
-
-/**
- * The phone number a lead is unique by (owner 2026-12-09: the CRM's unique point is the phone number). Digits only, the last ten for
- * longer numbers so "+91 98765 43210" and "9876543210" are one; the first usable number of the list. '' = no phone (a LinkedIn lead).
- */
-export function uniquePhoneKey(values: ReadonlyArray<string | null | undefined>): string {
-  for (const value of values) {
-    const digits = (value ?? '').replace(/\D/g, '');
-    if (digits.length >= 7 && digits.length <= 15) return digits.length > 10 ? digits.slice(-10) : digits;
-  }
-  return '';
 }
 
 // ── activity names (owner 2026-12-11) ───────────────────────────────────────────

@@ -1,4 +1,4 @@
-import { STAGE_ORDER, stageAt, stageCounts, stageRange, uniquePhoneKey } from '../../src/modules/business/sales-crm/dashboard/lead-reports-rules';
+import { STAGE_ORDER, stageAt, stageCounts, stageRange } from '../../src/modules/business/sales-crm/dashboard/lead-reports-rules';
 
 /** Lead Stage Change Report rules (owner 2026-12-09). */
 describe('Lead Stage Change Report rules', () => {
@@ -27,12 +27,5 @@ describe('Lead Stage Change Report rules', () => {
     expect(stageCounts(new Map([['Level 1', 1], ['Cold', 2], ['Level 0', 0], ['Hold', 1]]))).toEqual([
       { stage: 'Cold', count: 2 }, { stage: 'Level 1', count: 1 }, { stage: 'Hold', count: 1 },
     ]);
-  });
-
-  it('a lead is unique by its phone number; a lead without one (a LinkedIn lead) has no key', () => {
-    expect(uniquePhoneKey(['+91 98765 43210'])).toBe(uniquePhoneKey(['9876543210']));
-    expect(uniquePhoneKey([null, '919876543210'])).toBe('9876543210');
-    expect(uniquePhoneKey(['', null, undefined])).toBe('');
-    expect(uniquePhoneKey(['n/a'])).toBe('');
   });
 });

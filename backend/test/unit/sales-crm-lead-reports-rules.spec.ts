@@ -162,14 +162,13 @@ describe('incomplete information', () => {
 describe('duplicate matching', () => {
   const lead = (id: string, values: Partial<DuplicateCandidateLead>): DuplicateCandidateLead => ({ id, company: null, poc: null, email: null, phone: null, alternatePhone: null, indexedPhones: [], ...values });
 
-  it('normalises text, email and phone canonically, without fuzzy or country-code guessing', () => {
+  it('normalises text, email and phone canonically; an Indian number is one with or without +91 or 0 (owner 2026-12-19)', () => {
     expect(textKey('  Acme   Corp ')).toBe('acme corp');
     expect(textKey('ACME CORP')).toBe(textKey('acme corp'));
     expect(textKey('Acme Corp.')).not.toBe(textKey('Acme Corp'));
     expect(emailKey(' Asha@Example.COM ')).toBe('asha@example.com');
-    expect(phoneKey('+91 98765-43210')).toBe('+919876543210');
-    expect(phoneKey('98765 43210')).toBe('+9876543210');
-    expect(phoneKey('98765 43210')).not.toBe(phoneKey('+91 98765 43210'));
+    for (const value of ['+91 98765-43210', '98765 43210', '098765 43210']) expect(phoneKey(value)).toBe('9876543210');
+    expect(phoneKey('+44 98765 43210')).not.toBe(phoneKey('98765 43210'));
     expect(phoneKey('12345')).toBe('');
   });
 
@@ -181,10 +180,10 @@ describe('duplicate matching', () => {
       lead('l4', { phone: '+91 11111 11111' }),
       lead('l5', { phone: '+44 20 7946 0000' }),
     ];
-    expect(duplicateKeys(leads[0], 'phone')).toEqual(['+919876543210']);
+    expect(duplicateKeys(leads[0], 'phone')).toEqual(['9876543210']);
     expect(duplicateGroups(leads, 'phone')).toEqual([
-      { key: '+919876543210', leadIds: ['l1', 'l2', 'l3'] },
-      { key: '+911111111111', leadIds: ['l3', 'l4'] },
+      { key: '9876543210', leadIds: ['l1', 'l2', 'l3'] },
+      { key: '1111111111', leadIds: ['l3', 'l4'] },
     ]);
   });
 
@@ -200,7 +199,7 @@ describe('Lead Name duplicates need the same POC at the same company (owner 2026
   it('two people at one company, or one name at two companies, are not duplicates; Company alone is not a rule', () => {
     const leads = [lead('a', { poc: 'Asha', company: 'Acme' }), lead('b', { poc: 'Bala', company: 'Acme' }), lead('c', { poc: 'Asha', company: 'Beta' }), lead('d', { poc: 'Asha', company: '' })];
     expect(duplicateGroups(leads, 'poc')).toEqual([]);
-    expect(DUPLICATE_FIELDS).toEqual(['poc', 'email', 'phone']);
+    expect(DUPLICATE_FIELDS).toEqual(['poc', 'email', 'phone', 'linkedin']);
     expect(DEFAULT_DUPLICATE_FIELD).toBe('poc');
   });
 });

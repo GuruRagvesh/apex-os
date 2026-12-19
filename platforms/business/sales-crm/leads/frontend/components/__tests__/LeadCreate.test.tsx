@@ -38,6 +38,18 @@ const create = () => fireEvent.click(screen.getByRole("button", { name: /Create 
 beforeEach(() => { jest.clearAllMocks(); mockApi.checkIdentity.mockResolvedValue({ duplicate: false }); });
 
 describe("LeadCreate", () => {
+  it("warns while typing a LinkedIn URL that is already on a lead, and shows the server's reason on save", async () => {
+    mockApi.checkIdentity.mockResolvedValue({ duplicate: true, matches: [{ leadId: "l1", leadName: "Infosys", ownerName: "Harshal", stage: "Level 2" }] });
+    const onSave = jest.fn().mockRejectedValueOnce(serverError(409, "A lead with this LinkedIn URL already exists."));
+    render(<LeadCreate linkedinMode onCancel={jest.fn()} onSave={onSave} existingLeads={[]} />);
+    fireEvent.click(screen.getByText("pick company"));
+    typeInto("POC *", "Asha Rao");
+    typeInto("LinkedIn ID or URL *", "https://linkedin.com/in/asha");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This LinkedIn URL already exists.");
+    expect(mockApi.checkIdentity).toHaveBeenCalledWith("https://linkedin.com/in/asha", expect.any(AbortSignal), "linkedin");
+    create();
+    expect(await screen.findByText("A lead with this LinkedIn URL already exists.")).toBeInTheDocument();
+  });
   it('shows authorised duplicate details for optional LinkedIn phone input too', async () => {
     mockApi.checkIdentity.mockResolvedValue({ duplicate: true, matches: [{ leadId: 'l1', leadName: 'Infosys', ownerName: 'Harshal', stage: 'Level 2' }] });
     render(<LeadCreate linkedinMode onCancel={jest.fn()} onSave={jest.fn()} existingLeads={[]} />);

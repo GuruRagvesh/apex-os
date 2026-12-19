@@ -654,6 +654,11 @@ a.kpi:hover {
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filters .datePicker { grid-column: 1 / -1; }
 }
+/* The Dashboard and report filter bar stays on one line on every laptop width (owner 2026-12-19). */
+@container (min-width: 700px) {
+  .filters.filtersOneLine { display: flex; flex-wrap: nowrap; }
+  .filtersOneLine .filterField { min-width: 0; }
+}
 @container (max-width: 640px) {
   .heroNav { flex-basis: 100%; }
 }
@@ -699,9 +704,11 @@ a.kpi:hover {
 }
 /* Wider than the shared 600px dialog so record rows fit; the doubled class outranks the shared rule. */
 .recordsDialog.recordsDialog {
-  width: min(960px, calc(100vw - 32px));
-  max-width: min(960px, calc(100vw - 32px)) !important;
+  width: min(1180px, calc(100vw - 32px));
+  max-width: min(1180px, calc(100vw - 32px)) !important;
 }
+/* Long company names (the second column) wrap, so every column of the list fits the window. */
+.recordsDialog .table td:nth-child(2) { min-width: 160px; white-space: normal; }
 .companyChart {
   display: grid;
   gap: 12px;
