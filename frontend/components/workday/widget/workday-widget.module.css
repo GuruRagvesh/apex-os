@@ -192,4 +192,3 @@
 .showSwitch [role='switch'] > span { background-color: #fff !important; }
 .showState { margin-left: .4rem; padding: .05rem .45rem; border-radius: 999px; font-size: .68rem; font-weight: 600; color: var(--text-secondary); background: color-mix(in srgb, var(--text-secondary) 16%, transparent); }
 .showState[data-on='true'] { color: var(--text-primary); background: color-mix(in srgb, var(--accent) 40%, transparent); }
-

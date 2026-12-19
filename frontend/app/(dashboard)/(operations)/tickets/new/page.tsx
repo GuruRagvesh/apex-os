@@ -990,7 +990,7 @@ export default function CreateTicketsPage() {
                     </div>
                   )}
                 </div>
-                
+
 
                 {/* Add another / Cancel / Create — inside the last ticket box, under Advanced scheduling */}
                 {isLast && (
