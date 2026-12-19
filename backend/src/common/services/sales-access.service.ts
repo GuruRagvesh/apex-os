@@ -285,13 +285,15 @@ export function narrowToReporting<T = any>(scope: T, user: any, peerTeamUserIds:
   return (parts.length === 1 ? parts[0] : { AND: parts }) as T;
 }
 
-export interface ReportingPerson { id: string; name: string | null; reportingManager: string | null; level: number | null }
+export interface ReportingPerson { id: string; name: string | null; reportingManager: string | null; level: number | null; /** The department of the person's active Sales CRM membership. */ crmDepartmentId?: string | null }
 
 /**
  * People who belong to a peer's team (owner 2026-12-09): walking a person's reporting line (User.reportingManager, matched by name), the
  * first person at the caller's level or above decides. The caller: theirs. A peer at the same level (another Manager): that peer's,
  * so the caller never sees them. Someone more senior (the Admin both Managers report to) or no reporting line: not a peer's team.
  * Example: Ajay reports to Krunal, so Tejas (also a Manager) does not see Ajay; Krunal does.
+ * The CRM department comes first (owner 2026-12-19): the members of the caller's own Sales CRM department are the caller's team even when
+ * their HR profile names another Manager, unless a second Manager shares that department.
  * Applies to Managers only: a Team Lead's people are set by their CRM access (owner: Sumedh sees Mitali, Vaishnavi, Harshal and Sushant,
  * whose recorded managers differ), and the Admin and Super Admin see everyone below them.
  */
@@ -304,9 +306,12 @@ export function peerTeamMembers(viewer: { id: string; level: number | null }, pe
     if (key) byName.set(key, byName.has(key) ? null : person); // two people with one name: the line is ambiguous, so it is not followed
   }
   const managerOf = (person: ReportingPerson) => byName.get((person.reportingManager ?? '').trim().toLowerCase().replace(/s+/g, ' ')) ?? null;
+  const department = people.find((person) => person.id === viewer.id)?.crmDepartmentId ?? null;
+  const ownDepartment = department !== null && !people.some((person) => person.id !== viewer.id && person.level === viewer.level && person.crmDepartmentId === department) ? department : null;
   const out: string[] = [];
   for (const person of people) {
     if (person.id === viewer.id) continue;
+    if (ownDepartment !== null && person.crmDepartmentId === ownDepartment) continue;
     const seen = new Set<string>([person.id]);
     for (let manager = managerOf(person); manager && !seen.has(manager.id); manager = managerOf(manager)) {
       seen.add(manager.id);
@@ -324,9 +329,9 @@ export function peerTeamMembers(viewer: { id: string; level: number | null }, pe
 export async function peerTeamUserIds(prisma: any, user: any): Promise<string[]> {
   const level = reportingRoleLevel(user);
   if (level !== PEER_TEAM_LEVEL || !user?.id || typeof prisma?.user?.findMany !== 'function') return [];
-  const rows = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, reportingManager: true, role: { select: { level: true } } } });
+  const rows = await prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, reportingManager: true, role: { select: { level: true } }, salesCrmMember: { select: { state: true, departmentId: true } } } });
   if (!Array.isArray(rows)) return [];
-  return peerTeamMembers({ id: user.id, level }, rows.map((row: any) => ({ id: row.id, name: row.name ?? null, reportingManager: row.reportingManager ?? null, level: typeof row.role?.level === 'number' ? row.role.level : null })));
+  return peerTeamMembers({ id: user.id, level }, rows.map((row: any) => ({ id: row.id, name: row.name ?? null, reportingManager: row.reportingManager ?? null, level: typeof row.role?.level === 'number' ? row.role.level : null, crmDepartmentId: row.salesCrmMember?.state === 'ACTIVE' ? row.salesCrmMember.departmentId ?? null : null })));
 }
 
 @Injectable()

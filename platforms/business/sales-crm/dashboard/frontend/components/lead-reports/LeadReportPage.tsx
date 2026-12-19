@@ -36,12 +36,14 @@ import {
 import { dashboardAccess } from "../../lib/dashboard-access";
 import { linksFor } from "../../lib/dashboard-view";
 import {
-  ACTIVITY_KIND_OPTIONS,
   DUPLICATE_FIELD_OPTIONS,
   REPORT_FILTERS,
   STAGE_CHANGE_CREATED_PRESETS,
   STAGE_ORDER,
   LEAD_DATA_FIELD_OPTIONS,
+  activityTypeFilters,
+  activityTypeOptions,
+  activityTypeSelection,
   createdLabel,
   defaultFilters,
   filterErrors,
@@ -146,7 +148,7 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
   const stages: MultiOption[] = (slug === "leads-no-task" ? ["Created"] : slug === "first-contact"
     ? [...STAGE_ORDER, ...(options?.stages ?? []).filter((s) => !(STAGE_ORDER as readonly string[]).includes(s))]
     : options?.stages ?? []).map((s) => ({ value: s, label: s }));
-  const types: MultiOption[] = (options?.activityTypes ?? []).map((s) => ({ value: s, label: s }));
+  const types: MultiOption[] = activityTypeOptions(slug, options?.activityTypes ?? [], options?.otherActivityTypes ?? []);
   const sources: MultiOption[] = (options?.sources ?? []).map((s) => ({ value: s, label: s }));
   const loadingOptions = !options;
 
@@ -204,9 +206,7 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
               case "dataFields":
                 return <MultiSelect key={key} label="Data Fields" options={LEAD_DATA_FIELD_OPTIONS} selected={draft.dataFields} onChange={(dataFields) => set({ dataFields })} error={shownErrors.dataFields} />;
               case "activityTypes":
-                return <MultiSelect key={key} label="Activity Type" options={types} selected={draft.activityTypes} onChange={(activityTypes) => set({ activityTypes })} disabled={loadingOptions} error={shownErrors.activityTypes} />;
-              case "activityKinds":
-                return <MultiSelect key={key} label="Activity Type" options={ACTIVITY_KIND_OPTIONS} selected={draft.activityKinds} onChange={(activityKinds) => set({ activityKinds: activityKinds as LeadReportFilters["activityKinds"] })} error={shownErrors.activityKinds} />;
+                return <MultiSelect key={key} label="Activity Type" options={types} selected={activityTypeSelection(draft)} onChange={(next) => set(activityTypeFilters(next))} disabled={loadingOptions} error={shownErrors.activityTypes} />;
               case "sources":
                 return <MultiSelect key={key} label="Source" options={sources} selected={draft.sources} onChange={(next) => set({ sources: next })} disabled={loadingOptions} error={shownErrors.sources} />;
               case "leadName":

@@ -49,7 +49,7 @@ const OPTIONS = {
   stages: ["Created", "Cold", "Level 1"],
   sources: ["Referral", "Website"],
   activityTypes: ["Call", "Follow-up", "Meeting"],
-  followupTypes: ["Call", "Follow-up"],
+  otherActivityTypes: ["Proposal"],
   datePresets: [],
   capabilities: { merge: false, delete: false, export: true },
   email: { available: false },
@@ -166,6 +166,26 @@ describe("Lead Follow-up Analysis by User", () => {
     await screen.findByRole("table");
     expect(mockBuild).toHaveBeenLastCalledWith("follow-up-analysis", expect.objectContaining({ activityTypes: ["Call"] }), expect.anything());
     expect(trigger).toHaveTextContent("Call");
+  });
+
+  it('Activity Type keeps the previous names under "Other": closed until clicked, ticked on their own or together with the types', async () => {
+    const user = userEvent.setup();
+    renderUi(<ReportPage slug="activity" />);
+    const panel = await openMulti(user, "Activity Type");
+    const boxes = () => within(panel).getAllByRole("checkbox").map((box) => box.getAttribute("aria-label") ?? box.parentElement?.textContent);
+    expect(boxes()).toEqual(["Select All", "Call", "Follow-up", "Meeting", "All of Other"]);
+    await user.click(within(panel).getByRole("button", { name: "Other" }));
+    expect(boxes().slice(5)).toEqual(["Stage Change", "Add Activity", "Add Follow-up", "Follow-up Done", "Add Requirement", "Add Note", "Follow-up Edited", "Lead Created", "Lead Edited", "Change Owner", "Requirement Edited", "Leads Merged"]);
+    await user.click(within(panel).getByRole("checkbox", { name: "Select All" }));
+    await user.click(within(panel).getByRole("checkbox", { name: "Add Note" }));
+    expect(within(panel).getByRole("checkbox", { name: "All of Other" })).toBePartiallyChecked();
+    await user.click(build());
+    await waitFor(() => expect(mockBuild).toHaveBeenLastCalledWith("activity", expect.objectContaining({ activityKinds: ["note"] }), expect.anything()));
+    expect(mockBuild.mock.calls.at(-1)![1]).not.toHaveProperty("activityTypes");
+    await openMulti(user, "Activity Type");
+    await user.click(screen.getByRole("checkbox", { name: "Call" }));
+    await user.click(build());
+    await waitFor(() => expect(mockBuild).toHaveBeenLastCalledWith("activity", expect.objectContaining({ activityTypes: ["Call"], activityKinds: ["note"] }), expect.anything()));
   });
 
   it("an empty selection blocks the build and keeps every other choice", async () => {
@@ -494,6 +514,18 @@ describe('Activity Report (lead-report layout, 2026-12-10)', () => {
     await user.keyboard('{Escape}');
     await user.click(within(table).getByRole('button', { name: /activities at Created for Bo Owner/ }));
     await waitFor(() => expect(mockRecords).toHaveBeenCalledWith('activity', expect.anything(), expect.objectContaining({ metric: 'created', row: 'u2' }), expect.anything()));
+  });
+
+  it('Activity Type offers the same list as the other reports and sends the types picked', async () => {
+    const user = userEvent.setup();
+    renderUi(<ReportPage slug="activity" />);
+    const panel = await openMulti(user, 'Activity Type');
+    expect(within(panel).getAllByRole('checkbox').map((box) => box.parentElement?.textContent)).toEqual(['Select All', 'Call', 'Follow-up', 'Meeting', 'Other']);
+    await user.click(within(panel).getByRole('checkbox', { name: 'Select All' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Meeting' }));
+    await user.keyboard('{Escape}');
+    await user.click(build());
+    await waitFor(() => expect(mockBuild).toHaveBeenLastCalledWith('activity', expect.objectContaining({ activityTypes: ['Meeting'] }), expect.anything()));
   });
 });
 

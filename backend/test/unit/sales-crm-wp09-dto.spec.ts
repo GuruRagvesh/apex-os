@@ -74,9 +74,11 @@ describe('WP-09 DTO validation', () => {
   });
 
   describe('CheckLeadIdentityDto', () => {
-    it('requires a phone', async () => {
+    it('takes a phone, an e-mail or a LinkedIn URL, never blank', async () => {
       await ok(CheckLeadIdentityDto, { phone: '+919000000001' });
-      await bad(CheckLeadIdentityDto, {});
+      await ok(CheckLeadIdentityDto, { email: 'a@b.test' });
+      await ok(CheckLeadIdentityDto, { linkedin: 'linkedin.com/in/asha' });
+      await bad(CheckLeadIdentityDto, { linkedin: '' });
       await bad(CheckLeadIdentityDto, { phone: '' });
     });
   });

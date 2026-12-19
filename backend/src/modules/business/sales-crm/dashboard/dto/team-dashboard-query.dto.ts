@@ -22,12 +22,16 @@ export class TeamFilterQueryDto {
   @IsOptional() @IsString() @MaxLength(1000) stage?: string;
   /** One or more sources, comma separated (a source label never holds a comma: stored lists are split on commas). */
   @IsOptional() @IsString() @MaxLength(2000) source?: string;
+  /** Dashboard Activity Type (owner 2026-12-19), comma separated: Add Activity types, and `kind:` names from "Other". Checked in the service. */
+  @IsOptional() @IsString() @MaxLength(1000) activityType?: string;
 }
 
 /** A panel popup: the panel's filters plus the clicked row (a person, `unassigned`, or a stage). */
 export class TeamRecordsQueryDto extends TeamFilterQueryDto {
   @IsOptional() @Matches(/^([A-Za-z0-9_-]{1,64}|unassigned)$/) subjectId?: string;
   @IsOptional() @IsIn(ANALYTICS_STAGES as unknown as string[]) subjectStage?: string;
+  /** The clicked column (owner 2026-12-19): Done or Planned calls, or the leads behind the stage changes / activities. Absent = every entry. */
+  @IsOptional() @IsIn(['done', 'planned', 'leads']) measure?: 'done' | 'planned' | 'leads';
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) offset?: number;
 }
 

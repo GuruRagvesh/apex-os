@@ -126,7 +126,8 @@ export const salesCrmLeadsApi = {
   getSummary: (filters: SalesCrmLeadSummaryFilters = {}, signal?: AbortSignal) =>
     r<SalesCrmLeadSummary>(api.get('/sales-crm/leads/summary', { params: leadSummaryParams(filters), signal })),
   getOne: (id: string, signal?: AbortSignal) => r(api.get(`/sales-crm/leads/${id}`, { signal })),
-  checkIdentity: (phone: string, signal?: AbortSignal) => r<{ duplicate: boolean; matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> }>(api.post('/sales-crm/leads/identity-check', { phone }, { signal })),
+  /** Is the value already on a lead? One value at a time: phone (the default), email or LinkedIn URL. */
+  checkIdentity: (value: string, signal?: AbortSignal, field: 'phone' | 'email' | 'linkedin' = 'phone') => r<{ duplicate: boolean; matches: Array<{ leadId: string; leadName: string; ownerName: string; stage: string }> }>(api.post('/sales-crm/leads/identity-check', { [field]: value }, { signal })),
 
   // ── lead record ─────────────────────────────────────────────────────────
   /** The key makes a retried create one lead (the server replays the first result). */

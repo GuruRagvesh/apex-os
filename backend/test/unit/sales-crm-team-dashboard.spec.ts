@@ -168,7 +168,7 @@ describe('Shared count / popup rules', () => {
     expect(counts.get('u2')).toEqual({ count: 1, leads: 1 });
   });
 
-  it('calls: planned = call follow-ups not cancelled; the count shows only Done calls', () => {
+  it('calls: every scheduled follow-up counts whatever its type, except cancelled ones (owner 2026-12-19); only completed ones are Done', () => {
     const calls = [
       { type: 'Call', status: 'Completed' },
       { type: 'Call', status: 'Pending' },
@@ -176,8 +176,8 @@ describe('Shared count / popup rules', () => {
       { type: 'Email', status: 'Completed' },
     ];
     const planned = calls.filter(isPlannedCall);
-    expect(planned).toHaveLength(2);
-    expect(planned.filter((row) => isDoneCall(row))).toHaveLength(1);
+    expect(planned).toHaveLength(3);
+    expect(planned.filter((row) => isDoneCall(row))).toHaveLength(2);
   });
 
   it('manual activities exclude the system entries; the label reads "N activities across M leads"', () => {
@@ -291,6 +291,26 @@ describe('TeamDashboardService: authority and filters on the server', () => {
     const panelGroup = calls.find((call) => call.model === 'lead' && call.op === 'groupBy');
     expect(JSON.stringify(panelGroup!.args.where)).toContain('Web');
     expect(panelGroup!.args.where.AND[0].AND[0]).toBe(SCOPE);
+  });
+
+  it('Activity Type narrows every panel to the leads with that work in the period and the activities to it; the cards never change (owner 2026-12-19)', async () => {
+    const { service, calls, reports, SCOPE } = makeService();
+    reports.activityEvents.mockResolvedValue({ events: [{ id: 'a1', leadId: 'l1', createdById: 'u2' }, { id: 'a2', leadId: 'l1', createdById: 'u2' }] });
+    const result = await service.dashboard({ activityType: 'Call,kind:note' }, lead);
+    expect(result.filters.activity).toBe('Call, Add Note');
+    for (const [ctx] of reports.activityEvents.mock.calls) expect(ctx.filters).toMatchObject({ activityTypes: ['Call'], activityKinds: ['note'] });
+    const narrowed = JSON.stringify({ id: { in: ['l1'] } });
+    expect(JSON.stringify(reports.stageChangeData.mock.calls[0][0].leadScope)).toContain(narrowed);
+    expect(JSON.stringify(calls.filter((call) => call.op === 'groupBy' || call.model === 'followUp').map((call) => call.args.where)).split(narrowed).length - 1).toBeGreaterThanOrEqual(3);
+    const cards = calls.filter((call) => call.op === 'count' && call.args.where.AND[0] === SCOPE);
+    expect(cards).toHaveLength(4);
+    for (const card of cards) expect(JSON.stringify(card.args)).not.toContain(narrowed);
+  });
+
+  it('an unknown activity type is refused', async () => {
+    const { service } = makeService();
+    await expect(service.dashboard({ activityType: 'kind:nothing' }, lead)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.dashboard({ activityType: 'random' }, lead)).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('last week (now confirmed) answers real figures and panels', async () => {
@@ -419,10 +439,28 @@ describe('Confirmed live dashboard rules', () => {
   const from = new Date('2026-12-06T18:30:00Z');
   const until = new Date('2026-12-07T18:30:00Z');
   it('counts done by completion day independently of scheduled day, with exclusive midnight boundaries', () => {
-    expect(callPeriodFlags({ status: 'Completed', dueAt: new Date('2026-12-05T10:00Z'), completedAt: from }, from, until)).toEqual({ planned: false, done: true });
+    expect(callPeriodFlags({ status: 'Completed', dueAt: new Date('2026-12-05T10:00Z'), completedAt: from }, from, until)).toEqual({ planned: true, done: true }); // carried over from two days before, done today
     expect(callPeriodFlags({ status: 'Completed', dueAt: from, completedAt: new Date('2026-12-05T10:00Z') }, from, until)).toEqual({ planned: true, done: false });
     expect(callPeriodFlags({ status: 'Completed', dueAt: until, completedAt: null }, from, until)).toEqual({ planned: false, done: false });
     expect(callPeriodFlags({ status: 'Pending', dueAt: from, completedAt: from }, from, until)).toEqual({ planned: true, done: false });
+  });
+
+  it('carries unfinished plans of the previous 7 days into Planned, not older, already done or cancelled ones (owner 2026-12-19)', () => {
+    const weekBefore = new Date('2026-11-29T18:30:00Z');
+    const pending = (dueAt: Date) => callPeriodFlags({ status: 'Pending', dueAt, completedAt: null }, from, until).planned;
+    expect(pending(weekBefore)).toBe(true);
+    expect(pending(new Date(weekBefore.getTime() - 1))).toBe(false);
+    expect(callPeriodFlags({ status: 'Completed', dueAt: weekBefore, completedAt: new Date(from.getTime() - 1) }, from, until)).toEqual({ planned: false, done: false });
+    expect(callPeriodFlags({ status: 'Completed', dueAt: weekBefore, completedAt: until }, from, until)).toEqual({ planned: true, done: false });
+    expect(callPeriodFlags({ status: 'Cancelled', dueAt: weekBefore, completedAt: null }, from, until).planned).toBe(false);
+  });
+
+  it('the Leads by Person popup names the form each lead was added through (owner 2026-12-19)', async () => {
+    const { service } = makeService();
+    const row = { company: 'Acme', poc: 'Asha', leadStage: 'Cold', createdAt: from, ownerId: null, createdById: null };
+    (service as any).prisma.lead = { count: async () => 2, findMany: async () => [{ ...row, id: 'l1', entryType: 'LINKEDIN' }, { ...row, id: 'l2', entryType: 'STANDARD' }] };
+    const result: any = await service.records('leads-by-person', dateQuery, lead);
+    expect(result.records.map((r: any) => r.addedThrough)).toEqual(['Add LinkedIn Lead', 'Add Lead']);
   });
 
   it('Leads by Person counts the leads each person owns, every stage, in both count and popup (owner 2026-12-11)', async () => {
@@ -454,12 +492,23 @@ describe('Confirmed live dashboard rules', () => {
     prisma.followUp = { findMany };
     const card: any = await service.dashboard(dateQuery, lead);
     const popup: any = await service.records('calls-by-person', { ...dateQuery, subjectId: 'u2' }, lead);
-    expect(card.panels.callsByPerson).toMatchObject({ done: 2, planned: 3 });
-    expect(popup).toMatchObject({ done: 2, planned: 3, pending: 1, total: 4 });
-    expect(new Set(popup.records.map((r: any) => r.id)).size).toBe(4);
+    expect(card.panels.callsByPerson).toMatchObject({ done: 2, planned: 5 });
+    expect(popup).toMatchObject({ done: 2, planned: 5, pending: 2, total: 5 });
+    expect(new Set(popup.records.map((r: any) => r.id)).size).toBe(5);
+    // Each column's own list matches its number (owner 2026-12-19).
+    for (const [measure, total] of [['done', 2], ['planned', 5]] as const) expect(await service.records('calls-by-person', { ...dateQuery, subjectId: 'u2', measure } as any, lead)).toMatchObject({ total });
     expect(findMany.mock.calls[0][0].where.AND[1].OR).toEqual([
-      { dueAt: { gte: from, lt: until } }, { completedAt: { gte: from, lt: until } },
+      { dueAt: { gte: new Date('2026-11-29T18:30:00Z'), lt: until } }, { completedAt: { gte: from, lt: until } },
     ]);
+  });
+
+  it('the Leads column lists each lead once, newest first, with its number of entries (owner 2026-12-19)', async () => {
+    const { service, reports } = makeService();
+    const at = (day: string) => new Date(`2026-12-${day}T05:00:00Z`);
+    reports.activityEvents.mockResolvedValue({ events: [{ id: 'a3', leadId: 'l2', createdById: 'u2', occurredAt: at('03') }, { id: 'a2', leadId: 'l1', createdById: 'u2', occurredAt: at('02') }, { id: 'a1', leadId: 'l2', createdById: 'u2', occurredAt: at('01') }, { id: 'a0', leadId: 'l3', createdById: 'u1', occurredAt: at('01') }] });
+    const result: any = await service.records('activities', { subjectId: 'u2', measure: 'leads' } as any, lead);
+    expect(result.total).toBe(2);
+    expect(result.records.map((r: any) => [r.leadId, r.entries, r.lastAt])).toEqual([['l2', 2, at('03').toISOString()], ['l1', 1, at('02').toISOString()]]);
   });
 
   it('returns every activity event, including repeated activity on the same lead', async () => {

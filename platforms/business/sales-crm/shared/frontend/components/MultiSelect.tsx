@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import styles from "./MultiSelect.module.css";
 
-export interface MultiOption { value: string; label: string }
+/** `group`: options kept together, closed, under one expandable line after the others ("Other" in the reports' Activity Type). */
+export interface MultiOption { value: string; label: string; group?: string }
 
 /** The closed control: All, the one choice, or N selected. */
 export function selectionSummary(selected: readonly string[], labelOf: (value: string) => string, total: number, allLabel = "All"): string {
@@ -55,6 +56,7 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [pendingEmpty, setPendingEmpty] = useState(false);
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -64,13 +66,14 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
     setOpen(false);
     setQuery("");
     setPendingEmpty(false);
+    setOpenGroups(new Set());
     if (refocus) triggerRef.current?.focus();
   };
 
   useEffect(() => {
     if (!open) return;
     (searchRef.current ?? rootRef.current?.querySelector<HTMLInputElement>("input[data-multiselect]"))?.focus();
-    const onPointer = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); setPendingEmpty(false); } };
+    const onPointer = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) { setOpen(false); setQuery(""); setPendingEmpty(false); setOpenGroups(new Set()); } };
     document.addEventListener("pointerdown", onPointer);
     return () => document.removeEventListener("pointerdown", onPointer);
   }, [open]);
@@ -107,6 +110,22 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
     for (const option of visible) { if (visibleAll) next.delete(option.value); else next.add(option.value); }
     commit(next);
   };
+
+  const groups = [...new Set(visible.flatMap((option) => (option.group ? [option.group] : [])))];
+  const toggleGroup = (members: readonly MultiOption[]) => {
+    const next = new Set(chosen);
+    const every = members.every((option) => next.has(option.value));
+    for (const option of members) { if (every) next.delete(option.value); else next.add(option.value); }
+    commit(next);
+  };
+  const optionRow = (option: MultiOption) => (
+    <label key={option.value} className={`${styles.multiOption} ${option.group ? styles.multiGrouped : ""}`}>
+      {single
+        ? <input data-multiselect type="radio" name={`${id}-single`} value={option.value} checked={selected?.length === 1 && selected[0] === option.value} onChange={() => pickOne(option.value)} />
+        : <input data-multiselect type="checkbox" value={option.value} checked={chosen.has(option.value)} onChange={() => toggle(option.value)} />}
+      <span>{option.label}</span>
+    </label>
+  );
 
   return (
     <div className={`${styles.field} ${classes.root ?? ""}`} ref={rootRef}>
@@ -154,14 +173,24 @@ export default function MultiSelect({ label, options, selected, onChange, disabl
           )}
           <div className={styles.multiList}>
             {visible.length === 0 && <p className={styles.multiEmpty}>No matches</p>}
-            {visible.map((option) => (
-              <label key={option.value} className={styles.multiOption}>
-                {single
-                  ? <input data-multiselect type="radio" name={`${id}-single`} value={option.value} checked={selected?.length === 1 && selected[0] === option.value} onChange={() => pickOne(option.value)} />
-                  : <input data-multiselect type="checkbox" value={option.value} checked={chosen.has(option.value)} onChange={() => toggle(option.value)} />}
-                <span>{option.label}</span>
-              </label>
-            ))}
+            {visible.filter((option) => !option.group).map(optionRow)}
+            {groups.map((group) => {
+              const members = visible.filter((option) => option.group === group);
+              const ticked = members.filter((option) => chosen.has(option.value)).length;
+              const expanded = openGroups.has(group) || query.trim() !== "";
+              return (
+                <div key={group} role="group" aria-label={group}>
+                  <div className={styles.multiOption}>
+                    {!single && <input data-multiselect type="checkbox" aria-label={`All of ${group}`} checked={ticked === members.length} ref={(box) => { if (box) box.indeterminate = ticked > 0 && ticked < members.length; }} onChange={() => toggleGroup(members)} />}
+                    <button type="button" className={styles.multiGroupToggle} aria-expanded={expanded} onClick={() => setOpenGroups((current) => { const next = new Set(current); if (!next.delete(group)) next.add(group); return next; })}>
+                      <span>{group}</span>
+                      {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {expanded && members.map(optionRow)}
+                </div>
+              );
+            })}
           </div>
           <div className={styles.multiFoot}>
             <span>{single ? `${options.length} options` : `${chosen.size} of ${options.length}`}</span>

@@ -95,6 +95,9 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
   const primaryLookup = useDuplicatePhoneCheck(fullPhone, phone.length === 10);
   const alternateLookup = useDuplicatePhoneCheck(fullAlternateNumber, alternateNumber.length === 10);
   const phoneDuplicate = primaryLookup.duplicate;
+  // Owner 2026-12-19: a lead is unique by phone, e-mail and LinkedIn URL.
+  const emailLookup = useDuplicatePhoneCheck(email.trim(), /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()), "email");
+  const linkedinLookup = useDuplicatePhoneCheck(linkedin.trim(), linkedin.trim().length >= 3, "linkedin");
 
   const reminderClass = (value: string | string[]) => {
     const isMissing = Array.isArray(value) ? value.length === 0 : !value.trim();
@@ -212,7 +215,8 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
       await onSave(newLead, idempotencyKey);
     } catch (error) {
       const failure = classifyCrmError(error);
-      setErrorMsg(failure.kind === "conflict" ? "A lead with this phone number already exists." : failure.message);
+      // The server says which value is repeated (email or LinkedIn URL); its phone answer names none, so it is spelled out here.
+      setErrorMsg(failure.kind === "conflict" && !/email|linkedin/i.test(failure.message) ? "A lead with this phone number already exists." : failure.message);
     } finally {
       setSaving(false);
     }
@@ -252,7 +256,8 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>{linkedinMode ? "Email" : "Email *"}</label>
-            <input className={ui["ui-input"]} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className={ui["ui-input"]} type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={emailLookup.duplicate} aria-describedby={emailLookup.check ? "lead-email-duplicate-warning" : undefined} />
+            <DuplicatePhoneWarning id="lead-email-duplicate-warning" lookup={emailLookup} />
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>{linkedinMode ? "Phone" : "Phone *"}</label>
@@ -267,7 +272,8 @@ export default function LeadCreate({ onCancel, onSave, existingLeads, linkedinMo
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>{linkedinMode ? "LinkedIn ID or URL *" : "LinkedIn"}</label>
-            <input className={`${ui["ui-input"]} ${reminderClass(linkedin)}`} value={linkedin} onChange={(e) => setLinkedin(e.target.value)} />
+            <input className={`${ui["ui-input"]} ${reminderClass(linkedin)}`} value={linkedin} onChange={(e) => setLinkedin(e.target.value)} aria-invalid={linkedinLookup.duplicate} aria-describedby={linkedinLookup.check ? "lead-linkedin-duplicate-warning" : undefined} />
+            <DuplicatePhoneWarning id="lead-linkedin-duplicate-warning" lookup={linkedinLookup} />
           </div>
           <div className={ui["ui-form-group"]}>
             <label className={ui["ui-label"]}>Company size</label>

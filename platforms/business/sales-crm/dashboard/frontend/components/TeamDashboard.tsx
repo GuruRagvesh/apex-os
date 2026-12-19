@@ -30,7 +30,7 @@ export const teamQueryBase = (userId: string) => ["sales-crm", "team-dashboard",
  *   1. four KPI cards: Total Leads, Active Leads, New Leads, Overdue Follow-ups. The filter bar does NOT change Total, Active or
  *      Overdue; New Leads follows only the Date filter (owner decision). Each card opens the Leads page with the parameters the
  *      server returned for it, so the list reproduces the count;
- *   2. the shared filter bar (Date, Person, Stage, Source; Date defaults to Today);
+ *   2. the shared filter bar (Date, Person, Stage, Activity Type, Source; Date defaults to Today);
  *   3. Leads by Person, Lead Funnel, Calls by Person;
  *   4. Newly Added Leads, Stage Changes by Person, Activities by Person.
  * Every figure and record is calculated on the server inside the viewer's scope. Account switches remount it (keyed by user).
@@ -73,7 +73,7 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
     return { key, label, value: card.value, href: links.leads ? leadsDrillHref(card.drill) : undefined, alert: key === "overdueFollowups" && card.value > 0 };
   };
   const open = (request: TeamRecordsRequest) => setRecords(request);
-  const personTable = (rows: TeamPersonRow[], panel: TeamRecordsRequest["panel"], panelTitle: string, valueLabel: string, extra?: { label: string; render: (row: TeamPersonRow) => string }) => (
+  const personTable = (rows: TeamPersonRow[], panel: TeamRecordsRequest["panel"], panelTitle: string, valueLabel: string, extra?: { label: string; measure: TeamRecordsRequest["measure"]; count: (row: TeamPersonRow) => number }, measure?: TeamRecordsRequest["measure"]) => (
     <div className={team.scroll}>
       <DataTable
         caption={panelTitle}
@@ -88,10 +88,16 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
           {
             key: "value", label: valueLabel, numeric: true,
             render: (row) => (
-              <button type="button" className={styles.link} onClick={() => open({ panel, title: `${panelTitle}: ${row.personName}`, subjectId: row.personId ?? "unassigned" })} aria-label={`${row.personName}: ${row.count}. Show the records`}>{row.count}</button>
+              <button type="button" className={styles.link} onClick={() => open({ panel, title: `${panelTitle}: ${row.personName}`, subjectId: row.personId ?? "unassigned", measure })} aria-label={`${row.personName}: ${row.count}. Show the records`}>{row.count}</button>
             ),
           },
-          ...(extra ? [{ key: "extra", label: extra.label, numeric: true, render: (row: TeamPersonRow) => extra.render(row) }] : []),
+          // The second column opens its own list too (owner 2026-12-19): Planned calls, or the leads behind the changes / activities.
+          ...(extra ? [{
+            key: "extra", label: extra.label, numeric: true,
+            render: (row: TeamPersonRow) => (
+              <button type="button" className={styles.link} onClick={() => open({ panel, title: `${panelTitle}: ${row.personName} (${extra.label})`, subjectId: row.personId ?? "unassigned", measure: extra.measure })} aria-label={`${row.personName}: ${extra.count(row)} ${extra.label.toLowerCase()}. Show the records`}>{extra.count(row)}</button>
+            ),
+          }] : []),
         ]}
       />
     </div>
@@ -130,6 +136,7 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
           onReset={() => navigate(writeTeamFilters(new URLSearchParams(params.toString()), {}))}
           showReset={hasTeamFilters(filters)}
           showRangeSummary={false}
+          showActivity
         />
       </header>
 
@@ -164,7 +171,7 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
               </div>
             </Card>
             <Card title="Calls by Person">
-              {personTable(panels.callsByPerson.rows, "calls-by-person", "Calls by Person", "Done", { label: "Planned", render: (row) => String(row.extra?.planned ?? 0) })}
+              {personTable(panels.callsByPerson.rows, "calls-by-person", "Calls by Person", "Done", { label: "Planned", measure: "planned", count: (row) => row.extra?.planned ?? 0 }, "done")}
             </Card>
           </div>
           <div className={team.row} data-testid="team-row-2">
@@ -185,10 +192,10 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
               </div>
             </Card>
             <Card title="Stage Changes by Person">
-              {personTable(panels.stageChanges.rows, "stage-changes", "Stage Changes by Person", "Changes", { label: "Leads", render: (row) => String(row.leads ?? 0) })}
+              {personTable(panels.stageChanges.rows, "stage-changes", "Stage Changes by Person", "Changes", { label: "Leads", measure: "leads", count: (row) => row.leads ?? 0 })}
             </Card>
             <Card title="Activities by Person">
-              {personTable(panels.activities.rows, "activities", "Activities by Person", "Activities", { label: "Leads", render: (row) => String(row.leads ?? 0) })}
+              {personTable(panels.activities.rows, "activities", "Activities by Person", "Activities", { label: "Leads", measure: "leads", count: (row) => row.leads ?? 0 })}
             </Card>
           </div>
         </>
