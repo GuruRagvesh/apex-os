@@ -25,6 +25,7 @@ import { MY_ASSETS_HREF } from '@/components/hr-management/hr-nav';
 import { roleFlags, sidebarGroups } from './sidebar-nav';
 import { useWorkAccess } from '@/components/work-analytics/use-work-access';
 import { SidebarMenu } from './sidebar-groups';
+import { sidebarFontClass } from './sidebar-font';
 
 /**
  * The old workspace switcher at the top of the sidebar (Apex OS Home · HRMS · Sales CRM).
@@ -368,7 +369,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
       </div>
 
       {/* Navigation: labelled groups that open and close (sidebar-groups.tsx); who sees what is in sidebar-nav.ts. */}
-      <nav className="flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto">
+      <nav className={cn(sidebarFontClass, 'flex-1 px-3.5 py-1.5 space-y-0.5 overflow-y-auto')}>
         <Suspense fallback={<SidebarMenu groups={menu.groups} settings={menu.settings} pathname={pathname ?? ''} userId={user?.id ?? null} rail={collapsed} counts={{ [MY_ASSETS_HREF]: myAssetsWaiting }} />}>
           <MenuWithSearch
             groups={menu.groups}

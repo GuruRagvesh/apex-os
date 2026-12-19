@@ -89,7 +89,8 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
   const [preset, setPreset] = useState<Preset | null>(null);
   const [searchText, setSearchText] = useState(() => initialFilters().search);
   const [regView, setRegView] = useState<'asset' | 'person'>('person');
-  const [attention, setAttention] = useState(true);
+  // The register opens on All items; Needs attention is the second choice (owner, 17 Dec 2026).
+  const [attention, setAttention] = useState(false);
   // Retired items (sold, lost, scrapped, returned to the vendor) are out of the register unless asked for.
   const [retired, setRetired] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -166,12 +167,12 @@ export function AssetsTab({ fixture }: { fixture?: AssetsFixture } = {}) {
     setFilters(EMPTY);
     setPreset(null);
     setSearchText('');
-    setAttention(true);
+    setAttention(false);
   };
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, paddingTop: 16 }}>{text}</p></section>;
   const filtered = anyFilter(filters);
-  // Reset is off while it would change nothing: no filter, dates, preset or search, and "Needs attention" at its default.
-  const resettable = filtered || filters.from !== '' || filters.to !== '' || preset !== null || searchText !== '' || !attention;
+  // Reset is off while it would change nothing: no filter, dates, preset or search, and All items (the default).
+  const resettable = filtered || filters.from !== '' || filters.to !== '' || preset !== null || searchText !== '' || attention;
   // Nothing in stock for these filters: say so, rather than cards full of zeros.
   const empty = data.kpis.total === 0;
   const emptyBox = (

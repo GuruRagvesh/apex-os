@@ -38,7 +38,6 @@ import {
 } from '@apex/operations-tickets-lifecycle/shared/ticket-recurrence';
 import { draftRowFrom } from '@apex/operations-tickets-lifecycle/shared/ticket-nav-state';
 import { useTicketNavState } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
-import { AssetTicketFields, assetDraftErrors, assetDraftPayload, emptyAssetDraft, useAssetTicketOptions, type AssetDraft } from './asset-ticket-fields';
 import { api, unwrap } from '@apex/shared-auth';
 import { QuickTicketTags, type QuickTicketTagsHandle, type QuickTicketTemplate } from '@apex/operations-tickets-lifecycle/components/quick-ticket-tags';
 
@@ -131,8 +130,6 @@ interface TicketRow {
   recurrence: RecurrenceChoice;
   showAdvanced: boolean;
   errors: string[];
-  /** Help only: an asset request to HR instead of general help. */
-  asset: AssetDraft | null;
   aiReason?: string;
   aiBusy?: boolean;
 }
@@ -187,7 +184,6 @@ export default function CreateTicketsPage() {
     recurrence: NO_RECURRENCE,
     showAdvanced: false,
     errors: [],
-    asset: null,
   });
 
   const [rows, setRows] = useState<TicketRow[]>([makeRow()]);
@@ -234,8 +230,6 @@ export default function CreateTicketsPage() {
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Creation needs an active workday. The backend enforces it; this mirrors
   // its answer so the page says why instead of failing on submit.
-  const isAssetRow = (row: TicketRow) => row.type === 'HELP' && Boolean(row.asset);
-  const assetOptions = useAssetTicketOptions(rows.some((row) => row.type === 'HELP'));
   const creationGate = useTicketCreationGate();
   const canCreate = creationGate.allowed;
 
@@ -390,7 +384,6 @@ export default function CreateTicketsPage() {
     setRows((rs) => rs.map((row) => (row.key === key ? {
       ...row,
       type,
-      asset: null,
       targetDepartmentId: '',
       outputTargetMinutes: type === 'TASK' ? row.outputTargetMinutes : '',
       assigneeIds: ((isEmployee || (ticketDefaults.autoAssign && row.departmentId === myDeptId)) && type === 'TASK' && user?.id) ? [user.id] : [],
@@ -499,8 +492,6 @@ export default function CreateTicketsPage() {
   const validateRow = (row: TicketRow): string[] => {
     const e: string[] = [];
     if (!row.title.trim()) e.push('Title is required');
-    // An asset request needs only a title and its asset details; HR receives it.
-    if (isAssetRow(row)) return [...e, ...assetDraftErrors(row.asset!)];
     if (!row.departmentId) e.push('Department is required');
     if (!row.taskTypeId) e.push('Task Type is required');
     if (row.type !== 'TASK' && !row.targetDepartmentId) e.push('Target Department is required');
@@ -611,27 +602,7 @@ export default function CreateTicketsPage() {
 
     setSubmitting(true);
     try {
-      // Asset requests go to HR through their own endpoint; the rest are created together as before.
-      const created: any[] = [];
-      for (const row of rows.filter(isAssetRow)) {
-        try {
-          const result = await unwrap<{ ticketId: string; ticketCode: string }>(api.post('/asset-tickets', {
-            title: row.title.trim(), description: row.description.trim() || undefined, priority: row.priority, ...assetDraftPayload(row.asset!),
-          }));
-          created.push({ id: result.ticketId, ticketId: result.ticketCode });
-          setRows((rs) => rs.filter((r) => r.key !== row.key || rows.length === 1));
-        } catch (err: any) {
-          // Not punched in: the outer handler explains it, as for every other ticket.
-          if (isActiveWorkdayRequiredError(err)) throw err;
-          setRows((rs) => rs.map((r) => (r.key === row.key ? { ...r, errors: [err?.message || 'Could not raise the asset request'] } : r)));
-          toast.error(err?.message || 'Could not raise the asset request');
-          if (created.length) toast.success(`Created ${created.map((t) => t.ticketId).join(', ')}`);
-          return;
-        }
-      }
-      const others = rows.filter((row) => !isAssetRow(row));
-      if (others.length) created.push(...(await ticketsApi.createBulk(others.map(rowToPayload)) as any[]));
-      onSuccess(created);
+      onSuccess(await ticketsApi.createBulk(rows.map(rowToPayload)) as any[]);
     } catch (err: any) {
       if (handleActiveWorkdayRequired(err)) return;
       if (Array.isArray(err?.errors)) {
@@ -782,22 +753,6 @@ export default function CreateTicketsPage() {
               )}
 
               <div className="mt-4 space-y-4">
-              {row.type === 'HELP' && (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2" role="radiogroup" aria-label="Help type">
-                  {([['general', 'General help'], ['asset', 'Asset request']] as const).map(([value, label]) => {
-                    const active = value === 'asset' ? Boolean(row.asset) : !row.asset;
-                    return (
-                      <button key={value} type="button" role="radio" aria-checked={active}
-                        onClick={() => patchRow(row.key, { asset: value === 'asset' ? (row.asset ?? emptyAssetDraft()) : null, errors: [] })}
-                        className="inline-flex min-h-8 items-center gap-2 rounded-[12px] text-[14px] text-[var(--text-primary)]">
-                        <span aria-hidden="true" className={cn('h-[18px] w-[18px] shrink-0 rounded-full bg-[var(--surface-card)]', active ? 'border-[5px] border-[var(--accent)]' : 'border-[1.5px] border-[var(--border-primary)]')} />
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
               {/* Title + Description */}
                 <div>
                   <label className={labelCls} htmlFor={fid('title')}>{labelFor(row.type, 'title')} *</label>
@@ -809,17 +764,6 @@ export default function CreateTicketsPage() {
                   <textarea id={fid('description')} name={fid('description')} value={row.description} onChange={(e) => setRowField(row.key, 'description', e.target.value)} className={`${TEXTAREA} resize-none`} rows={2} placeholder="More detail (optional)…" />
                 </div>
 
-                {isAssetRow(row) ? (
-                  <>
-                    <AssetTicketFields id={fid} draft={row.asset!} onChange={(asset) => patchRow(row.key, { asset, errors: [] })} options={assetOptions.data} loading={assetOptions.isLoading} />
-                    <div className="md:w-1/2">
-                      <label htmlFor={fid('priority')} className={labelCls}>Priority *</label>
-                      <Select className="w-full" id={fid('priority')} name={fid('priority')} value={row.priority} onChange={(e) => setRowField(row.key, 'priority', e.target.value)} triggerClassName={cn(inputCls, 'font-semibold', PRIORITY_COLORS[row.priority])}>
-                        {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                      </Select>
-                    </div>
-                  </>
-                ) : (<>
                 {/* Department / Task Type / Subtype */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div className="min-w-0">
@@ -1046,7 +990,7 @@ export default function CreateTicketsPage() {
                     </div>
                   )}
                 </div>
-                </>)}
+                
 
                 {/* Add another / Cancel / Create — inside the last ticket box, under Advanced scheduling */}
                 {isLast && (

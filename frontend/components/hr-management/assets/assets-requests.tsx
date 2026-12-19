@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 // Requests and movements, as the design draws them: open asset requests to
 // approve or reject (red after the waiting limit), asset forms sent to people,
 // and recent given / returned movements. Tickets are decided through the
@@ -17,7 +18,7 @@ import { assetsApi } from './assets-api';
 import type { AssetRequestRow, AssetsRequestsData } from './assets-types';
 import { DecideDialog, OnBehalfDialog, managerLabel } from './assets-dialogs';
 import { ADMIN_ONLY } from './assets-register';
-import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
+import { openNewAssetForms } from '@/app/(dashboard)/(operations)/assets/new-asset-forms';
 import { DASH, Locked, cx, day, monthOf } from './assets-ui';
 
 /** Asset form statuses as stored (asset-form-statuses.ts on the server). Exported for the tests. */
@@ -81,8 +82,8 @@ export function AssetsRequests({ data, onDone, part }: { data: AssetsRequestsDat
   const showForms = part !== 'requests';
   const [act, setAct] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
   const [behalf, setBehalf] = useState<{ row: AssetRequestRow; action: 'ok' | 'no' } | null>(null);
-  // The forms builder: a preset when sent from a request row, {} from + New asset forms.
-  const [sending, setSending] = useState<{ preset?: SendFormPreset } | null>(null);
+  // The forms builder page: a preset when sent from a request row, nothing from + New asset forms.
+  const router = useRouter();
   const [busy, setBusy] = useState('');
   const [stepErr, setStepErr] = useState('');
   // Rows with a button first: decisions, then hand-overs, then the rest (server order kept within each).
@@ -173,7 +174,7 @@ export function AssetsRequests({ data, onDone, part }: { data: AssetsRequestsDat
                           </>
                         )
                       ) : null}{' '}
-                      <FormAction r={r} onSend={(x) => x.form?.kind === 'send' && x.person.id && setSending({ preset: { recipientId: x.person.id, recipientName: x.person.name, purposes: x.form.purposes, scope: 'SINGLE', assetRequestId: x.id } })} />
+                      <FormAction r={r} onSend={(x) => x.form?.kind === 'send' && x.person.id && openNewAssetForms(router, { backLabel: 'Assets', preset: { recipientId: x.person.id, recipientName: x.person.name, purposes: x.form.purposes, scope: 'SINGLE', assetRequestId: x.id } })} />
                       {r.waitingForManager && !next && !data.can.adminActions && note(waitingForManagerWhy(r.waitingForManager))}
                     </td>
                   </tr>
@@ -190,7 +191,7 @@ export function AssetsRequests({ data, onDone, part }: { data: AssetsRequestsDat
           <h3>Asset forms</h3>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={cx('sub')}><b>{waitingForms}</b> still open</span>
-            <button type="button" className={cx('btn', 'p', 'afnew')} onClick={() => setSending({})} title="Send an asset form to one person or several at once">+ New asset forms</button>
+            <button type="button" className={cx('btn', 'p', 'afnew')} onClick={() => openNewAssetForms(router, { backLabel: 'Assets' })} title="Send an asset form to one person or several at once">+ New asset forms</button>
           </div>
         </div>
         <div className={cx('tw')}>
@@ -243,7 +244,6 @@ export function AssetsRequests({ data, onDone, part }: { data: AssetsRequestsDat
       </>}
 
       {behalf && <OnBehalfDialog row={behalf.row} action={behalf.action} onClose={() => setBehalf(null)} onDone={(m) => { setBehalf(null); onDone(m); }} />}
-      {sending && <SendAssetFormDialog preset={sending.preset} onClose={() => setSending(null)} onSent={(form) => { setSending(null); onDone(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
       {act && <DecideDialog row={act.row} action={act.action} onClose={() => setAct(null)} onDone={(m) => { setAct(null); onDone(m); }} />}
     </>
   );

@@ -15,7 +15,7 @@ import { isOpenForm, RESENDABLE_FORM_STATUSES } from './asset-form-statuses';
 import { AssetMailService } from './asset-mail.service';
 import { AssetTicketsService } from './asset-tickets.service';
 import { formPurposesFor, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
-import { loadFreeAssets, loadIssueNeeds } from './asset-ticket-picks';
+import { FreeAsset, loadFreeAssets, loadHeld, loadIssueNeeds, loadStock } from './asset-ticket-picks';
 import { sniffImageOrPdf } from '../../../shared/storage/private-file.storage';
 import { AssetFormFileStorage } from './asset-form-file.storage';
 import { decodePngDataUrl, sameName, typedSignatureLine } from './asset-form-file-rules';
@@ -126,6 +126,39 @@ export class AssetFormsService {
     }));
   }
 
+  /**
+   * New asset forms (the forms builder): everyone forms can go to, with what the builder
+   * filters on (department, job title, role, joining date, manager), the spare stock to
+   * fill issuance forms from, and what each person holds (for return forms).
+   */
+  async builder(user: any) {
+    await this.manager(user);
+    const [people, stock, held] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { isActive: true, isSystemAccount: false, organizationParticipation: 'WORKFORCE' },
+        select: { id: true, name: true, employeeId: true, email: true, designation: true, joiningDate: true, reportingManager: true, role: { select: { name: true } }, department: { select: { id: true, name: true } } },
+        orderBy: { name: 'asc' },
+      }),
+      loadStock(this.prisma),
+      loadHeld(this.prisma),
+    ]);
+    // Managers are stored as a name or an email: one lookup for all the emails.
+    const emails = [...new Set(people.map((person) => person.reportingManager?.trim()).filter((value): value is string => Boolean(value?.includes('@'))).map((value) => value.toLowerCase()))];
+    const named = emails.length ? await this.prisma.user.findMany({ where: { email: { in: emails, mode: 'insensitive' } }, select: { email: true, name: true } }) : [];
+    const byEmail = new Map(named.map((person) => [person.email.toLowerCase(), person.name.trim()]));
+    const managerOf = (value: string | null) => { const raw = value?.trim(); if (!raw) return null; return raw.includes('@') ? byEmail.get(raw.toLowerCase()) ?? raw : raw; };
+    const ids = new Set(people.map((person) => person.id));
+    return {
+      people: people.map((person) => ({
+        id: person.id, name: person.name.trim(), employeeCode: person.employeeId, hasEmail: Boolean(person.email), designation: person.designation,
+        departmentId: person.department?.id ?? null, departmentName: person.department?.name ?? null, role: person.role?.name ?? null,
+        joiningDate: person.joiningDate ? person.joiningDate.toISOString().slice(0, 10) : null, manager: managerOf(person.reportingManager),
+      })),
+      stock,
+      held: held.filter((asset) => ids.has(asset.holderId)),
+    };
+  }
+
   /** HR picks only the purpose, single/multiple and the employee. The employee fills in the rest. */
   async send(user: any, body: any) {
     const actor = await this.manager(user);
@@ -184,12 +217,23 @@ export class AssetFormsService {
    */
   private async sendBatch(actor: Actor, purpose: FormPurpose, scope: FormScope, body: any) {
     if (body?.assetRequestId || (Array.isArray(body?.assetIds) && body.assetIds.length)) {
-      throw new BadRequestException('A form sent to several people cannot be linked to an asset ticket or carry picked assets.');
+      throw new BadRequestException('A form sent to several people cannot be linked to an asset ticket.');
     }
     const ids: string[] = body.recipientIds.map((value: unknown) => text(value, 64)).filter(Boolean);
     if (!ids.length) throw new BadRequestException('Choose the employees to send the form to.');
     if (ids.length > MAX_BATCH) throw new BadRequestException(`Send to at most ${MAX_BATCH} people at once.`);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('The same employee is chosen twice.');
+    // New asset forms: HR may fill issuance forms from spare stock, per person ({ personId: [assetId] }).
+    // Those assets are held (Reserved) and reach each person already filled in.
+    const picks = this.batchPicks(body?.picks, ids, purpose);
+    const pickedIds = [...picks.values()].flat();
+    const free = pickedIds.length ? await loadFreeAssets(this.prisma, [], pickedIds) : [];
+    const freeById = new Map(free.map((asset) => [asset.id, asset]));
+    const gone = pickedIds.filter((assetId) => !freeById.has(assetId));
+    if (gone.length) {
+      const codes = (await this.prisma.companyAsset.findMany({ where: { id: { in: gone } }, select: { assetCode: true } })).map((asset) => asset.assetCode);
+      throw new ConflictException(`${codes.join(', ') || 'An asset you picked'} ${codes.length > 1 ? 'are' : 'is'} no longer spare. Refresh and try again.`);
+    }
     const people = await this.prisma.user.findMany({
       where: { id: { in: ids } },
       select: { id: true, name: true, email: true, employeeId: true, designation: true, reportingManager: true, isActive: true, isSystemAccount: true, department: { select: { name: true } } },
@@ -204,23 +248,32 @@ export class AssetFormsService {
     const managers = await Promise.all(recipients.map((person) => this.managerName(person.reportingManager)));
     const day = todayUtc().toISOString().slice(0, 10).replaceAll('-', '');
     const batchId = `AFB-${day}-${randomUUID().slice(0, 6).toUpperCase()}`;
-    const created = await this.prisma.$transaction(async (tx) => {
-      const rows: any[] = [];
-      for (const [index, recipient] of recipients.entries()) {
-        const formCode = `AF-${day}-${randomUUID().slice(0, 6).toUpperCase()}`;
-        const form = await tx.assetForm.create({
-          data: {
-            batchId, formCode, purpose, scope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
-            recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
-            recipientManager: managers[index], sentById: actor.id, sentByName: actor.name,
-          },
-          include: { items: true },
-        });
-        await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: form.id, action: 'SENT', after: { formCode, purpose, scope, recipientId: recipient.id, batchId } } });
-        rows.push(form);
-      }
-      return rows;
-    });
+    let created: any[];
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const rows: any[] = [];
+        for (const [index, recipient] of recipients.entries()) {
+          const formCode = `AF-${day}-${randomUUID().slice(0, 6).toUpperCase()}`;
+          const mine = (picks.get(recipient.id) ?? []).map((assetId) => freeById.get(assetId)!);
+          const formScope: FormScope = mine.length ? (mine.length > 1 ? 'MULTIPLE' : 'SINGLE') : scope;
+          const form = await tx.assetForm.create({
+            data: {
+              batchId, formCode, purpose, scope: formScope, recipientId: recipient.id, recipientName: recipient.name.trim(), recipientEmployeeCode: recipient.employeeId,
+              recipientEmail: recipient.email, recipientDepartment: recipient.department?.name ?? null, recipientDesignation: recipient.designation,
+              recipientManager: managers[index], sentById: actor.id, sentByName: actor.name,
+            },
+            include: { items: true },
+          });
+          const picked = mine.length ? await this.holdAssets(tx, form, mine) : [];
+          await tx.assetAuditEvent.create({ data: { actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: form.id, action: 'SENT', after: { formCode, purpose, scope: formScope, recipientId: recipient.id, batchId, ...(picked.length && { picked }) } } });
+          rows.push(form);
+        }
+        return rows;
+      }, { timeout: 60_000 });
+    } catch (error) {
+      if (uniqueViolation(error)) throw new ConflictException('One of these assets was just put on another form. Refresh and try again.');
+      throw error;
+    }
     for (const form of created) await this.deliver(form);
     const forms = await this.prisma.assetForm.findMany({ where: { batchId }, include: { items: { orderBy: { position: 'asc' } } }, orderBy: { sentAt: 'asc' } });
     return { batchId, forms };
@@ -828,9 +881,13 @@ export class AssetFormsService {
       if (!need) throw new BadRequestException(`This ticket has no approved ${key.toLowerCase()} to issue.`);
       if (count > need.remaining) throw new BadRequestException(`Pick at most ${need.remaining} ${need.label.toLowerCase()} for this ticket.`);
     }
+    return this.holdAssets(tx, form, assetIds.map((assetId) => freeById.get(assetId)!));
+  }
+
+  /** Free assets onto an issuance form: each is Reserved and becomes a filled-in item for the employee to confirm. */
+  private async holdAssets(tx: Prisma.TransactionClient, form: { id: string }, assets: FreeAsset[]) {
     const issueDate = todayUtc();
-    for (const [index, assetId] of assetIds.entries()) {
-      const asset = freeById.get(assetId)!;
+    for (const [index, asset] of assets.entries()) {
       const held = await tx.companyAsset.updateMany({ where: { id: asset.id, status: 'AVAILABLE' }, data: { status: 'RESERVED' } });
       if (!held.count) throw new ConflictException(`${asset.assetCode} is no longer free. Refresh and pick again.`);
       await tx.assetFormItem.create({ data: {
@@ -840,7 +897,28 @@ export class AssetFormsService {
         priorAssetStatus: 'AVAILABLE', issueDate, conditionAtIssue: 'Good',
       } });
     }
-    return free.map((asset) => asset.assetCode);
+    return assets.map((asset) => asset.assetCode);
+  }
+
+  /** The builder's per-person picks: issuance forms only, people in this batch only, no asset twice. */
+  private batchPicks(raw: unknown, recipientIds: string[], purpose: FormPurpose) {
+    const picks = new Map<string, string[]>();
+    if (raw === undefined || raw === null) return picks;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw new BadRequestException('Picked assets must be listed per person.');
+    const entries = Object.entries(raw as Record<string, unknown>).filter(([, value]) => Array.isArray(value) && value.length);
+    if (entries.length && purpose !== 'ASSIGN') throw new BadRequestException('Assets can be filled in only on issuance forms.');
+    const seen = new Set<string>();
+    for (const [personId, value] of entries) {
+      if (!recipientIds.includes(personId)) throw new BadRequestException('Assets were picked for someone not on this batch.');
+      const assetIds = (value as unknown[]).map((item) => text(item, 64)).filter((item): item is string => Boolean(item));
+      if (assetIds.length > MAX_ITEMS) throw new BadRequestException(`A form can hold at most ${MAX_ITEMS} assets.`);
+      for (const assetId of assetIds) {
+        if (seen.has(assetId)) throw new BadRequestException('The same asset is picked twice.');
+        seen.add(assetId);
+      }
+      picks.set(personId, assetIds);
+    }
+    return picks;
   }
 
   /** A form sent from an asset ticket moves the ticket's stages; the last one completes the ticket. */

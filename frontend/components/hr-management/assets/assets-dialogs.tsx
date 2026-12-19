@@ -313,7 +313,7 @@ export function ReturnDialog({ row, onClose, onDone }: { row: RegisterAssetRow; 
       <p style={{ margin: '0 0 10px' }}><b>{row.type}</b> · {row.brandModel} · held by <b>{row.holder?.name ?? DASH}</b> since {day(row.since)}</p>
       <Field label="Return date" required><input type="date" value={to} min={row.since ?? undefined} max={todayIso()} onChange={(x) => setTo(x.target.value)} /></Field>
       <PickField label="Condition"><Select aria-label="Condition" value={cond} onChange={(x) => setCond(x.target.value)}><option>Good</option><option>Fair</option><option>Damaged</option></Select></PickField>
-      <label className={cx('fl')} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}><input type="checkbox" checked={repair} onChange={(x) => setRepair(x.target.checked)} /> Send for repair</label>
+      <label className={cx('chk')}><input type="checkbox" checked={repair} onChange={(x) => setRepair(x.target.checked)} />Send for repair</label>
       <Field label="Note (optional)"><textarea rows={2} maxLength={500} value={note} onChange={(x) => setNote(x.target.value)} /></Field>
     </Dialog>
   );

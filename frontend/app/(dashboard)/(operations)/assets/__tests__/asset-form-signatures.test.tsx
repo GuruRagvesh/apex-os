@@ -14,7 +14,7 @@ import { api } from '@apex/shared-auth';
 import { EMPTY_SIGNATURE, SIGNATURE_DATA_URL_LIMIT, SignatureFields, SignedCopies, signatureBody, signatureProblem } from '../asset-form-signature';
 import { SavedSignatureControl, letterheadEntities, savedSignatureFileProblem } from '../asset-form-print';
 import { signatureMethodLabel, type AssetForm, type AssetFormItem } from '../asset-form-shared';
-import { SendAssetFormDialog } from '../send-asset-form-dialog';
+import { NewAssetFormsBuilder } from '../new-asset-forms';
 
 (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 const get = api.get as jest.Mock;
@@ -107,25 +107,46 @@ describe('letterhead', () => {
   });
 });
 
-describe('SendAssetFormDialog: several people at once', () => {
-  it('sends one request with recipientIds; the server gives every form one batch code', async () => {
-    get.mockResolvedValue([
-      { id: 'u-1', name: 'Asha Testname', employeeCode: null, email: 'asha@integration.invalid', designation: null, departmentId: 'd-1', departmentName: 'Testing' },
-      { id: 'u-2', name: 'Ravi Testname', employeeCode: null, email: 'ravi@integration.invalid', designation: null, departmentId: 'd-1', departmentName: 'Testing' },
-    ]);
+describe('New asset forms: several people at once', () => {
+  const builder = {
+    people: [
+      { id: 'u-1', name: 'Asha Testname', employeeCode: 'T-1', hasEmail: true, designation: 'Tester', departmentId: 'd-1', departmentName: 'Testing', role: 'EMPLOYEE', joiningDate: null, manager: 'Mira Lead' },
+      { id: 'u-2', name: 'Ravi Testname', employeeCode: 'T-2', hasEmail: true, designation: 'Tester', departmentId: 'd-1', departmentName: 'Testing', role: 'EMPLOYEE', joiningDate: null, manager: 'Mira Lead' },
+    ],
+    stock: [
+      { id: 'a-1', assetCode: 'M-1', typeKey: 'MOUSE', brandModel: 'Dell', serialNumber: 'S1', ownership: 'OWNED', entityName: 'Company' },
+      { id: 'a-2', assetCode: 'M-2', typeKey: 'MOUSE', brandModel: 'Dell', serialNumber: 'S2', ownership: 'OWNED', entityName: 'Company' },
+    ],
+    held: [{ id: 'a-9', assetCode: 'L-9', typeKey: 'LAPTOP', brandModel: 'HP', serialNumber: null, ownership: 'OWNED', entityName: 'Company', holderId: 'u-2' }],
+  };
+
+  it('fills each issuance form from spare stock and sends one batch with the picks', async () => {
+    get.mockResolvedValue(builder);
     const form = { id: 'f-1', formCode: 'AF-1', recipientName: 'Asha Testname', emailSentAt: '2026-12-08T05:00:00Z' } as AssetForm;
     post.mockResolvedValue({ batchId: 'AFB-20261208-ABC123', forms: [form, { ...form, id: 'f-2' }] });
     const onSent = jest.fn();
-    withQuery(<SendAssetFormDialog onClose={jest.fn()} onSent={onSent} />);
+    withQuery(<NewAssetFormsBuilder back={{ href: '/analytics/hr/assets', label: 'Assets' }} onSent={onSent} />);
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Several people' }));
-    await screen.findByRole('option', { name: 'Testing' });
-    fireEvent.change(screen.getByLabelText(/Department/), { target: { value: 'd-1' } });
-    fireEvent.click(screen.getByLabelText(/Select all shown \(2\)/));
+    fireEvent.click(await screen.findByRole('button', { name: /Select all 2 shown/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Mouse/ }));
+    expect(screen.getByText('Form 1 of 2 · Asha Testname')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Send 2 forms/ }));
 
-    await waitFor(() => expect(onSent).toHaveBeenCalledWith(form));
-    expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'ASSIGN', scope: 'SINGLE', recipientIds: ['u-1', 'u-2'] });
+    await waitFor(() => expect(onSent).toHaveBeenCalledWith(form, 2));
+    expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'ASSIGN', scope: 'MULTIPLE', recipientIds: ['u-1', 'u-2'], picks: { 'u-1': ['a-1'], 'u-2': ['a-2'] } });
+  });
+
+  it('return forms: only what a person holds can be ticked, and no picks are sent', async () => {
+    get.mockResolvedValue(builder);
+    post.mockResolvedValue({ batchId: 'B', forms: [{ id: 'f-3', formCode: 'AF-3', recipientName: 'Ravi Testname', emailSentAt: null } as AssetForm] });
+    withQuery(<NewAssetFormsBuilder back={{ href: '/analytics/hr/assets', label: 'Assets' }} onSent={jest.fn()} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Return' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Testname/ }));
+    expect(screen.getByRole('button', { name: 'Ravi Testname Mouse' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Tick everything they hold' }));
+    expect(screen.getByText('Form 1 of 1 · Ravi Testname')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Send 1 form/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'HANDOVER', scope: 'MULTIPLE', recipientIds: ['u-2'] }));
   });
 });
 

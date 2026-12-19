@@ -267,3 +267,22 @@ export function assetImportPrompt(format: ImportFormat, sheets: TemplateSheet[])
     'If you could not finish (the file was too long, or you were cut off), say so clearly at the top and say where you stopped. Never send a partial file as if it were complete.',
   ].join('\n');
 }
+
+/**
+ * Why an .xlsx upload could not be opened, in HR's words: a real .xlsx is a zip ("PK");
+ * a password-locked one, or an old .xls, is an Office "compound file" (D0 CF 11 E0),
+ * and a locked one holds an "EncryptedPackage" part. Anything else is not Excel at all.
+ */
+export function unreadableExcelReason(buffer: Buffer): string {
+  const b = Buffer.from(buffer ?? []);
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b) return 'This Excel file could not be opened. It may be damaged: open it in Excel, save it again, then upload it.';
+  if (b.length >= 4 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) {
+    return b.includes(Buffer.from('EncryptedPackage', 'utf16le'))
+      ? 'This Excel file has a password. Remove the password in Excel, then upload it again.'
+      : 'This is an old Excel file (.xls). Open it in Excel, save it as .xlsx, then upload it.';
+  }
+  return 'This is not an Excel file. Choose an .xlsx file, or a CSV or JSON file.';
+}
+
+/** The upload has no sheet Apex knows (for example an attendance sheet). */
+export const NOT_AN_ASSET_SHEET = 'This does not look like an asset sheet: Apex found no Asset ID column. Check you picked the right file, or start from the Excel template.';

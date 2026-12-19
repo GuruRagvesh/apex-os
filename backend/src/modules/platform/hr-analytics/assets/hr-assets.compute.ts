@@ -151,7 +151,7 @@ export interface AuditIn {
 }
 
 /** The header filters a status can take: where the item is today, or a flag on top of it. */
-export const STATUS_FILTERS = ['IN_USE', 'SPARE', 'RESERVED', 'IN_REPAIR', 'DAMAGED', 'MISSING', 'WITH_LEAVER'] as const;
+export const STATUS_FILTERS = ['IN_USE', 'SPARE', 'RESERVED', 'IN_REPAIR', 'DAMAGED', 'MISSING', 'WITH_LEAVER', 'RETURNED_TO_VENDOR'] as const;
 export const OWNERSHIP_FILTERS = ['OWNED', 'RENTED'] as const;
 /** Warranty: more than 60 days left, ending within 60 days (the design's window), ended, not recorded. */
 export const WARRANTY_FILTERS = ['active', 'soon', 'ended', 'unknown'] as const;
@@ -270,7 +270,8 @@ export function registerRows(world: AssetWorld, filters: Filters, includeLeft = 
   for (const a of world.assets) {
     const o = open.get(a.id);
     const state = stateOf(a, o, people);
-    if (state === 'LEFT' && !includeLeft) continue;
+    // Picking "Returned to vendor" shows those items even with "Show retired" off.
+    if (state === 'LEFT' && !includeLeft && filters.status !== 'RETURNED_TO_VENDOR') continue;
     if (filters.typeId && typeKey(a) !== filters.typeId) continue;
     if (filters.category && ((a.typeId ? categoryOf.get(a.typeId) : null) ?? NONE) !== filters.category) continue;
     if (filters.entity && (a.entityName ?? NONE) !== filters.entity) continue;
@@ -357,6 +358,7 @@ export function warrantyOf(endsOn: string | null, today: string): (typeof WARRAN
 function statusMatches(status: (typeof STATUS_FILTERS)[number], state: AssetState, a: AssetIn): boolean {
   if (status === 'DAMAGED') return state !== 'LEFT' && a.condition === 'DAMAGED';
   if (status === 'MISSING') return state !== 'LEFT' && !!a.missingSince;
+  if (status === 'RETURNED_TO_VENDOR') return a.status.toUpperCase() === 'RETURNED_TO_VENDOR';
   return state === status;
 }
 
@@ -368,6 +370,7 @@ const STATUS_OPTIONS: FilterOption[] = [
   { id: 'DAMAGED', label: 'Damaged' },
   { id: 'MISSING', label: 'Missing' },
   { id: 'WITH_LEAVER', label: 'With leavers' },
+  { id: 'RETURNED_TO_VENDOR', label: 'Returned to vendor' },
 ];
 const WARRANTY_OPTIONS: FilterOption[] = [
   { id: 'active', label: 'Warranty active' },
