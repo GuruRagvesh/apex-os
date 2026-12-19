@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { Select } from "@apex/shared-ui";
 import type { ResolvedRange, TeamFilterOptions, TeamFilterParams } from "@apex/sales-crm-shared/api";
 import { DATE_PRESET_OPTIONS, DEFAULT_PRESET, isCalendarDay, withPreset, type DatePresetKey } from "../lib/team-filters";
+import { activityTypeOptions } from "../lib/lead-reports";
 import MultiSelect from "@apex/sales-crm-shared/components/MultiSelect";
 import styles from "../styles/sales-analytics.module.css";
 
@@ -12,14 +13,14 @@ import styles from "../styles/sales-analytics.module.css";
 const fieldStyle = { display: "grid", gap: 4 } as const;
 
 /**
- * The shared filter bar (team Dashboard and Analytics reports): Date, Person, Stage, Source, then Reset once a filter is applied.
+ * The shared filter bar (team Dashboard and Analytics reports): Date, Person, Stage, Activity Type (the Dashboard), Source, then Reset once a filter is applied.
  * Person lists only the people the server computed from the viewer's evaluated scope (an Employee would see only themself, a Team
  * Lead their authorised team, an approved scope override is followed). The resolved dates are always shown next to the Date choice.
  */
 /** The choices of a multi-select filter, from its comma-separated value. */
 const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 
-export default function TeamFilterBar({ filters, options, range, onChange, onReset, showReset, hideDate, showRangeSummary = true, defaultPreset = DEFAULT_PRESET }: {
+export default function TeamFilterBar({ filters, options, range, onChange, onReset, showReset, hideDate, showRangeSummary = true, showActivity = false, defaultPreset = DEFAULT_PRESET }: {
   filters: TeamFilterParams;
   options: TeamFilterOptions | null;
   range: ResolvedRange | null;
@@ -29,6 +30,8 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
   /** Snapshot reports: the Date filter does not apply, so it is not offered. */
   hideDate?: boolean;
   showRangeSummary?: boolean;
+  /** The Dashboard's Activity Type filter, after Stage (owner 2026-12-19). */
+  showActivity?: boolean;
   /** The Date choice when none is set: Today on the Dashboard, All time on a report page. */
   defaultPreset?: DatePresetKey;
 }) {
@@ -49,7 +52,7 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
   const ids = { date: `team-filter-date-${uid}`, person: `team-filter-person-${uid}`, stage: `team-filter-stage-${uid}`, source: `team-filter-source-${uid}` };
 
   return (
-    <section className={styles.filters} aria-label="Filters">
+    <section className={`${styles.filters} ${styles.filtersOneLine}`} aria-label="Filters">
       {!hideDate && (
         <>
           <div className={styles.filterField} style={fieldStyle}>
@@ -100,6 +103,14 @@ export default function TeamFilterBar({ filters, options, range, onChange, onRes
         onChange={(next) => set("stage", next?.join(",") ?? "")}
         disabled={!options}
       />
+      {showActivity && <MultiSelect
+        label="Activity Type" allLabel="All activities"
+        classes={{ root: styles.filterField, label: styles.filterLabel, trigger: styles.teamSelect }}
+        options={activityTypeOptions("activity", options?.activityTypes ?? [], [])}
+        selected={listOf(filters.activityType).length ? listOf(filters.activityType) : undefined}
+        onChange={(next) => set("activityType", next?.join(",") ?? "")}
+        disabled={!options}
+      />}
       <MultiSelect
         label="Source" allLabel="All sources"
         classes={{ root: styles.filterField, label: styles.filterLabel, trigger: styles.teamSelect }}

@@ -63,6 +63,27 @@ describe('peer teams (a Manager never sees another Manager\'s people)', () => {
     expect(peerTeamMembers({ id: 'pavan', level: 1 }, people)).toEqual([]);
     expect(peerTeamMembers({ id: 'guru', level: 0 }, people)).toEqual([]);
   });
+  it('the members of a Manager\'s own CRM department are their team, whatever manager the HR profile names (owner 2026-12-19)', () => {
+    const inDepartment = (person: any, crmDepartmentId: string) => ({ ...person, crmDepartmentId });
+    const team = [
+      inDepartment(p('tara', 'Tara K', 2, 'Prem L'), 'sales'), inDepartment(p('kabir', 'Kabir M', 2, 'Prem L'), 'training'), p('prem', 'Prem L', 1),
+      inDepartment(p('sumedh', 'Sumedh S', 3), 'sales'), inDepartment(p('harshal', 'Harshal T', 4, 'Sumedh S'), 'sales'), inDepartment(p('mitali', 'Mitali K', 4), 'sales'),
+      inDepartment(p('sana', 'Sana P', 4, 'Kabir M'), 'sales'), inDepartment(p('soham', 'Soham G', 4, 'Arun P'), 'sales'),
+      inDepartment(p('vidya', 'Vidya', 4, 'Kabir M'), 'training'), p('amit', 'Amit S', 4, 'Kabir M'),
+    ];
+    expect(peerTeamMembers({ id: 'tara', level: 2 }, team).sort()).toEqual(['amit', 'vidya']);
+    expect(peerTeamMembers({ id: 'kabir', level: 2 }, team)).toEqual([]);
+    // Two Managers in one CRM department: the reporting line decides again, so neither sees the other's people.
+    const shared = team.map((person) => (person.id === 'kabir' ? { ...person, crmDepartmentId: 'sales' } : person));
+    expect(peerTeamMembers({ id: 'tara', level: 2 }, shared).sort()).toEqual(['amit', 'sana', 'vidya']);
+  });
+  it('only an active CRM membership gives a person a CRM department', async () => {
+    const { peerTeamUserIds } = jest.requireActual('../../src/common/services/sales-access.service');
+    const row = (id: string, name: string, level: number, reportingManager: string | null, departmentId: string, state = 'ACTIVE') => ({ id, name, reportingManager, role: { level }, salesCrmMember: { state, departmentId } });
+    const world = (state: string) => ({ user: { findMany: async () => [row('tara', 'Tara K', 2, null, 'sales'), row('kabir', 'Kabir M', 2, null, 'training'), row('sana', 'Sana P', 4, 'Kabir M', 'sales', state)] } });
+    expect(await peerTeamUserIds(world('ACTIVE'), { id: 'tara', role: { level: 2 } })).toEqual([]);
+    expect(await peerTeamUserIds(world('REMOVED'), { id: 'tara', role: { level: 2 } })).toEqual(['sana']);
+  });
   it('a reporting loop or an ambiguous name stops the walk', () => {
     const loop = [p('a', 'A', 4, 'B'), p('b', 'B', 4, 'A'), p('x', 'X', 4, 'Twin'), p('t1', 'Twin', 2), p('t2', 'Twin', 2)];
     expect(peerTeamMembers({ id: 'm', level: 2 }, loop)).toEqual([]);

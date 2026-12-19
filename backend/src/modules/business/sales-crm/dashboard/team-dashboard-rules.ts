@@ -1,5 +1,5 @@
 import { ANALYTICS_STAGES, ANALYTICS_SYSTEM_ACTIVITY_TYPES } from '../analytics/analytics.constants';
-import { followupCategory, isOpenFollowup, normalizeLabel } from './dashboard-overview';
+import { isOpenFollowup, normalizeLabel } from './dashboard-overview';
 
 /**
  * The team Dashboard and Analytics report rules (2026-12-07). Pure: no database and no clock of their own, so every count and its
@@ -32,9 +32,11 @@ export function isManualActivity(type: string | null | undefined): boolean {
   return Boolean(type && type.trim()) && !ANALYTICS_SYSTEM_ACTIVITY_TYPES.has((type ?? '').trim());
 }
 
-/** A planned call: a follow-up whose type is one of the call types (`followupCategory`), not cancelled. */
-export function isPlannedCall(row: { type: string | null; status: string | null }): boolean {
-  if (followupCategory(row.type) !== 'calls') return false;
+/**
+ * A planned call or follow-up (owner 2026-12-19): every scheduled follow-up counts, whatever its type and wherever its date was entered
+ * (a stage change's retry, callback, follow-up, revisit, first call or meeting date, Add Activity, Add Follow-up); cancelled ones do not.
+ */
+export function isPlannedCall(row: { status: string | null }): boolean {
   const status = normalizeLabel(row.status);
   return status !== 'cancelled' && status !== 'canceled';
 }
@@ -44,10 +46,19 @@ export function isDoneCall(row: { status: string | null; completedAt?: Date | nu
   return normalizeLabel(row.status) === 'completed';
 }
 
-/** Independent date bases: a completion can belong to a different day from its plan. */
+/** How far back unfinished plans are carried into a period's Planned count (owner 2026-12-19). */
+export const PLANNED_CARRY_OVER_DAYS = 7;
+export const carryOverStart = (from: Date) => new Date(from.getTime() - PLANNED_CARRY_OVER_DAYS * 86_400_000);
+
+/**
+ * Planned = due in the period, or due in the 7 days before it and still not done when it began. Done = marked done in the period,
+ * whenever it was due.
+ */
 export function callPeriodFlags(row: { status: string | null; dueAt: Date | null; completedAt: Date | null }, from: Date, until: Date) {
   const inside = (date: Date | null) => Boolean(date && date >= from && date < until);
-  return { planned: inside(row.dueAt), done: isDoneCall(row) && inside(row.completedAt) };
+  const openAtStart = row.completedAt ? row.completedAt >= from : isOpenFollowup(row.status);
+  const carriedOver = Boolean(row.dueAt && row.dueAt >= carryOverStart(from) && row.dueAt < from) && openAtStart;
+  return { planned: inside(row.dueAt) || carriedOver, done: isDoneCall(row) && inside(row.completedAt) };
 }
 
 /** A follow-up's state for the Follow-up report, `now` given. */

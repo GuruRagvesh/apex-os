@@ -23,6 +23,7 @@ import {
   followupState,
   isDoneCall,
   callPeriodFlags,
+  carryOverStart,
   isGenuineTransition,
   isManualActivity,
   isPlannedCall,
@@ -33,7 +34,7 @@ import {
 } from './team-dashboard-rules';
 import { ReportQueryDto, TeamFilterQueryDto, TeamRecordsQueryDto } from './dto/team-dashboard-query.dto';
 import { LeadReportContext, LeadReportsService, NONE } from './lead-reports.service';
-import { ReportPeriod } from './lead-reports-rules';
+import { ACTIVITY_KINDS, ACTIVITY_KIND_LABELS, ActivityKind, REPORT_ACTIVITY_TYPES, ReportPeriod } from './lead-reports-rules';
 
 /** One message for every refused report, panel or filter, so a refusal never tells whether a report, person or record exists. */
 const REFUSED = { code: SALES_CRM_ERROR.ACTION_REQUIRED, message: 'This view is not part of your Sales CRM access' };
@@ -65,13 +66,30 @@ export interface TeamContext {
   leadScope: Prisma.LeadWhereInput;
   /** leadScope AND the Stage / Source filters: the "associated lead" condition of every panel. */
   leadFilter: Prisma.LeadWhereInput;
-  applied: { date: string; person: string | null; stage: string | null; source: string | null };
+  /** The lead scope of the panels: leadScope, narrowed to the leads the chosen activities were done on (the KPI cards keep leadScope). */
+  panelScope: Prisma.LeadWhereInput;
+  /** The Activity Type filter, as the Activity Report's own filters. */
+  activity: { activityTypes?: string[]; activityKinds?: string[] };
+  applied: { date: string; person: string | null; stage: string | null; source: string | null; activity: string | null };
 }
 
 /** A filter value of one or more comma-separated choices (the multi-selects), or null for All. */
 export function filterList(value: string | null | undefined): string[] | null {
   const items = [...new Set((value ?? '').split(',').map((item) => item.trim()).filter(Boolean))];
   return items.length ? items : null;
+}
+
+const KIND_PREFIX = 'kind:';
+/** The Activity Type choices as the Activity Report's two filters; an unknown choice is refused. */
+export function activityFilter(value: string | null | undefined): { activityTypes?: string[]; activityKinds?: string[]; label: string | null } {
+  const items = filterList(value) ?? [];
+  const kinds = items.filter((item) => item.startsWith(KIND_PREFIX)).map((item) => item.slice(KIND_PREFIX.length));
+  const types = items.filter((item) => !item.startsWith(KIND_PREFIX));
+  if (kinds.some((kind) => !(ACTIVITY_KINDS as readonly string[]).includes(kind)) || types.some((type) => !REPORT_ACTIVITY_TYPES.includes(type))) throw new BadRequestException('Unknown activity type');
+  return {
+    ...(types.length ? { activityTypes: types } : {}), ...(kinds.length ? { activityKinds: kinds } : {}),
+    label: items.length ? [...types, ...kinds.map((kind) => ACTIVITY_KIND_LABELS[kind as ActivityKind])].join(', ') : null,
+  };
 }
 
 const nameOf = (row: { id: string; name: string; salesCrmMember?: { displayName: string | null } | null }) => crmDisplayName(row as any) ?? row.name;
@@ -120,6 +138,7 @@ export class TeamDashboardService {
     const personIds = filterList(query.personId);
     const stages = filterList(query.stage);
     const sources = filterList(query.source);
+    const { label: activityLabel, ...activity } = activityFilter(query.activityType);
     if (stages && stages.some((stage) => !(ANALYTICS_STAGES as readonly string[]).includes(stage))) throw new BadRequestException('Unknown stage');
     if (personIds) {
       // A person outside the evaluated scope (a tampered address) is refused, never answered with someone else's data.
@@ -128,9 +147,15 @@ export class TeamDashboardService {
       personName = chosen.map((person) => person!.name).join(', ');
     }
     const leadScope = (narrowToReporting(await this.access.buildLeadWhereForUser({}, user, { includeGrants: false }), user, await peerTeamUserIds(this.prisma, user))) as Prisma.LeadWhereInput;
+    // Activity Type narrows the panels' leads to those the chosen activities were done on in the period (by the Activity Report's rule).
+    let panelScope = leadScope;
+    if (activityLabel && date.status === 'ok') {
+      const { events } = await this.reports.activityEvents(this.reportContext({ actions, date, people, peopleIds, scopeLevel: scope.level, panelScope: leadScope }, user, activity));
+      panelScope = { AND: [leadScope, { id: { in: [...new Set(events.map((event) => event.leadId))] } }] };
+    }
     const leadFilter: Prisma.LeadWhereInput = {
       AND: [
-        leadScope,
+        panelScope,
         ...(stages ? [{ leadStage: { in: stages } }] : []),
         // Sources are stored comma separated; the same contains rule as every other Analytics source filter.
         ...(sources ? [{ OR: sources.map((source) => ({ leadSource: { contains: source, mode: 'insensitive' as const } })) }] : []),
@@ -146,7 +171,9 @@ export class TeamDashboardService {
       personIds,
       leadScope,
       leadFilter,
-      applied: { date: date.label, person: personName, stage: stages?.join(', ') ?? null, source: sources?.join(', ') ?? null },
+      panelScope,
+      activity,
+      applied: { date: date.label, person: personName, stage: stages?.join(', ') ?? null, source: sources?.join(', ') ?? null, activity: activityLabel },
     };
   }
 
@@ -163,6 +190,7 @@ export class TeamDashboardService {
       scopeLevel: scope.level,
       people: scope.people.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
       stages: [...ANALYTICS_STAGES],
+      activityTypes: [...REPORT_ACTIVITY_TYPES],
       sources: [...sources.values()].sort((a, b) => a.localeCompare(b)),
       datePresets: Object.entries(DATE_PRESET_LABELS).map(([key, label]) => ({ key, label })),
     };
@@ -185,7 +213,7 @@ export class TeamDashboardService {
 
   /**
    * The four cards. Total, Active and Overdue ignore the filter bar (current scoped inventory). New Leads follows ONLY the Date filter
-   * (owner decision 2026-12-07; whether Person / Stage / Source should also apply to it is open). Each card carries the exact Leads-page
+   * (owner decision 2026-12-07; whether Person / Stage / Source should also apply to it is open); Activity Type changes none of them. Each card carries the exact Leads-page
    * parameters that reproduce it (`inScope` keeps the Leads list to the same scope).
    */
   private async kpis(ctx: TeamContext) {
@@ -247,11 +275,11 @@ export class TeamDashboardService {
    * Lead Owner on Stage Changes and the person who did the work on Activities; Stage applies to Activities (the lead's current stage) and
    * not to Stage Changes, whose report filters by From/To stage instead.
    */
-  private reportContext(ctx: TeamContext, user: any, filters: LeadReportContext['filters']): LeadReportContext {
+  private reportContext(ctx: Pick<TeamContext, 'actions' | 'date' | 'people' | 'peopleIds' | 'scopeLevel' | 'panelScope'>, user: any, filters: LeadReportContext['filters']): LeadReportContext {
     if (ctx.date.status !== 'ok') throw new Error('Report range unavailable');
     const activity: ReportPeriod = { bounded: true, preset: ctx.date.preset as any, label: ctx.date.label, from: ctx.date.from, to: ctx.date.to, fromInstant: ctx.date.fromInstant, toExclusive: ctx.date.toExclusive, timezone: ctx.date.timezone };
     const created: ReportPeriod = { bounded: false, preset: 'all-time', label: 'All time', timezone: ctx.date.timezone };
-    return { user, actions: ctx.actions, people: ctx.people, peopleIds: ctx.peopleIds, scopeLevel: ctx.scopeLevel, leadScope: ctx.leadScope, created, activity, filters };
+    return { user, actions: ctx.actions, people: ctx.people, peopleIds: ctx.peopleIds, scopeLevel: ctx.scopeLevel, leadScope: ctx.panelScope, created, activity, filters };
   }
 
   private sourceList(ctx: TeamContext): string[] | undefined {
@@ -266,7 +294,7 @@ export class TeamDashboardService {
 
   /** Activities by Person = the Activity Report's entries (every kind of work, by who did it). */
   private async reportActivities(ctx: TeamContext, user: any) {
-    const { events } = await this.reports.activityEvents(this.reportContext(ctx, user, { stages: filterList(ctx.applied.stage) ?? undefined, sources: this.sourceList(ctx) }));
+    const { events } = await this.reports.activityEvents(this.reportContext(ctx, user, { ...ctx.activity, stages: filterList(ctx.applied.stage) ?? undefined, sources: this.sourceList(ctx) }));
     return ctx.personIds ? events.filter((event) => event.createdById && ctx.personIds!.includes(event.createdById)) : events;
   }
 
@@ -295,16 +323,16 @@ export class TeamDashboardService {
       callTally.set(row.createdById, entry);
     }
     const callNames = await this.names([...callTally.keys()]);
-    // Stage changes: the owner at the time; Leads = unique phone numbers, as in the Lead Stage Change Report.
+    // Stage changes: the owner at the time; Leads = the leads changed, as in the Lead Stage Change Report.
     const transitionTally = new Map<string | null, { count: number; leads: number }>();
-    const phones = new Map<string | null, Set<string>>();
+    const leadsByOwner = new Map<string | null, Set<string>>();
     for (const row of transitions) {
       const key = row.ownerKey === NONE ? null : row.ownerKey;
       const entry = transitionTally.get(key) ?? { count: 0, leads: 0 };
       entry.count++;
-      const set = phones.get(key) ?? new Set<string>();
-      if (row.phone) set.add(row.phone);
-      phones.set(key, set);
+      const set = leadsByOwner.get(key) ?? new Set<string>();
+      set.add(row.leadId);
+      leadsByOwner.set(key, set);
       entry.leads = set.size;
       transitionTally.set(key, entry);
     }
@@ -317,7 +345,7 @@ export class TeamDashboardService {
       leadsByPerson: { basis: 'Leads created in the period, by lead owner, every stage', rows: personRows(directory, owners, ownerNames), total: byOwner.reduce((sum, row) => sum + row._count._all, 0) },
       funnel: { basis: 'Leads created in the period, by current stage (counts only)', rows: stageRows(new Map(byStage.map((row) => [row.leadStage, row._count._all]))) },
       callsByPerson: {
-        basis: 'Done by completion date; planned by scheduled date, by follow-up assignee',
+        basis: 'Every scheduled call and follow-up, by assignee. Planned: due in the period, or in the 7 days before it and not yet done; done by completion date',
         rows: personRows(directory, callTally, callNames),
         done: calls.filter((row) => row.doneInPeriod).length,
         planned: calls.filter((row) => row.plannedInPeriod).length,
@@ -338,8 +366,10 @@ export class TeamDashboardService {
 
   /** Union of scheduled and completed calls, with independent date flags; each follow-up occurs once. */
   private async callRows(ctx: TeamContext, subject?: string | null) {
+    if (ctx.date.status !== 'ok') return [];
+    const due = { dueAt: { gte: carryOverStart(ctx.date.fromInstant), lt: ctx.date.toExclusive } };
     const rows = await this.prisma.followUp.findMany({
-      where: { AND: [{ lead: ctx.leadFilter }, { OR: [this.inRange(ctx, 'dueAt'), this.inRange(ctx, 'completedAt')] }, subject !== undefined ? { createdById: subject } : this.actorWhere(ctx, 'createdById')] },
+      where: { AND: [{ lead: ctx.leadFilter }, { OR: [due, this.inRange(ctx, 'completedAt')] }, subject !== undefined ? { createdById: subject } : this.actorWhere(ctx, 'createdById')] },
       select: { id: true, leadId: true, type: true, nextAction: true, status: true, dueAt: true, completedAt: true, createdById: true, lead: { select: { company: true, poc: true } } },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
     });
@@ -412,7 +442,7 @@ export class TeamDashboardService {
   async records(panelParam: string, query: TeamRecordsQueryDto, user: any) {
     const panel = TEAM_PANELS.find((candidate) => candidate === panelParam);
     if (!panel) throw new NotFoundException(REFUSED);
-    const { subjectId, subjectStage, offset: rawOffset, ...filters } = query;
+    const { subjectId, subjectStage, measure, offset: rawOffset, ...filters } = query;
     const ctx = await this.context(filters, user);
     if (ctx.date.status !== 'ok') return { panel, status: 'pending', range: this.rangeOut(ctx.date), total: 0, records: [] };
     const offset = rawOffset ?? 0;
@@ -434,17 +464,17 @@ export class TeamDashboardService {
           : { AND: [this.ownedLeadWhere(ctx, subject), subjectStage ? { leadStage: subjectStage } : {}] };
         const [total, rows] = await Promise.all([
           this.prisma.lead.count({ where }),
-          this.prisma.lead.findMany({ where, select: { id: true, company: true, poc: true, leadStage: true, createdAt: true, ownerId: true, createdById: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: offset, take: RECORD_PAGE }),
+          this.prisma.lead.findMany({ where, select: { id: true, company: true, poc: true, leadStage: true, entryType: true, createdAt: true, ownerId: true, createdById: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: offset, take: RECORD_PAGE }),
         ]);
         const names = await this.names(rows.flatMap((row) => [row.ownerId, row.createdById]));
-        return out({ total, offset, pageSize: RECORD_PAGE, records: rows.map((row) => ({ leadId: row.id, lead: pocName(row.poc), company: row.company, stage: row.leadStage, createdAt: row.createdAt.toISOString(), owner: row.ownerId ? names.get(row.ownerId) ?? 'Former member' : 'Unassigned', creator: row.createdById ? names.get(row.createdById) ?? 'Former member' : 'Not recorded' })) });
+        return out({ total, offset, pageSize: RECORD_PAGE, records: rows.map((row) => ({ leadId: row.id, lead: pocName(row.poc), company: row.company, addedThrough: row.entryType === 'LINKEDIN' ? 'Add LinkedIn Lead' : 'Add Lead', stage: row.leadStage, createdAt: row.createdAt.toISOString(), owner: row.ownerId ? names.get(row.ownerId) ?? 'Former member' : 'Unassigned', creator: row.createdById ? names.get(row.createdById) ?? 'Former member' : 'Not recorded' })) });
       }
       case 'calls-by-person': {
         const rows = await this.callRows(ctx, subject);
         const done = rows.filter((row) => row.doneInPeriod).length;
         return out({
           done, planned: rows.filter((row) => row.plannedInPeriod).length, pending: rows.filter((row) => row.plannedInPeriod && !isDoneCall(row)).length,
-          ...page(rows.map((row) => ({
+          ...page(rows.filter((row) => (measure === 'done' ? row.doneInPeriod : measure === 'planned' ? row.plannedInPeriod : true)).map((row) => ({
             id: row.id, leadId: row.leadId, lead: pocName(row.lead.poc), company: row.lead.company, description: row.nextAction?.trim() || row.type,
             scheduledAt: row.dueAt?.toISOString() ?? null, status: isDoneCall(row) ? 'Done' : row.status, completedAt: row.completedAt?.toISOString() ?? null,
           }))),
@@ -457,6 +487,7 @@ export class TeamDashboardService {
       case 'stage-changes': {
         // The Lead Stage Change Report's own entries for the clicked owner (creations included), newest first.
         const rows = (await this.reportTransitions(ctx, user)).filter((row) => subject === undefined || (row.ownerKey === NONE ? null : row.ownerKey) === subject);
+        if (measure === 'leads') return out(await this.leadsBehind(rows, offset));
         const cut = rows.slice(offset, offset + RECORD_PAGE);
         const leads = await this.leadLabels(cut.map((row) => row.leadId));
         return out({ total: rows.length, offset, pageSize: RECORD_PAGE, records: cut.map((row) => ({
@@ -467,6 +498,7 @@ export class TeamDashboardService {
       case 'activities': {
         // The Activity Report's own entries for the clicked person, newest first.
         const rows = (await this.reportActivities(ctx, user)).filter((row) => subject === undefined || row.createdById === subject);
+        if (measure === 'leads') return out(await this.leadsBehind(rows, offset));
         const cut = rows.slice(offset, offset + RECORD_PAGE);
         const leads = await this.leadLabels(cut.map((row) => row.leadId));
         return out({ label: activitiesAcrossLeads(rows.length, new Set(rows.map((row) => row.leadId)).size), activities: rows.length,
@@ -474,6 +506,21 @@ export class TeamDashboardService {
           records: cut.map((row) => ({ id: row.id, leadId: row.leadId, lead: pocName(leads.get(row.leadId)?.poc), company: leads.get(row.leadId)?.company ?? '', activityType: row.activityType, occurredAt: row.occurredAt.toISOString() })) });
       }
     }
+  }
+
+  /** The Leads column's popup: each lead behind the entries once, with how many entries it has and the latest one. Entries come newest first. */
+  private async leadsBehind(rows: ReadonlyArray<{ leadId: string; occurredAt: Date }>, offset: number) {
+    const byLead = new Map<string, { entries: number; lastAt: Date }>();
+    for (const row of rows) {
+      const entry = byLead.get(row.leadId);
+      if (entry) entry.entries++;
+      else byLead.set(row.leadId, { entries: 1, lastAt: row.occurredAt });
+    }
+    const cut = [...byLead].slice(offset, offset + RECORD_PAGE);
+    const leads = await this.leadLabels(cut.map(([id]) => id));
+    return { total: byLead.size, offset, pageSize: RECORD_PAGE, records: cut.map(([id, value]) => ({
+      leadId: id, lead: pocName(leads.get(id)?.poc), company: leads.get(id)?.company ?? '', currentStage: leads.get(id)?.leadStage ?? '', entries: value.entries, lastAt: value.lastAt.toISOString(),
+    })) };
   }
 
   /** POC, company and current stage of the leads on one popup page. */
@@ -544,8 +591,9 @@ export class TeamDashboardService {
       case 'lead-stages':
       case 'pipeline': {
         // Current snapshot: no date window. Person = owner.
-        const grouped = await this.prisma.lead.groupBy({ by: ['leadStage'], where: { AND: [ctx.leadFilter, ownerFilter] }, _count: { _all: true } });
-        const counts = new Map(grouped.map((row) => [row.leadStage, row._count._all]));
+        const found = await this.prisma.lead.findMany({ where: { AND: [ctx.leadFilter, ownerFilter] }, select: { id: true, leadStage: true } });
+        const counts = new Map<string, number>();
+        for (const row of found) counts.set(row.leadStage, (counts.get(row.leadStage) ?? 0) + 1);
         const stages = stageRows(counts);
         const total = stages.reduce((sum, row) => sum + row.leads, 0);
         if (definition.slug === 'lead-stages') return { summary: { leads: total }, byStage: stages.map((row) => ({ ...row, percent: total ? Math.round((row.leads / total) * 1000) / 10 : 0 })) };

@@ -4,7 +4,7 @@
 import { api, unwrap as r } from '@apex/shared-auth';
 
 export type LeadReportSlug = 'follow-up-analysis' | 'leads-no-contact' | 'stage-changes' | 'duplicates' | 'leads-no-information' | 'sources' | 'first-contact' | 'leads-no-task' | 'activity' | 'new-leads';
-export type DuplicateField = 'poc' | 'email' | 'phone';
+export type DuplicateField = 'poc' | 'email' | 'phone' | 'linkedin';
 
 export interface ReportDateValue { preset?: string; date?: string; from?: string; to?: string }
 
@@ -20,8 +20,9 @@ export interface LeadReportFilters {
   stageTo?: string[];
   /** Leads with Incomplete Information: the data fields that count as missing (none = all). */
   dataFields?: string[];
+  /** The Add Activity types counted (none = all). */
   activityTypes?: string[];
-  /** Activity Report: the kinds of work counted (none = all). */
+  /** Activity Report: the previous names under "Other" in Activity Type. */
   activityKinds?: ActivityKind[];
   sources?: string[];
   leadName?: string;
@@ -39,7 +40,8 @@ export interface LeadReportOptions {
   stages: string[];
   sources: string[];
   activityTypes: string[];
-  followupTypes: string[];
+  /** Older names still on records, shown under "Other". */
+  otherActivityTypes: string[];
   datePresets: Array<{ key: string; label: string }>;
   capabilities: { merge: boolean; delete: boolean; export: boolean };
   email: { available: boolean };

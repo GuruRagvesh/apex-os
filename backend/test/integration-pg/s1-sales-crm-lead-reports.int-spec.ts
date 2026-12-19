@@ -23,6 +23,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { LeadAccessPolicy } from '../../src/modules/business/sales-crm/leads/lead-access.policy';
 import { LeadReportsService } from '../../src/modules/business/sales-crm/dashboard/lead-reports.service';
+import { ACTIVITY_KINDS, REPORT_ACTIVITY_TYPES } from '../../src/modules/business/sales-crm/dashboard/lead-reports-rules';
 import { LeadMergeService } from '../../src/modules/business/sales-crm/dashboard/lead-merge.service';
 import { AnalyticsService } from '../../src/modules/business/sales-crm/analytics/analytics.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
@@ -71,7 +72,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
     const lead = (id: string, data: Record<string, unknown>) => prisma.lead.create({ data: { id, company: 'x', poc: '', email: '', ...data } as any });
     await lead('l1', { poc: 'Asha Rao', company: 'Acme Corp', createdById: u('a'), ownerId: u('b'), leadStage: 'Level 1', leadSource: 'Website, Referral', phone: '+91 98765 43210', email: 'asha@acme.test', location: 'Pune', designation: 'CTO', companySize: '50-200', score: 72, createdAt: ist('2026-11-10') });
     await lead('l2', { poc: ' asha  RAO ', company: ' acme  corp ', createdById: u('a'), ownerId: u('c'), leadStage: 'Cold', leadSource: 'Website', alternatePhone: '919876543210', createdAt: ist('2026-11-30', '23:30') });
-    await lead('l3', { poc: '', company: 'Beta', createdById: u('b'), ownerId: u('b'), leadStage: 'Created', email: 'x@beta.test', location: 'Delhi', createdAt: ist('2026-12-01', '00:30') });
+    await lead('l3', { poc: '', company: 'Beta', createdById: u('b'), ownerId: u('b'), leadStage: 'Created', email: 'x@beta.test', linkedin: 'https://www.linkedin.com/in/s1-beta/', location: 'Delhi', createdAt: ist('2026-12-01', '00:30') });
     await lead('l4', { poc: 'Chen', company: 'Gamma', createdById: u('c'), ownerId: u('a'), leadStage: 'Level 1', leadSource: 'Referral', phone: '022 5555 1111', email: 'c@g.test', location: 'Goa', createdAt: ist('2026-10-01') });
     await lead('l5', { poc: 'Zed', company: 'ACME CORP', createdById: u('a'), ownerId: u('b'), phone: '+91 98765 43210', deletedAt: new Date(), createdAt: ist('2026-11-01') });
     await prisma.salesCrmLeadPhone.create({ data: { leadId: 'l4', type: 'ALTERNATE', normalizedPhone: '+919876543210' } as any });
@@ -154,6 +155,8 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
     it('applies the creation period to the cohort in the company zone, and the activity period to activities and completions', async () => {
       const november = await build('follow-up-analysis', { created: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } });
       expect(november.totals.totalLeads).toBe(2); // l1 and l2 (30 Nov 23:30 IST); l3 is 1 Dec 00:30 IST
+      const lastDay = await build('follow-up-analysis', { created: { preset: 'custom', from: '2026-11-30', to: '2026-11-30' } });
+      expect(lastDay.totals.totalLeads).toBe(1); // l2, 30 Nov 23:30 IST
       const lateActivity = await build('follow-up-analysis', { activity: { preset: 'custom', from: '2026-11-12', to: '2026-11-30' } });
       const ira = lateActivity.rows.find((r: any) => r.name === 'Ira Creator');
       expect(ira).toMatchObject({ activities: 1, notContacted: 1 }); // the 12 Nov completion is inside the period
@@ -165,6 +168,30 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const result = await build('follow-up-analysis', { personIds: [u('a')], stages: ['Level 1'], activityTypes: ['Call'] });
       expect(result.rows).toHaveLength(1);
       expect(result.rows[0]).toMatchObject({ name: 'Ira Creator', totalLeads: 1, activities: 2, notContacted: 0 });
+    });
+  });
+
+  describe('every report shows every saved lead (owner 2026-12-19)', () => {
+    // l1 and l2 hold one phone number and were saved before repeats were refused: both stay. l3 has no phone (a LinkedIn lead). l5 is archived.
+    it.each([
+      ['new-leads', {}, (r: any) => r.totals.leads, 'leads'],
+      ['leads-no-contact', { status: 'all' }, (r: any) => r.counts.all, 'all'],
+      ['follow-up-analysis', {}, (r: any) => r.totals.totalLeads, 'totalLeads'],
+      ['first-contact', { contact: 'last' }, (r: any) => r.totals.leads, 'leads'],
+      ['activity', {}, (r: any) => r.totals.leads, 'leads'],
+      ['stage-changes', {}, (r: any) => r.totals.leads, 'leads'],
+    ])('%s', async (slug, filters, count, metric) => {
+      const result = await build(slug, filters);
+      expect(count(result)).toBe(4);
+      const popup = await records(slug, filters, metric);
+      expect(popup.total).toBe(4);
+      expect(popup.records.map((r: any) => r.leadId).sort()).toEqual(['l1', 'l2', 'l3', 'l4']);
+    });
+
+    it('sources and incomplete information list both l1 and l2', async () => {
+      expect((await build('sources', {})).totals.distinctLeads).toBe(4);
+      const missing = await build('leads-no-information', { created: { preset: 'custom', from: '2026-11-01', to: '2026-11-30' } });
+      expect(missing.records.map((r: any) => r.leadId).sort()).toEqual(['l1', 'l2']);
     });
   });
 
@@ -201,21 +228,21 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
   });
 
   describe('Lead Stage Change Report', () => {
-    // Owner 2026-12-09: a lead's creation is its first stage change (into Created) and is part of Total Stage Change; Lead counts unique
-    // phone numbers (l1 "+91 98765 43210" and l2 "919876543210" are one number; l3 has no phone, like a LinkedIn lead).
+    // Owner 2026-12-09: a lead's creation is its first stage change (into Created) and is part of Total Stage Change. Lead counts every
+    // saved lead with an entry: l1 and l2 (one phone number) both count, and so does l3, which has no phone (owner 2026-12-19).
     const ALL = { activity: { preset: 'all-time' } };
     const shape = (r: any) => [r.label, r.leads, r.changes, r.created, r.stages.map((s: any) => `${s.stage} ${s.count}`).join(', ')];
 
-    it('counts creations with the stage changes, per owner at the time; Lead is unique phone numbers', async () => {
+    it('counts creations with the stage changes, per owner at the time; Lead counts every saved lead', async () => {
       const result = await build('stage-changes', ALL);
       expect(result.rows.map(shape)).toEqual([
         ['Cy Other', 1, 4, 2, 'Cold 2'], // most changes first
         // Owner 2026-12-14: no "Not recorded" row. l3's move back into Created, made before an owner change from an unknown legacy
         // id, is credited to the lead's current owner (Bo).
-        ['Bo Owner', 1, 3, 2, 'Level 1 1'],
+        ['Bo Owner', 2, 3, 2, 'Level 1 1'],
         ['Ira Creator', 2, 3, 2, 'Cold 1'],
       ]);
-      expect(result.totals).toEqual({ leads: 2, changes: 10, created: 6, stages: [{ stage: 'Cold', count: 3 }, { stage: 'Level 1', count: 1 }] });
+      expect(result.totals).toEqual({ leads: 4, changes: 10, created: 6, stages: [{ stage: 'Cold', count: 3 }, { stage: 'Level 1', count: 1 }] });
       // Created has its own column and is left out of the chips: Created + the chips = Total Stage Change.
       for (const row of [...result.rows, result.totals]) {
         expect(row.stages.some((s: any) => s.stage === 'Created')).toBe(false);
@@ -231,15 +258,15 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
 
     it('Date Range keeps the creations and changes made in the period and judges each lead by its stage at the end of it', async () => {
       const dec = await build('stage-changes', { activity: { preset: 'custom', from: '2026-12-01', to: '2026-12-03' } });
-      expect(dec.totals).toMatchObject({ leads: 1, changes: 4, created: 2 });
+      expect(dec.totals).toMatchObject({ leads: 2, changes: 4, created: 2 });
       // At the end of 2 Dec, l2 was at Created (moved back on 2 Dec) and l3 too, so From Created To Created keeps both.
       const created = await build('stage-changes', { activity: { preset: 'custom', from: '2026-12-01', to: '2026-12-02' }, stageFrom: ['Created'], stageTo: ['Created'] });
-      expect(created.totals).toMatchObject({ leads: 1, changes: 3, created: 2 });
+      expect(created.totals).toMatchObject({ leads: 2, changes: 3, created: 2 });
     });
 
     it('Stage From → To keeps every stage between them; Lead Created narrows the creations; Source narrows the leads', async () => {
       const range = await build('stage-changes', { ...ALL, stageFrom: ['Cold'], stageTo: ['Level 1'] });
-      expect(range.totals).toMatchObject({ leads: 2, changes: 8, created: 4 });
+      expect(range.totals).toMatchObject({ leads: 3, changes: 8, created: 4 });
       const dec1 = await build('stage-changes', { ...ALL, created: { preset: 'custom', from: '2026-12-01', to: '2026-12-01' } });
       expect(dec1.totals).toMatchObject({ created: 1, changes: 5 }); // moves back into Created outside the Lead Created period drop out too
       const referral = await build('stage-changes', { ...ALL, sources: ['Referral'] });
@@ -256,7 +283,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       expect(events.records.every((r: any) => r.ownerAtTransition === 'Cy Other' && r.currentStage === 'Cold')).toBe(true);
       expect(events.records.find((r: any) => r.newStage === 'Created' && r.previousStage === '')).toBeTruthy();
       expect((await records('stage-changes', ALL, 'leads', { row: u('c') })).total).toBe(1);
-      expect((await records('stage-changes', ALL, 'leads')).total).toBe(2);
+      expect((await records('stage-changes', ALL, 'leads')).total).toBe(4);
       const cold = await records('stage-changes', ALL, 'stage', { row: u('c'), stage: 'Cold' });
       expect(cold.total).toBe(2);
       expect(cold.records.every((r: any) => r.newStage === 'Cold')).toBe(true);
@@ -349,7 +376,7 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
       const result = await build('leads-no-information', {});
       expect(result.records.map((r: any) => r.leadId)).toEqual(['l1', 'l3']); // l2 and l4 were archived above
       const l3 = result.records.find((r: any) => r.leadId === 'l3');
-      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'LinkedIn', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Change Owner', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
+      expect(l3).toMatchObject({ lead: 'POC not recorded', owner: 'Bo Owner', missing: ['POC', 'Phone', 'Company Size', 'Headquarters', 'Designation', 'Lead Source'], lastActivity: { type: 'Change Owner', at: '2026-11-01T04:30:00.000Z' }, source: 'No source' });
       expect(result.records.find((r: any) => r.leadId === 'l1')).toMatchObject({ missing: ['LinkedIn', 'Headquarters'], source: 'Website, Referral' });
       // Every activity counts, stage changes too (owner 2026-12-09); a lead with none shows its creation.
       const l1 = result.records.find((r: any) => r.leadId === 'l1');
@@ -545,6 +572,17 @@ describe('S1 Sales CRM lead reports (PostgreSQL)', () => {
         const picked = await build('activity', { ...range, activityKinds: ['follow-up', 'requirement', 'lead-created'] });
         expect(picked.totals.activities).toBe(3);
         expect((await build('activity', { ...range, activityKinds: ['note', 'owner-changed', 'lead-edited', 'requirement-edited'] })).totals.activities).toBe(4);
+        // Activity Type: the Add Activity list (owner 2026-12-19). Requirement Received also counts the requirement added to the lead.
+        const typeTotal = async (...activityTypes: string[]) => (await build('activity', { ...range, activityTypes })).totals.activities;
+        expect(await typeTotal('Call')).toBe(1);
+        expect(await typeTotal('Ringing / No Response')).toBe(1);
+        expect(await typeTotal('Requirement Received')).toBe(1);
+        expect(await typeTotal('Call', 'Ringing / No Response', 'Requirement Received')).toBe(3);
+        expect(await typeTotal('Email')).toBe(0);
+        // With the previous names under "Other": both lists together, and everything but Call leaves only the call out.
+        expect((await build('activity', { ...range, activityTypes: ['Call'], activityKinds: ['follow-up', 'requirement', 'lead-created'] })).totals.activities).toBe(4);
+        expect((await build('activity', { ...range, activityTypes: REPORT_ACTIVITY_TYPES.filter((type) => type !== 'Call'), activityKinds: [...ACTIVITY_KINDS] })).totals.activities).toBe(10);
+        expect((await records('activity', { ...range, activityTypes: ['Call'] }, 'all')).records.map((r: any) => r.activityType)).toEqual(['Call']);
         // Lead filters: Source, Stage, Lead Owner.
         expect((await build('activity', { ...range, sources: ['Referral'] })).totals.activities).toBe(4);
         expect((await build('activity', { ...range, stages: ['Level 1'] })).totals.activities).toBe(7);
