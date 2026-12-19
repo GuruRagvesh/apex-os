@@ -174,6 +174,36 @@ describe('AssetFormsService batch send and batch filter', () => {
     expect(tx.assetForm.create).not.toHaveBeenCalled();
   });
 
+  it('New asset forms: issuance forms filled from spare stock hold each asset for its person', async () => {
+    const { tx, prisma, service } = formsSetup();
+    prisma.user.findUnique.mockResolvedValueOnce(HR);
+    prisma.user.findMany.mockResolvedValueOnce([RECIPIENT('emp-1', 'Asha Testname'), RECIPIENT('emp-2', 'Ravi Testname')]);
+    prisma.companyAsset = { findMany: jest.fn().mockResolvedValue([freeAsset, { ...freeAsset, id: 'asset-2', assetCode: 'L-2' }]) };
+    tx.assetForm.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: `form-${data.recipientId}`, items: [] }));
+    tx.companyAsset.updateMany.mockResolvedValue({ count: 1 });
+    prisma.assetForm.findMany.mockResolvedValue([{ id: 'form-emp-1' }, { id: 'form-emp-2' }]);
+
+    await service.send({ id: 'hr-1' }, { purpose: 'ASSIGN', scope: 'MULTIPLE', recipientIds: ['emp-1', 'emp-2'], picks: { 'emp-1': ['asset-1'] } });
+
+    expect(tx.companyAsset.updateMany).toHaveBeenCalledWith({ where: { id: 'asset-1', status: 'AVAILABLE' }, data: { status: 'RESERVED' } });
+    expect(tx.assetFormItem.create).toHaveBeenCalledTimes(1);
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ formId: 'form-emp-1', assetId: 'asset-1', assetCode: 'L-1', conditionAtIssue: 'Good' });
+    const scopes = tx.assetForm.create.mock.calls.map((call: any) => [call[0].data.recipientId, call[0].data.scope]);
+    expect(scopes).toEqual([['emp-1', 'SINGLE'], ['emp-2', 'MULTIPLE']]);
+  });
+
+  it('picks: issuance forms only, people in the batch only, never an asset twice, and only while still spare', async () => {
+    const { tx, prisma, service } = formsSetup();
+    prisma.user.findUnique.mockResolvedValue(HR);
+    const send = (body: any) => service.send({ id: 'hr-1' }, { scope: 'MULTIPLE', recipientIds: ['emp-1', 'emp-2'], ...body });
+    await expect(send({ purpose: 'HANDOVER', picks: { 'emp-1': ['asset-1'] } })).rejects.toThrow('only on issuance forms');
+    await expect(send({ purpose: 'ASSIGN', picks: { 'emp-9': ['asset-1'] } })).rejects.toThrow('not on this batch');
+    await expect(send({ purpose: 'ASSIGN', picks: { 'emp-1': ['asset-1'], 'emp-2': ['asset-1'] } })).rejects.toThrow('twice');
+    prisma.companyAsset = { findMany: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ assetCode: 'L-1' }]) };
+    await expect(send({ purpose: 'ASSIGN', picks: { 'emp-1': ['asset-1'] } })).rejects.toThrow('L-1 is no longer spare');
+    expect(tx.assetForm.create).not.toHaveBeenCalled();
+  });
+
   it('an employee cannot batch-send', async () => {
     const { prisma, service } = formsSetup();
     prisma.user.findUnique.mockResolvedValue(EMPLOYEE);

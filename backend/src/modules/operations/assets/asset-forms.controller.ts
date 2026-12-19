@@ -48,6 +48,7 @@ export class AssetFormsController {
   @Get() list(@CurrentUser() user: any, @Query() query: ListAssetFormsQueryDto) { return this.forms.list(user, query); }
   @Get('mine') mine(@CurrentUser() user: any) { return this.forms.mine(user); }
   @Get('recipients') recipients(@CurrentUser() user: any) { return this.forms.recipients(user); }
+  @Get('builder') builder(@CurrentUser() user: any) { return this.forms.builder(user); }
   @Get(':id') detail(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.detail(user, id); }
   @Get(':id/types') types(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.types(user, id); }
   @Get(':id/issuers') issuers(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.issuers(user, id); }

@@ -4,9 +4,10 @@ import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { mergeWorkbookPlans, MergeReport } from './asset-workbook-merge';
 import { buildChecks, nameChecks, type CheckItem } from './asset-checks';
+import { apexEditChecks, keptValues, loadApexEdits, sheetOwnership } from './asset-apex-edits';
 import { asDate, money } from './asset-sheet-values';
 import { ASSET_STATES, CURRENT_STATUS_CHOICES, MasterRow, masterStatus, planAssets, SheetRow } from './asset-workbook-plan';
-import { assetImportPrompt, csvTemplate, csvToWorkbook, formatOf, ISSUE_COLUMNS, ISSUES_SHEET, issuesFromWorksheet, jsonTemplate, jsonToWorkbook, SOURCE_COLUMNS, type ConvertedUpload, type ImportFormat, type TemplateSheet } from './asset-import-formats';
+import { assetImportPrompt, csvTemplate, csvToWorkbook, formatOf, ISSUE_COLUMNS, ISSUES_SHEET, issuesFromWorksheet, jsonTemplate, jsonToWorkbook, NOT_AN_ASSET_SHEET, unreadableExcelReason, SOURCE_COLUMNS, type ConvertedUpload, type ImportFormat, type TemplateSheet } from './asset-import-formats';
 
 const SHEETS = {
   MASTER: ['ASSET MASTER SHEET', 'ASSET MASTER'],
@@ -339,7 +340,7 @@ export class AssetWorkbookService {
       wb = new ExcelJS.Workbook();
       // Dropdown lists (data validations) are skipped: HR's sheet has one down to row 1,048,576,
       // which ExcelJS expands cell by cell (~160 MB), enough to crash the staging server.
-      try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException('The workbook could not be read. It may be damaged or password-protected.'); }
+      try { await wb.xlsx.load(file.buffer as any, { ignoreNodes: ['dataValidations'] } as any); } catch { throw new BadRequestException(unreadableExcelReason(file.buffer)); }
     }
     const parsed: ParsedSheet[] = [];
     const ignoredSheets: string[] = [];
@@ -353,7 +354,7 @@ export class AssetWorkbookService {
     // A CSV or JSON with only headings (an empty template) has no tables at all: say so, as for Excel.
     const noRows = wb.worksheets.every((ws) => ws.actualRowCount <= 1);
     if (!parsed.length && format !== 'xlsx' && noRows && !issues.length) throw new BadRequestException(NO_RECORDS);
-    if (!parsed.length) throw new BadRequestException(`No inventory data table was recognized. Expected columns such as Asset ID, Employee Name, Monthly Rent, SIM/Number, or Issues.`);
+    if (!parsed.length) throw new BadRequestException(NOT_AN_ASSET_SHEET);
     if (parsed.every(sheet => sheet.rows.length === 0)) throw new BadRequestException(NO_RECORDS);
     return { parsed, ignoredSheets, issues };
   }
@@ -399,6 +400,8 @@ export class AssetWorkbookService {
     const assignments = errors.length ? null : await mergeWorkbookPlans(this.prisma, this.plan(parsed), { apply: false, actor: { id: 'preview', name: 'Preview' } });
     // Names Apex could not tie to one person go to "To check" too, on their own row.
     checks.push(...nameChecks(parsed, assignments));
+    // Details HR corrected in Apex stay; where the sheet still differs, HR is told.
+    checks.push(...apexEditChecks(parsed, await loadApexEdits(this.prisma, this.assetCodes(parsed))));
     return {
       canImport: errors.length === 0,
       sheets: parsed.map(sheet => ({ name: sheet.name, category: SHEETS[sheet.key][0], rows: sheet.rows.length })),
@@ -413,6 +416,11 @@ export class AssetWorkbookService {
       errors: errors.slice(0, 50),
       assignments,
     };
+  }
+
+  /** The Asset IDs on the asset sheets. */
+  private assetCodes(parsed: ParsedSheet[]): string[] {
+    return parsed.filter(s => s.key === 'MASTER' || s.key === 'LAPTOPS').flatMap(s => s.rows.map(r => text(r['Asset ID']))).filter(Boolean);
   }
 
   /** The "To check" items for a workbook (asset-checks). */
@@ -472,11 +480,13 @@ export class AssetWorkbookService {
         const name = text(row['Asset Type']);
         await tx.assetType.upsert({ where: { name }, update: { isActive: true }, create: { name } }); summary.assetTypes++;
       }
+      // Details HR corrected in Apex (Edit) are kept; the sheet only fills the rest.
+      const apexEdits = await loadApexEdits(tx, this.assetCodes(parsed));
+      const editChecks = apexEditChecks(parsed, apexEdits);
       for (const sheet of parsed.filter(s => s.key === 'MASTER' || s.key === 'LAPTOPS')) for (const row of sheet.rows) {
         const typeName = text(row['Asset Type']);
         const type = typeName ? await tx.assetType.upsert({ where: { name: typeName }, update: {}, create: { name: typeName } }) : null;
-        const ownershipValue = norm(row['Owned/Rent']);
-        const ownership = ownershipValue === 'OWNED' ? 'OWNED' : ['RENT', 'RENTED'].includes(ownershipValue) ? 'RENTED' : money(row['Monthly Rent']) !== null ? 'RENTED' : 'OWNED';
+        const ownership = sheetOwnership(row);
         const asset = await tx.companyAsset.upsert({ where: { assetCode: text(row['Asset ID']) }, update: {
           assetTypeId: type?.id, brandModel: text(row['Brand/Model']), specification: text(row['Specification']) || null,
           modelNumber: text(row['Model Number']) || null, ownership, vendorName: text(row['Vendor Name']) || null,
@@ -484,6 +494,7 @@ export class AssetWorkbookService {
           purchaseCost: money(row['Purchase Cost']), monthlyRent: money(row['Monthly Rent']),
           // Status is worked out per asset from all its rows (asset-workbook-plan), not copied from one row.
           ...(sheet.key === 'LAPTOPS' && { chargerIncluded: yes(row['Charger']) }),
+          ...keptValues(apexEdits.get(text(row['Asset ID']).toUpperCase())),
         }, create: {
           assetCode: text(row['Asset ID']), assetTypeId: type?.id, brandModel: text(row['Brand/Model']), specification: text(row['Specification']) || null,
           modelNumber: text(row['Model Number']) || null, ownership, vendorName: text(row['Vendor Name']) || null,
@@ -552,7 +563,7 @@ export class AssetWorkbookService {
         await tx.assetRepair.create({ data: { ...(matches.length === 1 && { asset: { connect: { id: matches[0].id } } }), brand: text(row['Company']), specification: text(row['Specification']) || null, issues: text(row['Issues']) } }); summary.repairs++;
       }
       const batch = await tx.assetImportBatch.create({ data: { fileName: file.originalname, fileSha256: sha256, sheets: parsed.map(s => ({ name: s.name, rows: s.rows.length })), summary, importedById: user.id, importedByName: user.name } });
-      summary.checks = await this.saveChecks(tx, [...checks, ...nameChecks(parsed, mergeReport)], batch.id);
+      summary.checks = await this.saveChecks(tx, [...checks, ...nameChecks(parsed, mergeReport), ...editChecks], batch.id);
       await tx.assetAuditEvent.create({ data: { actorId: user.id, actorName: user.name, entityType: 'IMPORT_BATCH', entityId: batch.id, action: 'WORKBOOK_IMPORTED', metadata: { fileName: file.originalname, summary } } });
       return { batchId: batch.id, fileName: file.originalname, summary, sheets: parsed.map(s => ({ name: s.name, category: SHEETS[s.key][0], rows: s.rows.length })), ignoredSheets, assignments: mergeReport };
     }, { timeout: 120000 });

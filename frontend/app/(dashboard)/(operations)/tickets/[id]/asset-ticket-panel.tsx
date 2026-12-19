@@ -1,14 +1,15 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { Select, TicketTag } from '@apex/shared-ui';
 import toast from 'react-hot-toast';
 import { Check, Send, X } from 'lucide-react';
-import { SendAssetFormDialog, type SendFormPreset } from '../../assets/send-asset-form-dialog';
+import { openNewAssetForms } from '../../assets/new-asset-forms';
 import { OpenAssetForm } from '../../assets/waiting-form-dialog';
-import { IssueNeed, IssuePicker } from './issue-picker';
+import type { IssueNeed } from './issue-picker';
 import { FreeAssetsButton, freePillClass } from './free-assets-popover';
 import { BOX, BOX_TITLE, BTN, BTN_SM, DANGER, FIELD_LABEL, OUTLINE, Popup, PRIMARY } from './asset-ui';
 import { AssetTicketPhotos } from './asset-ticket-photos';
@@ -174,7 +175,7 @@ function Progress({ stages }: { stages: Stage[] }) {
 export function AssetTicketView({ ticket, data, activity }: { ticket: any; data: AssetTicket; activity: ReactNode }) {
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<null | 'PARTIAL' | 'REJECTED'>(null);
-  const [preset, setPreset] = useState<SendFormPreset | null>(null);
+  const router = useRouter();
   const [rejectExtra, setRejectExtra] = useState<number | null>(null);
 
   const refresh = () => Promise.all([
@@ -205,14 +206,15 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
 
   const givenCount = data.items.filter((item) => item.given).length;
   const waitingExtras = data.items.map((item, index) => ({ item, index })).filter(({ item }) => item.extra && undecided(item));
-  // HR picks the assets for the issuance form (pre-filled for the employee), unless nothing is left to pick.
+  // HR assigns the assets on the New asset forms page (owner, 19 Dec 2026): the person and what is left to issue come ticked.
   const picking = data.canSendForms && Boolean(data.requester.id) && (data.needs ?? []).some((need) => need.remaining > 0);
   const sendPurposes = data.formPurposes.filter((purpose) => !(purpose === 'ASSIGN' && (data.needs?.length ?? 0) > 0));
-  const openForm = (purpose: 'ASSIGN' | 'HANDOVER') => setPreset({
+  const openForm = (purpose: 'ASSIGN' | 'HANDOVER') => openNewAssetForms(router, { backLabel: 'ticket', preset: {
     recipientId: data.requester.id!, recipientName: data.requester.name, purposes: [purpose],
     scope: (data.decision === 'PARTIAL' ? givenCount : data.items.length) > 1 || data.items.some((item) => (item.quantity ?? 1) > 1) ? 'MULTIPLE' : 'SINGLE',
     assetRequestId: data.id,
-  });
+    ...(purpose === 'ASSIGN' && { needs: (data.needs ?? []).filter((need) => need.remaining > 0).map((need) => ({ key: need.key, count: need.remaining })) }),
+  } });
 
   const extrasCount = data.items.filter((item) => item.extra).length;
   const baseCount = data.items.length - extrasCount;
@@ -336,7 +338,14 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
               )}
 
               {picking && (
-                <IssuePicker requestId={data.id} recipientId={data.requester.id!} onSent={refresh} onEmptyForm={() => openForm('ASSIGN')} />
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border-primary)] px-4 py-3">
+                  <span className="min-w-0 text-[14px] text-[var(--text-primary)]">
+                    To issue: {(data.needs ?? []).filter((need) => need.remaining > 0).map((need) => `${need.remaining} ${need.label.charAt(0).toUpperCase()}${need.label.slice(1).toLowerCase()}`).join(', ')}
+                  </span>
+                  <button type="button" onClick={() => openForm('ASSIGN')} className={`${BTN} ${PRIMARY}`}>
+                    <Send size={16} strokeWidth={1.8} /> Assign assets
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -398,7 +407,6 @@ export function AssetTicketView({ ticket, data, activity }: { ticket: any; data:
       </div>
 
       {dialog && <DecisionDialog mode={dialog} ticketCode={ticket.ticketId} data={data} onClose={() => setDialog(null)} onDone={async () => { setDialog(null); await refresh(); }} />}
-      {preset && <SendAssetFormDialog preset={preset} onClose={() => setPreset(null)} onSent={async () => { setPreset(null); await refresh(); }} />}
       {rejectExtra !== null && <RejectExtraDialog data={data} index={rejectExtra} onClose={() => setRejectExtra(null)} onDone={async () => { setRejectExtra(null); await refresh(); }} />}
     </div>
   );
