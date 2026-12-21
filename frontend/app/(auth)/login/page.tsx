@@ -53,15 +53,11 @@ function LoginForm() {
       const next = safeReturnPath(searchParams.get('next'));
       rememberReturnPath(next);
 
-      // Correct priority order:
       // 1. Force password change first — security above all
-      // 2. Welcome page for first-timers
-      // 3. The page they were opening, else the dashboard
-      // (change-password leads to welcome, and welcome picks up the remembered page.)
+      // 2. The page they were opening, else the dashboard (no welcome page: owner, 18 Dec 2026)
+      // (change-password picks up the remembered page.)
       if (mustChange) {
         router.push('/change-password');
-      } else if (localStorage.getItem('apexWelcomeSeen') !== 'true') {
-        router.push('/welcome');
       } else {
         rememberReturnPath(null);
         router.push(next ?? '/dashboard');

@@ -7,6 +7,9 @@
 // The repository has two React copies (root: 18, frontend/node_modules: 19); Testing Library uses the root one,
 // so the code under test is pointed at it too (same as people-list.test.tsx). Test-only.
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+// The New asset forms page opens through the router (it is a page now, not a pop-up).
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), forward: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() };
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), useRouter: () => mockRouter }));
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 import { fireEvent, render, screen, within } from '@testing-library/react';

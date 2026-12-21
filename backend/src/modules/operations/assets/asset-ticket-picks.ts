@@ -64,3 +64,32 @@ export async function loadFreeAssets(db: Db, typeKeys: string[], ids?: string[])
     }))
     .sort(byCode);
 }
+
+const toFree = (asset: any): FreeAsset => ({
+  id: asset.id, assetCode: asset.assetCode, typeKey: assetTypeKey(asset.assetType?.name), brandModel: asset.brandModel,
+  specification: asset.specification, serialNumber: asset.modelNumber, ownership: asset.ownership, entityName: entityOf(asset),
+  chargerIncluded: asset.chargerIncluded,
+});
+
+/** New asset forms: every asset free right now, of any type (spare stock to fill issuance forms from). */
+export async function loadStock(db: Db): Promise<FreeAsset[]> {
+  const assets = await db.companyAsset.findMany({
+    where: { status: 'AVAILABLE', allocations: { none: { returned: false } }, formItems: { none: { active: true } } },
+    include: { assetType: { select: { name: true } } },
+    take: 2000,
+  });
+  return assets.map(toFree).sort(byCode);
+}
+
+/** New asset forms (Return): what each person holds now, from open allocations linked to their account. */
+export async function loadHeld(db: Db): Promise<Array<FreeAsset & { holderId: string }>> {
+  const allocations = await db.assetAllocation.findMany({
+    where: { returned: false, OR: [{ userId: { not: null } }, { employeeId: { not: null } }] },
+    select: { userId: true, employeeId: true, asset: { include: { assetType: { select: { name: true } } } } },
+    take: 5000,
+  });
+  return allocations
+    .filter((allocation) => allocation.asset)
+    .map((allocation) => ({ ...toFree(allocation.asset), holderId: (allocation.userId ?? allocation.employeeId)! }))
+    .sort(byCode);
+}

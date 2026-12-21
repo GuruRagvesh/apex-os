@@ -156,7 +156,7 @@ describe('an empty template, in any format', () => {
   });
 
   it('a JSON with rows under a sheet name Apex does not know is "not recognised", not "empty"', async () => {
-    await expect(read('t.json', JSON.stringify({ sheets: { Foo: [{ Bar: 1 }] } }))).rejects.toThrow('No inventory data table was recognized');
+    await expect(read('t.json', JSON.stringify({ sheets: { Foo: [{ Bar: 1 }] } }))).rejects.toThrow('This does not look like an asset sheet');
   });
 });
 
@@ -186,5 +186,16 @@ describe('found with a real AI-made file (14 Dec 2026)', () => {
     expect(text).toMatch(/Do not list formulas as doubts/);
     expect(text).toMatch(/Returned\? = Yes, No, Returned or Not Returned/);
     expect(text).toMatch(/merged cells filled/);
+  });
+});
+
+describe('why an Excel upload could not be opened', () => {
+  const { unreadableExcelReason } = require('./asset-import-formats');
+  const ole = (extra = '') => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.from(extra, 'utf16le')]);
+  it('names a password, an old .xls, a photo and a damaged file in plain words', () => {
+    expect(unreadableExcelReason(ole('EncryptedInfo EncryptedPackage'))).toMatch(/has a password/);
+    expect(unreadableExcelReason(ole('Workbook'))).toMatch(/old Excel file \(\.xls\)/);
+    expect(unreadableExcelReason(Buffer.from('iVBORw0KGgo=', 'base64'))).toMatch(/not an Excel file/);
+    expect(unreadableExcelReason(Buffer.from('PK\u0003\u0004broken'))).toMatch(/may be damaged/);
   });
 });

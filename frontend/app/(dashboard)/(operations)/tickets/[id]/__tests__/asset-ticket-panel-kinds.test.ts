@@ -4,9 +4,9 @@
  * Synthetic data only.
  */
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
-jest.mock('../../../assets/send-asset-form-dialog', () => ({ SendAssetFormDialog: () => null }));
+jest.mock('../../../assets/new-asset-forms', () => ({ openNewAssetForms: jest.fn() }));
 jest.mock('../../../assets/waiting-form-dialog', () => ({ OpenAssetForm: () => null }));
-jest.mock('../issue-picker', () => ({ IssuePicker: () => null }));
+
 import { itemDetail, itemsTitle, managerSummary } from '../asset-ticket-panel';
 
 describe('asset ticket panel: headings and item lines per kind', () => {

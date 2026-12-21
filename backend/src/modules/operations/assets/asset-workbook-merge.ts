@@ -83,7 +83,10 @@ export async function mergeWorkbookPlans(db: any, plans: AssetPlan[], opts: { ap
   const people = await db.user.findMany({ select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } } } });
   const byEmployeeId = new Map<string, any>(people.filter((p: any) => p.employeeId).map((p: any) => [String(p.employeeId).toUpperCase(), p]));
   const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
-  const linked = await db.assetAllocation.findMany({ where: { employeeId: { not: null } }, select: { employeeName: true, employeeId: true } });
+  // Sheet names already tied to a person in Apex: by the import (employeeId) or by HR's
+  // Set holder / Confirm (userId), so "Aniket Phapley" stays with the account HR chose.
+  const linkedRows = await db.assetAllocation.findMany({ where: { OR: [{ employeeId: { not: null } }, { userId: { not: null } }] }, select: { employeeName: true, employeeId: true, userId: true } });
+  const linked = linkedRows.map((r: any) => ({ employeeName: r.employeeName, employeeId: r.userId ?? r.employeeId }));
   const resolve: HolderResolver = holderResolver(people, linked);
   // Rows a person handled inside Apex (manual assign / return, asset forms): the sheet never overrides them.
   const apexEvents = await db.assetAuditEvent.findMany({ where: { entityType: 'ALLOCATION', action: { in: ['CREATED', 'RETURNED', 'RESOLVED', 'EDITED'] }, actorId: { not: 'system' } }, select: { entityId: true } });

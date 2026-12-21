@@ -1,5 +1,8 @@
 // Two React copies in the repo: point the code under test at the root one. Test-only.
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', '..', '..', '..', 'node_modules', 'react')));
+// The New asset forms page opens through the router (it is a page now, not a pop-up).
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), forward: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() };
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), useRouter: () => mockRouter }));
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 /**
@@ -10,9 +13,9 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 const post = jest.fn();
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: (...a: unknown[]) => post(...a), patch: jest.fn() }, unwrap: (p: unknown) => p }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: { success: jest.fn(), error: jest.fn() } }));
-jest.mock('../../../assets/send-asset-form-dialog', () => ({ SendAssetFormDialog: () => null }));
+jest.mock('../../../assets/new-asset-forms', () => ({ openNewAssetForms: jest.fn() }));
 jest.mock('../../../assets/waiting-form-dialog', () => ({ OpenAssetForm: () => null }));
-jest.mock('../issue-picker', () => ({ IssuePicker: () => null }));
+
 jest.mock('../asset-ticket-photos', () => ({ AssetTicketPhotos: () => null }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

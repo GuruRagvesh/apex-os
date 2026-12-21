@@ -179,7 +179,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **What:** Dropdown that replaces the native select; SearchableSelect adds a search box.
 - **Where:** `shared/ui/frontend/components/searchable-select.tsx:229`; exports `Select`, `SearchableSelect`
 - **How to use:** `import { Select, SearchableSelect } from '@apex/shared-ui'` then `<Select value={v} onChange={(e) => setV(e.target.value)}><option value="a">A</option></Select>`. Props: value, onChange (event-like), searchable, align, searchPlaceholder, aria-*.
-- **Used by:** 81 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ticket-panel.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`, `frontend/app/(dashboard)/(operations)/tickets/new/asset-ticket-fields.tsx`
+- **Used by:** 80 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ticket-panel.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`, `frontend/app/(dashboard)/(operations)/tickets/new/page.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** `frontend/components/workday/__tests__/note-tickets.test.tsx`, `platforms/business/sales-crm/leads/frontend/screens/__tests__/SalesCrmLeads.test.tsx`, `platforms/business/sales-crm/leads/frontend/components/__tests__/LeadFilters.test.tsx`, … and 3 more
 - **Limits and duplicates:** The canonical select; native <select> was replaced everywhere. Test helpers: entry select-test-helpers.

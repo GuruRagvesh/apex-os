@@ -21,12 +21,12 @@
         "SearchableSelect"
       ],
       "reuseLevel": "IMPORT",
-      "usedByCount": 81,
+      "usedByCount": 80,
       "testImporters": 0,
       "usedByExamples": [
         "frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ticket-panel.tsx",
         "frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx",
-        "frontend/app/(dashboard)/(operations)/tickets/new/asset-ticket-fields.tsx"
+        "frontend/app/(dashboard)/(operations)/tickets/new/page.tsx"
       ],
       "tests": [
         "frontend/components/workday/__tests__/note-tickets.test.tsx",
@@ -2714,9 +2714,11 @@
       "frontend/lib/api.ts#taskTypesApi",
       "frontend/lib/api.ts#workdayApi",
       "frontend/lib/push-notifications.ts#enablePushNotifications",
-      "frontend/lib/return-path.ts#loginUrlFor"
+      "frontend/lib/return-path.ts#loginUrlFor",
+      "frontend/lib/return-path.ts#takeReturnPath"
     ],
     "frontend-app": [
+      "frontend/app/(dashboard)/(operations)/assets/asset-form-print.tsx#useCompanyInfo",
       "frontend/app/(dashboard)/(operations)/assets/asset-form-shared.tsx#AssetFormStatusBadge",
       "frontend/app/(dashboard)/(operations)/assets/asset-form-shared.tsx#formTitle",
       "frontend/app/(dashboard)/(operations)/assets/asset-form-shared.tsx#formatDay",
@@ -2727,14 +2729,10 @@
       "frontend/app/(dashboard)/(operations)/assets/asset-form-shared.tsx#signatureMethodLabel",
       "frontend/app/(dashboard)/(operations)/assets/asset-form-shared.tsx#typeLabel",
       "frontend/app/(dashboard)/(operations)/assets/asset-form-signature.tsx#useAuthedFile",
+      "frontend/app/(dashboard)/(operations)/assets/new-asset-forms.tsx#openNewAssetForms",
       "frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx#ResolveRecordDialog",
       "frontend/app/(dashboard)/(operations)/assets/record-dialogs.tsx#Shell",
-      "frontend/app/(dashboard)/(operations)/assets/send-asset-form-dialog.tsx#SendAssetFormDialog",
-      "frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx#OpenAssetForm",
-      "frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ui.tsx#BTN",
-      "frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ui.tsx#CAPS",
-      "frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ui.tsx#OUTLINE",
-      "frontend/app/(dashboard)/(operations)/tickets/[id]/asset-ui.tsx#PRIMARY"
+      "frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx#OpenAssetForm"
     ],
     "platforms": [
       "platforms/business/sales-crm/analytics/frontend/components/AnalyticsCommon.tsx#CardState",
@@ -2895,6 +2893,11 @@
       "platforms/intelligence/dashboard/overview/frontend/api/dashboard-api.ts#dashboardApi",
       "platforms/intelligence/dashboard/overview/frontend/screens/WorkspaceSection.tsx#WorkspaceSection",
       "platforms/intelligence/dashboard/overview/frontend/screens/home-ui.tsx#SectionFrame",
+      "platforms/intelligence/dashboard/overview/frontend/screens/quick-wheel/reminders-store.ts#useReminders",
+      "platforms/intelligence/dashboard/overview/frontend/screens/quick-wheel/wheel-slots.tsx#WHEEL_ICONS",
+      "platforms/intelligence/dashboard/overview/frontend/screens/quick-wheel/wheel-slots.tsx#isOwnSlot",
+      "platforms/intelligence/dashboard/overview/frontend/screens/quick-wheel/wheel-slots.tsx#useWheelSlots",
+      "platforms/intelligence/dashboard/overview/frontend/screens/quick-wheel/wheel-slots.tsx#wheelAction",
       "platforms/operations/projects/project-management/frontend/api/projects-api.ts#projectsApi",
       "platforms/operations/projects/project-management/frontend/lib/project-status.ts#PROJECT_HEALTH_TONE",
       "platforms/operations/projects/project-management/frontend/lib/project-status.ts#PROJECT_STATUS_LABELS",
@@ -3344,6 +3347,8 @@
       "backend/src/modules/operations/assets/asset-request-photo-rules.ts#ASSET_PHOTO_MAX_BYTES",
       "backend/src/modules/operations/assets/asset-request-photo-rules.ts#photoRights",
       "backend/src/modules/operations/assets/asset-request-photos.service.ts#AssetRequestPhotosService",
+      "backend/src/modules/operations/assets/asset-sheet-values.ts#asDate",
+      "backend/src/modules/operations/assets/asset-sheet-values.ts#money",
       "backend/src/modules/operations/assets/asset-states.ts#CHECK_WITH_HR",
       "backend/src/modules/operations/assets/asset-states.ts#LEFT_COMPANY_STATUSES",
       "backend/src/modules/operations/assets/asset-states.ts#hasLeftCompany",

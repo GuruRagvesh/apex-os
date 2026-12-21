@@ -1,0 +1,50 @@
+/* New asset forms: the A4 letterhead sheet (preview and print). Sizes in mm so the
+   preview and the printed page match; the preview scales the whole page down. */
+.sheet {
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  background: #fff url('/brand/letterhead-a4.jpg') center / 100% 100% no-repeat;
+  color: #111;
+  font: 400 9.5pt/1.45 Inter, 'Segoe UI', system-ui, Arial, sans-serif;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  overflow: hidden;
+}
+.in { padding: 38mm 18mm 30mm; }
+.fno { position: absolute; right: 18mm; top: 31mm; font-size: 8pt; color: #444; }
+.title { margin: 0 0 1mm; font-size: 15pt; font-weight: 700; text-align: center; letter-spacing: 0.04em; color: #0b2e6b; }
+.sub { margin-bottom: 4mm; text-align: center; font-size: 8.5pt; color: #555; }
+.meta { display: flex; justify-content: space-between; margin-bottom: 3mm; padding: 1.5mm 0; border-top: 1px solid #c9d6ee; border-bottom: 1px solid #c9d6ee; font-size: 8.5pt; color: #333; }
+.sec { margin-top: 3.2mm; }
+.sec h4 { margin: 0 0 1.5mm; font-size: 10pt; font-weight: 700; color: #1d5fd1; }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 8mm; font-size: 9.5pt; }
+.kv div { display: flex; gap: 2mm; min-height: 6mm; padding: 0.8mm 0; border-bottom: 1px solid #d9d9d9; }
+.kv span { color: #555; white-space: nowrap; }
+.kv b { font-weight: 600; }
+.items { width: 100%; border-collapse: collapse; font-size: 8.6pt; }
+.items th { padding: 1.4mm 1.6mm; border: 1px solid #bccbe6; background: #e9f0fb; color: #0b2e6b; text-align: left; font-weight: 700; white-space: nowrap; }
+.items td { height: 7mm; padding: 1.4mm 1.6mm; border: 1px solid #bccbe6; vertical-align: top; }
+.items td.c { text-align: center; }
+.ack { margin: 0; font-size: 9.3pt; line-height: 1.5; }
+.sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin-top: 3mm; font-size: 8.6pt; }
+.line { height: 13mm; border-bottom: 1px solid #333; }
+.sigs b { display: block; margin-top: 1mm; font-size: 9pt; }
+.sigs span { color: #555; }
+.blank { display: inline-block; min-width: 30mm; border-bottom: 1px solid #333; }
+.office { margin-top: 3mm; padding: 2mm 3mm; border: 1.2px dashed #9db1d8; border-radius: 2mm; }
+.office h4 { margin: 0 0 1.5mm; font-size: 9.5pt; color: #1d5fd1; }
+.office .kv div { border-bottom-style: dotted; }
+.empty { display: grid; place-items: center; height: 200mm; color: #888; text-align: center; font-size: 11pt; }
+
+/* Print: only the sheets, one per page, edge to edge (the letterhead is the page). */
+.printRoot { display: none; }
+@media print {
+  @page { size: A4; margin: 0; }
+  :global(body) *:not(.printRoot):not(.printRoot *):not(:has(.printRoot)) { display: none !important; }
+  :global(body) *:has(.printRoot) { visibility: hidden !important; position: static !important; transform: none !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; backdrop-filter: none !important; }
+  .printRoot, .printRoot * { visibility: visible !important; }
+  .printRoot { display: block !important; }
+  .printRoot .sheet { break-after: page; }
+  .printRoot .sheet:last-child { break-after: auto; }
+}

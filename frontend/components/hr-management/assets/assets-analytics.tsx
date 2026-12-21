@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 // Asset analytics, in the design's sections and chart shapes: Next 30 days,
 // Inventory, Allocation, Asset health, Configuration, Lifecycle, Money and
 // Records. Rows are counted on the server; the browser only draws them. Health
@@ -7,7 +8,7 @@
 // assets-health.tsx; "Right laptop for the job" is hidden (owner, 9 Dec 2026).
 // Clicking a type filters the page; "View in register" opens the register.
 import { useState, type ReactNode } from 'react';
-import { SendAssetFormDialog, type SendFormPrefill } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
+import { openNewAssetForms } from '@/app/(dashboard)/(operations)/assets/new-asset-forms';
 import type { AssetsTabData } from './assets-types';
 import { Chart } from '../people/people-charts';
 import { rangeLabel } from '../people/people-range';
@@ -140,7 +141,7 @@ function TypeBoxes({ rows, onPick }: { rows: Array<{ key: string; name: string; 
 /** `onSent`: a form went out (the tab shows the toast and reloads). */
 export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSent }: { data: AssetsTabData; onType: (typeId: string) => void; onAttention: () => void; onDepartment: (id: string) => void; onSent?: (message: string) => void }) {
   const [perPerson, setPerPerson] = useState(false);
-  const [forms, setForms] = useState<SendFormPrefill | null>(null);
+  const router = useRouter();
   const due = next30People(data);
   const n30 = data.next30;
   const count = (xs: unknown[] | undefined) => (xs ? xs.length : null);
@@ -179,15 +180,14 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
           <div className={cx('upk')}>
             {NEXT30_SERIES.map(([k, name, color]) => <span key={k} className={cx('uk')}><i style={{ background: color }} /><b>{legend[k] ?? DASH}</b>{name}</span>)}
             <button type="button" className={cx('afb', !!joinerWhy && 'locked')} disabled={!!joinerWhy} title={joinerWhy ?? 'Send an assign form to each joiner who needs kit'} aria-label={joinerWhy ? `Joiner forms (${joinerWhy})` : 'Joiner forms'}
-              onClick={() => setForms({ purposes: ['ASSIGN'], people: due.joiners, note: 'Joiners starting in the next 30 days who hold nothing yet.' })}>Joiner forms</button>
+              onClick={() => openNewAssetForms(router, { backLabel: 'Assets', prefill: { purposes: ['ASSIGN'], people: due.joiners, note: 'Joiners starting in the next 30 days who hold nothing yet.' } })}>Joiner forms</button>
             <button type="button" className={cx('afb', !!returnWhy && 'locked')} disabled={!!returnWhy} title={returnWhy ?? 'Send a handover form to each person with items due back'} aria-label={returnWhy ? `Return form (${returnWhy})` : 'Return form'}
-              onClick={() => setForms({ purposes: ['HANDOVER'], people: due.returners, note: `People with items due back in the next 30 days.${due.unmatched ? ` ${due.unmatched} item${due.unmatched === 1 ? ' is' : 's are'} held by someone not matched to Apex and cannot get a form.` : ''}` })}>Return form</button>
+              onClick={() => openNewAssetForms(router, { backLabel: 'Assets', prefill: { purposes: ['HANDOVER'], people: due.returners, note: `People with items due back in the next 30 days.${due.unmatched ? ` ${due.unmatched} item${due.unmatched === 1 ? ' is' : 's are'} held by someone not matched to Apex and cannot get a form.` : ''}` } })}>Return form</button>
           </div>
         )}
       >
         <div className={cx('bd2')} style={{ paddingTop: 4, paddingBottom: 6 }}><Next30 data={data} /></div>
       </Card>
-      {forms && <SendAssetFormDialog prefill={forms} onClose={() => setForms(null)} onSent={(form) => { setForms(null); onSent?.(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
 
       <Sec title="Inventory" right="what we own · tap any type to filter the page" />
       <div className={cx('g2')}>

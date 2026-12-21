@@ -9,7 +9,15 @@ export const metadata: Metadata = {
     default: 'Apex OS — AI-Powered Business OS by TechnoEdge',
   },
   description: 'Apex OS — AI-powered Business Operating System by TechnoEdge Learning Services',
-  icons: { icon: '/favicon.svg' },
+  // SVG for browser tabs; PNG/ICO for places that ignore SVG (iPhone home
+  // screen, bookmarks, older browsers). Made from the same A mark as favicon.svg.
+  icons: {
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: '16x16 32x32 48x48' },
+    ],
+    apple: { url: '/apple-touch-icon.png', sizes: '180x180' },
+  },
   manifest: '/manifest.webmanifest',
   other: {
     // Chromium now expects the standard PWA capability declaration. Keep the

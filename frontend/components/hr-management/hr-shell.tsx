@@ -43,7 +43,7 @@ export function HrShell({ children }: { children: ReactNode }) {
   else if (current && tabs.some((t) => t.key === current)) body = children;
 
   return (
-    <HrShellView tabs={tabs} current={current}>
+    <HrShellView tabs={tabs} current={current} noHero={pathname.startsWith('/analytics/hr/assets/forms/new')}>
       {body}
     </HrShellView>
   );
@@ -58,14 +58,14 @@ export function HrHero({ children }: { children: ReactNode }) {
 }
 
 /** The shell's markup alone (no access check): used by HrShell, and by the dev-only design fixture. */
-export function HrShellView({ tabs, current, title: own, children }: { tabs: ReturnType<typeof allowedTabs>; current: ReturnType<typeof tabForPath>; title?: string; children: ReactNode }) {
+export function HrShellView({ tabs, current, title: own, noHero = false, children }: { tabs: ReturnType<typeof allowedTabs>; current: ReturnType<typeof tabForPath>; title?: string; /** No green header (New asset forms, owner 19 Dec 2026). */ noHero?: boolean; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const section = sectionForHash(useLocationHash());
   // In APEX WORKFORCE the People page is the employee list, so it is called Employees (owner, 14 Dec 2026).
   const title = own ?? (current === 'people' && section === 'workforce' ? 'Employees' : HR_TABS.find((t) => t.key === current)?.label ?? 'HR Management');
   return (
     <div className={cn(styles.root, hrFont.variable, "apex-green-section")} data-hr="root">
-      <section className={styles.hero}>
+      {!noHero && <section className={styles.hero}>
         <div className={styles.top}>
           <div>
             <div className={styles.crumb}>HR Management</div>
@@ -74,7 +74,7 @@ export function HrShellView({ tabs, current, title: own, children }: { tabs: Ret
           {/* The People / Attendance / Assets switch is gone (owner, 14 Dec 2026): each page has its own menu link. */}
         </div>
         <div ref={setSlot} />
-      </section>
+      </section>}
       <HeroSlot.Provider value={slot}>
         <div style={{ minWidth: 0 }}>{children}</div>
       </HeroSlot.Provider>
