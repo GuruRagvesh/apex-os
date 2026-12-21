@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -12,6 +12,7 @@ import TeamRecordsDialog, { when, type TeamRecordsRequest } from "./TeamRecordsD
 import { hasTeamFilters, leadsDrillHref, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
 import { linksFor } from "../lib/dashboard-view";
 import { leadHref } from "../lib/dashboard-url";
+import { useCardsRowWidth } from "../lib/use-cards-row-width";
 import styles from "../styles/sales-analytics.module.css";
 import team from "../styles/team-dashboard.module.css";
 
@@ -35,7 +36,7 @@ export const teamQueryBase = (userId: string) => ["sales-crm", "team-dashboard",
  *   4. Newly Added Leads, Stage Changes by Person, Activities by Person.
  * Every figure and record is calculated on the server inside the viewer's scope. Account switches remount it (keyed by user).
  */
-export default function TeamDashboard({ userId, userName = "" }: { userId: string; userName?: string }) {
+export default function TeamDashboard({ userId, userName = "", heroActions, timeline }: { userId: string; userName?: string; heroActions?: ReactNode; timeline?: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -43,6 +44,9 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
   const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
   const filters = useMemo(() => parseTeamFilters(params), [params]);
   const [records, setRecords] = useState<TeamRecordsRequest | null>(null);
+  // Meeting and Call sit on the greeting line, ending where the last KPI card ends (19 Dec 2026).
+  const [kpiArea, setKpiArea] = useState<HTMLDivElement | null>(null);
+  const cardsRowWidth = useCardsRowWidth(heroActions ? kpiArea : null);
 
   const navigate = useCallback((next: URLSearchParams) => router.push(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false }), [router, pathname]);
   const setFilters = (next: TeamFilterParams) => navigate(writeTeamFilters(new URLSearchParams(params.toString()), next));
@@ -110,13 +114,18 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
     <main className={styles.workspace}>
       <header className={styles.hero}>
         <div className={styles.heroTop}>
-          <div className={styles.heroTitle}>
+          <div className={`${styles.heroTitle} ${heroActions ? styles.heroTitleWide : ""}`}>
             <p className={styles.eyebrow}>Sales CRM</p>
-            <h1 className={`${styles.title} ${styles.greeting}`}>{heading}</h1>
+            {heroActions ? (
+              <div className={styles.greetingRow} style={cardsRowWidth ? { maxWidth: cardsRowWidth } : undefined}>
+                <h1 className={`${styles.title} ${styles.greeting}`}>{heading}</h1>
+                {heroActions}
+              </div>
+            ) : <h1 className={`${styles.title} ${styles.greeting}`}>{heading}</h1>}
             <p className={styles.asOf} aria-live="polite">{data ? `Data as of ${new Date(data.snapshotAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "Loading the latest data…"}</p>
           </div>
         </div>
-        <div className={styles.heroKpis} data-testid="team-kpis">
+        <div ref={setKpiArea} className={styles.heroKpis} data-testid="team-kpis">
           <KpiCards
             label="Team headline figures"
             layout="default"
@@ -200,6 +209,8 @@ export default function TeamDashboard({ userId, userName = "" }: { userId: strin
           </div>
         </>
       )}
+
+      {timeline && <section className={styles.timelineSlot} aria-label="Productivity Timeline">{timeline}</section>}
 
       {records && <TeamRecordsDialog request={records} filters={filters} userId={userId} canOpenLeads={links.leads} onClose={() => setRecords(null)} />}
     </main>

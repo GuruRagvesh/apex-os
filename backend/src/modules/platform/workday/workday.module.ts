@@ -17,6 +17,6 @@ import { BusinessCalendarModule } from '../attendance/calendar/business-calendar
   imports: [NotificationsModule, TicketsModule, LeaveModule, BusinessCalendarModule],
   controllers: [WorkdayController, WorkdayNotesController, MeetingV2Controller],
   providers: [WorkdayService, WorkdayNotesService, MeetingService, MeetingV2Service, ProductivityTimelineService, ProductivityTimelineV2Service],
-  exports: [WorkdayService, MeetingService, MeetingV2Service],
+  exports: [WorkdayService, MeetingService, MeetingV2Service, ProductivityTimelineV2Service],
 })
 export class WorkdayModule {}

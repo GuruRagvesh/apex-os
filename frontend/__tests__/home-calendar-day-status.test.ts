@@ -1,4 +1,4 @@
-import { evidenceByDate, homeDayStatusLabel } from '@/components/attendance-v2/home/HomeCalendarPanel';
+import { evidenceByDate, homeDayLook, homeDayShimmers, homeDayStatusLabel } from '@/components/attendance-v2/home/HomeCalendarPanel';
 import { presentDay } from '@/components/attendance-v2/status-presentation';
 import type { MyAttendanceDayV2 } from '@/components/attendance-v2/my-attendance-v2-api';
 
@@ -42,5 +42,49 @@ describe('Home calendar: own punch evidence by day', () => {
     expect(map.get('2026-12-18')?.in?.id).toBe('in1');
     expect(map.get('2026-12-17')?.out?.id).toBe('out1');
     expect(map.has('2026-12-18T00:00:00.000Z')).toBe(false);
+  });
+});
+
+describe('Home day card: final legend (19 Dec 2026)', () => {
+  const look = (outcome: string, extra: Partial<MyAttendanceDayV2> = {}) =>
+    homeDayLook({ outcome, modifiers: [], isInProgress: false, ...extra } as unknown as MyAttendanceDayV2, outcome);
+
+  it('shows Absent and Unpaid leave as one red No show', () => {
+    expect(look('ABSENT')).toEqual({ kind: 'No show', label: 'No show', color: '#D94B68' });
+    expect(look('LWP')).toEqual({ kind: 'No show', label: 'No show', color: '#D94B68' });
+  });
+
+  it('shows approved leave in sky blue and today in navy', () => {
+    expect(look('LEAVE')).toEqual({ kind: 'Approved leave', label: 'Approved leave', color: '#0284C7' });
+    expect(look('PRESENT', { isInProgress: true })).toEqual({ kind: 'Working (today)', label: 'Working', color: '#18468B' });
+  });
+
+  it('keeps the other colours and names a late day under the orange entry', () => {
+    expect(look('PRESENT')).toMatchObject({ kind: 'Present', color: '#0D8A62' });
+    expect(look('PRESENT', { modifiers: ['LATE'] } as Partial<MyAttendanceDayV2>)).toEqual({ kind: 'Late / Short hours', label: 'Late', color: '#C45C0A' });
+    expect(look('HALF_DAY')).toMatchObject({ kind: 'Half day', color: '#7C3AED' });
+    expect(look('PRESENT', { modifiers: ['REGULARIZED'] } as Partial<MyAttendanceDayV2>)).toMatchObject({ kind: 'Regularized', color: '#218B52' });
+    expect(look('WEEKLY_OFF')).toMatchObject({ kind: 'Weekly off', color: '#2767B0' });
+    expect(look('UNRESOLVED')).toMatchObject({ kind: 'Needs review', color: '#6F7F94' });
+  });
+
+  it('names the holiday on its card', () => {
+    expect(look('HOLIDAY', { calendar: { holidayName: 'Christmas' } } as Partial<MyAttendanceDayV2>)).toEqual({ kind: 'Holiday', label: 'Holiday · Christmas', color: '#D9A514' });
+    expect(look('HOLIDAY').label).toBe('Holiday');
+  });
+});
+
+describe('Home day card: which days shimmer (19 Dec 2026)', () => {
+  it('shimmers only Needs review, Holiday, birthdays and work anniversaries', () => {
+    expect(homeDayShimmers('Needs review', false)).toBe(true);
+    expect(homeDayShimmers('Holiday', false)).toBe(true);
+    expect(homeDayShimmers(null, true)).toBe(true);
+    expect(homeDayShimmers('Present', true)).toBe(true);
+    for (const kind of ['Present', 'Late / Short hours', 'Half day', 'No show', 'Approved leave', 'Regularized', 'Weekly off', 'Working (today)']) {
+      expect(homeDayShimmers(kind, false)).toBe(false);
+    }
+    expect(homeDayShimmers(null, false)).toBe(false);
+    expect(homeDayShimmers(null, false, true)).toBe(true);
+    expect(homeDayShimmers('Present', false, true)).toBe(true);
   });
 });

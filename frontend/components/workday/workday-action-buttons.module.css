@@ -1,0 +1,34 @@
+/* WorkdayActionButtons: compact workday buttons for a dark page hero (Sales dashboard). Meeting and Call only; no timings. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #054a37;
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+.action:hover:not(:disabled) { background: #e7f4ee; }
+.action:disabled { opacity: 0.55; cursor: not-allowed; }
+.action:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.4); }
+.meeting { color: #1d4ed8; }
+.call { color: #0f766e; }
+@media (max-width: 640px) {
+  .actions { justify-content: flex-start; }
+  .action { min-height: 44px; }
+}

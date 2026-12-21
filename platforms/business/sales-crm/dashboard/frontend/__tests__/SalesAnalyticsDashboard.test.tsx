@@ -190,6 +190,24 @@ beforeEach(() => {
 });
 
 describe("role matrix in the page", () => {
+  it("EMPLOYEE: the Meeting and Call buttons passed by the app replace Share in the Dashboard hero (19 Dec 2026)", async () => {
+    mockEntitlement = entitle(ROLES.EMPLOYEE);
+    renderPage(<SalesCrmDashboard heroActions={<button type="button">Meeting</button>} />);
+    expect(await screen.findByText("Total Leads")).toBeInTheDocument();
+    const hero = heroOf();
+    expect(within(hero).getByRole("button", { name: "Meeting" })).toBeInTheDocument();
+    expect(within(hero).queryByRole("button", { name: /Share/ })).toBeNull();
+  });
+
+  it.each(["EMPLOYEE"])("%s: the Productivity Timeline passed by the app is drawn below the Dashboard reports (21 Dec 2026)", async (role) => {
+    mockEntitlement = entitle(ROLES[role]);
+    renderPage(<SalesCrmDashboard timeline={<div>Timeline here</div>} />);
+    expect(await screen.findByText("Total Leads")).toBeInTheDocument();
+    const slot = await screen.findByRole("region", { name: "Productivity Timeline" });
+    expect(within(slot).getByText("Timeline here")).toBeInTheDocument();
+    expect(heroOf().contains(slot)).toBe(false);
+  });
+
   const tabs = () => within(screen.queryByRole("navigation", { name: "Report sections" }) ?? document.createElement("div")).queryAllByRole("button").map((b) => b.textContent);
   it.each([
     ["EMPLOYEE", [], false],

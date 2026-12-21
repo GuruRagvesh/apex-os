@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -27,6 +27,7 @@ import { dashboardQueryBase, sectionQueryOptions } from "../lib/dashboard-querie
 import TeamDashboard, { welcomeHeading } from "./TeamDashboard";
 import { analyticsSectionHref, isAnalyticsSectionPath, legacyDashboardSectionTarget, OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
 import { linksFor } from "../lib/dashboard-view";
+import { useCardsRowWidth } from "../lib/use-cards-row-width";
 import styles from "../styles/sales-analytics.module.css";
 
 /**
@@ -38,10 +39,14 @@ import styles from "../styles/sales-analytics.module.css";
  * 2026-11-30: the hero holds only the title, the tabs, Share, the filters and the KPI cards. Quick Add lives in the Sales CRM top bar;
  * Refresh, Import and Export are not offered here (data loads and refreshes through the query cache; Import / Export stay on their pages).
  */
-export default function SalesCrmDashboard() {
+/**
+ * `heroActions` (19 Dec 2026): the app passes the Meeting and Call buttons, drawn in place of Share on the Dashboard (not on Sales Reports pages).
+ * `timeline` (21 Dec 2026): the app passes the Productivity Timeline, drawn below the Dashboard's reports (not on Sales Reports pages).
+ */
+export default function SalesCrmDashboard({ heroActions, timeline }: { heroActions?: ReactNode; timeline?: ReactNode } = {}) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  return <DashboardRoute key={userId} userId={userId} userName={user?.name ?? ""} />;
+  return <DashboardRoute key={userId} userId={userId} userName={user?.name ?? ""} heroActions={heroActions} timeline={timeline} />;
 }
 
 /**
@@ -49,7 +54,7 @@ export default function SalesCrmDashboard() {
  * link that named an analytics section (`?section=activity`…) moves to the matching Analytics page with its valid filters. Everyone else
  * keeps the personal Dashboard, unchanged apart from its heading.
  */
-function DashboardRoute({ userId, userName }: { userId: string; userName: string }) {
+function DashboardRoute({ userId, userName, heroActions, timeline }: { userId: string; userName: string; heroActions?: ReactNode; timeline?: ReactNode }) {
   const router = useRouter();
   const params = useSearchParams();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
@@ -59,8 +64,8 @@ function DashboardRoute({ userId, userName }: { userId: string; userName: string
     if (legacyTarget) router.replace(legacyTarget);
   }, [legacyTarget, router]);
   if (legacyTarget) return <div role="status" aria-live="polite" className="p-6 text-sm">This report has moved to Sales Reports. Opening it…</div>;
-  if (access.filters) return <TeamDashboard userId={userId} userName={userName} />;
-  return <DashboardWorkspace userId={userId} userName={userName} />;
+  if (access.filters) return <TeamDashboard userId={userId} userName={userName} heroActions={heroActions} timeline={timeline} />;
+  return <DashboardWorkspace userId={userId} userName={userName} heroActions={heroActions} timeline={timeline} />;
 }
 
 /** One Analytics and Reports section page (`/sales-crm/analytics/<section>`): the existing report, unchanged, at its own address. */
@@ -70,7 +75,7 @@ export function AnalyticsSectionPage({ section }: { section: string }) {
   return <DashboardWorkspace key={`${userId}:${section}`} userId={userId} userName={user?.name ?? ""} routeSection={section} />;
 }
 
-function DashboardWorkspace({ userId, userName, routeSection }: { userId: string; userName: string; routeSection?: string }) {
+function DashboardWorkspace({ userId, userName, routeSection, heroActions, timeline }: { userId: string; userName: string; routeSection?: string; heroActions?: ReactNode; timeline?: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -122,6 +127,9 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
   const [shareMessage, setShareMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // Report viewers' KPI cards are drawn into this element inside the hero, below the filters.
   const [heroKpis, setHeroKpis] = useState<HTMLDivElement | null>(null);
+  // Meeting and Call sit on the greeting line, ending where the last KPI card ends (19 Dec 2026).
+  const greetingActions = routeSection === undefined ? heroActions : undefined;
+  const cardsRowWidth = useCardsRowWidth(greetingActions ? heroKpis : null);
 
   const requestParams = { ...filters, ...(chosenGroupBy ? { groupBy: chosenGroupBy } : {}) };
   const sectionQuery = useQuery(sectionQueryOptions(userId, reportSection, requestParams));
@@ -220,20 +228,29 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
     <main className={styles.workspace}>
       <header className={styles.hero}>
         <div className={styles.heroTop}>
-          <div className={styles.heroTitle}>
+          <div className={`${styles.heroTitle} ${greetingActions ? styles.heroTitleWide : ""}`}>
             <p className={styles.eyebrow}>{routeSection !== undefined ? "Sales Reports" : "Sales CRM"}</p>
-            <h1 className={`${styles.title} ${routeSection === undefined ? styles.greeting : ""}`}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
+            {greetingActions ? (
+              <div className={styles.greetingRow} style={cardsRowWidth ? { maxWidth: cardsRowWidth } : undefined}>
+                <h1 className={`${styles.title} ${styles.greeting}`}>{todaysDashboardHeading(userName)}</h1>
+                {greetingActions}
+              </div>
+            ) : (
+              <h1 className={`${styles.title} ${routeSection === undefined ? styles.greeting : ""}`}>{routeSection !== undefined ? SECTION_LABELS[section] : todaysDashboardHeading(userName)}</h1>
+            )}
             <p className={styles.shareStatus} role={shareMessage && !shareMessage.ok ? "alert" : "status"}>{shareMessage?.text ?? ""}</p>
             <p className={styles.asOf} aria-live="polite">
               {section === "overview" ? "Each summary uses the same scope and filters as its report" : asOf ? `Data as of ${asOf}` : "Loading the latest data…"}
               {access.filters ? "" : " · Your own leads and work, all time"}
             </p>
           </div>
-          {/* The tabs, then Share immediately after the last tab. */}
-          <div className={`${styles.heroNav} ${tabs ? "" : styles.heroNavSolo}`}>
-            {tabs && <SectionTabs sections={access.sections} active={section} onSelect={setSection} />}
-            <button type="button" className={`${styles.heroButton} ${styles.heroShare}`} onClick={() => void copyLink()}><Link2 size={16} aria-hidden="true" /> Share</button>
-          </div>
+          {/* The tabs, then Share immediately after the last tab. On the Dashboard itself (19 Dec 2026) Meeting and Call replace Share, on the greeting line. */}
+          {!greetingActions && (
+            <div className={`${styles.heroNav} ${tabs ? "" : styles.heroNavSolo}`}>
+              {tabs && <SectionTabs sections={access.sections} active={section} onSelect={setSection} />}
+              <button type="button" className={`${styles.heroButton} ${styles.heroShare}`} onClick={() => void copyLink()}><Link2 size={16} aria-hidden="true" /> Share</button>
+            </div>
+          )}
         </div>
         {access.filters && (
           <FilterBar filters={filters} options={optionsQuery.data ?? null} loading={optionsQuery.isPending} onChange={setFilters} onReset={() => navigate(resetFilters(current()))} showReset={showReset} self={section === "dashboard" || section === "leads-followup" ? { id: userId, name: userName } : undefined} />
@@ -243,6 +260,8 @@ function DashboardWorkspace({ userId, userName, routeSection }: { userId: string
       </header>
 
       <HeroSlotProvider target={heroKpis}>{body}</HeroSlotProvider>
+
+      {routeSection === undefined && timeline && <section className={styles.timelineSlot} aria-label="Productivity Timeline">{timeline}</section>}
 
       {drill && allowed && <RecordsDialog request={drill} params={filters} userId={userId} canOpenLeads={links.leads} onClose={() => setDrill(null)} />}
     </main>

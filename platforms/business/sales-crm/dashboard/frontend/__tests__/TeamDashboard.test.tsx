@@ -119,6 +119,14 @@ describe("Team Dashboard (Team Lead and above)", () => {
     expect(within(newLeads).queryByRole("columnheader", { name: "Owner" })).not.toBeInTheDocument();
   });
 
+  it("the Productivity Timeline passed by the app comes after both rows of reports (21 Dec 2026)", async () => {
+    renderUi(<SalesCrmDashboard timeline={<div>Timeline here</div>} />);
+    const row2 = await screen.findByTestId("team-row-2");
+    const slot = screen.getByRole("region", { name: "Productivity Timeline" });
+    expect(within(slot).getByText("Timeline here")).toBeInTheDocument();
+    expect(row2.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("each KPI card opens the Leads page with exactly the server's drill parameters", async () => {
     renderUi(<SalesCrmDashboard />);
     const kpis = await screen.findByTestId("team-kpis");

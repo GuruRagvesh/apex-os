@@ -49,6 +49,23 @@ function setup(people: Array<{ id: string; name: string; dateOfBirth?: string; j
 }
 
 describe('CelebrationsService', () => {
+  it('lists the work anniversaries in a month, from the first full year, without the joining year', async () => {
+    const { service } = setup([
+      { id: 'three', name: 'Three Years', joiningDate: '2023-12-11' },
+      { id: 'one', name: 'One Year', joiningDate: '2025-12-31' },
+      { id: 'new', name: 'Joined This Month', joiningDate: '2026-12-02' },
+      { id: 'other', name: 'Other Month', joiningDate: '2020-01-11' },
+      { id: 'birthday-only', name: 'Birthday Only', dateOfBirth: '1990-12-05' },
+    ]);
+    const rows = await service.anniversaryMonth('2026-12');
+    expect(rows).toEqual([
+      { date: '2026-12-11', years: 3, person: expect.objectContaining({ id: 'three', name: 'Three Years' }) },
+      { date: '2026-12-31', years: 1, person: expect.objectContaining({ id: 'one' }) },
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/joiningDate|dateOfBirth/);
+    await expect(service.anniversaryMonth('2026-13')).rejects.toThrow('YYYY-MM');
+  });
+
   it('returns birthdays and work anniversaries for today, with the right cards', async () => {
     const { service, sent } = setup([
       { id: 'young', name: 'Young Person', dateOfBirth: '1999-12-11' },
