@@ -126,6 +126,15 @@ export const workdayApi = {
       signal,
       timeout: 20_000,
     })),
+  // The same timeline on the Sales CRM Dashboard (21 Dec 2026): people and access follow the Sales CRM scope.
+  getSalesCrmTimelinePeople: (signal?: AbortSignal) =>
+    r(api.get('/sales-crm/productivity-timeline/people', { signal, timeout: 10_000 })),
+  getSalesCrmTimelineV2: (userId: string, month: string, signal?: AbortSignal) =>
+    r(api.get('/sales-crm/productivity-timeline/v2', {
+      params: { userId, month },
+      signal,
+      timeout: 20_000,
+    })),
   getMeetingOptions: () => r(api.get('/workday/meetings/options')),
   getMeetings: () => r(api.get('/workday/meetings')),
   getPendingMeetingClassification: () => r(api.get('/workday/meetings/pending-classification')),
@@ -181,6 +190,8 @@ export const celebrationsApi = {
   getBirthdaysForMonth: (month: string) => r(api.get('/celebrations/birthdays/month', { params: { month } })),
   acknowledgeBirthdays: (celebrantIds: string[]) => r(api.post('/celebrations/birthdays/acknowledge', { celebrantIds })),
   sendBirthdayWish: (celebrantId: string, card: { cardStyle?: string; message?: string } = {}) => r(api.post(`/celebrations/birthdays/${encodeURIComponent(celebrantId)}/wish`, card)),
+  /** Work anniversaries in a month (YYYY-MM): date, completed years and the person (no joining date). */
+  getAnniversariesForMonth: (month: string) => r(api.get('/celebrations/anniversaries/month', { params: { month } })),
   acknowledgeAnniversaries: (celebrantIds: string[]) => r(api.post('/celebrations/anniversaries/acknowledge', { celebrantIds })),
   sendAnniversaryWish: (celebrantId: string, card: { cardStyle?: string; message?: string } = {}) => r(api.post(`/celebrations/anniversaries/${encodeURIComponent(celebrantId)}/wish`, card)),
   /** Personal cards colleagues wrote to me today; only I can read them. */

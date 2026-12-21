@@ -1211,6 +1211,11 @@ html[data-font-size="large"]  { font-size: 18px; }
 @media (min-width: 1024px) {
   html:has([data-apex-app]) { zoom: 0.9; --apex-zoom: 0.9; }
 }
+/* Home (/dashboard) is the exception (owner, 19 Dec 2026): at the browser's 100% it shows at full size, the way the 90% view
+   looked at 110%. The attendance day cards were too wide and flat at 90%. Every other signed-in page keeps 90%. */
+@media (min-width: 1024px) {
+  html:has([data-apex-app] [data-apex-home-zoom]) { zoom: 1; --apex-zoom: 1; }
+}
 
 body {
   font-size: var(--font-size-base);

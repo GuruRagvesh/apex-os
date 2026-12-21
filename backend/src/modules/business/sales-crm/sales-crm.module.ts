@@ -117,6 +117,6 @@ const REQUIREMENT_PROVIDERS = [RequirementsService, RequirementCreationService, 
   controllers: [LeadsController, LeadOwnersController, DatabaseLinkedDataController, FollowupsController, ClientsController, TrainersController, SourcingController, RequirementFilesController, DealsController, DashboardController, DashboardSectionsController, TeamDashboardController, ReportDirectoryController, LeadReportsController, RequirementsController, SalesCrmImportsController, SalesCrmExportsController, SettingsController, TemplatesController, AuditController, CommunicationsController, CommunicationStatusController],
   providers: [DatabaseLinkedDataService, ...LEAD_PROVIDERS, ...CLIENT_PROVIDERS, ...TRAINER_PROVIDERS, ...REQUIREMENT_PROVIDERS, ...DEAL_PROVIDERS, ...DASHBOARD_PROVIDERS, ...ANALYTICS_PROVIDERS, ...IMPORT_EXPORT_PROVIDERS, ...SETTINGS_PROVIDERS, ...COMMUNICATION_PROVIDERS, SalesCrmNotificationVisibilityProvider],
   // Later work packages (clients, requirements) build on these.
-  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService, AuditReaderService],
+  exports: [LeadsService, LeadAccessPolicy, LeadOwnershipRecorder, LeadOwnerEligibilityService, FollowupLifecycleService, FollowupsService, SalesCrmExportsService, AuditReaderService, AnalyticsService],
 })
 export class SalesCrmModule {}

@@ -43,6 +43,23 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+/* The personal Dashboard (19 Dec 2026): the greeting line holds Meeting and Call after the name, ending where the last KPI card ends
+   (its max width is measured from the cards). On a narrow screen the buttons wrap under the name. */
+.heroTitleWide {
+  flex: 1 1 100%;
+}
+.greetingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 32px;
+  width: 100%;
+  min-width: 0;
+}
+.greetingRow > h1 {
+  min-width: 0;
+}
 .heroNav {
   display: flex;
   align-items: center;
@@ -2511,3 +2528,6 @@ button.achButton {
 :global(html[data-palette="green"]) .funnelHead.funnelHead :is(h3, span) { color: #FFFFFF; }
 /* White is too faint on the middle greens of the heatmap. */
 :global(html[data-palette="green"]) .heatStrong { color: #0C0F0E; }
+
+/* The Productivity Timeline below the Dashboard's reports (21 Dec 2026). */
+.timelineSlot { margin-top: 20px; min-width: 0; }

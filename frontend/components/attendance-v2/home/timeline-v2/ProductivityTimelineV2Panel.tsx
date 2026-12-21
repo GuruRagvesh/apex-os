@@ -21,6 +21,8 @@ import {
   monthShort, offDay, overTarget, pct, sizeCounts, totalsFor, usual, waits, weekdayShort, windowFor,
 } from './model';
 import type { Kind, Piece, RawSeg, TimelineDayData, TimelineTicket, TimelineV2Data } from './model';
+import { CRM_KINDS, CRM_KIND_SHORT, CRM_WINDOW } from './crm-model';
+import { SalesCrmTimelineChart, SalesCrmTimelineKey, salesCrmDayTotals } from './SalesCrmTimelineChart';
 
 type TimelinePerson = {
   id: string; name: string; photoUrl?: string | null; avatar?: string | null;
@@ -66,11 +68,17 @@ function Avatar({ name, src }: { name: string; src?: string | null }) {
 
 type Tile = { label: string; value: ReactNode; sub?: ReactNode; tip?: ReactNode; wide?: boolean; sm?: boolean; group: 'Work' | 'Trends' };
 
-export function ProductivityTimelineV2Panel() {
+/**
+ * `source` (21 Dec 2026): 'apex' (Home page) lists people from the Apex hierarchy and the top-bar department, and shows only to
+ * Team Lead and above. 'sales-crm' (Sales CRM Dashboard) lists people from the Sales CRM record scope instead, so every CRM user
+ * sees at least themself, and ignores the top-bar department. The chart, filters and rules are the same.
+ */
+export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'apex' | 'sales-crm' } = {}) {
+  const sales = source === 'sales-crm';
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const roleValue = (user?.role as { name?: string } | undefined)?.name ?? (user?.role as unknown as string) ?? '';
-  const visible = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(String(roleValue).toUpperCase());
+  const visible = sales || ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(String(roleValue).toUpperCase());
   const topBarDepartment = useActiveViewDepartment();
   const tipRef = useRef<TipApi>(null);
   const tipOn = useCallback((node: ReactNode) => ({
@@ -83,20 +91,22 @@ export function ProductivityTimelineV2Panel() {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [drag, setDrag] = useState<{ a: number; b: number; base: Set<number> } | null>(null);
   const [timeWin, setTimeWin] = useState<[number, number] | null>(null);
-  const [kinds, setKinds] = useState<Set<string>>(() => new Set(KINDS.map((k) => k.k)));
+  // Sales CRM (21 Dec 2026): its own colours (CRM work, stage or owner change, follow-up, meeting, break, untracked, not logged out).
+  const kindList = sales ? CRM_KINDS.map((k) => ({ k: k.k as string, name: CRM_KIND_SHORT[k.k], color: k.color })) : KINDS.map((k) => ({ k: k.k as string, name: k.name, color: k.color }));
+  const [kinds, setKinds] = useState<Set<string>>(() => new Set(kindList.map((k) => k.k)));
   const [menu, setMenu] = useState<'' | 'person' | 'time' | 'colours'>('');
   const [search, setSearch] = useState('');
   const [showKpis, setShowKpis] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [halfPick, setHalfPick] = useState<0 | 1 | null>(null);
-  const [tFrom, setTFrom] = useState(570); const [tTo, setTTo] = useState(1110);
+  const [tFrom, setTFrom] = useState(sales ? CRM_WINDOW[0] : 570); const [tTo, setTTo] = useState(sales ? CRM_WINDOW[1] : 1110);
   const [chartWidth, setChartWidth] = useState(900);
   const chartRef = useRef<HTMLDivElement>(null);
   const ctrlRef = useRef<HTMLDivElement>(null);
 
   const peopleQuery = useQuery({
-    queryKey: ['productivity-timeline-people', topBarDepartment?.id ?? 'all'],
-    queryFn: ({ signal }) => workdayApi.getProductivityTimelinePeople(signal) as Promise<TimelinePerson[]>,
+    queryKey: sales ? ['sales-crm-timeline-people'] : ['productivity-timeline-people', topBarDepartment?.id ?? 'all'],
+    queryFn: ({ signal }) => (sales ? workdayApi.getSalesCrmTimelinePeople(signal) : workdayApi.getProductivityTimelinePeople(signal)) as Promise<TimelinePerson[]>,
     enabled: visible, staleTime: 60_000, retry: 1, refetchOnWindowFocus: false,
   });
   const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data]);
@@ -105,8 +115,8 @@ export function ProductivityTimelineV2Panel() {
     : people.find((p) => p.id === user?.id)?.id ?? people[0]?.id ?? '';
   const person = people.find((p) => p.id === personId);
   const dataQuery = useQuery({
-    queryKey: ['productivity-timeline-v2', personId, month],
-    queryFn: ({ signal }) => workdayApi.getProductivityTimelineV2(personId, month, signal) as Promise<TimelineV2Data>,
+    queryKey: [sales ? 'sales-crm-timeline-v2' : 'productivity-timeline-v2', personId, month],
+    queryFn: ({ signal }) => (sales ? workdayApi.getSalesCrmTimelineV2(personId, month, signal) : workdayApi.getProductivityTimelineV2(personId, month, signal)) as Promise<TimelineV2Data>,
     // Wait until the person is in the current list: after the top-bar department changes,
     // the previous person may be outside the new scope.
     enabled: visible && !!personId && !peopleQuery.isFetching && people.some((p) => p.id === personId),
@@ -205,7 +215,7 @@ export function ProductivityTimelineV2Panel() {
           </Select>
           <div className={s.f}>
             <button type="button" className={s.fb} aria-expanded={menu === 'time'} onClick={() => setMenu(menu === 'time' ? '' : 'time')}>
-              <small>Time</small><span>{timeWin ? `${clock(timeWin[0])} – ${clock(timeWin[1])}` : 'Any time'}</span> ▾
+              <small>Time</small><span>{timeWin ? `${clock(timeWin[0])} – ${clock(timeWin[1])}` : sales ? `${clock(CRM_WINDOW[0])} – ${clock(CRM_WINDOW[1])}` : 'Any time'}</span> ▾
             </button>
             {menu === 'time' && <div className={s.menu}>
               <div className={s.tm}>
@@ -213,21 +223,21 @@ export function ProductivityTimelineV2Panel() {
                 <label style={{ padding: 0 }}>To <SearchableSelect value={tTo} onChange={(e) => setTTo(+e.target.value)} searchPlaceholder="Type a time…">{halfHours().map((m) => <option key={m} value={m}>{m === 1440 ? '12:00 AM (end)' : clock(m)}</option>)}</SearchableSelect></label>
               </div>
               <div className={s.act}>
-                <button type="button" className={s.btn} onClick={() => { setTimeWin(null); setMenu(''); }}>Any time</button>
+                <button type="button" className={s.btn} onClick={() => { setTimeWin(null); setMenu(''); }}>{sales ? '10 AM – 8 PM' : 'Any time'}</button>
                 <button type="button" className={`${s.btn} ${s.p}`} onClick={() => { if (tTo > tFrom) { setTimeWin([tFrom, tTo]); setMenu(''); } }}>Apply</button>
               </div>
             </div>}
           </div>
           <div className={s.f}>
             <button type="button" className={s.fb} aria-expanded={menu === 'colours'} onClick={() => setMenu(menu === 'colours' ? '' : 'colours')}>
-              <small>Colours</small><span>{kinds.size === KINDS.length ? 'All' : `${kinds.size} of ${KINDS.length}`}</span> ▾
+              <small>Colours</small><span>{kinds.size === kindList.length ? 'All' : `${kinds.size} of ${kindList.length}`}</span> ▾
             </button>
             {menu === 'colours' && <div className={s.menu}>
-              {KINDS.map((k) => <label key={k.k}>
+              {kindList.map((k) => <label key={k.k}>
                 <input type="checkbox" checked={kinds.has(k.k)} onChange={(e) => { const next = new Set(kinds); if (e.target.checked) next.add(k.k); else next.delete(k.k); setKinds(next); }} />
                 <i className={s.sw} style={{ background: k.color }} />{k.name}
               </label>)}
-              <div className={s.act}><button type="button" className={s.btn} onClick={() => setKinds(new Set(KINDS.map((k) => k.k)))}>Show all</button></div>
+              <div className={s.act}><button type="button" className={s.btn} onClick={() => setKinds(new Set(kindList.map((k) => k.k)))}>Show all</button></div>
             </div>}
           </div>
           <button type="button" className={`${s.heroBtn} ${sel.size ? '' : s.on}`} aria-pressed={!sel.size} onClick={resetPick}>All days</button>
@@ -269,7 +279,8 @@ export function ProductivityTimelineV2Panel() {
           })}
         </div>}
         {/* Below the days: KPIs first, then the colour key; each keeps its place whether one or both are open (owner, 7 Dec). */}
-        {showKey && <div className={s.key} aria-label="What the colours mean">{KINDS.map((k) => <span key={k.k}><i className={s.sw} style={{ background: k.color, ...(k.k === 'approved' ? { borderRadius: '50%', width: 10 } : k.k === 'over' ? { width: 3 } : {}) }} />{k.name}</span>)}</div>}
+        {showKey && sales && <SalesCrmTimelineKey />}
+        {showKey && !sales && <div className={s.key} aria-label="What the colours mean">{KINDS.map((k) => <span key={k.k}><i className={s.sw} style={{ background: k.color, ...(k.k === 'approved' ? { borderRadius: '50%', width: 10 } : k.k === 'over' ? { width: 3 } : {}) }} />{k.name}</span>)}</div>}
       </header>
 
       <section className={`${s.card} ${s.flush}`}>
@@ -278,12 +289,14 @@ export function ProductivityTimelineV2Panel() {
         {dataQuery.isError && <div className={s.state}>Couldn&apos;t load the timeline. Try again in a moment.</div>}
         {data && <>
           <div className={s.scroll}><div className={s.inner} ref={chartRef}>
-            {single
+            {sales
+              ? <SalesCrmTimelineChart data={data} dates={dates} window={timeWin} kinds={kinds} tipOn={tipOn} />
+              : single
               ? <DayView data={data} month={month} d={list[0]} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} />
               : <MonthView data={data} month={month} list={list} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} onOpenDay={(d) => setSel(new Set([d]))} />}
           </div></div>
           <div className={s.pager}>
-            {single ? <DayFooter data={data} date={dates[0]} kinds={kinds} w={w} /> : <span>{sel.size ? `${list.length} days picked` : `${list[0]}–${list[list.length - 1]} ${mLong}`}</span>}
+            {single && sales ? <span>{salesCrmDayTotals(data, dates[0])}</span> : single ? <DayFooter data={data} date={dates[0]} kinds={kinds} w={w} /> : <span>{sel.size ? `${list.length} days picked` : `${list[0]}–${list[list.length - 1]} ${mLong}`}</span>}
             {single && <button type="button" className={s.link} onClick={resetPick}>Back to all days</button>}
           </div>
         </>}
