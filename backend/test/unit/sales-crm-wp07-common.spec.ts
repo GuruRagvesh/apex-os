@@ -93,14 +93,14 @@ describe('WP-07 Sales CRM common services', () => {
   });
 
   describe('recipient resolver and lifecycle service', () => {
-    it('keeps only active CRM-entitled stakeholders, excludes the actor, and has no broad fallback', async () => {
+    it('keeps only active CRM-entitled stakeholders plus the actor (19 Dec 2026: own bell copy), and has no broad fallback', async () => {
       const tx = {
         lead: { findUnique: jest.fn().mockResolvedValue({ ownerId: 'owner' }), count: jest.fn().mockResolvedValue(1) },
         user: { findMany: jest.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id })) : [{ id: 'admin' }])) },
       };
       const authorization = { snapshot: jest.fn(async (id: string) => ({ hasWorkspaceAccess: id !== 'blocked' })) };
       const resolver = new SalesCrmRecipientResolverService(authorization as any, { buildLeadWhereForUser: jest.fn(async () => ({})), buildRequirementWhere: jest.fn(async () => ({})) } as any);
-      await expect(resolver.resolve(tx as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'lead-1', explicitTargetUserIds: ['blocked'] })).resolves.toEqual(['owner']);
+      await expect(resolver.resolve(tx as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'lead-1', explicitTargetUserIds: ['blocked'] })).resolves.toEqual(['owner', 'actor']);
       await expect(resolver.resolve({ lead: { findUnique: jest.fn().mockResolvedValue(null) }, user: { findMany: jest.fn() } } as any, { eventType: 'lead.created', actorId: 'actor', leadId: 'missing' })).resolves.toEqual([]);
     });
 

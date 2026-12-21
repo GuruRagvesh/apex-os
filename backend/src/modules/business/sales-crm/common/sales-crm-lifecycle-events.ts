@@ -1,6 +1,6 @@
 export enum SalesCrmNotificationPriority { HIGH = 'HIGH', NORMAL = 'NORMAL', LOW = 'LOW' }
 export type SalesCrmLifecycleEntity = 'lead' | 'requirement' | 'followup' | 'trainer' | 'client' | 'deal' | 'system';
-export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; /** D7: notifies only the explicitTargetUserIds the producer names (each scope-checked). */ explicitOnly?: boolean; /** 18 Dec 2026: also the lead owner's team lead and manager (each scope-checked). */ notifyLeaders?: boolean; /** 18 Dec 2026 (owner): an administrator who made the change also gets it, without a popup. */ notifyAdminActor?: boolean; }
+export interface SalesCrmLifecycleEventConfig { code: string; entityType: SalesCrmLifecycleEntity; priority: SalesCrmNotificationPriority; notifyAdmins: boolean; notifyStakeholders: boolean; includeActor: boolean; /** D7: notifies only the explicitTargetUserIds the producer names (each scope-checked). */ explicitOnly?: boolean; /** 18 Dec 2026: also the lead owner's team lead and manager (each scope-checked). */ notifyLeaders?: boolean; /** 18 Dec 2026 (owner): an administrator who made the change also gets it, without a popup. */ notifyAdminActor?: boolean; /** 19 Dec 2026 (owner): every employee who made the change gets their own bell copy, without a popup. */ notifyActor?: boolean; }
 const normal = SalesCrmNotificationPriority.NORMAL;
 const high = SalesCrmNotificationPriority.HIGH;
 const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = normal, notifyAdmins = false, notifyStakeholders = true, includeActor = false): SalesCrmLifecycleEventConfig => ({ code, entityType, priority, notifyAdmins, notifyStakeholders, includeActor });
@@ -8,8 +8,9 @@ const event = (code: string, entityType: SalesCrmLifecycleEntity, priority = nor
 const explicitOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => ({ ...event(code, entityType, normal, false, false, false), explicitOnly: true });
 /** Also tells the lead owner's team lead and manager. */
 const withLeaders = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyLeaders: true });
-/** 18 Dec 2026 (owner): Sales CRM administrators (the evaluated crm.access.admin action) get every lead notification too. */
-const withAdmins = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyAdmins: true, notifyAdminActor: true });
+/** 18 Dec 2026 (owner): Sales CRM administrators (the evaluated crm.access.admin action) get every lead notification too.
+ * 19 Dec 2026 (owner): whoever made the change, admin or not, also gets their own copy ("You moved…") in the bell, never a popup. */
+const withAdmins = (config: SalesCrmLifecycleEventConfig): SalesCrmLifecycleEventConfig => ({ ...config, notifyAdmins: true, notifyAdminActor: true, notifyActor: true });
 const auditOnly = (code: string, entityType: SalesCrmLifecycleEntity): SalesCrmLifecycleEventConfig => event(code, entityType, normal, false, false, false);
 
 export const SALES_CRM_LIFECYCLE_EVENTS = {

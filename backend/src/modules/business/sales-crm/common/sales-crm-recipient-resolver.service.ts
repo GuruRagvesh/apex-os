@@ -65,13 +65,16 @@ export class SalesCrmRecipientResolverService {
     const direct = new Set<string>((input.explicitTargetUserIds ?? []).filter(Boolean));
     let followupLeadId: string | null = null;
     let leadOwnerId: string | null = null;
+    let recordFound = false;
     if (input.requirementId) {
       const requirement: any = await (tx as any).requirement.findUnique({ where: { id: input.requirementId }, select: { ownerId: true, createdById: true, sourcingLeadId: true, lead: { select: { ownerId: true } } } });
       leadOwnerId = requirement?.lead?.ownerId ?? null;
+      recordFound = Boolean(requirement);
       if (requirement && config.notifyStakeholders) [requirement.ownerId, requirement.createdById, requirement.sourcingLeadId, requirement.lead?.ownerId].filter(Boolean).forEach((id: string) => direct.add(id));
     } else if (input.leadId) {
       const lead: any = await (tx as any).lead.findUnique({ where: { id: input.leadId }, select: { ownerId: true } });
       leadOwnerId = lead?.ownerId ?? null;
+      recordFound = Boolean(lead);
       if (lead?.ownerId && config.notifyStakeholders) direct.add(lead.ownerId);
     }
     // 18 Dec 2026: the owner's team lead and manager hear about new leads, stage moves, requirements and reassignments.
@@ -82,6 +85,7 @@ export class SalesCrmRecipientResolverService {
     if (input.followupId) {
       const followup: any = await (tx as any).followUp.findUnique({ where: { id: input.followupId }, select: { createdById: true, leadId: true, lead: { select: { ownerId: true } } } });
       followupLeadId = followup?.leadId ?? null;
+      recordFound = recordFound || Boolean(followup);
       if (followup?.createdById && config.notifyStakeholders) direct.add(followup.createdById);
       if (followup?.lead?.ownerId && config.notifyStakeholders) direct.add(followup.lead.ownerId);
     }
@@ -94,6 +98,9 @@ export class SalesCrmRecipientResolverService {
     // The previous owner is told only while the lead is still in their scope (e.g. a team lead who handed it to a member):
     // the bell hides a row whose lead the reader cannot see, so there is no exemption from the scope check.
     const previousOwnerId = input.eventType === 'lead.owner_changed' && input.previousOwnerId && !direct.has(input.previousOwnerId) ? input.previousOwnerId : null;
+    // 19 Dec 2026 (owner): the person who made the change gets their own copy too (bell only; record() clears the popup).
+    // Only when the record exists; they still pass the active-account, workspace-access and record-scope checks below.
+    if (config.notifyActor && input.actorId && recordFound) direct.add(input.actorId);
     const eligibleDirect = new Set<string>();
     if (direct.size || previousOwnerId) {
       const rows: any[] = await (tx as any).user.findMany({ where: { id: { in: [...direct, ...(previousOwnerId ? [previousOwnerId] : [])] }, isActive: true, isSystemAccount: false }, select: { id: true } });
@@ -116,7 +123,7 @@ export class SalesCrmRecipientResolverService {
     const allowed = new Set<string>();
     const consider = async (userId: string, requireOversightAction: boolean) => {
       if (allowed.size >= SALES_CRM_MAX_RECIPIENTS || allowed.has(userId)) return;
-      if (userId === input.actorId && !config.includeActor && !(requireOversightAction && config.notifyAdminActor)) return;
+      if (userId === input.actorId && !config.includeActor && !config.notifyActor && !(requireOversightAction && config.notifyAdminActor)) return;
       // On the transaction connection: a lookup from the pool while this transaction holds its connection made concurrent
       // writes wait on each other past the 5 s limit once administrators are told about follow-ups (s19, 18 Dec 2026).
       const entitlement = await this.authorization.snapshot(userId, undefined, tx);
