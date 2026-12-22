@@ -161,14 +161,15 @@ describe('Analytics and Reports directory — direct API', () => {
     remove: (body: unknown) => http().post('/sales-crm/analytics/directory/delete').set('x-test-user', who).send(body as object),
   });
 
-  it.each(['employee', 'leader', 'teamLead', 'teamLeadOverride'])('%s is refused on every route, and nothing is written', async (who) => {
+  it.each(['employee', 'leader', 'teamLead'])('%s is refused on every route, and nothing is written', async (who) => {
     expect((await as(who).get()).status).toBe(403);
     expect((await as(who).patch({ ids: ['report:activity'], liked: true })).status).toBe(403);
     expect((await as(who).remove({ ids: ['report:activity'] })).status).toBe(403);
     expect(db.appSetting.upsert).not.toHaveBeenCalled();
   });
 
-  it.each(['manager', 'admin', 'superadmin'])('%s opens the directory', async (who) => {
+  // A Team Lead an Admin gave Sales Reports by override opens it too (owner, 22 Dec 2026).
+  it.each(['manager', 'admin', 'superadmin', 'teamLeadOverride'])('%s opens the directory', async (who) => {
     const res = await as(who).get();
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBeGreaterThanOrEqual(ANALYTICS_REPORTS.length);
