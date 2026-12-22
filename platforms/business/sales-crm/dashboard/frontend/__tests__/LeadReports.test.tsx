@@ -9,6 +9,8 @@ import { defaultFilters, filterErrors, requestFilters, sameFilters, stageRangeOf
 /** The six lead reports (2026-12-08): Build Report, filters, stale results, popups, duplicate actions and the absence of explanatory copy. */
 
 const replace = jest.fn();
+const mockDownload = jest.fn();
+jest.mock("../lib/table-export", () => ({ ...jest.requireActual("../lib/table-export"), downloadTable: (...a: unknown[]) => mockDownload(...a) }));
 const mockOptions = jest.fn();
 const mockBuild = jest.fn();
 const mockRecords = jest.fn();
@@ -114,6 +116,22 @@ describe("lead report filters (pure)", () => {
 });
 
 describe("Lead Follow-up Analysis by User", () => {
+  it("Download saves the built report as shown, its Total row last (22 Dec 2026)", async () => {
+    const user = userEvent.setup();
+    renderUi(<ReportPage slug="follow-up-analysis" />);
+    await user.click(build());
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Download Lead Follow-up Analysis by User" }));
+    await user.click(screen.getByRole("menuitem", { name: "CSV (.csv)" }));
+    await waitFor(() => expect(mockDownload).toHaveBeenCalled());
+    const [table, format] = mockDownload.mock.calls[0];
+    expect(format).toBe("csv");
+    expect(table.columns).toEqual(["Name", "Total Leads", "Leads with Activity", "Activities", "Leads Contacted by Email", "Emails", "Total Leads Not Contacted"]);
+    expect(table.rows[0][0]).toBe("Mona");
+    expect(table.rows[0][1]).toBe(4);
+    expect(table.rows.at(-1)[0]).toBe("Total");
+  });
+
   it("builds with the defaults when nothing is changed, and shows the agreed columns without '#' or explanatory copy", async () => {
     const user = userEvent.setup();
     renderUi(<ReportPage slug="follow-up-analysis" />);

@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmTeamDashboardApi, useSalesCrmAccess, type TeamFilterParams, type TeamKpiCard, type TeamPersonRow } from "@apex/sales-crm-shared/api";
 import { Card, DataTable, KpiCards, type KpiItem } from "./analytics-ui";
+import type { ExportTable } from "../lib/table-export";
 import TeamFilterBar from "./TeamFilterBar";
 import TeamRecordsDialog, { when, type TeamRecordsRequest } from "./TeamRecordsDialog";
 import { hasTeamFilters, leadsDrillHref, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
@@ -82,6 +83,18 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
     return { key, label, value: card.value, href: links.leads ? leadsDrillHref(card.drill) : undefined, alert: key === "overdueFollowups" && card.value > 0 };
   };
   const open = (request: TeamRecordsRequest) => setRecords(request);
+  // Download (22 Dec 2026): the card shows the latest few; the file has every lead added in the period, with the same filters.
+  const newLeadsTable = async (): Promise<ExportTable> => {
+    const rows: ExportTable["rows"] = [];
+    for (let offset = 0, guard = 0; guard < 200; guard++) {
+      const page = await salesCrmTeamDashboardApi.records("new-leads", { ...filters, offset });
+      for (const r of (page?.records ?? []) as Array<Record<string, unknown>>) rows.push([String(r.lead ?? ""), String(r.company ?? ""), when(r.createdAt), String(r.creator ?? "")]);
+      const size = page?.pageSize ?? 100;
+      if (!page || !page.records?.length || offset + size >= page.total) break;
+      offset += size;
+    }
+    return { title: "Newly Added Leads", columns: ["Lead", "Company", "Created", "Created by"], rows };
+  };
   const personTable = (rows: TeamPersonRow[], panel: TeamRecordsRequest["panel"], panelTitle: string, valueLabel: string, extra?: { label: string; measure: TeamRecordsRequest["measure"]; count: (row: TeamPersonRow) => number }, measure?: TeamRecordsRequest["measure"]) => (
     <div className={team.scroll}>
       <DataTable
@@ -167,10 +180,10 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
       {panels && (
         <>
           <div className={team.row} data-testid="team-row-1">
-            <Card title="Leads by Person">
+            <Card title="Leads by Person" download="table">
               {personTable(panels.leadsByPerson.rows, "leads-by-person", "Leads by Person", "Leads")}
             </Card>
-            <Card title="Lead Funnel">
+            <Card title="Lead Funnel" download="table">
               <div className={team.scroll}>
                 <DataTable
                   caption="Lead Funnel"
@@ -184,12 +197,12 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
                 />
               </div>
             </Card>
-            <Card title="Calls by Person">
+            <Card title="Calls by Person" download="table">
               {personTable(panels.callsByPerson.rows, "calls-by-person", "Calls by Person", "Done", { label: "Planned", measure: "planned", count: (row) => row.extra?.planned ?? 0 }, "done")}
             </Card>
           </div>
           <div className={team.row} data-testid="team-row-2">
-            <Card title="Newly Added Leads" actions={panels.newLeads.total ? <button type="button" className={styles.link} onClick={() => open({ panel: "new-leads", title: "Newly Added Leads" })}>View all</button> : undefined}>
+            <Card title="Newly Added Leads" download={newLeadsTable} actions={panels.newLeads.total ? <button type="button" className={styles.link} onClick={() => open({ panel: "new-leads", title: "Newly Added Leads" })}>View all</button> : undefined}>
               <div className={team.scroll}>
                 <DataTable
                   caption="Newly Added Leads"
@@ -205,10 +218,10 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
                 />
               </div>
             </Card>
-            <Card title="Stage Changes by Person">
+            <Card title="Stage Changes by Person" download="table">
               {personTable(panels.stageChanges.rows, "stage-changes", "Stage Changes by Person", "Changes", { label: "Leads", measure: "leads", count: (row) => row.leads ?? 0 })}
             </Card>
-            <Card title="Activities by Person">
+            <Card title="Activities by Person" download="table">
               {personTable(panels.activities.rows, "activities", "Activities by Person", "Activities", { label: "Leads", measure: "leads", count: (row) => row.leads ?? 0 })}
             </Card>
           </div>

@@ -25,6 +25,7 @@ jest.mock("@apex/sales-crm-shared/api", () => ({
     updateDirectoryPreferences: (...a: unknown[]) => mockUpdate(...a),
     deleteDirectoryItems: (...a: unknown[]) => mockDelete(...a),
   },
+  salesCrmReportSharesApi: { mine: async () => [], create: jest.fn(), revoke: jest.fn() },
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: mockEntitlement }),
 }));
 jest.mock("@apex/sales-crm-shared", () => ({
@@ -154,6 +155,21 @@ describe("Sales Reports page (was Analytics and Reports)", () => {
     expect(screen.queryByRole("button", { name: "Show Less" })).not.toBeInTheDocument();
   });
 
+  it("Share report opens the share box for that report, and Settings, Share Reports lets you pick a report (22 Dec 2026)", async () => {
+    const user = userEvent.setup();
+    store.m1 = { liked: ["report:activity"], pinned: [], hidden: [] };
+    renderPage();
+    await screen.findByText("Activity Report");
+    await user.click(within(card("Activity Report")).getByRole("button", { name: "More actions for Activity Report" }));
+    await user.click(screen.getByRole("menuitem", { name: "Share report" }));
+    expect(screen.getByRole("dialog", { name: "Share Activity Report" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make link" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Share Reports" }));
+    expect(screen.getByRole("combobox", { name: "Report" })).toBeInTheDocument();
+  });
+
   it("each card has its name, description, heart, pin and a ⋮ menu in the required order, with no Related", async () => {
     const user = userEvent.setup();
     store.m1 = { liked: ["report:activity"], pinned: [], hidden: [] };
@@ -166,8 +182,8 @@ describe("Sales Reports page (was Analytics and Reports)", () => {
     expect(within(activity).getByRole("button", { name: "Pin Activity Report" })).toHaveAttribute("aria-pressed", "false");
     await user.click(within(activity).getByRole("button", { name: "More actions for Activity Report" }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Pin", "Schedule", "Edit", "Unlike", "Hide", "Delete"]);
-    const icons = ["lucide-pin", "lucide-calendar-clock", "lucide-pencil", "lucide-heart", "lucide-eye-off", "lucide-trash2"];
+    expect(items.map((item) => item.textContent)).toEqual(["Pin", "Share report", "Schedule", "Edit", "Unlike", "Hide", "Delete"]);
+    const icons = ["lucide-pin", "lucide-share2", "lucide-calendar-clock", "lucide-pencil", "lucide-heart", "lucide-eye-off", "lucide-trash2"];
     items.forEach((item, i) => expect(iconClass(item)).toContain(icons[i]));
     expect(screen.queryByText(/Related/)).not.toBeInTheDocument();
   });
@@ -292,7 +308,6 @@ describe("Sales Reports page (was Analytics and Reports)", () => {
   it.each([
     ["Create New Report", "Create New Report", /Creating reports is not available yet/, null],
     ["Edit Existing Report", "Edit Existing Report", /Editing reports is not available yet/, "Edit (not available yet)"],
-    ["Share Reports", "Share Reports", /Sharing reports is not available yet/, "Share (not available yet)"],
     ["Schedule Reports", "Schedule Reports", /Scheduling is not available yet/, "Schedule (not available yet)"],
   ])("%s is a labelled entry point that says it is not available yet", async (menu, title, notice, button) => {
     const user = userEvent.setup();

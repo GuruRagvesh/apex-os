@@ -2542,3 +2542,23 @@ button.achButton {
 
 /* The Productivity Timeline below the Dashboard's reports (21 Dec 2026). */
 .timelineSlot { margin-top: 20px; min-width: 0; }
+
+/* Download on each Dashboard report card (22 Dec 2026): Excel or CSV of the report as shown. */
+.downloadBox { position: relative; display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.downloadButton {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px;
+  font: inherit; font-size: var(--crm-fs-12, 12px); font-weight: 600; color: var(--nb-text);
+  background: var(--nb-card); border: 1px solid var(--nb-line); border-radius: var(--nb-radius-control); cursor: pointer;
+}
+.downloadButton:hover:not(:disabled) { border-color: #10B981; color: #065F46; }
+.downloadButton:disabled { opacity: .6; cursor: progress; }
+.downloadMenu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px;
+  background: var(--nb-card, #fff); border: 1px solid var(--nb-line); border-radius: 10px; box-shadow: 0 10px 24px rgba(3, 31, 22, .14);
+}
+.downloadMenu button {
+  padding: 8px 10px; font: inherit; font-size: var(--crm-fs-12, 12px); text-align: left; color: var(--nb-text);
+  background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.downloadMenu button:hover, .downloadMenu button:focus-visible { background: #ECFDF5; color: #065F46; }
+.downloadError { font-size: var(--crm-fs-12, 12px); color: var(--nb-muted, #646C7C); }

@@ -124,3 +124,25 @@ export const salesCrmLeadReportsApi = {
   merge: (body: { field: DuplicateField; key: string; survivorId: string; mergeIds: string[] }) => r<{ survivorId: string; mergedIds: string[]; moved: Record<string, number> }>(api.post(`${base}/duplicates/merge`, body)),
   deleteLeads: (body: { field: DuplicateField; key: string; leadIds: string[] }) => r<{ deleted: string[] }>(api.post(`${base}/duplicates/delete`, body)),
 };
+
+/** Share links for one lead report (22 Dec 2026): anyone with the link opens the report as a web page, without signing in. */
+export interface ReportShareLink { id: string; token?: string; slug: LeadReportSlug; createdAt?: string; expiresAt: string }
+const shares = '/sales-crm/analytics/report-shares';
+export const salesCrmReportSharesApi = {
+  create: (body: { slug: LeadReportSlug; title: string; expiresInDays: 1 | 7 | 30 }) => r<ReportShareLink & { token: string }>(api.post(shares, body)),
+  mine: (slug: LeadReportSlug, signal?: AbortSignal) => r<ReportShareLink[]>(api.get(shares, { params: { slug }, signal })),
+  revoke: (id: string) => r<{ id: string; revoked: boolean }>(api.delete(`${shares}/${encodeURIComponent(id)}`)),
+};
+
+export interface SharedReportMeta { slug: LeadReportSlug; title: string; sharedBy: string; expiresAt: string }
+/** The shared page's data, read with the link's token (no sign-in). Same shapes as the signed-in report. */
+export const salesCrmSharedReportApi = (token: string) => {
+  const at = `/public/sales-crm/shared-reports/${encodeURIComponent(token)}`;
+  return {
+    meta: (signal?: AbortSignal) => r<SharedReportMeta>(api.get(at, { signal })),
+    options: (signal?: AbortSignal) => r<LeadReportOptions>(api.get(`${at}/options`, { signal })),
+    build: <T extends LeadReportResult>(_slug: LeadReportSlug, filters: LeadReportFilters & { offset?: number }, signal?: AbortSignal) => r<T>(api.post(`${at}/build`, filters, { signal })),
+    records: (_slug: LeadReportSlug, filters: LeadReportFilters, request: RecordsRequest, signal?: AbortSignal) =>
+      r<LeadReportRecords>(api.post(`${at}/records`, { filters, ...request }, { signal })),
+  };
+};
