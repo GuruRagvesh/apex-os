@@ -7,5 +7,6 @@
 export { default as SalesCrmDashboard, AnalyticsSectionPage } from './components/SalesCrmDashboard';
 export { default as AnalyticsCatalogue } from './components/AnalyticsCatalogue';
 export { default as ReportPage } from './components/ReportPage';
+export { default as SharedReportPage } from './components/lead-reports/SharedReportPage';
 export { ANALYTICS_SECTION_PATHS, isAnalyticsSectionPath } from './lib/dashboard-url';
 export { REPORT_CATALOGUE, isReportSlug } from './lib/report-catalogue';

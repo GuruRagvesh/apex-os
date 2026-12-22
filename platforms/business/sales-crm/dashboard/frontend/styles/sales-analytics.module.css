@@ -43,23 +43,34 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* The personal Dashboard (19 Dec 2026): the greeting line holds Meeting and Call after the name, ending where the last KPI card ends
-   (its max width is measured from the cards). On a narrow screen the buttons wrap under the name. */
+/* The Dashboard greeting line holds Call and Meeting in front of the name (19 Dec 2026; long names, 22 Dec 2026): see .greetingRow. */
 .heroTitleWide {
   flex: 1 1 100%;
 }
+/* Call and Meeting always sit in front of the name, on its line (owner, 22 Dec 2026). The row is as wide as the name plus the buttons,
+   and at least as wide as the KPI cards (min-width set inline), so with a short name the buttons end where the last card ends. A long
+   name never pushes them below: it wraps inside its own box and the buttons stay beside it. */
 .greetingRow {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 32px;
-  width: 100%;
+  gap: 12px 24px;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
 }
 .greetingRow > h1 {
+  flex: 0 1 auto;
   min-width: 0;
 }
+.greetingRow > :last-child {
+  flex: none;
+}
+/* A name long enough to wrap: the buttons join its last line of text, right after the name (22 Dec 2026). */
+.greetingRowInline { display: block; width: auto; min-width: 0 !important; }
+.greetingRowInline > h1 { display: inline; }
+.greetingRowInline > :last-child { display: inline-flex; margin-left: 16px; vertical-align: 0.35em; white-space: nowrap; }
 .heroNav {
   display: flex;
   align-items: center;
@@ -2531,3 +2542,23 @@ button.achButton {
 
 /* The Productivity Timeline below the Dashboard's reports (21 Dec 2026). */
 .timelineSlot { margin-top: 20px; min-width: 0; }
+
+/* Download on each Dashboard report card (22 Dec 2026): Excel or CSV of the report as shown. */
+.downloadBox { position: relative; display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.downloadButton {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px;
+  font: inherit; font-size: var(--crm-fs-12, 12px); font-weight: 600; color: var(--nb-text);
+  background: var(--nb-card); border: 1px solid var(--nb-line); border-radius: var(--nb-radius-control); cursor: pointer;
+}
+.downloadButton:hover:not(:disabled) { border-color: #10B981; color: #065F46; }
+.downloadButton:disabled { opacity: .6; cursor: progress; }
+.downloadMenu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px;
+  background: var(--nb-card, #fff); border: 1px solid var(--nb-line); border-radius: 10px; box-shadow: 0 10px 24px rgba(3, 31, 22, .14);
+}
+.downloadMenu button {
+  padding: 8px 10px; font: inherit; font-size: var(--crm-fs-12, 12px); text-align: left; color: var(--nb-text);
+  background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.downloadMenu button:hover, .downloadMenu button:focus-visible { background: #ECFDF5; color: #065F46; }
+.downloadError { font-size: var(--crm-fs-12, 12px); color: var(--nb-muted, #646C7C); }

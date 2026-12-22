@@ -8,6 +8,7 @@
 // First Load JS each. It is published as an exact subpath instead.
 
 export { default as SalesCrmShell } from './components/SalesCrmShell';
+export { default as SalesCrmPublicRoot } from './components/SalesCrmPublicRoot';
 export { CRM_ROUTES, canOpenRoute, routeForPath, seesUnmigratedPreview, firstOpenRoute, isRouteLive } from './lib/crm-routes';
 export type { CrmRoute, CrmEntitlementLike } from './lib/crm-routes';
 // WP-20 S5: the session guard the workspace layout mounts once.

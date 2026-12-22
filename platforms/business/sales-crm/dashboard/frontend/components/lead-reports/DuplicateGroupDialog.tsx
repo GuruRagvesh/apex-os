@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { classifyCrmError } from "@apex/sales-crm-shared";
 import { salesCrmLeadReportsApi, type DuplicateField, type DuplicateMember, type MergePreview } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
+import { useLeadReportSource } from "../../lib/lead-report-source";
 import { formatDate } from "../../lib/lead-reports";
 import { LeadName, ReportTable } from "./ReportTable";
 import styles from "../../styles/lead-reports.module.css";
@@ -37,12 +38,13 @@ export default function DuplicateGroupDialog({ field, groupId, initialMode, user
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const source = useLeadReportSource();
 
   const query = useQuery({
-    queryKey: ["sales-crm", "lead-reports", userId, "duplicates", "group", field, groupId],
+    queryKey: ["sales-crm", "lead-reports", userId, "duplicates", "group", field, groupId, source.shared ? "shared" : "own"],
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: ({ signal }) => salesCrmLeadReportsApi.records("duplicates", { field }, { metric: "group", row: groupId }, signal),
+    queryFn: ({ signal }) => source.records("duplicates", { field }, { metric: "group", row: groupId }, signal),
   });
   const group = query.data && query.data.kind === "duplicate-group" ? query.data : null;
   const members: DuplicateMember[] = group?.records ?? [];
@@ -138,7 +140,7 @@ export default function DuplicateGroupDialog({ field, groupId, initialMode, user
       subtitle={group ? `${group.count} leads` : "Loading…"}
       onClose={onClose}
       busy={busy}
-      requiredAction="dashboard.reports.view"
+      requiredAction={source.shared ? undefined : "dashboard.reports.view"}
       className={styles.dialog}
       footer={footer()}
     >

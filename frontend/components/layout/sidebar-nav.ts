@@ -175,13 +175,14 @@ const CRM_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/deals': Handshake,
   '/sales-crm/analytics': BarChart3,
   '/sales-crm/database': Database,
-  '/sales-crm/settings': Settings,
 };
-/** Database is never listed: it is the Database tab of Settings (owner, 14 Dec 2026). */
-const HIDDEN_CRM_PAGES = new Set(['/sales-crm/database']);
+/**
+ * Database is never listed: it is the Database tab of Settings (owner, 14 Dec 2026). CRM Settings is not listed
+ * either: it is opened from the profile menu's CRM settings only (owner, 18 Dec 2026).
+ */
+const HIDDEN_CRM_PAGES = new Set(['/sales-crm/database', '/sales-crm/settings']);
 /** Clients, Trainers and Deals sit under Pipeline, hidden until Pipeline is clicked (owner, 14 Dec 2026). */
 const PIPELINE_PAGES = new Set(['/sales-crm/clients', '/sales-crm/trainers', '/sales-crm/deals']);
-const CRM_MENU_LABELS: Record<string, string> = { '/sales-crm/settings': 'CRM Settings' };
 
 /** The CRM pages the entitlement opens, in the CRM's own order, with Clients, Trainers and Deals under Pipeline. */
 export function businessItems(salesCrm: boolean | undefined, entitlement: CrmEntitlementLike | null | undefined): SidebarEntry[] {
@@ -190,7 +191,7 @@ export function businessItems(salesCrm: boolean | undefined, entitlement: CrmEnt
   const pipeline: SidebarItem[] = [];
   for (const route of CRM_ROUTES) {
     if (!canOpenRoute(route, entitlement) || HIDDEN_CRM_PAGES.has(route.href)) continue;
-    const item = { href: route.href, label: CRM_MENU_LABELS[route.href] ?? route.label, icon: CRM_ICONS[route.href] ?? LayoutDashboard };
+    const item = { href: route.href, label: route.label, icon: CRM_ICONS[route.href] ?? LayoutDashboard };
     if (!PIPELINE_PAGES.has(route.href)) { items.push(item); continue; }
     if (!pipeline.length) items.push({ href: '#pipeline', label: 'Pipeline', icon: GitBranch, heading: true, collapsible: true, children: pipeline }); // where its first page is
     pipeline.push(item);

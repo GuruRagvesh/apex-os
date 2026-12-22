@@ -174,6 +174,15 @@ export const DASHBOARD_ROLE_ACTIONS: Readonly<Partial<Record<SalesCrmAction, rea
   'dashboard.revenue.view': ['MANAGER'],
 };
 
+/**
+ * The one exception (owner, 22 Dec 2026): an Admin may give a Team Lead Sales Reports (`dashboard.reports.view`) with an ALLOW
+ * override on the person's Sales CRM access, one person at a time. The reports answer in the Team Lead's own scope (their team).
+ * No other role gains anything from it.
+ */
+export const OVERRIDABLE_DASHBOARD_ACTIONS: Readonly<Partial<Record<SalesCrmAction, readonly string[]>>> = {
+  'dashboard.reports.view': ['TEAM_LEAD'],
+};
+
 export const SALES_CRM_SCOPE_LEVELS = ['COMPANY', 'DEPARTMENT', 'TEAM', 'OWN'] as const;
 export type SalesCrmScope = (typeof SALES_CRM_SCOPE_LEVELS)[number];
 

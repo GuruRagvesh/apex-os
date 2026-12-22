@@ -73,6 +73,14 @@ describe('approved role matrix', () => {
     expect(allowedSections(denied.actions)).not.toContain('revenue');
   });
 
+  it('an Admin can give one Team Lead Sales Reports with an ALLOW override; nobody else gains it that way (22 Dec 2026)', () => {
+    const allow = [{ action: 'dashboard.reports.view', effect: 'ALLOW' as const }];
+    expect(entitle('TEAM_LEAD', ['SALES'], allow).actions).toContain('dashboard.reports.view');
+    expect(entitle('TEAM_LEAD', ['SALES']).actions).not.toContain('dashboard.reports.view');
+    expect(entitle('EMPLOYEE', ['SALES'], allow).actions).not.toContain('dashboard.reports.view');
+    expect(actionsFor('INTERN', ['SALES'], allow)).not.toContain('dashboard.reports.view');
+  });
+
   it('Pre-Sales keeps lead import on the Leads page but never sees Import on the Dashboard', () => {
     const e = entitle('EMPLOYEE', ['PRE_SALES']);
     expect(e.actions).toContain('leads.import');

@@ -6,10 +6,10 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
  * The real Sidebar wires the groups to the signed-in person, the switches, Sales CRM
  * access and the My assets count. Everything around it is stubbed. Synthetic data only.
  */
-const state: { user: any; hr: any; crm: boolean; waiting: number | null; path: string; search: string } = { user: null, hr: undefined, crm: false, waiting: null, path: '/dashboard', search: '' };
+const state: { user: any; hr: any; crm: boolean; crmActions: string[] | null; waiting: number | null; path: string; search: string } = { user: null, hr: undefined, crm: false, crmActions: null, waiting: null, path: '/dashboard', search: '' };
 jest.mock('../../../store/auth.store', () => ({ useAuthStore: () => ({ user: state.user, logout: jest.fn(), hasHydrated: true }) }));
 jest.mock('@apex/sales-crm-shared/api', () => ({
-  useSalesCrmAccess: () => ({ refresh: jest.fn(), entitlement: state.crm ? { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view', 'clients.view'] } : null }),
+  useSalesCrmAccess: () => ({ refresh: jest.fn(), entitlement: state.crm ? { hasWorkspaceAccess: true, actions: state.crmActions ?? ['crm.workspace.open', 'leads.view', 'clients.view'] } : null }),
   showsSalesCrmWorkspace: () => state.crm,
 }));
 jest.mock('../../../lib/api', () => ({ workdayApi: { getToday: jest.fn().mockResolvedValue({}) } }));
@@ -72,6 +72,25 @@ it('the profile menu adds Team settings for team leads and Organization settings
   expect(within(panel).getByRole('link', { name: 'Organization settings' })).toHaveAttribute('href', '/settings?tab=company');
   expect(within(panel).queryByRole('link', { name: 'Hierarchy' })).not.toBeInTheDocument();
   expect(within(panel).queryByRole('link', { name: /Feature switches/ })).not.toBeInTheDocument();
+});
+
+it('the profile menu adds CRM settings after Team settings, with only the CRM sections the person may open', () => {
+  state.user = { id: 'u-mgr', name: 'Maya Example', role: { name: 'MANAGER' } };
+  state.hr = undefined; state.crm = true; state.crmActions = ['crm.workspace.open', 'database.view', 'crm.settings.manage']; state.path = '/dashboard'; state.search = '';
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Profile and settings' }));
+  const panel = screen.getByRole('region', { name: 'Profile and settings' });
+  expect(within(panel).getAllByRole('link').map((a) => a.textContent)).toEqual(['Profile', 'General settings', 'Team settings', 'CRM settings']);
+  expect(within(panel).getByRole('link', { name: 'CRM settings' })).toHaveAttribute('href', '/sales-crm/settings?tab=database');
+  state.crmActions = null;
+});
+
+it('no CRM settings without CRM access, or without a CRM settings action', () => {
+  state.user = { id: 'u-mgr', name: 'Maya Example', role: { name: 'MANAGER' } };
+  state.hr = undefined; state.crm = false; state.crmActions = null; state.path = '/dashboard'; state.search = '';
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Profile and settings' }));
+  expect(within(screen.getByRole('region', { name: 'Profile and settings' })).queryByRole('link', { name: 'CRM settings' })).not.toBeInTheDocument();
 });
 
 it('no workspace switcher at the top of the sidebar, whoever is signed in', () => {

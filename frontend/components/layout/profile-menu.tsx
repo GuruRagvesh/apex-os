@@ -12,12 +12,12 @@
 //   white and green; Blue keeps its navy. The page you are on is marked, as in the sidebar.
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Building2, CircleUserRound, LogOut, Settings, Users, type LucideIcon } from 'lucide-react';
+import { Building2, CircleUserRound, Handshake, LogOut, Settings, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import type { ProfileMenuGroup } from './profile-menu-groups';
 
 // One icon per button, like Sign out (owner, 15 Dec 2026).
-const GROUP_ICONS: Record<ProfileMenuGroup['id'], LucideIcon> = { profile: CircleUserRound, general: Settings, team: Users, organization: Building2 };
+const GROUP_ICONS: Record<ProfileMenuGroup['id'], LucideIcon> = { profile: CircleUserRound, general: Settings, team: Users, crm: Handshake, organization: Building2 };
 
 export function ProfileMenu({ groups, onSignOut, buttonLabel, buttonClassName, children, placement = 'above' }: {
   groups: ProfileMenuGroup[];

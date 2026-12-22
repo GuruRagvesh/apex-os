@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarClock, EllipsisVertical, EyeOff, Heart, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { CalendarClock, EllipsisVertical, EyeOff, Heart, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { isLeadReportSlug } from "../../lib/lead-reports";
 import { kindLabel, type DirectoryCard } from "../../lib/report-directory";
 import ActionMenu, { type MenuAction } from "./ActionMenu";
 import styles from "../../styles/report-directory.module.css";
 
-export type CardAction = "pin" | "schedule" | "edit" | "like" | "dashboard" | "hide" | "delete";
+export type CardAction = "pin" | "schedule" | "edit" | "like" | "dashboard" | "hide" | "delete" | "share";
+
+/** The lead report a card opens, when it is one that can be shared by link (22 Dec 2026); otherwise null. */
+export const shareableSlug = (card: Pick<DirectoryCard, "href">) => { const last = card.href.split("/").pop() ?? ""; return card.href.includes("/analytics/reports/") && isLeadReportSlug(last) ? last : null; };
 
 interface Props {
   card: DirectoryCard;
@@ -22,6 +26,7 @@ interface Props {
 export default function DirectoryCardView({ card, busy = false, onAction }: Props) {
   const actions: MenuAction[] = [
     { key: "pin", label: card.pinned ? "Unpin" : "Pin", icon: card.pinned ? PinOff : Pin, onSelect: () => onAction("pin", card) },
+    ...(shareableSlug(card) ? [{ key: "share", label: "Share report", icon: Share2, onSelect: () => onAction("share", card) }] : []),
     { key: "schedule", label: "Schedule", icon: CalendarClock, onSelect: () => onAction("schedule", card) },
     { key: "edit", label: "Edit", icon: Pencil, onSelect: () => onAction("edit", card) },
     { key: "like", label: card.liked ? "Unlike" : "Like", icon: Heart, onSelect: () => onAction("like", card) },

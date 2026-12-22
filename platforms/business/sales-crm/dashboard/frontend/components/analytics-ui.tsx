@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { formatMoney } from "@apex/sales-crm-shared/lib/crm-format";
 import { InHero } from "./HeroSlot";
+import { DownloadReportButton } from "./DownloadReportButton";
+import { tableFromElement, type ExportTable } from "../lib/table-export";
 import styles from "../styles/sales-analytics.module.css";
 
 /** Presentation-only building blocks of the unified Dashboard. Every number arrives calculated from the server. */
@@ -56,14 +58,21 @@ export function KpiCards({ items, label, layout }: { items: KpiItem[]; label: st
  * A report card. `note` is a visible sentence under the heading; `description` is the same kind of definition kept out of sight: it is
  * the heading's hover tooltip and the card's accessible description, for cards that keep their face clean (Leads & Follow-up).
  */
-export function Card({ title, note, description, actions, wide, children, id }: { title: string; note?: string; description?: string; actions?: ReactNode; wide?: boolean; children: ReactNode; id?: string }) {
+/**
+ * `download` (owner, 22 Dec 2026): adds a Download button (Excel or CSV). "table" reads the card's table as shown, so the
+ * filters on screen apply; a function builds the rows itself (charts, or lists that load every row).
+ */
+export type CardDownload = "table" | (() => ExportTable | null | Promise<ExportTable | null>);
+export function Card({ title, note, description, actions, wide, children, id, download }: { title: string; note?: string; description?: string; actions?: ReactNode; wide?: boolean; children: ReactNode; id?: string; download?: CardDownload }) {
+  const sectionRef = useRef<HTMLElement>(null);
   const headingId = id ?? `card-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const descriptionId = description ? `${headingId}-description` : undefined;
   return (
-    <section className={`${styles.card} ${wide ? styles.wide : ""}`} aria-labelledby={headingId} aria-describedby={descriptionId}>
+    <section ref={sectionRef} className={`${styles.card} ${wide ? styles.wide : ""}`} aria-labelledby={headingId} aria-describedby={descriptionId}>
       <div className={styles.cardHead}>
         <h3 id={headingId} title={description}>{title}</h3>
         {actions}
+        {download && <DownloadReportButton title={title} getTable={download === "table" ? () => tableFromElement(sectionRef.current, title) : download} />}
       </div>
       {description ? <p id={descriptionId} className="sr-only">{description}</p> : null}
       {note ? <p className={styles.cardNote}>{note}</p> : null}
