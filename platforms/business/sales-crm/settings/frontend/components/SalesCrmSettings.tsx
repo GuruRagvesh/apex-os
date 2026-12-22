@@ -5,7 +5,8 @@
 // every call. The standalone CRM's browser-only panels (local profile, backup, local import validators, local audit,
 // integrations) are no longer mounted: Apex owns identity and backups, and imports live in Database.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SalesCrmDatabase } from "@apex/sales-crm-database";
 import { CrmHero, ForbiddenPanel, useAuth } from "@apex/sales-crm-shared";
 import { useSalesCrmAccess } from "@apex/sales-crm-shared/api";
@@ -15,6 +16,8 @@ import ConfigurationTab from "./configuration/ConfigurationTab";
 import TemplatesTab from "./templates/TemplatesTab";
 
 type TabId = "database" | "configuration" | "templates";
+const TAB_IDS: readonly string[] = ["database", "configuration", "templates"];
+const tabOf = (value: string | null | undefined): TabId | null => (value && TAB_IDS.includes(value) ? (value as TabId) : null);
 
 // Owner 2026-12-17: no Profile, User Management, Role Permissions or Activity Logs here. Apex OS owns them: its profile and
 // security settings, its users and roles, and its Activity log, which now shows every Sales CRM entry. Integrations left the same day.
@@ -37,7 +40,17 @@ function SettingsWorkspace({ userId }: { userId: string }) {
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const hasWorkspace = useSalesCrmAccess((state) => Boolean(state.entitlement?.hasWorkspaceAccess));
   const visible = TABS.filter((tab) => actions.includes(tab.action));
-  const [requested, setRequested] = useState<TabId | null>(null);
+  // The address names the section (?tab=database | configuration | templates), so the profile menu's CRM settings links
+  // (owner, 18 Dec 2026) open the right one; a click on a section keeps the address in step, without a new history entry.
+  const router = useRouter();
+  const pathname = usePathname() ?? "/sales-crm/settings";
+  const tabParam = tabOf(useSearchParams()?.get("tab"));
+  const [requested, setRequested] = useState<TabId | null>(tabParam);
+  useEffect(() => { if (tabParam) setRequested(tabParam); }, [tabParam]); // eslint-disable-line react-hooks/set-state-in-effect
+  const choose = (id: TabId) => {
+    setRequested(id);
+    router.replace(`${pathname}?tab=${id}`, { scroll: false });
+  };
   const [navSearch, setNavSearch] = useState("");
 
   if (!hasWorkspace || visible.length === 0) {
@@ -67,7 +80,7 @@ function SettingsWorkspace({ userId }: { userId: string }) {
               type="button"
               className={`${styles["wp18-tab"]} ${active === tab.id ? styles["wp18-tab-active"] : ""}`}
               aria-current={active === tab.id ? "page" : undefined}
-              onClick={() => setRequested(tab.id)}
+              onClick={() => choose(tab.id)}
             >
               {tab.label}
             </button>

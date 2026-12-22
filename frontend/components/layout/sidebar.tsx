@@ -219,8 +219,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   if (!hasHydrated) return <SidebarSkeleton />;
 
   const role        = (user?.role as any)?.name ?? (typeof user?.role === 'string' ? user.role : '');
-  // The profile button opens the profile and settings menu (sidebar v3).
-  const profileGroups = profileMenuGroups(role);
   const { isAdmin } = roleFlags(role);
   // isHR is a separate boolean flag on the user, not a role — same pattern already
   // used on the team/leave/users pages ((user as any)?.isHR).
@@ -236,6 +234,9 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: bo
   // SALES role exists and none is inferred here; the backend still authorizes
   // every CRM request on its own.
   const showCRM  = showsSalesCrmWorkspace(salesCrm, user?.id);
+  // The profile button opens the profile and settings menu (sidebar v3). CRM settings follow the
+  // person's Sales CRM actions (owner, 18 Dec 2026), only when they can open the CRM workspace.
+  const profileGroups = profileMenuGroups(role, showCRM ? salesCrm.entitlement?.actions ?? [] : null);
   // APEX HOME · BUSINESS · WORKFORCE · OPERATIONS · INTELLIGENCE; empty sections are left out.
   const menu = sidebarGroups({ role, isHR, hrAccess, workAccess, insightsItem, salesCrm: showCRM, crmEntitlement: salesCrm.entitlement });
   const showModuleSwitcher = SHOW_WORKSPACE_SWITCHER && (showHRMS || showCRM);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -12,7 +12,7 @@ import TeamRecordsDialog, { when, type TeamRecordsRequest } from "./TeamRecordsD
 import { hasTeamFilters, leadsDrillHref, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
 import { linksFor } from "../lib/dashboard-view";
 import { leadHref } from "../lib/dashboard-url";
-import { useCardsRowWidth } from "../lib/use-cards-row-width";
+import { useCardsRowWidth, useGreetingWraps } from "../lib/use-cards-row-width";
 import styles from "../styles/sales-analytics.module.css";
 import team from "../styles/team-dashboard.module.css";
 
@@ -47,6 +47,11 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
   // Meeting and Call sit on the greeting line, ending where the last KPI card ends (19 Dec 2026).
   const [kpiArea, setKpiArea] = useState<HTMLDivElement | null>(null);
   const cardsRowWidth = useCardsRowWidth(heroActions ? kpiArea : null);
+  const [greetingRow, setGreetingRow] = useState<HTMLDivElement | null>(null);
+  const [greetingInline, setGreetingInline] = useState(false);
+  const greetingWraps = useGreetingWraps(heroActions ? greetingRow : null, greetingInline);
+  // Side by side until the name wraps; inline until name and buttons fit on one line again.
+  useEffect(() => { setGreetingInline(greetingWraps); }, [greetingWraps]);
 
   const navigate = useCallback((next: URLSearchParams) => router.push(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false }), [router, pathname]);
   const setFilters = (next: TeamFilterParams) => navigate(writeTeamFilters(new URLSearchParams(params.toString()), next));
@@ -117,7 +122,7 @@ export default function TeamDashboard({ userId, userName = "", heroActions, time
           <div className={`${styles.heroTitle} ${heroActions ? styles.heroTitleWide : ""}`}>
             <p className={styles.eyebrow}>Sales CRM</p>
             {heroActions ? (
-              <div className={styles.greetingRow} style={cardsRowWidth ? { maxWidth: cardsRowWidth } : undefined}>
+              <div ref={setGreetingRow} className={`${styles.greetingRow} ${greetingInline ? styles.greetingRowInline : ""}`} style={cardsRowWidth ? { minWidth: `min(${cardsRowWidth}px, 100%)` } : undefined}>
                 <h1 className={`${styles.title} ${styles.greeting}`}>{heading}</h1>
                 {heroActions}
               </div>

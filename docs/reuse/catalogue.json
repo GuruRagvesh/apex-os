@@ -2785,6 +2785,7 @@
       "platforms/business/sales-crm/dashboard/frontend/lib/team-filters.ts#parseTeamFilters",
       "platforms/business/sales-crm/dashboard/frontend/lib/team-filters.ts#writeTeamFilters",
       "platforms/business/sales-crm/dashboard/frontend/lib/use-cards-row-width.ts#useCardsRowWidth",
+      "platforms/business/sales-crm/dashboard/frontend/lib/use-cards-row-width.ts#useGreetingWraps",
       "platforms/business/sales-crm/database/frontend/components/SalesCrmDatabase.tsx#SalesCrmDatabase",
       "platforms/business/sales-crm/deals/frontend/lib/deal-vocab.ts#DEAL_PAYMENT_STATUSES",
       "platforms/business/sales-crm/deals/frontend/lib/deal-vocab.ts#DEAL_STAGES",

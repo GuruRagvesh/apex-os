@@ -48,3 +48,32 @@ export function useCardsRowWidth(area: HTMLElement | null): number | null {
   }, [area]);
   return width;
 }
+
+/**
+ * True when the greeting (the row's h1) runs onto more than one line (owner, 22 Dec 2026). A long name then takes the buttons into its
+ * own line of text, right after the last word, instead of leaving them out at the far edge or pushing them below. Checked again on
+ * every resize and once fonts load. Inline mode counts the h1's line boxes; the side-by-side mode compares its height to one line.
+ */
+export function useGreetingWraps(row: HTMLElement | null, inline: boolean): boolean {
+  const [wraps, setWraps] = useState(false);
+  useEffect(() => {
+    if (!row) return;
+    function check() {
+      const title = row!.querySelector("h1");
+      if (!title) return;
+      const lineHeight = parseFloat(getComputedStyle(title).lineHeight) || title.getBoundingClientRect().height;
+      const next = inline
+        ? title.getClientRects().length > 1
+        : title.offsetHeight > lineHeight * 1.5;
+      setWraps((current) => (current === next ? current : next));
+    }
+    check();
+    const resize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    resize?.observe(row);
+    if (row.parentElement) resize?.observe(row.parentElement);
+    window.addEventListener("resize", check);
+    void (document as any).fonts?.ready?.then(check);
+    return () => { resize?.disconnect(); window.removeEventListener("resize", check); };
+  }, [row, inline]);
+  return wraps;
+}
