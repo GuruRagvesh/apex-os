@@ -54,6 +54,12 @@ import {
 import DateField from "./DateField";
 import StageRangePicker from "./StageRangePicker";
 import MultiSelect, { type MultiOption } from "./MultiSelect";
+import ShareReportButton from "./ShareReportButton";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { DownloadReportButton } from "../DownloadReportButton";
+import { tableFromElement, type ExportTable } from "../../lib/table-export";
+import { useLeadReportSource } from "../../lib/lead-report-source";
 import RecordsDialog, { LeadDetailTable, type RecordsRequest } from "./RecordsDialog";
 import DuplicateGroupDialog, { type DuplicateMode } from "./DuplicateGroupDialog";
 import { CountButton, LeadName, Pager, ReportTable } from "./ReportTable";
@@ -69,10 +75,13 @@ const n = (value: number) => value.toLocaleString("en-IN");
  * count. The result is keyed by the exact filters that were built and by a build counter, so a slower earlier response is never
  * shown for later filters; while filters differ from the built ones the page says so.
  */
-export default function LeadReportPage({ slug, title, userId }: { slug: LeadReportSlug; title: string; userId: string }) {
+export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug: LeadReportSlug; title: string; userId: string; sharedBy?: string }) {
+  // A shared link's page (22 Dec 2026) reads through the link: every filter and Build Report, nothing that opens or changes CRM data.
+  const source = useLeadReportSource();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
-  const access = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
-  const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
+  const signedInAccess = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
+  const access = source.shared ? { ...signedInAccess, filters: true } : signedInAccess;
+  const links = useMemo(() => linksFor(source.shared ? [] : entitlement?.actions ?? []), [entitlement, source.shared]);
 
   const [draft, setDraft] = useState<LeadReportFilters>(() => defaultFilters(slug));
   const [applied, setApplied] = useState<LeadReportFilters | null>(null);
@@ -87,19 +96,19 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
   const returnFocus = useRef<HTMLElement | null>(null);
 
   const optionsQuery = useQuery({
-    queryKey: ["sales-crm", "lead-reports", userId, "options"],
+    queryKey: ["sales-crm", "lead-reports", userId, source.shared ? "shared" : "own", "options"],
     enabled: Boolean(userId) && access.filters,
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 60_000,
-    queryFn: ({ signal }) => salesCrmLeadReportsApi.options(signal),
+    queryFn: ({ signal }) => source.options(signal),
   });
   const buildQuery = useQuery({
-    queryKey: ["sales-crm", "lead-reports", userId, slug, "build", JSON.stringify(applied), offset, buildId],
+    queryKey: ["sales-crm", "lead-reports", userId, source.shared ? "shared" : "own", slug, "build", JSON.stringify(applied), offset, buildId],
     enabled: Boolean(userId) && access.filters && applied !== null,
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: ({ signal }) => salesCrmLeadReportsApi.build<LeadReportResult>(slug, { ...applied!, offset }, signal),
+    queryFn: ({ signal }) => source.build<LeadReportResult>(slug, { ...applied!, offset }, signal),
   });
 
   if (!access.filters) return <main className={analytics.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need the team reports." /></main>;
@@ -168,9 +177,43 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
     } finally { setExporting(false); }
   };
 
+  // Download (owner, 22 Dec 2026): Excel or CSV of the built report with its filters, every page of it. Each page is drawn the way
+  // the screen draws it and read back as a table, so the file has the same columns and values as the report.
+  const reportTable = async (): Promise<ExportTable | null> => {
+    if (!result || !applied) return null;
+    const pageOf = (data: LeadReportResult) => {
+      // Drawn off screen in its own root (lead names as plain text, no buttons that act), then read and let go.
+      const box = document.createElement("div");
+      const root = createRoot(box);
+      flushSync(() => root.render(<Result slug={slug} result={data} timeZone={timeZone} canOpenLeads={false} canMerge={false} canDelete={false} offset={0} onOffset={() => {}} onOpen={() => {}} onGroup={() => {}} />));
+      const copy = box.cloneNode(true) as HTMLElement;
+      root.unmount();
+      return copy;
+    };
+    const paged = result as LeadReportResult & { total?: number; pageSize?: number };
+    const total = typeof paged.total === "number" ? paged.total : 0;
+    const size = typeof paged.pageSize === "number" && paged.pageSize > 0 ? paged.pageSize : 0;
+    const first = size && offset !== 0 ? await source.build<LeadReportResult>(slug, { ...applied, offset: 0 }) : result;
+    const firstPage = pageOf(first);
+    const table = tableFromElement(firstPage, title);
+    if (!table) return null;
+    // A Total row (the table's footer) goes last, after every page.
+    const totals = (tableFromElement(firstPage, title, { footer: true })?.rows ?? []).slice(table.rows.length);
+    for (let at = size; size && at < total && at < size * 100; at += size) {
+      const more = tableFromElement(pageOf(await source.build<LeadReportResult>(slug, { ...applied, offset: at })), title);
+      if (more) table.rows.push(...more.rows);
+    }
+    table.rows.push(...totals);
+    return table;
+  };
+
   return (
     <main className={`${analytics.workspace} ${styles.page}`}>
-      <ReportHero title={title} aside={contactSwitch}>
+      <ReportHero
+        title={title}
+        eyebrow={source.shared ? <span>Shared Sales CRM report{sharedBy ? ` · from ${sharedBy}` : ""}</span> : undefined}
+        aside={(contactSwitch || !source.shared) ? <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{contactSwitch}{!source.shared && <ShareReportButton slug={slug} title={title} userId={userId} />}</div> : undefined}
+      >
       <form className={styles.heroFilters} onSubmit={build} noValidate aria-label={`${title} filters`}>
         <div className={styles.filterGrid}>
           {keys.map((key) => {
@@ -274,6 +317,7 @@ export default function LeadReportPage({ slug, title, userId }: { slug: LeadRepo
           {result && (
             <>
               <div className={styles.resultsHead}>
+                {!source.shared && <DownloadReportButton title={title} getTable={reportTable} />}
                 {/* Owner 2026-12-09: no summary line of the applied filters and build time above the results. */}
                 {slug === "duplicates" && options?.capabilities.export && (
                   <button type="button" className={styles.secondary} onClick={() => void exportDuplicates()} disabled={exporting}>{exporting ? "Exporting…" : "Export CSV"}</button>

@@ -16,6 +16,14 @@ const auditApi = { list: jest.fn(), filterOptions: jest.fn(), detail: jest.fn() 
 const communicationsApi = { status: jest.fn() };
 let mockEntitlement: any = null;
 let mockUserId = "u1";
+// The section in the address (?tab=), as the profile menu's CRM settings links open it (owner, 18 Dec 2026).
+let mockSearch = "";
+const mockReplace = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+  usePathname: () => "/sales-crm/settings",
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
 
 // The Database tab hosts the master database screen; its own tests cover it.
 jest.mock("@apex/sales-crm-database", () => ({ SalesCrmDatabase: ({ embedded }: { embedded?: boolean }) => <div data-testid="settings-database">{embedded ? "embedded database" : "database page"}</div> }));
@@ -67,6 +75,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockEntitlement = entitlement([...MANAGE, "crm.audit.view"]);
   mockUserId = "u1";
+  mockSearch = "";
   settingsApi.configuration.mockResolvedValue(config());
   settingsApi.configurationVersions.mockResolvedValue({ items: [{ version: 3, changedAt: "2026-11-17T08:00:00.000Z", changedBy: { id: "a1", name: "Asha Admin" }, reason: "Tighten", changeType: "update", restoredFromVersion: null }, { version: 2, changedAt: "2026-11-16T08:00:00.000Z", changedBy: null, reason: "Older", changeType: "update", restoredFromVersion: null }], nextCursor: null });
   settingsApi.companyProfile.mockResolvedValue({ exists: false });
@@ -127,6 +136,22 @@ describe("Sales CRM settings workspace (WP-18)", () => {
     expect(settingsApi.configuration).not.toHaveBeenCalled();
     expect(settingsApi.companyProfile).not.toHaveBeenCalled();
     expect(settingsApi.templates).not.toHaveBeenCalled();
+  });
+
+  it("opens the section the address names, so the profile menu's links land on it, and keeps the address in step", async () => {
+    mockSearch = "tab=templates";
+    renderSettings();
+    expect(within(nav()).getByRole("button", { name: "Communication Templates" })).toHaveAttribute("aria-current", "page");
+    await userEvent.click(within(nav()).getByRole("button", { name: "Advanced Configuration" }));
+    expect(mockReplace).toHaveBeenCalledWith("/sales-crm/settings?tab=configuration", { scroll: false });
+  });
+
+  it("an address naming a section the person cannot open falls back to the first one they can", () => {
+    mockEntitlement = entitlement([...AUDIT, "database.view"]);
+    mockSearch = "tab=templates";
+    renderSettings();
+    expect(within(nav()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Database"]);
+    expect(within(nav()).getByRole("button", { name: "Database" })).toHaveAttribute("aria-current", "page");
   });
 
   it("settings-only people see configuration and templates", async () => {

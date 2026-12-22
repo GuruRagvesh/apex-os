@@ -52,10 +52,10 @@ export default function OverviewSection({ data, links, groupBy, onGroupBy, canFi
       <div className={styles.overviewGrid} data-testid="overview-grid">
         <ActionBoard data={data.actionBoard} filters={boardFilters} userId={userId} canComplete={canComplete} canOpenRequirements={links.requirements} />
         <div className={styles.gridCell}><LeadFunnel data={data.funnel} canOpenLeads={links.leads} /></div>
-        <Card title="New Leads over time" note={`${newLeadsWindow.from} to ${newLeadsWindow.to} · leads ${data.person.isSelf ? "you" : who} created`} actions={<GroupByControl value={groupBy} onChange={onGroupBy} label="Group new leads" />}>
+        <Card title="New Leads over time" download={() => ({ title: `New Leads over time (${who})`, columns: ["Interval", "New leads"], rows: data.newLeadsOverTime.map((b) => [b.label, b.count]) })} note={`${newLeadsWindow.from} to ${newLeadsWindow.to} · leads ${data.person.isSelf ? "you" : who} created`} actions={<GroupByControl value={groupBy} onChange={onGroupBy} label="Group new leads" />}>
           <NewLeadsChart buckets={data.newLeadsOverTime} />
         </Card>
-        <Card title="Stage Changes by Person" note={`${who} · unique leads per stage change, ${data.window.from} to ${data.window.to}`}>
+        <Card title="Stage Changes by Person" download={() => ({ title: `Stage Changes (${who})`, columns: ["Previous stage", "New stage", "Unique leads"], rows: data.stageTransitions.map((r) => [r.previousStage, r.newStage, r.leads]) })} note={`${who} · unique leads per stage change, ${data.window.from} to ${data.window.to}`}>
           <StageTransitionsChart rows={data.stageTransitions} onSelect={(row) => onDrill({ kind: "stage-transition", title: `${row.label} (${who})`, previousStage: row.previousStage, newStage: row.newStage })} />
         </Card>
       </div>

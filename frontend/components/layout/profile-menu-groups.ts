@@ -5,11 +5,24 @@
 // Activity log is in WORKFORCE, so it is not repeated here. Feature switches are listed
 // in the Organization settings side box (Super Admin only), not in this pop-up.
 export interface ProfileMenuLink { href: string; label: string }
-export interface ProfileMenuGroup { id: 'profile' | 'general' | 'team' | 'organization'; label: string; hint?: string; items: ProfileMenuLink[] }
+export interface ProfileMenuGroup { id: 'profile' | 'general' | 'team' | 'crm' | 'organization'; label: string; hint?: string; items: ProfileMenuLink[] }
 
 const tab = (id: string) => `/settings?tab=${id}`;
 
-export function profileMenuGroups(role: string): ProfileMenuGroup[] {
+/**
+ * CRM settings (owner, 18 Dec 2026): the Sales CRM Settings page's sections, each opened by the same Sales CRM
+ * action that shows it on that page (SalesCrmSettings' TABS). Never by role: only the CRM entitlement decides.
+ */
+const CRM_SETTINGS_LINKS: Array<ProfileMenuLink & { action: string }> = [
+  { href: '/sales-crm/settings?tab=database', label: 'Database', action: 'database.view' },
+  { href: '/sales-crm/settings?tab=configuration', label: 'Advanced configuration', action: 'crm.settings.manage' },
+  { href: '/sales-crm/settings?tab=templates', label: 'Communication templates', action: 'crm.settings.manage' },
+];
+
+/**
+ * @param crmActions the person's Sales CRM actions when they can open the CRM workspace, else null.
+ */
+export function profileMenuGroups(role: string, crmActions: readonly string[] | null = null): ProfileMenuGroup[] {
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
   const isLead = isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD';
   const groups: ProfileMenuGroup[] = [
@@ -25,6 +38,11 @@ export function profileMenuGroups(role: string): ProfileMenuGroup[] {
       ],
     },
     { id: 'team', label: 'Team settings', items: isLead ? [{ href: tab('team'), label: 'Operations' }] : [] },
+    {
+      id: 'crm',
+      label: 'CRM settings',
+      items: crmActions ? CRM_SETTINGS_LINKS.filter((link) => crmActions.includes(link.action)).map(({ href, label }) => ({ href, label })) : [],
+    },
     {
       id: 'organization',
       label: 'Organization settings',

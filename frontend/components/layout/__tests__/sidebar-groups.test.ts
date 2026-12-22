@@ -137,8 +137,8 @@ describe('retired pages: never listed once their switch is on; some never at all
 
 describe('BUSINESS', () => {
   it('only for people with Sales CRM access, and only the pages their entitlement opens', () => {
-    // Owner 2026-12-14: Sales Dashboard and Sales Reports; Clients, Trainers and Deals under Pipeline; Database is the Database tab of CRM Settings.
-    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports', 'CRM Settings']);
+    // Owner 2026-12-14: Sales Dashboard and Sales Reports; Clients, Trainers and Deals under Pipeline; Database is the Database tab of CRM Settings, which opens from the profile menu only (owner 2026-12-18).
+    expect(view(input('EMPLOYEE', OFF, CRM_ALL))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Pipeline [Clients · Trainers · Deals]', 'Sales Reports']);
     expect(view(input('EMPLOYEE', OFF, { hasWorkspaceAccess: true, actions: ['crm.workspace.open', 'leads.view'] }))['BUSINESS']).toEqual(['Sales Dashboard', 'Leads']);
     expect(view(input('EMPLOYEE', OFF))['BUSINESS']).toBeUndefined();
     expect(view({ ...input('EMPLOYEE', OFF), salesCrm: true, crmEntitlement: { hasWorkspaceAccess: false, actions: [] } })['BUSINESS']).toBeUndefined();
@@ -299,7 +299,11 @@ describe('no role loses a link to a page that is not retired under the current s
     if (href === '/hrms?section=employees' && tabs.includes('people')) return '/analytics/hr/people'; // HRMS Employees → People list
     if (href === '/hrms?section=leave-management' && tabs.includes('attendance') && company) return '/analytics/hr/attendance'; // → Attendance, Leave balances
     if (href === '/attendance/import' && tabs.includes('attendance') && company && isAdmin) return '/analytics/hr/attendance'; // → Import sheet
-    if (href === '/sales-crm/database') return '/sales-crm/settings'; // Database → the Database tab of Settings (owner 2026-12-14)
+    // CRM Settings, and Database (its Database tab, owner 2026-12-14), open from the profile menu's CRM settings (owner 2026-12-18).
+    if (href === '/sales-crm/settings' || href === '/sales-crm/database') {
+      const first = profileMenuGroups(i.role, (i.salesCrm && i.crmEntitlement?.hasWorkspaceAccess ? i.crmEntitlement.actions : null)).find((g) => g.id === 'crm')?.items[0];
+      return first ? `profile-menu:${first.href}` : null;
+    }
     return null;
   };
   it.each(Object.keys(PEOPLE))('%s, HR Management off and on', (who) => {
@@ -308,7 +312,7 @@ describe('no role loses a link to a page that is not retired under the current s
         const i = input(who, hr, crm);
         const now = new Set([
           ...hrefsOf(i).map(page),
-          ...profileMenuGroups(i.role).flatMap((g) => g.items.map((item) => `profile-menu:${item.href}`)),
+          ...profileMenuGroups(i.role, (i.salesCrm && i.crmEntitlement?.hasWorkspaceAccess ? i.crmEntitlement.actions : null)).flatMap((g) => g.items.map((item) => `profile-menu:${item.href}`)),
         ]);
         const lost = v2Links(i).filter((href) => {
           if (now.has(page(href))) return false;
@@ -333,6 +337,21 @@ describe('profile menu (sidebar v3)', () => {
       ...(level === 'admin' ? ['Organization settings [Company profile · Policies · Compliance · Hierarchy · Ticket classification]'] : []),
     ];
     expect(labels(role)).toEqual(expected);
+  });
+  it('CRM settings (owner, 18 Dec 2026): after Team settings, one link per CRM settings section the CRM actions open', () => {
+    const crm = (actions: string[] | null) => profileMenuGroups('MANAGER', actions).find((g) => g.id === 'crm');
+    expect(profileMenuGroups('ADMIN', ['database.view', 'crm.settings.manage']).map((g) => g.label))
+      .toEqual(['Profile', 'General settings', 'Team settings', 'CRM settings', 'Organization settings']);
+    expect(crm(['database.view', 'crm.settings.manage'])?.items).toEqual([
+      { href: '/sales-crm/settings?tab=database', label: 'Database' },
+      { href: '/sales-crm/settings?tab=configuration', label: 'Advanced configuration' },
+      { href: '/sales-crm/settings?tab=templates', label: 'Communication templates' },
+    ]);
+    expect(crm(['database.view'])?.items.map((i) => i.label)).toEqual(['Database']);
+    expect(crm(['crm.settings.manage'])?.items.map((i) => i.label)).toEqual(['Advanced configuration', 'Communication templates']);
+    // CRM access without a settings action, or no CRM access at all: no group.
+    expect(crm(['crm.workspace.open', 'leads.view'])).toBeUndefined();
+    expect(crm(null)).toBeUndefined();
   });
   it('lists no Feature switches and no Activity log (it is in APEX WORKFORCE)', () => {
     const hrefs = profileMenuGroups('SUPER_ADMIN').flatMap((g) => g.items.map((i) => i.href));

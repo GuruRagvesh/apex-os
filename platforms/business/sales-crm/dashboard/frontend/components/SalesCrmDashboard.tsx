@@ -27,7 +27,7 @@ import { dashboardQueryBase, sectionQueryOptions } from "../lib/dashboard-querie
 import TeamDashboard, { welcomeHeading } from "./TeamDashboard";
 import { analyticsSectionHref, isAnalyticsSectionPath, legacyDashboardSectionTarget, OVERVIEW_SOURCES, SECTION_LABELS, hasExplicitFilters, isReportSection, parseFilters, parseGroupBy, parseView, parseVisualGroupings, resetFilters, resolveSection, shareUrl, writeDashboardParams, writeView, writeVisualGrouping, type DashboardTab, type DashboardView, type GroupedVisual } from "../lib/dashboard-url";
 import { linksFor } from "../lib/dashboard-view";
-import { useCardsRowWidth } from "../lib/use-cards-row-width";
+import { useCardsRowWidth, useGreetingWraps } from "../lib/use-cards-row-width";
 import styles from "../styles/sales-analytics.module.css";
 
 /**
@@ -130,6 +130,11 @@ function DashboardWorkspace({ userId, userName, routeSection, heroActions, timel
   // Meeting and Call sit on the greeting line, ending where the last KPI card ends (19 Dec 2026).
   const greetingActions = routeSection === undefined ? heroActions : undefined;
   const cardsRowWidth = useCardsRowWidth(greetingActions ? heroKpis : null);
+  const [greetingRow, setGreetingRow] = useState<HTMLDivElement | null>(null);
+  const [greetingInline, setGreetingInline] = useState(false);
+  const greetingWraps = useGreetingWraps(greetingActions ? greetingRow : null, greetingInline);
+  // Side by side until the name wraps; inline until name and buttons fit on one line again.
+  useEffect(() => { setGreetingInline(greetingWraps); }, [greetingWraps]);
 
   const requestParams = { ...filters, ...(chosenGroupBy ? { groupBy: chosenGroupBy } : {}) };
   const sectionQuery = useQuery(sectionQueryOptions(userId, reportSection, requestParams));
@@ -231,7 +236,7 @@ function DashboardWorkspace({ userId, userName, routeSection, heroActions, timel
           <div className={`${styles.heroTitle} ${greetingActions ? styles.heroTitleWide : ""}`}>
             <p className={styles.eyebrow}>{routeSection !== undefined ? "Sales Reports" : "Sales CRM"}</p>
             {greetingActions ? (
-              <div className={styles.greetingRow} style={cardsRowWidth ? { maxWidth: cardsRowWidth } : undefined}>
+              <div ref={setGreetingRow} className={`${styles.greetingRow} ${greetingInline ? styles.greetingRowInline : ""}`} style={cardsRowWidth ? { minWidth: `min(${cardsRowWidth}px, 100%)` } : undefined}>
                 <h1 className={`${styles.title} ${styles.greeting}`}>{todaysDashboardHeading(userName)}</h1>
                 {greetingActions}
               </div>

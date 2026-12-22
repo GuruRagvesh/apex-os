@@ -5,14 +5,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, EyeOff, FilePlus, Heart, Pencil, Search, Settings, Share2, Trash2 } from "lucide-react";
 import { CrmHero, ForbiddenPanel, classifyCrmError, useAuth } from "@apex/sales-crm-shared";
-import { salesCrmTeamDashboardApi, useSalesCrmAccess, type AnalyticsDirectoryResponse } from "@apex/sales-crm-shared/api";
+import { salesCrmTeamDashboardApi, useSalesCrmAccess, type AnalyticsDirectoryResponse, type LeadReportSlug } from "@apex/sales-crm-shared/api";
 import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 import { dashboardAccess } from "../lib/dashboard-access";
 import { legacyAnalyticsTarget } from "../lib/dashboard-url";
 import { DIRECTORY_PAGE, applyChange, arrangeDirectory, directoryCards, searchDirectory, type DirectoryCard } from "../lib/report-directory";
 import { teamQueryBase } from "./TeamDashboard";
 import ActionMenu, { type MenuAction } from "./directory/ActionMenu";
-import DirectoryCardView, { type CardAction } from "./directory/DirectoryCardView";
+import { ShareReportDialog } from "./lead-reports/ShareReportButton";
+import DirectoryCardView, { shareableSlug, type CardAction } from "./directory/DirectoryCardView";
 import DirectoryDialog, { type DirectoryDialogMode, type PreferenceChange } from "./directory/DirectoryDialog";
 import styles from "../styles/sales-analytics.module.css";
 import dir from "../styles/report-directory.module.css";
@@ -49,6 +50,8 @@ function ReportDirectory({ userId }: { userId: string }) {
   const [revealed, setRevealed] = useState(0);
   const [dialog, setDialog] = useState<{ mode: DirectoryDialogMode; preselected?: string[] } | null>(null);
   const [status, setStatus] = useState("");
+  // Share report (22 Dec 2026): one card from its ⋮ menu, or any shareable report from Settings, Share Reports.
+  const [sharing, setSharing] = useState<{ slug: LeadReportSlug; title: string; pick: boolean } | null>(null);
   const [failure, setFailure] = useState("");
   const searchId = useId();
   const loadMoreRef = useRef<HTMLButtonElement>(null);
@@ -87,15 +90,17 @@ function ReportDirectory({ userId }: { userId: string }) {
   const onCardAction = useCallback((action: CardAction, card: DirectoryCard) => {
     if (action === "like") quick({ ids: [card.id], liked: !card.liked }, `${card.title} ${card.liked ? "unliked" : "liked"}.`);
     else if (action === "pin") quick({ ids: [card.id], pinned: !card.pinned }, `${card.title} ${card.pinned ? "unpinned" : "pinned"}.`);
+    else if (action === "share") { const slug = shareableSlug(card); if (slug) setSharing({ slug, title: card.title, pick: false }); }
     else if (action === "hide") quick({ ids: [card.id], hidden: true }, `${card.title} hidden. Restore it from Settings, Hide Reports, Show Hidden.`);
     else setDialog({ mode: action, preselected: [card.id] });
   }, [quick]);
 
+  const shareChoices = cards.flatMap((card) => { const slug = shareableSlug(card); return slug ? [{ slug, title: card.title }] : []; });
   const settings: MenuAction[] = [
     { key: "create", label: "Create New Report", icon: FilePlus, onSelect: () => setDialog({ mode: "create" }) },
     { key: "edit", label: "Edit Existing Report", icon: Pencil, onSelect: () => setDialog({ mode: "edit" }) },
     { key: "schedule", label: "Schedule Reports", icon: CalendarClock, onSelect: () => setDialog({ mode: "schedule" }) },
-    { key: "share", label: "Share Reports", icon: Share2, onSelect: () => setDialog({ mode: "share" }) },
+    { key: "share", label: "Share Reports", icon: Share2, onSelect: () => { const first = shareChoices[0]; if (first) setSharing({ ...first, pick: true }); else setDialog({ mode: "share" }); } },
     { key: "like", label: "Like Reports", icon: Heart, onSelect: () => setDialog({ mode: "like" }) },
     { key: "hide", label: "Hide Reports", icon: EyeOff, onSelect: () => setDialog({ mode: "hide" }) },
     { key: "delete", label: "Delete Reports", icon: Trash2, onSelect: () => setDialog({ mode: "delete" }) },
@@ -215,6 +220,9 @@ function ReportDirectory({ userId }: { userId: string }) {
             setStatus("Deleted.");
           }}
         />
+      )}
+      {sharing && (
+        <ShareReportDialog key={sharing.slug} slug={sharing.slug} title={sharing.title} userId={userId} choices={sharing.pick ? shareChoices : undefined} onClose={() => setSharing(null)} />
       )}
     </main>
   );

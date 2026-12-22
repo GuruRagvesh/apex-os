@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { classifyCrmError } from "@apex/sales-crm-shared";
-import { salesCrmLeadReportsApi, type LeadReportFilters, type LeadReportRecords, type LeadReportSlug } from "@apex/sales-crm-shared/api";
+import { type LeadReportFilters, type LeadReportRecords, type LeadReportSlug } from "@apex/sales-crm-shared/api";
 import CrmDialog from "@apex/sales-crm-shared/components/CrmDialog";
+import { useLeadReportSource } from "../../lib/lead-report-source";
 import { formatDateTime } from "../../lib/lead-reports";
 import { LeadName, Pager, ReportTable, type ReportColumn } from "./ReportTable";
 import styles from "../../styles/lead-reports.module.css";
@@ -27,11 +28,12 @@ export default function RecordsDialog({ slug, filters, request, userId, timeZone
   onClose: () => void;
 }) {
   const [offset, setOffset] = useState(0);
+  const source = useLeadReportSource();
   const query = useQuery({
-    queryKey: ["sales-crm", "lead-reports", userId, slug, "records", JSON.stringify(filters), request.metric, request.row ?? "", request.stage ?? "", offset],
+    queryKey: ["sales-crm", "lead-reports", userId, slug, "records", source.shared ? "shared" : "own", JSON.stringify(filters), request.metric, request.row ?? "", request.stage ?? "", offset],
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: ({ signal }) => salesCrmLeadReportsApi.records(slug, filters, { metric: request.metric, row: request.row, stage: request.stage, offset }, signal),
+    queryFn: ({ signal }) => source.records(slug, filters, { metric: request.metric, row: request.row, stage: request.stage, offset }, signal),
   });
   const failure = query.isError ? classifyCrmError(query.error) : null;
   const data = query.data;
@@ -64,7 +66,7 @@ export default function RecordsDialog({ slug, filters, request, userId, timeZone
       title={request.title}
       subtitle={subtitle}
       onClose={onClose}
-      requiredAction="dashboard.reports.view"
+      requiredAction={source.shared ? undefined : "dashboard.reports.view"}
       className={styles.dialog}
       footer={(
         <>

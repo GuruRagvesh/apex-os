@@ -11,6 +11,7 @@ import { crmDisplayName } from '../common/sales-crm-person';
 import {
   ADMIN_ONLY_ACTIONS,
   DASHBOARD_ROLE_ACTIONS,
+  OVERRIDABLE_DASHBOARD_ACTIONS,
   SALES_CRM_SCOPE_LEVELS,
   SalesCrmScope,
   isSalesCrmAction,
@@ -497,7 +498,7 @@ export class SalesCrmAuthorizationService {
       if (!isSalesCrmAction(o?.action)) throw new BadRequestException(`Unknown Sales CRM action: ${String(o?.action)}`);
       if (o.effect !== 'ALLOW' && o.effect !== 'DENY') throw new BadRequestException('Override effect must be ALLOW or DENY');
       if (o.effect === 'ALLOW' && ADMIN_ONLY_ACTIONS.includes(o.action)) throw new BadRequestException(`${o.action} is reserved for Admin and Super Admin`);
-      if (o.effect === 'ALLOW' && DASHBOARD_ROLE_ACTIONS[o.action]) throw new BadRequestException(`${o.action} comes from the person's role and cannot be granted by an override`);
+      if (o.effect === 'ALLOW' && DASHBOARD_ROLE_ACTIONS[o.action] && !OVERRIDABLE_DASHBOARD_ACTIONS[o.action]) throw new BadRequestException(`${o.action} comes from the person's role and cannot be granted by an override`);
       if (o.action === 'crm.workspace.open') throw new BadRequestException('Workspace access is set by mode, not by an action override');
       if (seen.has(o.action)) throw new BadRequestException(`Duplicate override for ${o.action}`);
       seen.add(o.action);

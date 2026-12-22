@@ -45,7 +45,8 @@ describe('Dashboard report and Trainer tab role access', () => {
     expect(actions).not.toContain('trainers.manage');
     expect(actions).not.toContain('dashboard.reports.view');
   });
-  it.each(['EMPLOYEE', 'INTERN', 'TEAM_LEAD'])('%s cannot acquire manager reports through an override', role => {
+  // A Team Lead can be given Sales Reports by an Admin override (owner, 22 Dec 2026); other roles cannot.
+  it.each(['EMPLOYEE', 'INTERN'])('%s cannot acquire manager reports through an override', role => {
     expect(actionsFor(role, [], [{ action: 'dashboard.reports.view', effect: 'ALLOW' }])).not.toContain('dashboard.reports.view');
   });
 });
