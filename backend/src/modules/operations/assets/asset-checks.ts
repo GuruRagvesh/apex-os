@@ -99,6 +99,10 @@ const where = (sheet: CheckSheet, row: CheckRow) => ({ sheet: row.__srcSheet || 
 const assetOf = (sheet: CheckSheet, row: CheckRow) => text(row['Asset ID']) || null;
 const personOf = (row: CheckRow) => text(row['Current Employee'] ?? row['Employee Name']) || null;
 
+export function checkItem(source: CheckItem['source'], sheet: CheckSheet, row: CheckRow, body: string): CheckItem {
+  return item(source, sheet, row, body);
+}
+
 function item(source: CheckItem['source'], sheet: CheckSheet, row: CheckRow, body: string): CheckItem {
   const at = where(sheet, row);
   // The asset and person are part of the key: the same words on the same row of another file (another asset) are a new item.

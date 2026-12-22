@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 // Asset register, as the design draws it: By person (one row per holder, one
 // column per asset type) or By asset (every item, with a "Needs attention" /
 // "All items" switch), and the CSV of the rows shown. Each row's actions open
@@ -10,7 +11,7 @@ import { useMutation } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { api, unwrap } from '@apex/shared-auth';
 import { ResolveRecordDialog, SetHolderDialog } from '@/app/(dashboard)/(operations)/assets/record-dialogs';
-import { SendAssetFormDialog, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/send-asset-form-dialog';
+import { openNewAssetForms, type SendFormPreset } from '@/app/(dashboard)/(operations)/assets/new-asset-forms';
 import type { AssetsRegisterData, RegisterAssetRow } from './assets-types';
 import { AssetFormDialog, BackFromRepairDialog, FoundDialog, IssueDialog, MissingDialog, RepairDialog, RetireDialog, ReturnDialog, StoryPanel } from './assets-dialogs';
 import { ActionsMenu, DASH, Locked, StatePill, conditionLabel, cx, day, entityLabel, inr, specsLine, todayIso } from './assets-ui';
@@ -133,7 +134,7 @@ export function AssetsRegister({
   toCheck?: Set<string>;
 }) {
   const [act, setAct] = useState<Act | null>(null);
-  const [sending, setSending] = useState<SendFormPreset | null>(null);
+  const router = useRouter();
   const close = () => setAct(null);
   const done = (msg: string) => { setAct(null); onDone(msg); };
   // Confirm is one click: it links the suggested person (the server re-checks the suggestion).
@@ -196,7 +197,7 @@ export function AssetsRegister({
                     <td>{(() => {
                       const f = personForm(p);
                       return f.preset
-                        ? <button type="button" className={cx('afb')} aria-label={`${f.label} form for ${p.person.name}`} title={p.left ? 'Send a handover form' : 'Send an assign form'} onClick={() => setSending(f.preset!)}>{f.label}</button>
+                        ? <button type="button" className={cx('afb')} aria-label={`${f.label} form for ${p.person.name}`} title={p.left ? 'Send a handover form' : 'Send an assign form'} onClick={() => openNewAssetForms(router, { backLabel: 'Assets', preset: f.preset! })}>{f.label}</button>
                         : <Locked label={f.label} why={f.why!} />;
                     })()}</td>
                   </tr>
@@ -208,7 +209,7 @@ export function AssetsRegister({
       ) : (
         <>
           <div className={cx('bar3')}>
-            <Toggle label="Needs attention" value={attention ? '1' : '0'} onChange={(v) => onAttention(v === '1')} options={[['1', 'Needs attention'], ['0', 'All items']]} />
+            <Toggle label="Needs attention" value={attention ? '1' : '0'} onChange={(v) => onAttention(v === '1')} options={[['0', 'All items'], ['1', 'Needs attention']]} />
             {!attention && onRetired && (
               <label className={cx('sub')} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 10 }}>
                 <input type="checkbox" checked={retired} onChange={(x) => onRetired(x.target.checked)} /> Show retired
@@ -263,7 +264,6 @@ export function AssetsRegister({
       )}
 
       {act?.kind === 'story' && <StoryPanel id={act.row.id} onClose={close} />}
-      {sending && <SendAssetFormDialog preset={sending} onClose={() => setSending(null)} onSent={(form) => { setSending(null); onDone(`Form ${form.formCode} sent to ${form.recipientName}`); }} />}
       {act?.kind === 'edit' && <AssetFormDialog row={act.row} types={data.types} onClose={close} onDone={done} />}
       {act?.kind === 'issue' && <IssueDialog row={act.row} onClose={close} onDone={done} />}
       {act?.kind === 'return' && <ReturnDialog row={act.row} onClose={close} onDone={done} />}

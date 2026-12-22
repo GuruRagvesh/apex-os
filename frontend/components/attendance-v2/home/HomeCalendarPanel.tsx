@@ -12,7 +12,7 @@ import { celebrationsApi, workdayApi } from '@/lib/api';
 import { formatCompanyDate } from '@/lib/company-date';
 import { shouldRetryTransientQuery, transientQueryRetryDelay, pollWhileHealthy } from '@apex/shared-auth';
 import {
-  ArrowRight, CalendarCheck, CalendarDays, CalendarX, Check, ChevronDown,
+  ArrowRight, Award, CalendarCheck, CalendarDays, CalendarX, Check, ChevronDown,
   ChevronLeft, ChevronRight, GitFork, LogIn, LogOut, PencilLine, Search, Timer, X,
 } from 'lucide-react';
 import { getMyAttendanceV2, type AttendanceModifier, type MyAttendanceDayV2 } from '../my-attendance-v2-api';
@@ -20,6 +20,9 @@ import { getMyPunchEvidence, type OwnPunchEvidence } from '../../attendance/punc
 import { getMyLeaveBalance, getUserLeaveBalance, LEAVE_TYPE_LABEL, type PersonalLeaveType } from '../../attendance/leave-balance-api';
 import { compOffApi, leaveApi } from '@apex/workforce-leave/api';
 import { monthLabel, presentDay, formatTime } from '../status-presentation';
+
+/** The day card shows times without a leading zero (9:02 AM), as in the chosen option 7 design (19 Dec 2026). */
+const cardTime = (iso: string) => formatTime(iso).replace(/^0(?=\d)/, '');
 import { CorrectionDialog } from '../CorrectionDialog';
 import { TinyPunchPhoto } from './TinyPunchPhoto';
 import { getPersonPunchPhotos } from '../../attendance/punch-photo-api';
@@ -34,15 +37,19 @@ import { useActiveViewDepartment } from '../../layout/DefaultDepartment';
 
 type AttendanceKpiFilter = 'Total late marks' | 'Total present days' | 'Less working hours' | 'Total absent days';
 
+// Final legend (owner, 19 Dec 2026): No show = Absent + Unpaid leave in one red (HR exports still say Absent),
+// Approved leave in sky blue, Working (today) in navy; the rest unchanged.
 const ATTENDANCE_LEGEND = [
   { label: 'Present', color: '#0D8A62' },
   { label: 'Late / Short hours', color: '#C45C0A' },
-  { label: 'Absent / leave', color: '#D94B68' },
   { label: 'Half day', color: '#7C3AED' },
+  { label: 'No show', color: '#D94B68' },
+  { label: 'Approved leave', color: '#0284C7' },
   { label: 'Regularized', color: '#218B52' },
   { label: 'Holiday', color: '#D9A514' },
   { label: 'Weekly off', color: '#2767B0' },
   { label: 'Needs review', color: '#6F7F94' },
+  { label: 'Working (today)', color: '#18468B' },
 ] as const;
 type AttendanceFilter = typeof ATTENDANCE_LEGEND[number]['label'] | AttendanceKpiFilter;
 
@@ -221,6 +228,18 @@ export function HomeCalendarPanel() {
     for (const row of birthdayQuery.data ?? []) map.set(row.date, [...(map.get(row.date) ?? []), row.person.name]);
     return map;
   }, [birthdayQuery.data]);
+  const anniversaryQuery = useQuery({
+    queryKey: ['anniversary-celebrations-month', month],
+    queryFn: () => celebrationsApi.getAnniversariesForMonth(month) as Promise<Array<{ date: string; years: number; person: { id: string; name: string } }>>,
+    staleTime: 5 * 60_000,
+    retry: shouldRetryTransientQuery,
+    retryDelay: transientQueryRetryDelay,
+  });
+  const anniversariesByDate = useMemo(() => {
+    const map = new Map<string, Array<{ name: string; years: number }>>();
+    for (const row of anniversaryQuery.data ?? []) map.set(row.date, [...(map.get(row.date) ?? []), { name: row.person.name, years: row.years }]);
+    return map;
+  }, [anniversaryQuery.data]);
 
   // Attendance: the displayed month, plus the months the weekly figures and
   // streak need (this month and the one before it). Same cache keys as the
@@ -370,6 +389,7 @@ export function HomeCalendarPanel() {
                 showPunchPhotos={!viewingAnotherPerson}
                 emphasizeNeedsReview={!viewingAnotherPerson}
                 birthdaysByDate={birthdaysByDate}
+                anniversariesByDate={anniversariesByDate}
                 onOpen={openDay}
                 leaveRange={leaveRange}
                 onSelectLeaveRange={selectLeaveRangeDate}
@@ -648,7 +668,7 @@ function MonthPickerControl({ selected, today, maxMonth, onSelect }: { selected:
 
 function CalendarGrid({
   month, today, attendanceFilter, selected, attendanceByDate, punches, showPunchPhotos, emphasizeNeedsReview, onOpen,
-  leaveRange, onSelectLeaveRange, birthdaysByDate,
+  leaveRange, onSelectLeaveRange, birthdaysByDate, anniversariesByDate = new Map(),
 }: {
   month: string;
   today: string;
@@ -659,6 +679,7 @@ function CalendarGrid({
   showPunchPhotos: boolean;
   emphasizeNeedsReview: boolean;
   birthdaysByDate: Map<string, string[]>;
+  anniversariesByDate?: Map<string, Array<{ name: string; years: number }>>;
   onOpen: (date: string, el: HTMLElement) => void;
   leaveRange: { startDate: string; endDate: string } | null;
   onSelectLeaveRange: (date: string, el: HTMLElement) => void;
@@ -666,11 +687,29 @@ function CalendarGrid({
   const { start, end } = monthBounds(month);
   const lead = (new Date(`${start}T12:00:00.000Z`).getUTCDay());
   const cells = datesBetween(addDays(start, -lead), addDays(end, (6 - new Date(`${end}T12:00:00.000Z`).getUTCDay())));
+  // The date watermark is half the day card's height (owner, 19 Dec 2026). CSS cannot size text from an element's
+  // height without fixing that height, so the grid measures one day card and shares it as --day-h.
+  const gridRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const card = grid.querySelector<HTMLElement>('button');
+      if (card) grid.style.setProperty('--day-h', `${card.offsetHeight}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    // The day card too: browser zoom or the panel's height can resize it while the grid's own box looks the same.
+    const firstCard = grid.querySelector<HTMLElement>('button');
+    if (firstCard) observer.observe(firstCard);
+    return () => observer.disconnect();
+  }, [month]);
 
   return (
     <div className={s.scroll}>
       <div className={s.weekdays}>{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}</div>
-      <div className={s.grid}>
+      <div className={s.grid} ref={gridRef}>
         {cells.map((date) => {
           const inMonth = date >= start && date <= end;
           const future = date > today;
@@ -686,6 +725,7 @@ function CalendarGrid({
           const cls = [s.day, date === today ? s.today : '', selected === date ? s.selected : '', inLeaveRange ? s.leaveSelectedDay : ''];
           const day = attendanceByDate.get(date);
           const birthdayNames = birthdaysByDate.get(date) ?? [];
+          const anniversaries = anniversariesByDate.get(date) ?? [];
           const hasLateOrShortType = !!day?.modifiers.some((value) =>
             ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'].includes(value),
           );
@@ -695,7 +735,7 @@ function CalendarGrid({
           const displayOutcome = day?.outcome === 'UNRESOLVED' && hasLateOrShortType
             ? 'PRESENT'
             : day?.outcome ?? (day?.calendar?.status !== 'WORKING' ? day?.calendar?.status ?? null : null);
-          const status = day && displayOutcome ? presentDay({ ...day, outcome: displayOutcome }) : null;
+          const status = day && displayOutcome ? homeDayLook(day, displayOutcome) : null;
           const needsReview = day?.evaluationState === 'NEEDS_REVIEW' || day?.outcome === 'UNRESOLVED';
           if (needsReview && emphasizeNeedsReview) cls.push(s.needsReviewPulse);
           const matchesFilter = !!attendanceFilter && !!day && matchesHomeAttendanceFilter(day, attendanceFilter);
@@ -703,46 +743,46 @@ function CalendarGrid({
           if (matchesFilter) cls.push(s.highlightedDay);
           const birthdayLabel = birthdayNames.length > 0 ? `Birthday: ${birthdayNames.join(', ')}` : null;
           if (birthdayLabel) cls.push(birthdayDayClasses(date === today || selected === date || matchesFilter || inLeaveRange));
+          const anniversaryLabel = anniversaries.length > 0
+            ? `Work anniversary: ${anniversaries.map((a) => `${a.name} (${a.years} ${a.years === 1 ? 'year' : 'years'})`).join(', ')}`
+            : null;
+          const celebrationLabel = [birthdayLabel, anniversaryLabel].filter(Boolean).join(' · ') || null;
+          const shimmer = homeDayShimmers(status?.kind ?? null, birthdayNames.length > 0, anniversaries.length > 0);
           return (
             <button key={date} type="button" className={cls.join(' ')}
-              data-status={status?.label}
+              data-status={status?.kind}
               data-review={needsReview || undefined}
+              data-shimmer={shimmer || undefined}
               style={{
-                '--day-tint': displayOutcome && status ? status.tint : undefined,
-                '--day-status': displayOutcome && status ? status.color : undefined,
+                '--day-status': displayOutcome && status ? status.color : (birthdayLabel ? BIRTHDAY_SHIMMER_COLOR : anniversaryLabel ? ANNIVERSARY_COLOR : undefined),
               } as CSSProperties}
               onClick={(e) => onOpen(date, e.currentTarget)}
               onContextMenu={future ? (event) => { event.preventDefault(); onSelectLeaveRange(date, event.currentTarget); } : undefined}
-              aria-label={`${date}: ${status?.label ?? (future ? 'future working day, apply leave available' : 'no attendance result')}${needsReview && status?.label !== 'Needs review' ? ' · needs review' : ''}${birthdayLabel ? ` · ${birthdayLabel}` : ''}`}
-              title={birthdayLabel ?? undefined}>
+              aria-label={`${date}: ${status?.label ?? (future ? 'future working day, apply leave available' : 'no attendance result')}${needsReview && status?.label !== 'Needs review' ? ' · needs review' : ''}${celebrationLabel ? ` · ${celebrationLabel}` : ''}`}
+              title={celebrationLabel ?? undefined}>
               {birthdayLabel && <BirthdayDayArt />}
-              <div className={s.dayTop}>
-                <span className={s.dayNumber}>{dayNum}</span>
-                {/* The status words sit next to the date; the colour dot keeps its
-                    place in the top-right corner of the day box. */}
-                {status && displayOutcome && (
-                  <span className={s.dayStatusText} aria-hidden="true">{softHyphenate(homeDayStatusLabel(displayOutcome, status.label))}</span>
-                )}
-                {status && displayOutcome && <span className={s.statusDot} style={{ background: status.color }} title={day?.calendar?.holidayName ?? `${status.label}${needsReview && status.label !== 'Needs review' ? ' · needs review' : ''}`} />}
-              </div>
-              {/* The status label above already says "Weekly off" / "Holiday"; only a
-                  holiday's own name (for example Christmas) adds anything here. */}
-              {displayOutcome === 'HOLIDAY' && day?.calendar?.holidayName && (
-                <span className={s.plannedDayLabel}>{day.calendar.holidayName}</span>
+              {anniversaryLabel && (
+                <span className={`${s.anniversaryBadge} ${birthdayLabel ? s.anniversaryWithBirthday : ''}`} aria-hidden="true">
+                  <Award size={11} strokeWidth={2.2} />{anniversaries[0].years}y{anniversaries.length > 1 ? ` +${anniversaries.length - 1}` : ''}
+                </span>
               )}
-              {/* Punch in / out as two plain times, each with a faint 'in' / 'out'
-                  tag (option L, 10 Dec) — no coloured line. The punch photos are on the day pop-up's punch
-                  cards (click the day), so nothing is lost from the cell. */}
-              {day?.punchInAt ? (
+              {/* Day card (final legend, owner 19 Dec 2026): the status words in the status colour, then punch in and
+                  punch out on two rows ('—' when there is none), and the date as a faint watermark in the corner. */}
+              {status && displayOutcome && (
+                <span className={s.dayStatusText} aria-hidden="true">{softHyphenate(status.label)}</span>
+              )}
+              {status && displayOutcome && (
                 <span className={s.punchTimes}>
-                  <span className={s.punchIn} aria-label={`Punch in ${formatTime(day.punchInAt)}`}>{formatTime(day.punchInAt)}<small className={s.punchTag} aria-hidden="true">in</small></span>
-                  <span className={`${s.punchOut} ${!day.punchOutAt && day.isInProgress ? s.punchWorking : ''}`}
-                    aria-label={day.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : (day.isInProgress ? 'Still working' : 'Not punched out')}>
-                    {day.punchOutAt ? formatTime(day.punchOutAt) : (day.isInProgress ? 'Working' : '—')}
-                    <small className={s.punchTag} aria-hidden="true">out</small>
+                  <span className={`${s.punchIn} ${day?.punchInAt ? '' : s.punchNone}`} aria-label={day?.punchInAt ? `Punch in ${formatTime(day.punchInAt)}` : 'No punch in'}>
+                    <LogIn size={13} aria-hidden="true" />{day?.punchInAt ? cardTime(day.punchInAt) : '—'}
+                  </span>
+                  <span className={`${s.punchOut} ${day?.punchOutAt ? '' : s.punchNone}`}
+                    aria-label={day?.punchOutAt ? `Punch out ${formatTime(day.punchOutAt)}` : (day?.isInProgress ? 'Still working' : 'No punch out')}>
+                    <LogOut size={13} aria-hidden="true" />{day?.punchOutAt ? cardTime(day.punchOutAt) : '—'}
                   </span>
                 </span>
-              ) : null}
+              )}
+              <span className={s.dayNumber} aria-hidden="true">{dayNum}</span>
             </button>
           );
         })}
@@ -761,6 +801,52 @@ export function homeDayStatusLabel(displayOutcome: string, label: string): strin
     return 'Late / Short hours';
   }
   return label;
+}
+
+/** Birthday blue (the birthday ring's first colour), for a birthday on a day with no status yet. */
+const BIRTHDAY_SHIMMER_COLOR = '#1D4ED8';
+/** Work anniversary teal: the anniversary badge, and the shimmer on a day with no status yet. */
+const ANNIVERSARY_COLOR = '#0F766E';
+
+/**
+ * Which Home day cards get the shimmer sweep (owner, 19 Dec 2026): only Needs review and Holiday days, and any
+ * day that is someone's birthday or work anniversary. Every other card keeps a still border.
+ */
+export function homeDayShimmers(statusKind: string | null, hasBirthday: boolean, hasAnniversary = false): boolean {
+  return hasBirthday || hasAnniversary || statusKind === 'Needs review' || statusKind === 'Holiday';
+}
+
+const LEGEND_COLOR = Object.fromEntries(ATTENDANCE_LEGEND.map((item) => [item.label, item.color])) as Record<string, string>;
+
+export interface HomeDayLook {
+  /** The legend entry the day belongs to (also its data-status, for styling). */
+  kind: string;
+  /** The words on the day card, e.g. "Late" or "Holiday · Christmas". */
+  label: string;
+  color: string;
+}
+
+/**
+ * Final legend for the Home day cards (owner, 19 Dec 2026). Absent and Unpaid leave both read "No show" in one red
+ * (HR exports still say Absent), Approved leave is sky blue and today's open workday is navy "Working". A late or
+ * short day names itself ("Late", "Short hours") under the orange "Late / Short hours" legend entry. Presentation
+ * only: the outcome comes from the server, as before.
+ */
+export function homeDayLook(day: MyAttendanceDayV2, displayOutcome: string): HomeDayLook {
+  const base = presentDay({ ...day, outcome: displayOutcome as MyAttendanceDayV2['outcome'] });
+  const look = (kind: string, label = kind): HomeDayLook => ({ kind, label, color: LEGEND_COLOR[kind] ?? base.color });
+  if (day.isInProgress) return look('Working (today)', 'Working');
+  if (base.label === 'Regularized') return look('Regularized');
+  switch (displayOutcome) {
+    case 'ABSENT': case 'LWP': return look('No show');
+    case 'LEAVE': return look('Approved leave');
+    case 'HALF_DAY': return look('Half day');
+    case 'HOLIDAY': return look('Holiday', day.calendar?.holidayName ? `Holiday · ${day.calendar.holidayName}` : 'Holiday');
+    case 'WEEKLY_OFF': return look('Weekly off');
+    case 'UNRESOLVED': return look('Needs review');
+    case 'PRESENT': return base.label === 'Present' ? look('Present') : look('Late / Short hours', base.label);
+    default: return { kind: base.label, label: base.label, color: base.color };
+  }
 }
 
 // Break points for the longer words, used only when a phone-width day box cannot hold
@@ -794,7 +880,9 @@ function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceF
   // filter highlights them.
   if (filter === 'Present') return !['ABSENT', 'LEAVE', 'LWP'].includes(effectiveOutcome ?? '')
     && (['PRESENT', 'HALF_DAY'].includes(effectiveOutcome ?? '') || lateOrShort);
-  if (filter === 'Absent / leave') return ['ABSENT', 'LEAVE', 'LWP'].includes(effectiveOutcome ?? '');
+  if (filter === 'No show') return !day.isInProgress && ['ABSENT', 'LWP'].includes(effectiveOutcome ?? '');
+  if (filter === 'Approved leave') return !day.isInProgress && effectiveOutcome === 'LEAVE';
+  if (filter === 'Working (today)') return day.isInProgress;
   if (filter === 'Half day') return effectiveOutcome === 'HALF_DAY';
   if (filter === 'Holiday') return effectiveOutcome === 'HOLIDAY';
   if (filter === 'Weekly off') return effectiveOutcome === 'WEEKLY_OFF';
@@ -1227,7 +1315,8 @@ function DayPopup({
   }, [onClose]);
 
   const title = new Date(`${date}T12:00:00.000Z`).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-  const status = day ? presentDay(day) : null;
+  // Same words and colours as the day card (final legend, 19 Dec 2026).
+  const status = day ? (day.outcome || day.isInProgress ? homeDayLook(day, day.outcome ?? 'IN_PROGRESS') : presentDay(day)) : null;
   const future = !!day?.isFuture || date > localToday();
   const plannedStatus = day?.calendar?.status;
   const plannedOff = plannedStatus === 'HOLIDAY' || plannedStatus === 'WEEKLY_OFF';

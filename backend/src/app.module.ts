@@ -29,6 +29,7 @@ import { AiModule } from './modules/ai/ai.module';
 
 // ── 💼 Business ───────────────────────────────────────────────────────────────
 import { SalesCrmModule } from './modules/business/sales-crm/sales-crm.module';
+import { SalesCrmProductivityTimelineModule } from './modules/business/sales-crm/dashboard/sales-crm-productivity-timeline.module';
 
 // ── 🚀 Platform ───────────────────────────────────────────────────────────────
 import { DashboardModule } from './modules/platform/dashboard/dashboard.module';
@@ -96,6 +97,7 @@ const isTest = process.env.NODE_ENV === 'test';
     AiModule,
     // 💼 Business
     SalesCrmModule,
+    SalesCrmProductivityTimelineModule,
     // 🚀 Platform
     DashboardModule,
     GatewayModule,

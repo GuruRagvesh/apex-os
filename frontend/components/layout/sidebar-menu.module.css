@@ -1,0 +1,27 @@
+/*
+ * The side menu's look (owner's pick C1, canvas page 40, 18 Dec 2026): no branch lines.
+ * Pages are indented under their section, Pipeline's pages indented again under Pipeline.
+ * Section icons sit in a small tile, the open section's tile in the theme colour.
+ * Pages use Sora (--apex-menu-font, loaded in sidebar-font.ts); Pipeline's pages a lighter, softer Sora.
+ */
+.tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: -6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.tile[data-open='true'] { background: #1d4fb8; color: #fff; }
+:global(html[data-palette='green']) .tile[data-open='true'] { background: #0b7a58; }
+
+.page {
+  font-family: var(--apex-menu-font), 'Hyperlegible Sans', Arial, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.page[data-depth='2'] { font-weight: 400; }
+.page[data-depth='2']:not([data-active='true']) { color: rgba(255, 255, 255, 0.66); }
+.page[data-active='true'] { font-weight: 600; }

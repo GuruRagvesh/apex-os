@@ -112,6 +112,11 @@ describe('each header filter narrows the stock rows', () => {
   it('the retired toggle still applies the filters', () => {
     expect(registerRows(WORLD, { model: 'Dell 5420' }, true).map((r) => r.code)).toEqual(['L-1', 'L-2', 'L-3']);
   });
+  it('"Returned to vendor" shows only those items, even with retired items hidden', () => {
+    const world = { ...WORLD, assets: [...ASSETS, asset('a7', 'L-9', 'tl', { status: 'RETURNED_TO_VENDOR' })] };
+    expect(registerRows(world, { status: 'RETURNED_TO_VENDOR' }).map((r) => r.code)).toEqual(['L-9']);
+    expect(registerRows(world, {}).map((r) => r.code)).not.toContain('L-9');
+  });
 });
 
 describe('every endpoint honours the filters', () => {
@@ -151,7 +156,7 @@ describe('filter options come from the data', () => {
     expect(o.years).toEqual([{ id: 'fy2025', label: 'Added FY 25–26' }, { id: 'fy2023', label: 'Added FY 23–24' }, { id: 'fy2020', label: 'Added FY 20–21' }]);
   });
   it('the fixed lists', () => {
-    expect(o.statuses.map((s) => s.id)).toEqual(['IN_USE', 'SPARE', 'RESERVED', 'IN_REPAIR', 'DAMAGED', 'MISSING', 'WITH_LEAVER']);
+    expect(o.statuses.map((s) => s.id)).toEqual(['IN_USE', 'SPARE', 'RESERVED', 'IN_REPAIR', 'DAMAGED', 'MISSING', 'WITH_LEAVER', 'RETURNED_TO_VENDOR']);
     expect(o.ownerships).toEqual([{ id: 'OWNED', label: 'Owned' }, { id: 'RENTED', label: 'Rented' }]);
     expect(o.warranties.map((w) => w.id)).toEqual(['active', 'soon', 'ended', 'unknown']);
     expect(o.ages.map((a) => a.id)).toEqual(['0', '1', '2', '3', '4', 'unk']);

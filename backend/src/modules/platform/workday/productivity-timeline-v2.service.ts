@@ -74,6 +74,15 @@ export class ProductivityTimelineV2Service {
     if (!MONTH_RE.test(month ?? '')) throw new BadRequestException('month must be YYYY-MM');
     const scope = await this.v1.requesterScope(requesterId, viewDepartmentId);
     if (!scope.ids.includes(userId)) throw new ForbiddenException('This person is outside your productivity timeline scope');
+    return this.build(userId, month);
+  }
+
+  /**
+   * The timeline data for one person and month, with NO access check. Callers must check access first: get() uses the Apex
+   * hierarchy; the Sales CRM dashboard (21 Dec 2026) uses the Sales CRM record scope.
+   */
+  async build(userId: string, month: string) {
+    if (!MONTH_RE.test(month ?? '')) throw new BadRequestException('month must be YYYY-MM');
     const user = await this.prisma.user.findUnique({ where: { id: userId }, include: { role: true, department: true } });
     if (!user) throw new NotFoundException('User not found');
 

@@ -30,7 +30,25 @@ const utc = (y: number, m: number, d: number): Date | null => {
 
 type Read = { date: Date | null; doubt: string | null };
 
+/** The first year a real asset date can have. Older ones come from a 0 or a slip, never from a real purchase or repair. */
+const FIRST_YEAR = 2000;
+
+/**
+ * A 0 in a date column means "no date" (Excel shows it as 30 Dec 1899): blank, not a date.
+ * Any other date before 2000 is a slip: left empty and listed in "To check" (L-52, 19 Dec 2026).
+ */
 function readDate(v: unknown): Read {
+  if (v === 0 || (typeof v === 'string' && /^["']?0+$/.test(v.trim()))) return { date: null, doubt: null };
+  const read = readCell(v);
+  if (read.date && read.date.getUTCFullYear() < FIRST_YEAR) {
+    // Excel's day 0 (30 Dec 1899) and day 1 (31 Dec 1899) are an empty date cell, not a slip.
+    if (read.date.getUTCFullYear() === 1899) return { date: null, doubt: null };
+    return { date: null, doubt: `${dayText(read.date)} is before ${FIRST_YEAR}, so it is not a real date` };
+  }
+  return read;
+}
+
+function readCell(v: unknown): Read {
   if (v === null || v === undefined || v === '') return { date: null, doubt: null };
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? { date: null, doubt: null } : { date: new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())), doubt: null };
   if (typeof v === 'number') {

@@ -3,6 +3,19 @@ import { asDate, dateDoubt, money, moneyDoubt } from './asset-sheet-values';
 const day = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
 
 describe('reading dates and amounts from asset sheets', () => {
+  it('a 0 in a date column is no date, not 30 Dec 1899 (L-52 repair date, 19 Dec 2026)', () => {
+    for (const zero of [0, '0', '"0', '00', new Date(1899, 11, 30), new Date(Date.UTC(1899, 11, 30))]) {
+      expect(asDate(zero)).toBeNull();
+      expect(dateDoubt(zero)).toBeNull();
+    }
+  });
+  it('a date before 2000 is a slip: left empty and explained, never saved', () => {
+    expect(asDate('1999-12-31')).toBeNull();
+    expect(dateDoubt('1999-12-31')).toBe('31 Dec 1999 is before 2000, so it is not a real date');
+    expect(asDate(10)).toBeNull();
+    expect(day(asDate('2000-01-01'))).toBe('2000-01-01');
+    expect(day(asDate(46000))).toBe('2025-12-09');
+  });
   it('reads dates day-first, in UTC, without shifting a day', () => {
     expect(day(asDate('15/01/2026'))).toBe('2026-01-15');
     expect(day(asDate('12 October 2026'))).toBe('2026-10-12');

@@ -14,11 +14,15 @@
 //   that belong to no section; the current page's section always wins.
 // - Group headers are buttons with aria-expanded / aria-controls.
 // - The tucked icon rail shows every item without headers (groups split by a line).
+// - Look (owner's pick C1, canvas page 40, 18 Dec 2026): no branch lines. Section names 14px extra bold with their icon
+//   in a tile (the open one in the theme colour); pages 12px Sora, indented under the section name; Pipeline's pages
+//   indented again under Pipeline, each with its icon, in a lighter Sora. See sidebar-menu.module.css.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { announceHashChange } from '@/components/hr-management/hr-view-mode';
+import look from './sidebar-menu.module.css';
 import { GROUP_ICONS, activeGroupId, activeHref, allHrefs, sectionForPath, type SidebarEntry, type SidebarGroup, type SidebarGroupId, type SidebarItem } from './sidebar-nav';
 
 export const groupsStorageKey = (userId: string) => `apex.sidebar.groups.${userId}`;
@@ -34,7 +38,8 @@ function readOpen(userId: string | null | undefined): SidebarGroupId | null {
   }
 }
 
-function NavLink({ item, active, rail, count, nested = false }: { item: SidebarItem; active: boolean; rail: boolean; count?: number | null; nested?: boolean }) {
+/** depth 1: a page under a section; 2: a page under Pipeline (or another heading); 0: anything outside the sections. */
+function NavLink({ item, active, rail, count, depth = 1 }: { item: SidebarItem; active: boolean; rail: boolean; count?: number | null; depth?: 0 | 1 | 2 }) {
   const { href, label, icon: Icon } = item;
   const badge = count && count > 0 ? (count > 99 ? '99+' : String(count)) : null;
   const badgeTitle = badge ? `${label}: ${count} waiting for your decision` : label;
@@ -55,14 +60,17 @@ function NavLink({ item, active, rail, count, nested = false }: { item: SidebarI
   return (
     <Link href={href} onClick={href.includes('#') ? announceHashChange : undefined} aria-current={active ? 'page' : undefined}>
       <div
+        data-depth={depth}
+        data-active={active || undefined}
         className={cn(
-          'flex items-center gap-3 rounded-[12px] transition-colors cursor-pointer',
-          nested ? 'h-9 pl-10 pr-3 text-[14px]' : 'h-10 px-3 text-[14px]',
-          active ? `${activeLook} font-bold` : 'text-white/85 font-medium hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
+          look.page,
+          'flex items-center gap-2.5 rounded-[10px] pr-2.5 text-[14px] transition-colors cursor-pointer',
+          depth === 2 ? 'min-h-[30px] py-1 pl-[68px]' : depth === 1 ? 'min-h-[34px] py-1.5 pl-[42px]' : 'min-h-[34px] py-1.5 pl-3',
+          active ? activeLook : 'text-white/85 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white',
         )}
       >
-        {!nested && <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />}
-        <span className="flex-1 leading-none">{label}</span>
+        <Icon size={depth === 2 ? 14 : 16} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+        <span className="flex-1 leading-tight">{label}</span>
         {badge && (
           <span className={cn('ml-auto min-w-[20px] rounded-full px-1.5 text-center text-[12px] font-bold leading-5', badgeLook)} title={badgeTitle}>
             {badge}<span className="sr-only"> waiting for your decision</span>
@@ -135,25 +143,26 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => { if (!holdsCurrent) setOpenHeadings((prev) => ({ ...prev, [item.href]: !prev[item.href] })); }}
-            className="flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+            data-depth={1}
+            className={cn(look.page, 'flex min-h-[34px] w-full items-center gap-2.5 rounded-[10px] py-1.5 pl-[42px] pr-2.5 text-left text-[14px] text-white/85 hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white')}
           >
-            <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+            <item.icon size={16} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
             <span className="flex-1 leading-none">{item.label}</span>
-            <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', expanded ? 'rotate-180' : '')} />
+            <ChevronDown size={14} aria-hidden="true" className={cn('transition-transform', expanded ? 'rotate-180' : '')} />
           </button>
           <div id={listId} hidden={!expanded} className="space-y-0.5">
-            {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+            {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} depth={2} />)}
           </div>
         </div>
       );
     })() : (
       <div key={item.href} role="group" aria-labelledby={`apex-sidebar-heading-${item.href.slice(1)}`}>
-        <div id={`apex-sidebar-heading-${item.href.slice(1)}`} className="flex h-9 items-center gap-3 px-3 text-[13px] font-semibold text-white/60">
-          <item.icon size={18} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
+        <div id={`apex-sidebar-heading-${item.href.slice(1)}`} data-depth={1} className={cn(look.page, 'flex min-h-[34px] items-center gap-2.5 py-1.5 pl-[42px] pr-2.5 text-[14px] text-white/60')}>
+          <item.icon size={16} strokeWidth={1.8} className="flex-shrink-0" aria-hidden="true" />
           <span className="flex-1 leading-none">{item.label}</span>
         </div>
         <div className="space-y-0.5">
-          {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} nested />)}
+          {(item.children ?? []).map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} count={counts[child.href]} depth={2} />)}
         </div>
       </div>
     )
@@ -162,7 +171,7 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
       <NavLink item={item} active={current === item.href} rail={rail} count={counts[item.href]} />
       {!rail && item.children?.length ? (
         <div className="mt-0.5 space-y-0.5">
-          {item.children.map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} nested />)}
+          {item.children.map((child) => <NavLink key={child.href} item={child} active={current === child.href} rail={false} depth={2} />)}
         </div>
       ) : null}
     </div>
@@ -183,22 +192,22 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
         const headerId = `apex-sidebar-group-${group.id}-label`;
         const listId = `apex-sidebar-group-${group.id}`;
         return (
-          <div key={group.id} className={index > 0 ? 'pt-2' : undefined}>
+          <div key={group.id} className={index > 0 ? 'pt-1' : undefined}>
             <button
               type="button"
               id={headerId}
               aria-expanded={open}
               aria-controls={listId}
               onClick={() => toggle(group.id)}
-              className="flex h-8 w-full items-center justify-between rounded-[12px] px-3 text-left text-[12px] font-bold uppercase tracking-[0.06em] text-white/70 transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="flex h-10 w-full items-center justify-between rounded-[12px] px-3 text-left text-[14px] font-extrabold uppercase tracking-[0.05em] text-white/90 transition-colors hover:bg-[var(--apex-nav-hover-bg,rgba(255,255,255,0.1))] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span className="flex items-center gap-2.5">
-                {(() => { const Icon = GROUP_ICONS[group.id]; return Icon ? <Icon size={16} strokeWidth={2} aria-hidden="true" className="flex-shrink-0" /> : null; })()}
+                {(() => { const Icon = GROUP_ICONS[group.id]; return Icon ? <span className={look.tile} data-open={open}><Icon size={16} strokeWidth={2} aria-hidden="true" /></span> : null; })()}
                 {group.label}
               </span>
               <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', !open && '-rotate-90')} />
             </button>
-            <div id={listId} role="group" aria-labelledby={headerId} hidden={!open} className="mt-0.5 space-y-0.5">
+            <div id={listId} role="group" aria-labelledby={headerId} hidden={!open} className="mt-0.5 mb-1.5 space-y-0.5">
               {group.items.map(renderItem)}
             </div>
           </div>
@@ -207,7 +216,7 @@ export function SidebarMenu({ groups, settings, pathname, search = '', hash = ''
 
       {/* Anything below the sections (none since the five sections: Settings sits in APEX HOME). */}
       {settings.length > 0 && <Divider />}
-      {settings.map((item) => <NavLink key={item.href} item={item} active={current === item.href} rail={rail} />)}
+      {settings.map((item) => <NavLink key={item.href} item={item} active={current === item.href} rail={rail} depth={0} />)}
     </>
   );
 }

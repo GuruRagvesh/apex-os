@@ -1,8 +1,12 @@
 // HR Management -> Assets "Next 30 days": the chart plots the server's daily
 // series, the legend counts each list, and Joiner forms / Return form open the
-// send-asset-form dialog with the people already ticked. The register's Form /
+// New asset forms dialog with the people already ticked. The register's Form /
 // Return open the same dialog for that person. Synthetic data only.
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+// The New asset forms page opens through the router (it is a page now, not a pop-up).
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), forward: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() };
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), useRouter: () => mockRouter }));
+const handoff = () => JSON.parse(window.sessionStorage.getItem('apex:new-asset-forms') ?? '{}');
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
@@ -78,29 +82,21 @@ describe('Next 30 days', () => {
     expect(screen.getByRole('button', { name: 'Joiner forms (No joiner without kit starts in the next 30 days)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Return form (No returns due in the next 30 days)' })).toBeDisabled();
   });
-  it('Joiner forms opens the dialog with the joiners who need kit ticked, as an assign form, and sends it', async () => {
-    const onSent = jest.fn();
-    wrap(<AssetsAnalytics data={data()} onType={noop} onAttention={noop} onDepartment={noop} onSent={onSent} />);
+  it('Joiner forms opens the New asset forms page with the joiners who need kit, as an issue form', () => {
+    mockRouter.push.mockClear();
+    wrap(<AssetsAnalytics data={data()} onType={noop} onAttention={noop} onDepartment={noop} />);
     fireEvent.click(screen.getByRole('button', { name: 'Joiner forms' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('checkbox', { name: 'Dev Test' })).toBeChecked();
-    expect(within(dialog).queryByText('Ela Test')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('radio', { name: /Assign assets/ })).toBeChecked();
-    expect(within(dialog).queryByRole('radio', { name: /Handover/ })).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send form' }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'ASSIGN', scope: 'MULTIPLE', recipientId: 'p4' }));
-    await waitFor(() => expect(onSent).toHaveBeenCalledWith('Form AF-1 sent to Dev Test'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    expect(handoff().prefill).toMatchObject({ purposes: ['ASSIGN'], people: [{ id: 'p4', name: 'Dev Test' }] });
+    expect(handoff().back.label).toBe('Assets');
   });
-  it('Return form opens the dialog with each person who has items due back, as a handover batch', async () => {
-    post.mockResolvedValue({ batchId: 'B-1', forms: [{ formCode: 'AF-2', recipientName: 'Asha Test', emailSentAt: 'x' }] });
+  it('Return form opens the New asset forms page with each person who has items due back, as a return batch', () => {
+    mockRouter.push.mockClear();
     wrap(<AssetsAnalytics data={data()} onType={noop} onAttention={noop} onDepartment={noop} />);
     fireEvent.click(screen.getByRole('button', { name: 'Return form' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('checkbox', { name: 'Asha Test' })).toBeChecked();
-    expect(within(dialog).getByRole('checkbox', { name: 'Bilal Test' })).toBeChecked();
-    expect(within(dialog).getByRole('radio', { name: /Handover/ })).toBeChecked();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send 2 forms' }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/asset-forms', { purpose: 'HANDOVER', scope: 'MULTIPLE', recipientIds: ['p1', 'p2'] }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    expect(handoff().prefill.purposes).toEqual(['HANDOVER']);
+    expect(handoff().prefill.people.map((p: { id: string }) => p.id)).toEqual(['p1', 'p2']);
   });
 });
 
@@ -110,7 +106,7 @@ describe('register By person: Form and Return', () => {
     expect(personForm({ person: { id: 'p2', name: 'Bilal Test' }, left: true })).toMatchObject({ label: 'Return', preset: { recipientId: 'p2', purposes: ['HANDOVER'] } });
     expect(personForm({ person: { id: null, name: 'Someone' }, left: false })).toEqual({ label: 'Form', why: NOT_MATCHED });
   });
-  it('the row button opens the dialog for that person', () => {
+  it('the row button opens the New asset forms page for that person', () => {
     const reg: AssetsRegisterData = {
       view: 'person', assets: [], attentionCount: 0, total: 1, can: { register: true, stockActions: true, adminActions: false }, types: [{ id: 't', label: 'Laptop', codePrefix: 'L', hasSpecs: false }],
       people: [
@@ -122,8 +118,7 @@ describe('register By person: Form and Return', () => {
     expect(screen.getByRole('button', { name: `Form (${NOT_MATCHED})` })).toBeDisabled();
     expect(screen.queryByText(/schema change/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Return form for Bilal Test' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Bilal Test')).toBeInTheDocument();
-    expect(within(dialog).getByRole('radio', { name: /Handover/ })).toBeChecked();
+    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    expect(handoff().preset).toMatchObject({ recipientId: 'p2', recipientName: 'Bilal Test', purposes: ['HANDOVER'] });
   });
 });

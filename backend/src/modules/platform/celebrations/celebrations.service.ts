@@ -188,6 +188,26 @@ export class CelebrationsService {
       .map((person) => ({ date: `${value}-${String(person.dateOfBirth!.getUTCDate()).padStart(2, '0')}`, person: this.publicPerson(person) }));
   }
 
+  /**
+   * Work anniversaries in a month (YYYY-MM), for the Home calendar: people whose joining day falls in that month,
+   * counted only from their first full year (never the year they joined). Same people and dates as the daily
+   * anniversary pop-up; joining dates are calendar dates, so no time-zone shift applies.
+   */
+  async anniversaryMonth(value: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value ?? '')) throw new BadRequestException('month must use YYYY-MM');
+    const month = Number(value.slice(5, 7));
+    const year = Number(value.slice(0, 4));
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return (await this.activePeople())
+      .filter((person) => this.sameDay(person.joiningDate, month) && person.joiningDate!.getUTCFullYear() < year)
+      .filter((person) => person.joiningDate!.getUTCDate() <= lastDay)
+      .map((person) => ({
+        date: `${value}-${String(person.joiningDate!.getUTCDate()).padStart(2, '0')}`,
+        years: year - person.joiningDate!.getUTCFullYear(),
+        person: this.publicPerson(person),
+      }));
+  }
+
   async acknowledge(viewerId: string, requestedIds: string[], kind: CelebrationKind = 'BIRTHDAY') {
     const ids = [...new Set(requestedIds.filter((id) => typeof id === 'string' && id.length > 0))].slice(0, 25);
     const businessDate = this.tva.companyBusinessDate();

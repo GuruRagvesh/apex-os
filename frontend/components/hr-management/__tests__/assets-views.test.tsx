@@ -1,5 +1,9 @@
 // Two React copies in the repo: point the code under test at the root one (same as attendance-views.test.tsx). Test-only.
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
+// The New asset forms page opens through the router (it is a page now, not a pop-up).
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), forward: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() };
+jest.mock('next/navigation', () => ({ ...jest.requireActual('next/navigation'), useRouter: () => mockRouter }));
+const handoff = () => JSON.parse(window.sessionStorage.getItem('apex:new-asset-forms') ?? '{}');
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
 jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
@@ -171,12 +175,10 @@ describe('requests', () => {
     expect(screen.getByRole('link', { name: 'Form AF-7 for AR-O' })).toHaveAttribute('href', '/asset-forms/form-1');
     expect(screen.getByRole('button', { name: 'Form (Approve the request first)' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Send a form for AR-S' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Send asset form')).toBeInTheDocument();
-    expect(within(dialog).getByText('Asha Test')).toBeInTheDocument();
-    expect(within(dialog).queryByText('Handover')).not.toBeInTheDocument();
+    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    expect(handoff().preset).toMatchObject({ recipientName: 'Asha Test', purposes: ['ASSIGN'], assetRequestId: 'rq-s' });
   });
-  it('+ New asset forms opens the forms builder: one person or several (batch)', () => {
+  it('+ New asset forms opens the New asset forms page', () => {
     (api.get as jest.Mock).mockReset().mockResolvedValue([]);
     const data: AssetsRequestsData = { requests: [], forms: [{ id: 'form-9', code: 'AF-9', purpose: 'ASSIGN', status: 'SENT', recipient: 'Asha Testname', sentOn: '2026-12-01', items: 1 }], movements: [], can: HR, alertDays: 3 };
     withQuery(<AssetsRequests data={data} onDone={noop} />);
@@ -184,9 +186,9 @@ describe('requests', () => {
     const open = screen.getByRole('button', { name: '+ New asset forms' });
     expect(open).toBeEnabled();
     fireEvent.click(open);
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('radio', { name: 'One person' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('radio', { name: 'Several people' })).toBeInTheDocument();
+    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    expect(handoff()).not.toHaveProperty('preset');
+    expect(handoff()).not.toHaveProperty('prefill');
   });
   it('a request with photos shows a "Photo" tag; one without does not (Block 7 item 3b)', () => {
     const data: AssetsRequestsData = {

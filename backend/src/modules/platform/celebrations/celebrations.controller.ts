@@ -31,6 +31,11 @@ export class CelebrationsController {
     return this.celebrations.sendWish(req.user.id ?? req.user.sub, celebrantId, 'BIRTHDAY', body ?? {});
   }
 
+  @Get('anniversaries/month')
+  anniversaryMonth(@Query('month') month: string) {
+    return this.celebrations.anniversaryMonth(month);
+  }
+
   @Post('anniversaries/acknowledge')
   acknowledgeAnniversaries(@Request() req: any, @Body() body: { celebrantIds?: string[] }) {
     return this.celebrations.acknowledge(req.user.id ?? req.user.sub, body?.celebrantIds ?? [], 'WORK_ANNIVERSARY');

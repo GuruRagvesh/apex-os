@@ -6,6 +6,7 @@
 // of hr-assets.html); People pieces are reused for logic only (width, tips).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { pageRect, pageViewport } from '@apex/shared-utilities';
 import { Chart } from '../people/people-charts';
 import { TipBody, useTip } from '../people/people-ui';
 import s from './assets.module.css';
@@ -165,9 +166,10 @@ export function ActionsMenu({ label, actions }: { label: string; actions: MenuAc
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;
-    const r = btn.current.getBoundingClientRect();
+    // Page pixels, not screen pixels: on a computer Apex is shown at 90%, and screen pixels put the list 10% up and to the left.
+    const r = pageRect(btn.current);
     const height = actions.length * 34 + 12;
-    const up = r.bottom + height > window.innerHeight - 8 && r.top > height;
+    const up = r.bottom + height > pageViewport().height - 8 && r.top > height;
     setAt({ top: up ? r.top - 4 : r.bottom + 4, left: r.right, up });
   }, [open, actions.length]);
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { OpenAssetForm } from './waiting-form-dialog';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +12,7 @@ import { AlertCircle, Archive, BarChart3, CheckCircle2, ChevronDown, ChevronLeft
 import { TicketsHero, useConfirmDialog } from '@apex/shared-ui';
 import { inventoryTones } from './inventory-tones';
 import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
-import { SendAssetFormDialog } from './send-asset-form-dialog';
+import { openNewAssetForms } from './new-asset-forms';
 import { EditRecordDialog, RecordRow, ResolveRecordDialog, Shell } from './record-dialogs';
 import { IssuersDialog } from './issuers-dialog';
 import { EditRowDialog, EditableSection } from './edit-row-dialog';
@@ -225,7 +226,7 @@ export default function AssetManagementPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importAnalysis, setImportAnalysis] = useState<ImportAnalysis | null>(null);
   const [importError, setImportError] = useState('');
-  const [sendFormOpen, setSendFormOpen] = useState(false);
+  const router = useRouter();
   const [issuersOpen, setIssuersOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [checkAll, setCheckAll] = useState(false);
@@ -433,7 +434,7 @@ export default function AssetManagementPage() {
         <details ref={quickActionsRef} className="group relative">
           <summary className={`${heroBtn} cursor-pointer list-none marker:content-none`}><MoreHorizontal size={16} /> More <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" /></summary>
           <div className="absolute right-0 z-40 mt-2 w-60 overflow-hidden rounded-[14px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-1.5 shadow-xl">
-            <button type="button" onClick={() => { closeMore(); setSendFormOpen(true); }} className={moreItem}><Send className="h-4 w-4 text-[var(--accent)]" /> Send asset form</button>
+            <button type="button" onClick={() => { closeMore(); openNewAssetForms(router, { backLabel: 'Inventory' }); }} className={moreItem}><Send className="h-4 w-4 text-[var(--accent)]" /> Send asset form</button>
             {/* History of Allocations & Returns lives in More (owner, 2026-11-27): it opens that tab's older records; "Back to current" switches back. */}
             <button type="button" aria-pressed={inHistory} onClick={() => { closeMore(); setQuery(''); if (inHistory) setShowHistory(false); else { setTab('allocations'); setShowHistory(true); } }} title={inHistory ? 'Back to assets held now and recent returns' : 'Allocations & Returns: returns older than 3 months, assignments before 1 April 2026 and people not in Apex'} className={moreItem}><History className="h-4 w-4 text-[var(--accent)]" /> {inHistory ? 'Back to current' : 'History'}</button>
             {isAdmin && <>
@@ -520,7 +521,6 @@ export default function AssetManagementPage() {
     {editRow && <EditRowDialog section={editRow.section} row={editRow.row} types={data.types} onClose={() => setEditRow(null)} onDone={async () => { setEditRow(null); await refresh(); }} />}
     {summaryOpen && <AssetSummaryDialog stock={stockLines} loading={summaryQuery.isLoading} onClose={() => setSummaryOpen(false)} />}
     {issuersOpen && <IssuersDialog onClose={() => setIssuersOpen(false)} />}
-    {sendFormOpen && <SendAssetFormDialog onClose={() => setSendFormOpen(false)} onSent={async () => { setSendFormOpen(false); setTab('forms'); await qc.invalidateQueries({ queryKey: ['asset-forms'] }); await qc.invalidateQueries({ queryKey: ['asset-management'] }); }} />}
     {importOpen && <Shell title="Import inventory workbook" onClose={closeImport} onSubmit={event => { event.preventDefault(); if (selectedFile) upload.mutate(selectedFile); }} busy={upload.isPending} busyLabel="Importing…" submitLabel="Import data" submitDisabled={!selectedFile || !importAnalysis?.canImport || analyzeImport.isPending} width={620} footerStart={<button type="button" onClick={downloadTemplate} className="apex-btn apex-btn-secondary inline-flex items-center justify-center gap-2 rounded-control"><Download className="h-4 w-4" /> Download template</button>}>
       <label className={`group flex cursor-pointer items-center gap-4 rounded-[14px] border-2 border-dashed p-5 transition ${selectedFile ? 'border-[var(--accent-border)] bg-[var(--accent-subtle)]' : 'border-[var(--border-primary)] bg-[var(--bg-secondary)] hover:border-[var(--accent)]'}`}>
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-card)] text-emerald-700 shadow-sm dark:text-emerald-300"><FileSpreadsheet className="h-7 w-7" /></span>

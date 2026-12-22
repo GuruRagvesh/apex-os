@@ -1,0 +1,198 @@
+/* Quick access wheel (canvas page 41, 19 Dec 2026).
+   Blue theme: the navy wheel. Green theme: the green wheel drawn on the canvas. */
+.root {
+  --qw-overlay-in: rgba(10, 18, 40, 0.55);
+  --qw-overlay-out: rgba(6, 10, 24, 0.86);
+  --qw-base: #0a1124;
+  --qw-ring: #3d5fa8;
+  --qw-seg-in: #22355f;
+  --qw-seg-out: #0e1730;
+  --qw-act-in: #4b74f2;
+  --qw-act-out: #2340b0;
+  --qw-empty: rgba(14, 23, 48, 0.55);
+  --qw-stroke: rgba(150, 180, 255, 0.38);
+  --qw-stroke-hot: #9cc0ff;
+  --qw-glow: rgba(79, 124, 255, 0.75);
+  --qw-num: #8aa2d6;
+  --qw-icon: #b4c8ff;
+  --qw-label: #dce7ff;
+  --qw-status: #8aa2d6;
+  --qw-hot-status: #dbe6ff;
+  --qw-sub: #1e3f8f;
+  --qw-sub-on: #4f7cff;
+  --qw-sub-stroke: rgba(160, 190, 255, 0.5);
+  --qw-sub-stroke-on: #c9dcff;
+  --qw-sub-text: #dce7ff;
+  --qw-disc-in: #1d2c52;
+  --qw-disc-mid: #142146;
+  --qw-disc-out: #0a1124;
+  --qw-disc-stroke: rgba(150, 180, 255, 0.35);
+  --qw-glass-1: rgba(30, 48, 96, 0.88);
+  --qw-glass-2: rgba(10, 18, 44, 0.94);
+  --qw-glass-border: rgba(165, 196, 255, 0.4);
+  --qw-glass-status: #9fd8ff;
+  --qw-label-bg: #0e1730;
+  --qw-label-border: #3d5fa8;
+  --qw-pointer: #b4ccff;
+  --qw-beam: #6f9bff;
+  --qw-btn: #18468b;
+  --qw-btn-hover: #0f3266;
+  --qw-focus: #7dd3fc;
+}
+
+:global(html[data-palette="green"] body:has(.apex-green-section)) .root {
+  --qw-overlay-in: rgba(2, 16, 11, 0.55);
+  --qw-overlay-out: rgba(1, 9, 6, 0.86);
+  --qw-base: #04130d;
+  --qw-ring: #2e8f6c;
+  --qw-seg-in: #18563f;
+  --qw-seg-out: #0b2f23;
+  --qw-act-in: #22b886;
+  --qw-act-out: #0b7a58;
+  --qw-empty: rgba(16, 52, 39, 0.55);
+  --qw-stroke: rgba(143, 227, 194, 0.38);
+  --qw-stroke-hot: #8ff0c8;
+  --qw-glow: rgba(47, 211, 154, 0.7);
+  --qw-num: #8fcdb5;
+  --qw-icon: #a7e3cb;
+  --qw-label: #e2f6ee;
+  --qw-status: #8fc7b1;
+  --qw-hot-status: #e3fbf1;
+  --qw-sub: #0f5a42;
+  --qw-sub-on: #22b886;
+  --qw-sub-stroke: rgba(143, 227, 194, 0.5);
+  --qw-sub-stroke-on: #d3f7e8;
+  --qw-sub-text: #e3f7ee;
+  --qw-disc-in: #133d2f;
+  --qw-disc-mid: #0a271d;
+  --qw-disc-out: #04130d;
+  --qw-disc-stroke: rgba(143, 227, 194, 0.35);
+  --qw-glass-1: rgba(18, 64, 47, 0.88);
+  --qw-glass-2: rgba(5, 22, 16, 0.94);
+  --qw-glass-border: rgba(143, 227, 194, 0.4);
+  --qw-glass-status: #8ee3c2;
+  --qw-label-bg: #0b2f23;
+  --qw-label-border: #2e8f6c;
+  --qw-pointer: #8ff0c8;
+  --qw-beam: #5fe6b4;
+  --qw-btn: #0b7a58;
+  --qw-btn-hover: #054a37;
+  --qw-focus: #6ee7b7;
+}
+
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, var(--qw-overlay-in), var(--qw-overlay-out));
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  animation: qwFade 0.2s ease-out both;
+}
+
+.wheel {
+  position: relative;
+  outline: none;
+  animation: qwIn 0.42s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+.slot,
+.sub {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: center;
+  padding: 0;
+  outline: none;
+}
+
+.slot {
+  gap: 3px;
+  border-radius: 8px;
+  transition: left 0.18s ease-out, top 0.18s ease-out;
+}
+
+.sub {
+  gap: 3px;
+}
+
+.slot:focus-visible,
+.sub:focus-visible,
+.customise:focus-visible {
+  outline: 2px solid var(--qw-focus);
+  outline-offset: 2px;
+}
+
+
+
+
+
+
+
+
+
+.glass {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 12px;
+  /* plain and solid: one flat fill, one crisp line, no glow or blur */
+  border-radius: 8px;
+  border: 1.5px solid var(--qw-label-border);
+  background: var(--qw-label-bg);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.customise {
+  position: relative;
+  margin-top: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 22px;
+  /* a dark edge and the wheel's outer line round it, so it sits with the wheel */
+  border: 2px solid var(--qw-base);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--qw-btn) 88%, #000);
+  box-shadow: 0 0 0 1px var(--qw-ring), 0 8px 20px rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+  animation: qwFade 0.3s ease-out 0.15s both;
+}
+
+.customise:hover {
+  background: var(--qw-btn-hover);
+}
+
+@keyframes qwIn { from { opacity: 0; transform: scale(0.86) rotate(-10deg); } to { opacity: 1; transform: none; } }
+@keyframes qwFade { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop, .wheel, .customise { animation: none; }
+}

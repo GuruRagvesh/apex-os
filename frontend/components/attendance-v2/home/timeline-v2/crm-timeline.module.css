@@ -1,0 +1,33 @@
+/* Productivity Timeline on the Sales CRM Dashboard: design B, emerald to black (owner, 21 Dec 2026). No red. */
+.chart { position: relative; padding: 4px 0 8px; font-size: 12px; color: #0A1B42; }
+.axis { position: relative; height: 22px; font-size: 11px; color: #646C7C; }
+.axis span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+.axis .hour { color: #0A1B42; font-weight: 600; }
+.row { display: flex; align-items: stretch; height: 72px; border-top: 1px solid #EEF1F5; }
+.label {
+  position: sticky; left: 0; z-index: 3; flex: none; width: 140px; box-sizing: border-box; padding-left: 16px;
+  display: flex; flex-direction: column; justify-content: center; background: #fff; font-size: 12px; line-height: 16px; white-space: nowrap;
+}
+.label b { display: block; font-size: 13px; }
+.track { position: relative; flex: none; height: 72px; }
+.grid { position: absolute; top: 0; bottom: 0; width: 1px; background: #E3E7EE; }
+.grid.half { background: #F3F5F8; }
+.seg { position: absolute; top: 44px; height: 14px; border-radius: 3px; }
+.seg.pill { border-radius: 7px; }
+.mk { position: absolute; top: 40px; width: 9px; height: 22px; margin-left: -4.5px; z-index: 2; cursor: default; }
+.mk i { position: absolute; left: 3.75px; top: 0; width: 1.5px; height: 22px; }
+.mk b { position: absolute; left: 0.5px; width: 8px; height: 4px; border-radius: 1px; }
+.mk em { position: absolute; left: -2px; font-size: 9px; font-style: normal; font-weight: 700; color: #031F16; }
+
+.key { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 13px; padding: 12px 0 4px; }
+.key > span { display: flex; align-items: center; gap: 6px; }
+.kh { width: 100%; font-size: 11px; font-weight: 700; color: #646C7C; text-transform: uppercase; letter-spacing: .04em; }
+.sw { display: inline-block; width: 30px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .08); }
+.kb { position: relative; display: inline-block; width: 16px; height: 26px; }
+.kb i { position: absolute; left: 7px; top: 8px; width: 2px; height: 18px; }
+.kb b { position: absolute; left: 2px; top: 1px; width: 12px; height: 5px; border-radius: 1px; }
+
+.tm { display: block; color: #C9CFCC; }
+.counts { display: block; margin: 4px 0 6px; color: #C9CFCC; }
+.counts strong { color: #fff; }
+.sq { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }

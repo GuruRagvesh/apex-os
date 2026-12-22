@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { takeReturnPath } from '@/lib/return-path';
 import { useAuthStore } from '@apex/core-identity';
 import { authApi } from '@apex/core-identity/api';
 import toast from 'react-hot-toast';
@@ -47,8 +48,8 @@ export default function ChangePasswordPage() {
       }
 
       toast.success('Password updated successfully — welcome to Apex OS!');
-      // After first-time password change, always show welcome page
-      router.push('/welcome');
+      // Straight on to the page they were opening, else the dashboard.
+      router.push(takeReturnPath() ?? '/dashboard');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to change password');
     } finally {

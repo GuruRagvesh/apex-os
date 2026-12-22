@@ -1022,3 +1022,197 @@ button.photo { padding: 0; font: inherit; }
 .attendanceLegend button { flex: 0 0 auto; white-space: nowrap; padding: 0 7px; gap: 5px; font-size: 11px; }
 :global(html[data-theme="technoedge-light"]) .attendanceLegend button { height: 26px; }
 @media (max-width: 1100px) { .attendanceLegend { flex-wrap: wrap !important; } }
+
+/* ═══ Day card: final legend (owner, 19 Dec 2026) ═══
+   White card, thin border in a soft version of the status colour, the status words top-left in that colour,
+   punch in / punch out on two rows with their icons ('—' in grey when there is none), and the date as a large,
+   faint watermark in the bottom-right corner. Days without a result keep the neutral look. */
+.grid .day { position: relative; overflow: hidden; justify-content: flex-start; gap: 4px; }
+.grid .day[data-status] {
+  background: var(--surface-card, #FFFFFF);
+  border-color: color-mix(in srgb, var(--day-status) 45%, #FFFFFF);
+}
+.grid .day[data-status="Needs review"] { background: var(--surface-card, #FFFFFF); border-color: color-mix(in srgb, var(--day-status) 45%, #FFFFFF); }
+.grid .day > .dayStatusText {
+  position: relative; z-index: 1;
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--day-status, #6F7F94) 88%, #0b1b33);
+  font-size: 13px; line-height: 16px; font-weight: 700;
+}
+.grid .day > .punchTimes { position: relative; z-index: 1; gap: 3px; font-size: 12px; line-height: 16px; }
+.grid .day > .punchTimes > span { display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); }
+.grid .day > .punchTimes svg { flex-shrink: 0; color: var(--text-secondary); }
+.grid .day > .punchTimes > .punchNone,
+.grid .day > .punchTimes > .punchNone svg { color: #A9B2BE; font-weight: 500; }
+/* The date: a large watermark in a very light tint of the status colour. */
+.grid .day > .dayNumber {
+  position: absolute; right: 8px; bottom: -6px; z-index: 0;
+  font-size: 40px; line-height: 1; font-weight: 800; letter-spacing: -.04em;
+  color: color-mix(in srgb, var(--day-status, #94A3B8) 16%, #FFFFFF);
+  pointer-events: none; user-select: none;
+}
+.grid .day:not([data-status]) > .dayNumber { color: #E6EAF0; }
+.grid .day.today > .dayNumber { color: color-mix(in srgb, var(--day-status, #18468B) 26%, #FFFFFF); }
+@container apexcal (max-width: 649px) {
+  .grid .day > .dayStatusText { font-size: 11px; line-height: 13px; }
+  .grid .day > .punchTimes { font-size: 11px; }
+  .grid .day > .dayNumber { font-size: 30px; right: 5px; }
+}
+/* Phones: words and the date only (times are in the day pop-up), the date no longer a watermark. */
+@container apexcal (max-width: 539px) {
+  .grid .day { align-items: center; justify-content: center; }
+  .grid .day > .dayNumber { position: static; order: -1; font-size: 13px; font-weight: 700; color: var(--text-primary); letter-spacing: 0; }
+  .grid .day > .dayStatusText { font-size: 8px; line-height: 10px; text-align: center; overflow-wrap: anywhere; }
+}
+
+/* ═══ Shimmer sweep (owner, 19 Dec 2026, option F of "Blinking border options") ═══
+   Only on Needs review and Holiday cards and on birthdays (data-shimmer); every other card keeps a still border.
+   A shine runs across the card's border and face, again and again, in the card's own colour. */
+.grid .day[data-shimmer] {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--surface-card, #FFFFFF), var(--surface-card, #FFFFFF)) padding-box,
+    linear-gradient(110deg,
+      color-mix(in srgb, var(--day-status) 35%, #FFFFFF) 40%,
+      var(--day-status) 48%, #FFFFFF 50%, var(--day-status) 52%,
+      color-mix(in srgb, var(--day-status) 35%, #FFFFFF) 60%) border-box;
+  background-size: 100% 100%, 300% 100%;
+  animation: dayShimmerBorder 2.2s linear infinite;
+}
+.grid .day[data-shimmer]::after {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(110deg, transparent 40%, color-mix(in srgb, var(--day-status) 12%, transparent) 50%, transparent 60%);
+  background-size: 300% 100%;
+  animation: dayShimmerFace 2.2s linear infinite;
+}
+@keyframes dayShimmerBorder { from { background-position: 0 0, 100% 0; } to { background-position: 0 0, -200% 0; } }
+@keyframes dayShimmerFace { from { background-position: 100% 0; } to { background-position: -200% 0; } }
+/* Birthdays: the four-colour ring stays and the shine runs along it too. The card is not clipped, so the ring
+   can sit outside today's outline; the date watermark moves up to stay inside the card. */
+.grid .day:has(> svg) { overflow: visible; }
+.grid .day:has(> svg) > .dayNumber { bottom: 2px; }
+.grid .day[data-shimmer]:has(> svg)::before {
+  background:
+    linear-gradient(110deg, transparent 42%, rgba(255,255,255,.95) 50%, transparent 58%) 100% 0 / 300% 100% no-repeat,
+    conic-gradient(from 200deg, #1D4ED8, #0F8A63, #B7791F, #C2410C, #1D4ED8);
+  animation: dayShimmerRing 2.2s linear infinite;
+}
+@keyframes dayShimmerRing { from { background-position: 100% 0, 0 0; } to { background-position: -200% 0, 0 0; } }
+.grid .day.today { box-shadow: 0 0 0 2px var(--apex-brand-border, #8FAAD3); }
+.grid .day.selected { box-shadow: 0 0 0 2px #01266a; }
+@media (prefers-reduced-motion: reduce) {
+  .grid .day[data-shimmer], .grid .day[data-shimmer]::after, .grid .day[data-shimmer]::before { animation: none; }
+  .grid .day[data-shimmer] { background: var(--surface-card, #FFFFFF); border-color: var(--day-status); }
+}
+
+/* ═══ Day card, 19 Dec 2026 (owner, second pass) ═══
+   1. The date watermark is larger: about 40% of the card's width and height (sized from the card's own width).
+   2. No more grey pulse on late / short-hours days that are waiting for review (the needs-review pulse, which
+      put a blinking grey outline and halo on those orange cards). The shimmer on Needs review, Holiday and
+      birthday days stays; hover and other transitions are unchanged.
+   3. A firmer border: 2px in a stronger tint of the status colour (the shimmer days keep their moving border). */
+.grid .day { container-type: inline-size; }
+.grid .day > .dayNumber {
+  right: 8px; bottom: 4px;
+  font-size: 46cqw; line-height: .78; letter-spacing: -.05em;
+}
+.grid .day:has(> svg) > .dayNumber { bottom: 4px; right: 26px; }
+.grid .day.needsReviewPulse:not([data-shimmer]),
+.grid .needsReviewPulse .statusDot { animation: none; }
+.grid .day[data-status]:not([data-shimmer]) {
+  border: 2px solid color-mix(in srgb, var(--day-status) 70%, #FFFFFF);
+  background: var(--surface-card, #FFFFFF);
+}
+.grid .day:not([data-status]):not([data-shimmer]) { border: 2px solid #E3E7EE; }
+.grid .day.today { box-shadow: 0 0 0 2px var(--apex-brand-border, #8FAAD3); }
+.grid .day.selected { box-shadow: 0 0 0 2px #01266a; }
+@container apexcal (max-width: 539px) {
+  .grid .day { container-type: normal; }
+  .grid .day > .dayNumber { font-size: 13px; line-height: 1; }
+}
+
+/* Work anniversary marker (19 Dec 2026): a small still teal badge with an award icon and the completed years,
+   top-right (moved left of the birthday balloons when both fall on the same day). */
+.anniversaryBadge {
+  position: absolute; top: 6px; right: 6px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 5px; border-radius: 9999px;
+  background: #E6F4F1; color: #0F766E; border: 1px solid #99D3C8;
+  font-size: 10px; line-height: 14px; font-weight: 700; pointer-events: none;
+}
+.anniversaryWithBirthday { right: 34px; }
+.grid .day:has(> .anniversaryBadge) > .dayStatusText { padding-right: 40px; }
+@container apexcal (max-width: 539px) {
+  .anniversaryBadge { top: 2px; right: 2px; padding: 0 3px; font-size: 8px; line-height: 11px; }
+  .anniversaryBadge svg { display: none; }
+  .anniversaryWithBirthday { right: 18px; }
+  .grid .day:has(> .anniversaryBadge) > .dayStatusText { padding-right: 0; }
+}
+
+/* ═══ Day card, 19 Dec 2026 (owner, third pass) ═══
+   The date sits on the card's bottom edge and is half the card's height (the grid measures a card: --day-h),
+   5% heavier; every card has the same grey border. Shimmer days keep their moving border. */
+.grid .day { container-type: normal; }
+.grid .day > .dayNumber,
+.grid .day:has(> svg) > .dayNumber {
+  right: 8px; bottom: -.18em; /* the digits sink a little into the card base, as in "option 7" */
+  font-size: calc(var(--day-h, 90px) * .69); line-height: 1; font-weight: 840; letter-spacing: -.05em;
+}
+/* Birthday cards: the date keeps its place (the small gift sits over its corner), so it never runs under the times. */
+.grid .day:has(> svg) > .dayNumber { right: 8px; }
+.grid .day:has(> svg) > svg:last-of-type { z-index: 2; }
+.grid .day:has(> svg) { overflow: hidden; }
+.grid .day.day:not([data-shimmer]) { border: 2px solid #9AA3AE; }
+@container apexcal (max-width: 539px) {
+  .grid .day { container-type: normal; }
+  .grid .day > .dayNumber, .grid .day:has(> svg) > .dayNumber { position: static; font-size: 13px; line-height: 1; font-weight: 700; }
+}
+
+/* Phones: the anniversary badge becomes a small teal dot in the corner so it never covers the date. */
+@container apexcal (max-width: 539px) {
+  .grid .day > .anniversaryBadge { top: 3px; right: 3px; width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: #0F766E; font-size: 0; }
+  .grid .day > .anniversaryWithBirthday { right: 3px; top: auto; bottom: 3px; }
+}
+
+
+/* ═══ Day card: everything is a fixed share of the card (owner, 19 Dec 2026) ═══
+   Measured from the owner's chosen design, option 7 "Watermark number" (card 113 × 72 with its border, 111 × 70 inside). Sideways positions are % of the card's width; tops, font sizes,
+   icon sizes and gaps are shares of the card's height (each card is its own size container; --h is its full height: 100cqh plus the 2px top and bottom border). So when the card grows or shrinks, by
+   browser zoom or window size, the word, the times and the date keep the same place and the same share of the card.
+   Phones (calendar under 540px) keep the compact look. */
+@container apexcal (min-width: 540px) {
+  /* The card keeps the shape of the owner's chosen card (113 × 72), so its height follows its width and nothing inside can crowd. */
+  .grid { grid-auto-rows: auto; align-content: start; }
+  .grid .day { --h: calc(100cqh + 4px); container-type: size; aspect-ratio: 113 / 72; min-height: 0; height: auto; padding: 0; }
+  .grid .day > .dayStatusText {
+    position: absolute; z-index: 1; left: 7.2%; right: 6%; top: calc(var(--h) * .123);
+    font-size: calc(var(--h) * .115); line-height: 1; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; margin: 0;
+  }
+  .grid .day.day:has(> .anniversaryBadge) > .dayStatusText { right: 30%; padding-right: 0; }
+  .grid .day.day:has(> svg) > .dayStatusText { right: 22%; padding-right: 0; }
+  /* Option C (owner, 19 Dec 2026). W and H are the card's inner box (100cqw / 100cqh).
+     Times: icon at 7.2% W and 10% H tall, text starting at exactly 15% W, 13% H bold; rows at 31% and 54% of H. */
+  .grid .day > .punchTimes { position: absolute; inset: 0; z-index: 1; display: block; margin: 0; padding: 0; pointer-events: none; font-size: 13cqh; line-height: 1; font-weight: 700; }
+  .grid .day > .punchTimes > span { position: absolute; left: 7.2%; display: inline-flex; align-items: center; gap: calc(7.8cqw - 10cqh); font-size: inherit; font-weight: inherit; line-height: 1; pointer-events: auto; }
+  .grid .day > .punchTimes > span:first-child { top: 31%; }
+  .grid .day > .punchTimes > span:last-child { top: 54%; }
+  .grid .day > .punchTimes svg { width: 10cqh; height: 10cqh; flex: none; }
+  /* Number: digits show at half the card's height with about 6% of them under the bottom border; ink right edge at 95% W.
+     Every date is squeezed sideways by the same amount, so that a two-digit date like "20" is 38% of the width. */
+  .grid .day > .dayNumber,
+  .grid .day:has(> svg) > .dayNumber {
+    right: var(--num-right, 5%); bottom: var(--num-bottom, -13.1cqh); font-weight: 840; font-size: var(--num-size, 73.1cqh);
+    letter-spacing: -.05em; line-height: 1;
+    transform: scaleX(var(--num-k, .705)); transform-origin: right bottom;
+  }
+  .grid .day > .anniversaryBadge {
+    top: calc(var(--h) * .08); right: 4%; gap: calc(var(--h) * .025);
+    padding: calc(var(--h) * .012) calc(var(--h) * .06); font-size: calc(var(--h) * .125); line-height: 1.3;
+  }
+  .grid .day > .anniversaryBadge svg { width: calc(var(--h) * .14); height: calc(var(--h) * .14); }
+  .grid .day > .anniversaryWithBirthday { right: 22%; }
+  .grid .day > svg { right: 4%; }
+  .grid .day > svg:first-of-type { top: calc(var(--h) * .05); width: calc(var(--h) * .3); height: calc(var(--h) * .35); }
+  .grid .day > svg:last-of-type { bottom: calc(var(--h) * .08); width: calc(var(--h) * .2); height: calc(var(--h) * .2); }
+}

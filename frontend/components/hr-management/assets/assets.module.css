@@ -2599,3 +2599,24 @@
 .as .amenu button.del {
   color:#B4282D;
 }
+
+/* A tick box with its words right beside it (not stretched like a text box). */
+.as .chk {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  margin:12px 0 2px;
+  font-size:14px;
+  font-weight:500;
+  color:var(--text);
+  cursor:pointer;
+}
+
+.as .chk input[type='checkbox'] {
+  width:16px;
+  height:16px;
+  margin:0;
+  flex:none;
+  accent-color:var(--brand);
+  cursor:pointer;
+}
