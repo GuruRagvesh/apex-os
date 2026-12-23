@@ -367,13 +367,24 @@ describe("Sales Reports page (was Analytics and Reports)", () => {
     expect(cardTitles()).toEqual(["Lead Source Report"]);
   });
 
-  it.each([
-    ["Employee", ["crm.workspace.open", "leads.view"]],
-    ["Team Lead", ["crm.workspace.open", "leads.view", "dashboard.analytics.view", "dashboard.export"]],
-  ])("%s sees the forbidden notice and the directory is never requested", (_role, actions) => {
-    mockEntitlement = entitle(actions);
+  it("without Sales Reports (removed for one person by an Admin) shows the forbidden notice and never requests the directory", () => {
+    mockEntitlement = entitle(["crm.workspace.open", "leads.view", "dashboard.analytics.view", "dashboard.export"]);
     renderPage();
     expect(screen.getByText("Sales Reports is not part of your Sales CRM access")).toBeInTheDocument();
     expect(mockDirectory).not.toHaveBeenCalled();
+  });
+
+  it("an Employee opens the reports (23 Dec 2026) and is not offered share links, which need the export action", async () => {
+    const user = userEvent.setup();
+    mockEntitlement = entitle(["crm.workspace.open", "leads.view", "dashboard.reports.view"]);
+    prefsOf("m1").liked = ["report:sources"];
+    renderPage();
+    await screen.findByText("Lead Source Report");
+    await user.click(screen.getByRole("button", { name: "More actions for Lead Source Report" }));
+    expect(screen.getByRole("menuitem", { name: "Hide" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Share report" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.queryByRole("menuitem", { name: "Share Reports" })).not.toBeInTheDocument();
   });
 });

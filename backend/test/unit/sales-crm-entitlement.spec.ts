@@ -39,15 +39,18 @@ describe('Dashboard report and Trainer tab role access', () => {
   it.each(['MANAGER', 'ADMIN', 'SUPER_ADMIN'])('%s can open Analytics and Reports and Trainers', role => {
     expect(actionsFor(role, [])).toEqual(expect.arrayContaining(['dashboard.reports.view', 'trainers.view']));
   });
-  it('Team Lead can read Trainers and their team dashboard, but cannot open Analytics and Reports', () => {
+  it('Team Lead can read Trainers, their team dashboard and Sales Reports', () => {
     const actions = actionsFor('TEAM_LEAD', []);
-    expect(actions).toEqual(expect.arrayContaining(['trainers.view', 'dashboard.analytics.view']));
+    expect(actions).toEqual(expect.arrayContaining(['trainers.view', 'dashboard.analytics.view', 'dashboard.reports.view']));
     expect(actions).not.toContain('trainers.manage');
-    expect(actions).not.toContain('dashboard.reports.view');
   });
-  // A Team Lead can be given Sales Reports by an Admin override (owner, 22 Dec 2026); other roles cannot.
-  it.each(['EMPLOYEE', 'INTERN'])('%s cannot acquire manager reports through an override', role => {
-    expect(actionsFor(role, [], [{ action: 'dashboard.reports.view', effect: 'ALLOW' }])).not.toContain('dashboard.reports.view');
+  // Sales Reports is for everyone with Sales CRM access (owner, 23 Dec 2026); a DENY override still removes it for one person.
+  it.each(['EMPLOYEE', 'INTERN', 'TEAM_LEAD', 'MANAGER'])('%s holds Sales Reports with no function or override, and a DENY removes it', role => {
+    expect(actionsFor(role, [])).toContain('dashboard.reports.view');
+    expect(actionsFor(role, [], [{ action: 'dashboard.reports.view', effect: 'DENY' }])).not.toContain('dashboard.reports.view');
+  });
+  it.each(['EMPLOYEE', 'INTERN'])('%s gets no other dashboard action with it', role => {
+    expect(actionsFor(role, []).filter((action) => action.startsWith('dashboard.'))).toEqual(['dashboard.reports.view']);
   });
 });
 const evalFor = (u: EntitlementUserInput, p?: EntitlementProfileInput | null, ctx = CTX, now = NOW) => evaluateSalesCrmEntitlement(u, p ?? null, ctx, now);
@@ -204,9 +207,9 @@ describe('Sales CRM entitlement — lifecycle', () => {
 });
 
 describe('Sales CRM entitlement — functions and actions', () => {
-  it('workspace access with no functions opens the landing page only', () => {
+  it('workspace access with no functions opens the landing page and Sales Reports only', () => {
     const e = evalFor(user({ crmMember: true, departmentDefaultAccess: true }));
-    expect(e.actions).toEqual(['crm.workspace.open']);
+    expect(e.actions).toEqual(['crm.workspace.open', 'dashboard.reports.view']);
     expect(hasSalesCrmAction(e, 'leads.view')).toBe(false);
   });
 
@@ -224,9 +227,9 @@ describe('Sales CRM entitlement — functions and actions', () => {
     expect(a).not.toContain('leads.view');
   });
 
-  it('System Administration grants only audit visibility: every administrative action is reserved for Admin / Super Admin', () => {
+  it('System Administration grants only audit visibility (besides Sales Reports, which everyone holds): every administrative action is reserved for Admin / Super Admin', () => {
     const a = actionsFor('EMPLOYEE', ['SYSTEM_ADMINISTRATION']);
-    expect(a).toEqual(['crm.workspace.open', 'crm.audit.view']);
+    expect(a).toEqual(['crm.workspace.open', 'crm.audit.view', 'dashboard.reports.view']);
     for (const reserved of ['crm.settings.manage', 'crm.access.admin', 'database.manage', 'database.archive', 'database.import', 'database.export']) expect(a).not.toContain(reserved);
   });
 

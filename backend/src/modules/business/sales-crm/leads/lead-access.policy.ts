@@ -122,8 +122,8 @@ export class LeadAccessPolicy {
   /**
    * The routing Manager of a lead: a MANAGER with active Sales CRM access whose CRM scope covers the department the lead is
    * routed to (COMPANY scope covers every lead). Decided from the lead and the caller's own entitlement only, so it holds on
-   * every path, including the shared directory, without trusting how the caller loaded the lead. Team Leads and Employees are
-   * never routing managers, and a Manager with TEAM or OWN scope is not one either (fails closed).
+   * every path, including the shared directory, without trusting how the caller loaded the lead. Team Leads (see
+   * `isTeamLeadOf`) and Employees are never routing managers, and a Manager with TEAM or OWN scope is not one either (fails closed).
    */
   isRoutingManager(lead: LeadAccessRecord, user: any): boolean {
     if (this.roleName(user) !== 'MANAGER') return false;
@@ -138,13 +138,32 @@ export class LeadAccessPolicy {
     return false;
   }
 
-  /** Contact data: Admin / Super Admin, the owner, a former owner, the lead's routing Manager, or `leads.contact.view`. */
-  canViewContact(lead: LeadAccessRecord, user: any): boolean {
-    return this.isAdmin(user) || this.isOwner(lead, user) || this.isFormerOwner(lead, user) || this.isRoutingManager(lead, user) || this.hasContactAction(user);
+  /**
+   * The Team Lead over a lead (owner, 23 Dec 2026): a TEAM_LEAD with active Sales CRM access whose team holds the lead's owner, or
+   * whose department scope covers a lead nobody owns. The team is resolved with the entitlement (`leadTeamUserIds`: juniors only), so a
+   * lead of a peer or a senior keeps its details hidden. It gives sight of the lead, never the right to change it.
+   */
+  isTeamLeadOf(lead: LeadAccessRecord, user: any): boolean {
+    if (this.roleName(user) !== 'TEAM_LEAD') return false;
+    const entitlement = user?.salesCrmEntitlement;
+    if (!entitlement || entitlement.hasWorkspaceAccess === false) return false;
+    const scope = entitlement.scope;
+    if (lead.ownerId) return Boolean(scope?.leadTeamUserIds?.includes(lead.ownerId));
+    return scope?.level === 'DEPARTMENT' && Boolean(lead.departmentId) && Boolean(scope.departmentIds?.includes(lead.departmentId));
   }
 
-  /** Activity, follow-up and note text flagged as containing contact details: Admin / Super Admin, the owner or the routing Manager. */
+  /** The lead's routing Manager or Team Lead: they see everything on it. */
+  leadsTheTeamOf(lead: LeadAccessRecord, user: any): boolean {
+    return this.isRoutingManager(lead, user) || this.isTeamLeadOf(lead, user);
+  }
+
+  /** Contact data: Admin / Super Admin, the owner, a former owner, the lead's routing Manager or Team Lead, or `leads.contact.view`. */
+  canViewContact(lead: LeadAccessRecord, user: any): boolean {
+    return this.isAdmin(user) || this.isOwner(lead, user) || this.isFormerOwner(lead, user) || this.leadsTheTeamOf(lead, user) || this.hasContactAction(user);
+  }
+
+  /** Activity, follow-up and note text flagged as containing contact details: Admin / Super Admin, the owner, the routing Manager or the Team Lead. */
   canViewActivitySensitive(lead: LeadAccessRecord, user: any): boolean {
-    return this.isAdmin(user) || this.isOwner(lead, user) || this.isRoutingManager(lead, user);
+    return this.isAdmin(user) || this.isOwner(lead, user) || this.leadsTheTeamOf(lead, user);
   }
 }

@@ -13,13 +13,12 @@ const csvCell = (value: unknown) => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-// The six lead reports of Analytics and Reports (2026-12-08): Manager, Admin and Super Admin (`dashboard.reports.view`, role-held).
+// The lead reports of Sales Reports: everyone with Sales CRM access (`dashboard.reports.view`, owner 23 Dec 2026), each in their own scope.
 // Build and popups are read-only POSTs (the filters are lists). Every person, record and count is checked again in the service.
 @ApiTags('Sales CRM — Lead reports')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
 @RequireSalesCrmAction('crm.workspace.open')
-@RequireSalesCrmAction('dashboard.analytics.view')
 @RequireSalesCrmAction('dashboard.reports.view')
 @Controller('sales-crm/analytics/lead-reports')
 export class LeadReportsController {

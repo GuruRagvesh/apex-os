@@ -16,7 +16,7 @@ import { isLeadReportSlug } from './lead-reports.service';
  */
 const PREFIX = 'sales-crm-report-share:';
 export const SHARE_EXPIRY_DAYS = [1, 7, 30] as const;
-const REPORT_ACTIONS = ['crm.workspace.open', 'dashboard.analytics.view', 'dashboard.reports.view'] as const;
+const REPORT_ACTIONS = ['crm.workspace.open', 'dashboard.reports.view', 'dashboard.export'] as const;
 
 export interface ReportShareRecord { slug: string; title: string; userId: string; createdAt: string; expiresAt: string; revokedAt?: string | null }
 

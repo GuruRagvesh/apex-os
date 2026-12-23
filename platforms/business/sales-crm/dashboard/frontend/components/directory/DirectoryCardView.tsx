@@ -15,6 +15,8 @@ export const shareableSlug = (card: Pick<DirectoryCard, "href">) => { const last
 interface Props {
   card: DirectoryCard;
   busy?: boolean;
+  /** Offers Share report (people who may export). */
+  canShare?: boolean;
   onAction: (action: CardAction, card: DirectoryCard) => void;
 }
 
@@ -23,10 +25,10 @@ interface Props {
  * state (aria-pressed and a filled icon, never colour alone), and a ⋮ menu: Pin / Unpin, Schedule, Edit, Like / Unlike, Hide,
  * Delete.
  */
-export default function DirectoryCardView({ card, busy = false, onAction }: Props) {
+export default function DirectoryCardView({ card, busy = false, canShare = false, onAction }: Props) {
   const actions: MenuAction[] = [
     { key: "pin", label: card.pinned ? "Unpin" : "Pin", icon: card.pinned ? PinOff : Pin, onSelect: () => onAction("pin", card) },
-    ...(shareableSlug(card) ? [{ key: "share", label: "Share report", icon: Share2, onSelect: () => onAction("share", card) }] : []),
+    ...(canShare && shareableSlug(card) ? [{ key: "share", label: "Share report", icon: Share2, onSelect: () => onAction("share", card) }] : []),
     { key: "schedule", label: "Schedule", icon: CalendarClock, onSelect: () => onAction("schedule", card) },
     { key: "edit", label: "Edit", icon: Pencil, onSelect: () => onAction("edit", card) },
     { key: "like", label: card.liked ? "Unlike" : "Like", icon: Heart, onSelect: () => onAction("like", card) },

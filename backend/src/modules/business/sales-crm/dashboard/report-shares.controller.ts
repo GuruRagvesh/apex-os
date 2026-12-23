@@ -16,13 +16,16 @@ class CreateReportShareDto {
   @IsOptional() @Type(() => Number) @IsInt() @IsIn([...SHARE_EXPIRY_DAYS]) expiresInDays?: number;
 }
 
-/** Making and turning off share links: the same people who can open the reports. */
+/**
+ * Making and turning off share links. A link opens without signing in, so it takes data out of the CRM: it needs the export action
+ * (Team Lead and above) besides Sales Reports, which everyone holds.
+ */
 @ApiTags('Sales CRM — Report share links')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
 @RequireSalesCrmAction('crm.workspace.open')
-@RequireSalesCrmAction('dashboard.analytics.view')
 @RequireSalesCrmAction('dashboard.reports.view')
+@RequireSalesCrmAction('dashboard.export')
 @Controller('sales-crm/analytics/report-shares')
 export class ReportSharesController {
   constructor(private readonly shares: ReportSharesService) {}

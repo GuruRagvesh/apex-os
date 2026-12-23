@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService, narrowToReporting, peerTeamUserIds } from '../../../../common/services/sales-access.service';
 import { TVAService } from '../../../../common/services/tva.service';
-import { SALES_CRM_ERROR } from '../access/sales-crm-access.constants';
+import { CRM_ACTIVE_MEMBER_WHERE, SALES_CRM_ERROR } from '../access/sales-crm-access.constants';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { LEAD_CREATED_ACTIVITY_TYPES } from '../analytics/analytics.constants';
 import { analyticsTimezone } from '../analytics/analytics-time';
@@ -53,6 +53,8 @@ export interface LeadReportContext {
   created: ReportPeriod;
   activity: ReportPeriod;
   filters: LeadReportFiltersDto;
+  /** The people whose work this caller's reports may credit (`workInView`); null or absent: everyone (the team Dashboard's own panels). */
+  workBy?: ReadonlySet<string> | null;
 }
 
 const nameOf = (row: { id: string; name: string; salesCrmMember?: { displayName: string | null } | null }) => crmDisplayName(row as any) ?? row.name;
@@ -60,11 +62,26 @@ const iso = (date: Date | null | undefined) => (date ? date.toISOString() : null
 const page = <T>(rows: T[], offset: number) => ({ total: rows.length, offset, pageSize: LEAD_REPORT_PAGE, records: rows.slice(offset, offset + LEAD_REPORT_PAGE) });
 
 /**
+ * Whose work a report may show (owner, 23 Dec 2026: each person sees only the people they are allowed to see). A lead in a person's
+ * scope can carry work by a senior, by another department's Manager or by a former owner. That work is left out of the per-person
+ * reports, for a Manager as for everyone below: only people in view, the person themselves and `formerJuniors` (people who worked under
+ * this scope and have since left the CRM, so their history stays) are credited. null, for an Admin or Super Admin: everyone is.
+ */
+export function workInView(user: any, scopeLevel: string, peopleIds: ReadonlySet<string>, formerJuniors: readonly string[] = []): ReadonlySet<string> | null {
+  if (scopeLevel !== 'OWN' && ['SUPER_ADMIN', 'ADMIN'].includes(user?.role?.name)) return null;
+  return new Set([...peopleIds, ...formerJuniors, user.id]);
+}
+
+/** Work with nobody recorded names no one, so it always counts. */
+const mayCredit = (ctx: Pick<LeadReportContext, 'workBy'>, personId: string | null | undefined) => !ctx.workBy || !personId || personId === NONE || ctx.workBy.has(personId);
+
+/**
  * The six lead reports of Analytics and Reports (2026-12-08). Read-only except the Duplicate Leads actions (merge and delete, which
  * are Admin / Super Admin only and live in `LeadMergeService` / `LeadsService.remove`).
  *
- * Authority, on every call: the guard (CRM membership, `crm.workspace.open`), then `dashboard.analytics.view` and
- * `dashboard.reports.view` (Manager, Admin, Super Admin by role). Person filters must belong to the caller's evaluated scope. Every
+ * Authority, on every call: the guard (CRM membership, `crm.workspace.open`), then `dashboard.reports.view` (everyone with Sales CRM
+ * access, owner 23 Dec 2026). What each person sees comes from their scope: a person with nobody under them sees only their own leads
+ * and work (see `workInView` for work other people did on those leads). Person filters must belong to the caller's evaluated scope. Every
  * figure and every popup is computed from rows read inside the caller's lead scope, with the same predicate, so a popup total always
  * equals the count that was clicked. No contact value leaves the server except a duplicate's matching value the caller may already
  * see on that lead.
@@ -83,7 +100,7 @@ export class LeadReportsService {
 
   assertEntitled(user: any): string[] {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    for (const action of ['crm.workspace.open', 'dashboard.analytics.view', 'dashboard.reports.view']) {
+    for (const action of ['crm.workspace.open', 'dashboard.reports.view']) {
       if (!actions.includes(action)) throw new ForbiddenException(REFUSED);
     }
     return actions;
@@ -110,7 +127,20 @@ export class LeadReportsService {
       if (id !== NONE && !peopleIds.has(id)) throw new ForbiddenException(FILTER_REFUSED);
     }
     const leadScope = (narrowToReporting(await this.access.buildLeadWhereForUser({}, user, { includeGrants: false }), user, await peerTeamUserIds(this.prisma, user))) as Prisma.LeadWhereInput;
-    return { user, actions, people, peopleIds, scopeLevel: scope.level, leadScope, created, activity, filters };
+    return { user, actions, people, peopleIds, scopeLevel: scope.level, leadScope, created, activity, filters, workBy: workInView(user, scope.level, peopleIds, await this.formerJuniors(user, scope.level)) };
+  }
+
+  /** People below the caller in the departments of their scope who no longer use the CRM. They are not filter choices, but their past work still counts. */
+  private async formerJuniors(user: any, scopeLevel: string): Promise<string[]> {
+    const level = user?.role?.level;
+    const departmentIds: string[] = user?.salesCrmEntitlement?.scope?.departmentIds ?? [];
+    if (scopeLevel !== 'DEPARTMENT' || typeof level !== 'number' || !departmentIds.length) return [];
+    const rows = await this.prisma.user.findMany({
+      where: { departmentId: { in: departmentIds }, role: { level: { gt: level } }, NOT: { isActive: true, ...CRM_ACTIVE_MEMBER_WHERE } },
+      select: { id: true },
+    });
+    const peers = new Set(await peerTeamUserIds(this.prisma, user));
+    return rows.map((row) => row.id).filter((id) => !peers.has(id));
   }
 
   /** The filter choices, computed on the server inside the caller's scope. */
@@ -228,6 +258,7 @@ export class LeadReportsService {
     for (const lead of leads) {
       const creator = lead.createdById ?? fallback.get(lead.id) ?? NONE;
       if (selected.size && !selected.has(creator)) continue;
+      if (!mayCredit(ctx, creator)) continue;
       creatorOf.set(lead.id, creator);
     }
     const ids = [...creatorOf.keys()];
@@ -240,7 +271,7 @@ export class LeadReportsService {
       }),
       this.prisma.followUp.findMany({ where: { leadId: { in: ids }, status: { equals: 'Completed', mode: 'insensitive' } }, select: { leadId: true, type: true, status: true, completedAt: true } }),
     ]) : [[], []];
-    const activities = activityRows.filter((row) => isManualActivity(row.activityType) && matches(row.activityType));
+    const activities = activityRows.filter((row) => isManualActivity(row.activityType) && matches(row.activityType) && mayCredit(ctx, row.createdById));
     const doneByLead = new Map<string, typeof doneRows>();
     for (const row of doneRows) doneByLead.set(row.leadId, [...(doneByLead.get(row.leadId) ?? []), row]);
     const contacted = new Set(ids.filter((id) => isContacted(doneByLead.get(id) ?? [], matches, ctx.activity)));
@@ -404,7 +435,7 @@ export class LeadReportsService {
       .filter((row) => keptIds.has(row.leadId) && inPeriod(row.occurredAt) && (row.newStage !== 'Created' || inCreated(row.occurredAt)))
       .map((row) => ({ id: row.id, leadId: row.leadId, previousStage: row.previousStage, newStage: row.newStage, occurredAt: row.occurredAt, createdById: row.createdById, ownerKey: ownerKeyAt(row.leadId, row.occurredAt), creation: false }));
     const transitions = [...creations, ...changes]
-      .filter((row) => !owners.size || owners.has(row.ownerKey))
+      .filter((row) => (!owners.size || owners.has(row.ownerKey)) && mayCredit(ctx, row.ownerKey))
       .sort((x, y) => y.occurredAt.getTime() - x.occurredAt.getTime() || (x.id < y.id ? -1 : 1));
     return { transitions };
   }
@@ -761,7 +792,7 @@ export class LeadReportsService {
     ]);
     type Event = { id: string; leadId: string; kind: ActivityKind; activityType: string; occurredAt: Date; createdById: string | null; leadCreatedAt: Date };
     const events: Event[] = [];
-    const add = (event: Event, source: string | null | undefined) => { if (sources.matches(source)) events.push(event); };
+    const add = (event: Event, source: string | null | undefined) => { if (sources.matches(source) && mayCredit(ctx, event.createdById)) events.push(event); };
     for (const row of logs) {
       const type = row.activityType.trim();
       const kind = logKind.get(type) ?? (isManualActivity(type) ? 'activity' : null);

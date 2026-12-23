@@ -22,8 +22,8 @@ import dir from "../styles/report-directory.module.css";
  * `/sales-crm/analytics` (2026-12-08): the Analytics and Reports directory. Header: title, Search reports and Settings. Below it, the
  * person's liked and pinned reports and analytics pages (liked and pinned, liked, pinned; alphabetical in each), then Load More (and Show Less) for the
  * rest. Likes, pins and hidden items are the person's own, saved on the server; the server also decides which items they may open.
- * An old `?view=` address moves to the matching analytics page. Without `dashboard.reports.view` (Manager, Admin, Super Admin) the
- * page shows the forbidden notice, and the server refuses the directory as well.
+ * An old `?view=` address moves to the matching analytics page. Everyone with Sales CRM access opens it (owner 23 Dec 2026);
+ * without `dashboard.reports.view` (removed for one person by an Admin) the page shows the forbidden notice, and the server refuses the directory as well.
  */
 export default function AnalyticsCatalogue() {
   const router = useRouter();
@@ -31,18 +31,19 @@ export default function AnalyticsCatalogue() {
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  const access = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
+  const access = useMemo(() => dashboardAccess(entitlement), [entitlement]);
   const legacy = access.filters ? legacyAnalyticsTarget(params) : null;
   useEffect(() => { if (legacy) router.replace(legacy); }, [legacy, router]);
 
-  if (!access.filters) {
-    return <main className={styles.workspace}><ForbiddenPanel title="Sales Reports is not part of your Sales CRM access" message="Your Dashboard shows your own work. Ask an administrator if you need the team reports." /></main>;
+  if (!access.reports) {
+    return <main className={styles.workspace}><ForbiddenPanel title="Sales Reports is not part of your Sales CRM access" message="Ask an administrator if you need Sales Reports." /></main>;
   }
   if (legacy) return <div role="status" aria-live="polite" className="p-6 text-sm">Opening the report…</div>;
-  return <ReportDirectory key={userId} userId={userId} />;
+  return <ReportDirectory key={userId} userId={userId} canShare={access.export} />;
 }
 
-function ReportDirectory({ userId }: { userId: string }) {
+/** `canShare`: a share link opens without signing in, so making one needs the export action (Team Lead and above); the server checks it too. */
+function ReportDirectory({ userId, canShare }: { userId: string; canShare: boolean }) {
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => [...teamQueryBase(userId), "directory"] as const, [userId]);
   const directory = useQuery({ queryKey, queryFn: ({ signal }) => salesCrmTeamDashboardApi.directory(signal) });
@@ -100,7 +101,7 @@ function ReportDirectory({ userId }: { userId: string }) {
     { key: "create", label: "Create New Report", icon: FilePlus, onSelect: () => setDialog({ mode: "create" }) },
     { key: "edit", label: "Edit Existing Report", icon: Pencil, onSelect: () => setDialog({ mode: "edit" }) },
     { key: "schedule", label: "Schedule Reports", icon: CalendarClock, onSelect: () => setDialog({ mode: "schedule" }) },
-    { key: "share", label: "Share Reports", icon: Share2, onSelect: () => { const first = shareChoices[0]; if (first) setSharing({ ...first, pick: true }); else setDialog({ mode: "share" }); } },
+    ...(canShare ? [{ key: "share", label: "Share Reports", icon: Share2, onSelect: () => { const first = shareChoices[0]; if (first) setSharing({ ...first, pick: true }); else setDialog({ mode: "share" }); } }] : []),
     { key: "like", label: "Like Reports", icon: Heart, onSelect: () => setDialog({ mode: "like" }) },
     { key: "hide", label: "Hide Reports", icon: EyeOff, onSelect: () => setDialog({ mode: "hide" }) },
     { key: "delete", label: "Delete Reports", icon: Trash2, onSelect: () => setDialog({ mode: "delete" }) },
@@ -116,7 +117,7 @@ function ReportDirectory({ userId }: { userId: string }) {
   const busyIds = save.isPending ? new Set(save.variables?.ids ?? []) : new Set<string>();
   const grid = (list: DirectoryCard[], label: string) => (
     <ul className={dir.grid} aria-label={label}>
-      {list.map((card) => <li key={card.id}><DirectoryCardView card={card} busy={busyIds.has(card.id)} onAction={onCardAction} /></li>)}
+      {list.map((card) => <li key={card.id}><DirectoryCardView card={card} canShare={canShare} busy={busyIds.has(card.id)} onAction={onCardAction} /></li>)}
     </ul>
   );
 

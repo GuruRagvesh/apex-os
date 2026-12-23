@@ -63,6 +63,7 @@ import { useLeadReportSource } from "../../lib/lead-report-source";
 import RecordsDialog, { LeadDetailTable, type RecordsRequest } from "./RecordsDialog";
 import DuplicateGroupDialog, { type DuplicateMode } from "./DuplicateGroupDialog";
 import { CountButton, LeadName, Pager, ReportTable } from "./ReportTable";
+import OwnWorkNote from "../OwnWorkNote";
 import ReportHero from "../ReportHero";
 import { KpiCards } from "../analytics-ui";
 import styles from "../../styles/lead-reports.module.css";
@@ -79,8 +80,10 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
   // A shared link's page (22 Dec 2026) reads through the link: every filter and Build Report, nothing that opens or changes CRM data.
   const source = useLeadReportSource();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
-  const signedInAccess = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
-  const access = source.shared ? { ...signedInAccess, filters: true } : signedInAccess;
+  const signedInAccess = useMemo(() => dashboardAccess(entitlement), [entitlement]);
+  const access = source.shared ? { ...signedInAccess, reports: true } : signedInAccess;
+  // Downloading and sharing take data out of the CRM: people who hold the export action only (Team Lead and above).
+  const canShare = !source.shared && access.export;
   const links = useMemo(() => linksFor(source.shared ? [] : entitlement?.actions ?? []), [entitlement, source.shared]);
 
   const [draft, setDraft] = useState<LeadReportFilters>(() => defaultFilters(slug));
@@ -97,7 +100,7 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
 
   const optionsQuery = useQuery({
     queryKey: ["sales-crm", "lead-reports", userId, source.shared ? "shared" : "own", "options"],
-    enabled: Boolean(userId) && access.filters,
+    enabled: Boolean(userId) && access.reports,
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 60_000,
@@ -105,13 +108,13 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
   });
   const buildQuery = useQuery({
     queryKey: ["sales-crm", "lead-reports", userId, source.shared ? "shared" : "own", slug, "build", JSON.stringify(applied), offset, buildId],
-    enabled: Boolean(userId) && access.filters && applied !== null,
+    enabled: Boolean(userId) && access.reports && applied !== null,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: ({ signal }) => source.build<LeadReportResult>(slug, { ...applied!, offset }, signal),
   });
 
-  if (!access.filters) return <main className={analytics.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need the team reports." /></main>;
+  if (!access.reports) return <main className={analytics.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need Sales Reports." /></main>;
 
   const options = optionsQuery.data;
   const keys = REPORT_FILTERS[slug];
@@ -212,7 +215,7 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
       <ReportHero
         title={title}
         eyebrow={source.shared ? <span>Shared Sales CRM report{sharedBy ? ` · from ${sharedBy}` : ""}</span> : undefined}
-        aside={(contactSwitch || !source.shared) ? <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{contactSwitch}{!source.shared && <ShareReportButton slug={slug} title={title} userId={userId} />}</div> : undefined}
+        aside={(contactSwitch || canShare) ? <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{contactSwitch}{canShare && <ShareReportButton slug={slug} title={title} userId={userId} />}</div> : undefined}
       >
       <form className={styles.heroFilters} onSubmit={build} noValidate aria-label={`${title} filters`}>
         <div className={styles.filterGrid}>
@@ -304,6 +307,7 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
       </form>
       {/* Activity Report (owner 2026-12-10): the totals sit inside the header, under the filters. Each card opens its records. */}
       {slug === "activity" && result && <div className={analytics.heroKpis}><ActivityCards data={result as ActivityReportResult} onOpen={open} /></div>}
+      {!source.shared && <OwnWorkNote people={options?.people} userId={userId} />}
       </ReportHero>
 
       {message && <p className={styles.errorBox} role="alert">{message}</p>}
@@ -317,7 +321,7 @@ export default function LeadReportPage({ slug, title, userId, sharedBy }: { slug
           {result && (
             <>
               <div className={styles.resultsHead}>
-                {!source.shared && <DownloadReportButton title={title} getTable={reportTable} />}
+                {canShare && <DownloadReportButton title={title} getTable={reportTable} />}
                 {/* Owner 2026-12-09: no summary line of the applied filters and build time above the results. */}
                 {slug === "duplicates" && options?.capabilities.export && (
                   <button type="button" className={styles.secondary} onClick={() => void exportDuplicates()} disabled={exporting}>{exporting ? "Exporting…" : "Export CSV"}</button>

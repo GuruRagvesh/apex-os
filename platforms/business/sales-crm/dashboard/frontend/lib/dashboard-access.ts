@@ -30,6 +30,8 @@ export interface DashboardAccess {
   export: boolean;
   import: boolean;
   quickAdd: boolean;
+  /** Sales Reports (owner 23 Dec 2026: everyone with Sales CRM access); each report answers in the person's own scope. */
+  reports: boolean;
 }
 
 export function dashboardAccess(entitlement: { hasWorkspaceAccess?: boolean; actions?: readonly string[] } | null | undefined): DashboardAccess {
@@ -46,5 +48,6 @@ export function dashboardAccess(entitlement: { hasWorkspaceAccess?: boolean; act
     // Admin / Super Admin only: the admin-only Database import action marks it, and the lead import action runs it.
     import: open && actions.includes("database.import") && actions.includes("leads.import"),
     quickAdd: open,
+    reports: open && actions.includes("dashboard.reports.view"),
   };
 }

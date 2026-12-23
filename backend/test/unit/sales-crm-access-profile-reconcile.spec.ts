@@ -122,7 +122,7 @@ describe('access-profile reconciliation — plan', () => {
   it('Gunjan and Ajay gain exactly what PRE_SALES (and SOURCING) give, and become lead-owner eligible', () => {
     const plan = planProfiles(snapshot(), options());
     const gunjan = person(plan, 'gunjan.ranglani@technoedgels.com');
-    expect(gunjan.before!.actions).toEqual(['crm.workspace.open']);
+    expect(gunjan.before!.actions).toEqual(['crm.workspace.open', 'dashboard.reports.view']);
     expect(gunjan.after!.functions).toEqual(['PRE_SALES']);
     expect(gunjan.after!.leadOwner).toBe(true);
     expect(gunjan.after!.sourcingOwner).toBe(false);
