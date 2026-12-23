@@ -1,7 +1,7 @@
 import {
   ADMIN_ONLY_ACTIONS,
   DASHBOARD_ROLE_ACTIONS,
-  OVERRIDABLE_DASHBOARD_ACTIONS,
+  EVERYONE_ACTIONS,
   FUNCTION_ACTIONS,
   INTERN_EXCLUDED_ACTIONS,
   MANAGER_ONLY_ACTIONS,
@@ -169,7 +169,7 @@ function effectiveScope(user: EntitlementUserInput, profile: EntitlementProfileI
 
 export function actionsFor(roleName: string, functions: SalesCrmFunctionId[], overrides: EntitlementProfileInput['actionOverrides'] = []): SalesCrmAction[] {
   if (ADMIN_ROLES.includes(roleName)) return [...SALES_CRM_ACTIONS];
-  const set = new Set<SalesCrmAction>(['crm.workspace.open']);
+  const set = new Set<SalesCrmAction>(EVERYONE_ACTIONS);
   for (const fn of functions) for (const action of FUNCTION_ACTIONS[fn] ?? []) set.add(action);
   // Role baselines apply with or without functions (a manager with none keeps the source CRM's working set).
   for (const action of ROLE_BASELINE_ACTIONS[roleName] ?? []) set.add(action);
@@ -181,10 +181,6 @@ export function actionsFor(roleName: string, functions: SalesCrmFunctionId[], ov
   }
   // Dashboard section and export actions belong to roles only: a function or an ALLOW override never adds them.
   for (const [action, roles] of Object.entries(DASHBOARD_ROLE_ACTIONS)) if (!roles?.includes(roleName)) set.delete(action as SalesCrmAction);
-  // Except Sales Reports for a Team Lead, when an Admin allowed it for that person (OVERRIDABLE_DASHBOARD_ACTIONS).
-  for (const override of overrides) {
-    if (override.effect === 'ALLOW' && OVERRIDABLE_DASHBOARD_ACTIONS[override.action as SalesCrmAction]?.includes(roleName)) set.add(override.action as SalesCrmAction);
-  }
   // Manager-only actions stay with managers even when an ALLOW override names them.
   if (roleName !== 'MANAGER') for (const action of MANAGER_ONLY_ACTIONS) set.delete(action);
   // Admin-only actions can never reach a non-admin, whatever was stored.

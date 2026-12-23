@@ -73,12 +73,11 @@ describe('approved role matrix', () => {
     expect(allowedSections(denied.actions)).not.toContain('revenue');
   });
 
-  it('an Admin can give one Team Lead Sales Reports with an ALLOW override; nobody else gains it that way (22 Dec 2026)', () => {
-    const allow = [{ action: 'dashboard.reports.view', effect: 'ALLOW' as const }];
-    expect(entitle('TEAM_LEAD', ['SALES'], allow).actions).toContain('dashboard.reports.view');
-    expect(entitle('TEAM_LEAD', ['SALES']).actions).not.toContain('dashboard.reports.view');
-    expect(entitle('EMPLOYEE', ['SALES'], allow).actions).not.toContain('dashboard.reports.view');
-    expect(actionsFor('INTERN', ['SALES'], allow)).not.toContain('dashboard.reports.view');
+  it('everyone holds Sales Reports, and an employee keeps the personal Dashboard with it (23 Dec 2026)', () => {
+    for (const role of ['EMPLOYEE', 'TEAM_LEAD', 'MANAGER']) expect(entitle(role, ['SALES']).actions).toContain('dashboard.reports.view');
+    expect(allowedSections(entitle('EMPLOYEE', ['SALES']).actions)).toEqual(['dashboard']);
+    const denied = entitle('EMPLOYEE', ['SALES'], [{ action: 'dashboard.reports.view', effect: 'DENY' }]);
+    expect(denied.actions).not.toContain('dashboard.reports.view');
   });
 
   it('Pre-Sales keeps lead import on the Leads page but never sees Import on the Dashboard', () => {
@@ -87,8 +86,8 @@ describe('approved role matrix', () => {
     expect(dashboardCapabilities(e.actions).import).toBe(false);
   });
 
-  it('interns never hold a dashboard section action', () => {
-    expect(actionsFor('INTERN', ['LEADERSHIP', 'SALES']).filter((a) => a.startsWith('dashboard.'))).toEqual([]);
+  it('interns never hold a dashboard section action, only Sales Reports', () => {
+    expect(actionsFor('INTERN', ['LEADERSHIP', 'SALES']).filter((a) => a.startsWith('dashboard.'))).toEqual(['dashboard.reports.view']);
   });
 });
 

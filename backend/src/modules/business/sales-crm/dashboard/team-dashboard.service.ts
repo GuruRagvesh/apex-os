@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService, overdueFollowupLeadCondition, narrowToReporting, peerTeamUserIds } from '../../../../common/services/sales-access.service';
 import { TVAService } from '../../../../common/services/tva.service';
-import { SALES_CRM_ERROR } from '../access/sales-crm-access.constants';
+import { SALES_CRM_ERROR, SalesCrmAction } from '../access/sales-crm-access.constants';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { ANALYTICS_STAGES, LEAD_CREATED_ACTIVITY_TYPES } from '../analytics/analytics.constants';
 import { analyticsTimezone } from '../analytics/analytics-time';
@@ -99,7 +99,7 @@ const nameOf = (row: { id: string; name: string; salesCrmMember?: { displayName:
  *
  * Authority, on every call, on the server:
  *   - the guard (active CRM membership, workspace access, `crm.workspace.open`), then `dashboard.analytics.view` (Team Lead, Manager,
- *     Admin, Super Admin by role; unchanged);
+ *     Admin, Super Admin by role) for the Dashboard, or `dashboard.reports.view` (everyone, owner 23 Dec 2026) for a report;
  *   - the Person filter must be one of the people of the caller's EVALUATED scope (`AnalyticsService.scopePeople`, which reads the
  *     entitlement scope, so an approved scope override applies, not an assumed hierarchy). Anything else is refused with one message;
  *   - every record is read inside the caller's lead scope, applied in the database before counting or paging;
@@ -121,9 +121,9 @@ export class TeamDashboardService {
 
   // ── context ───────────────────────────────────────────────────────────────
 
-  async context(query: TeamFilterQueryDto, user: any): Promise<TeamContext> {
+  async context(query: TeamFilterQueryDto, user: any, action: SalesCrmAction = 'dashboard.analytics.view'): Promise<TeamContext> {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    if (!actions.includes('crm.workspace.open') || !actions.includes('dashboard.analytics.view')) throw new ForbiddenException(REFUSED);
+    if (!actions.includes('crm.workspace.open') || !actions.includes(action)) throw new ForbiddenException(REFUSED);
     let date: ResolvedDateFilter;
     try {
       date = resolveDateFilter(query, analyticsTimezone(user), this.tva.financialYearStartMonth(), new Date());
@@ -178,9 +178,9 @@ export class TeamDashboardService {
   }
 
   /** The shared filter bar's choices, all computed on the server inside the caller's evaluated scope. */
-  async options(user: any) {
+  async options(user: any, action: SalesCrmAction = 'dashboard.analytics.view') {
     const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    if (!actions.includes('dashboard.analytics.view')) throw new ForbiddenException(REFUSED);
+    if (!actions.includes(action)) throw new ForbiddenException(REFUSED);
     const scope = await this.analytics.scopePeople(user);
     const leadScope = narrowToReporting(await this.access.buildLeadWhereForUser({}, user, { includeGrants: false }), user, await peerTeamUserIds(this.prisma, user));
     const sourceRows = await this.prisma.lead.groupBy({ by: ['leadSource'], where: leadScope });
@@ -543,7 +543,7 @@ export class TeamDashboardService {
     const definition = reportBySlug(slug);
     if (!definition) throw new NotFoundException('Report not found');
     const { basis, offset: rawOffset, ...filters } = query;
-    const ctx = await this.context(filters, user);
+    const ctx = await this.context(filters, user, 'dashboard.reports.view');
     const offset = rawOffset ?? 0;
     const base = { report: definition, snapshotAt: new Date().toISOString(), scopeLevel: ctx.scopeLevel, range: this.rangeOut(ctx.date), filters: ctx.applied };
     if (definition.status === 'pending') return { ...base, status: 'pending' as const };

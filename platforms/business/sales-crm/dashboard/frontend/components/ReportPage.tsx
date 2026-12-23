@@ -17,6 +17,7 @@ import { REPORT_CATALOGUE, SNAPSHOT_REPORTS, isReportSlug } from "../lib/report-
 import { REPORT_DEFAULT_PRESET, hasTeamFilters, parseTeamFilters, writeTeamFilters } from "../lib/team-filters";
 import { teamQueryBase } from "./TeamDashboard";
 import LeadReportPage from "./lead-reports/LeadReportPage";
+import OwnWorkNote from "./OwnWorkNote";
 import ReportHero from "./ReportHero";
 import { isLeadReportSlug } from "../lib/lead-reports";
 import styles from "../styles/sales-analytics.module.css";
@@ -50,7 +51,7 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const entitlement = useSalesCrmAccess((state) => state.entitlement);
-  const access = useMemo(() => dashboardAccess(entitlement && { ...entitlement, actions: entitlement.actions.includes("dashboard.reports.view") ? entitlement.actions : [] }), [entitlement]);
+  const access = useMemo(() => dashboardAccess(entitlement), [entitlement]);
   const links = useMemo(() => linksFor(entitlement?.actions ?? []), [entitlement]);
   const filters = useMemo(() => parseTeamFilters(params, REPORT_DEFAULT_PRESET), [params]);
   const basisParam = params.get("basis");
@@ -68,19 +69,19 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
   const requestFilters: TeamFilterParams = snapshot ? { personId: filters.personId, stage: filters.stage, source: filters.source } : { ...filters, datePreset: filters.datePreset ?? REPORT_DEFAULT_PRESET };
 
   const optionsQuery = useQuery({
-    queryKey: [...teamQueryBase(userId), "options"],
-    enabled: Boolean(userId) && access.filters && known,
+    queryKey: [...teamQueryBase(userId), "report-options"],
+    enabled: Boolean(userId) && access.reports && known,
     retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
-    queryFn: ({ signal }) => salesCrmTeamDashboardApi.options(signal),
+    queryFn: ({ signal }) => salesCrmTeamDashboardApi.reportOptions(signal),
   });
   const reportQuery = useQuery({
     queryKey: [...teamQueryBase(userId), "report", slug, basis, offset, JSON.stringify(requestFilters)],
-    enabled: Boolean(userId) && access.filters && known,
+    enabled: Boolean(userId) && access.reports && known,
     retry: false, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
     queryFn: ({ signal }) => salesCrmTeamDashboardApi.report(slug, { ...requestFilters, ...(slug === "follow-ups" ? { basis } : {}), offset }, signal),
   });
 
-  if (!access.filters) return <main className={styles.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need the team reports." /></main>;
+  if (!access.reports) return <main className={styles.workspace}><ForbiddenPanel title="This report is not part of your Sales CRM access" message="Ask an administrator if you need Sales Reports." /></main>;
   if (!known) return <main className={styles.workspace}><NotFoundPanel title="Report not found" message="This report does not exist. Open Sales Reports to choose one." /></main>;
 
   const entry = REPORT_CATALOGUE.find((report) => report.slug === slug)!;
@@ -111,6 +112,7 @@ function ReportView({ slug, userId }: { slug: string; userId: string }) {
             {BASES.map((option) => <button key={option.key} type="button" aria-pressed={basis === option.key} onClick={() => setBasis(option.key)}>{option.label}</button>)}
           </div>
         )}
+        <OwnWorkNote people={optionsQuery.data?.people} userId={userId} />
       </ReportHero>
 
       {failure && failure.kind !== "cancelled" && (failure.kind === "forbidden"

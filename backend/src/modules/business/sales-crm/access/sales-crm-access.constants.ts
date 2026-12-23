@@ -71,7 +71,8 @@ export const SALES_CRM_ACTIONS = [
   'database.export',
   'crm.audit.view',
   // Unified Sales Analytics Dashboard (2026-11-25): the report sections beyond the Dashboard overview, and their export.
-  // Held by role only (DASHBOARD_ROLE_ACTIONS); a function or an ALLOW override never hands them out.
+  // Held by role only (DASHBOARD_ROLE_ACTIONS); a function or an ALLOW override never hands them out. The exception is
+  // `dashboard.reports.view`, which everyone with Sales CRM access holds (EVERYONE_ACTIONS).
   'dashboard.analytics.view',
   'dashboard.reports.view',
   'dashboard.data_health.view',
@@ -137,6 +138,13 @@ export const ADMIN_ONLY_ACTIONS: readonly SalesCrmAction[] = [
  */
 export const MANAGER_ONLY_ACTIONS: readonly SalesCrmAction[] = ['leads.bulk'];
 
+/**
+ * Held by everyone who can open the Sales CRM, whatever their role or functions (owner, 23 Dec 2026: "the reports are visible to
+ * everyone"). Sales Reports opens for all, and each report answers inside the person's own record scope and the reporting hierarchy,
+ * so a person with nobody under them sees only their own leads and work. A DENY override still removes it for one person.
+ */
+export const EVERYONE_ACTIONS: readonly SalesCrmAction[] = ['crm.workspace.open', 'dashboard.reports.view'];
+
 /** Interns work their own records with limited actions. */
 export const INTERN_EXCLUDED_ACTIONS: readonly SalesCrmAction[] = [
   'leads.reassign', 'leads.bulk', 'analytics.view',
@@ -156,7 +164,7 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
     'leads.view', 'leads.create', 'leads.update', 'leads.reassign', 'leads.bulk', 'leads.activity.create', 'followups.manage',
     'requirements.manage', 'deals.work', 'deals.amount.view', 'requirements.budget.view', 'sourcing.trainer_budget.view',
     'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
-    'dashboard.analytics.view', 'dashboard.reports.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
+    'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
   ],
   TEAM_LEAD: ['trainers.view', 'deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
 };
@@ -165,22 +173,13 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
  * The unified Dashboard's section and export actions belong to roles, never to functions or overrides (approved role matrix,
  * 2026-11-25): Team Lead opens the four operational report sections and exports; Manager also opens Data Health and Revenue;
  * Admin / Super Admin hold every action. A DENY override still removes them. `actionsFor` applies this after overrides.
+ * Sales Reports (`dashboard.reports.view`) is not here: everyone holds it (EVERYONE_ACTIONS).
  */
 export const DASHBOARD_ROLE_ACTIONS: Readonly<Partial<Record<SalesCrmAction, readonly string[]>>> = {
   'dashboard.analytics.view': ['TEAM_LEAD', 'MANAGER'],
-  'dashboard.reports.view': ['MANAGER'],
   'dashboard.export': ['TEAM_LEAD', 'MANAGER'],
   'dashboard.data_health.view': ['MANAGER'],
   'dashboard.revenue.view': ['MANAGER'],
-};
-
-/**
- * The one exception (owner, 22 Dec 2026): an Admin may give a Team Lead Sales Reports (`dashboard.reports.view`) with an ALLOW
- * override on the person's Sales CRM access, one person at a time. The reports answer in the Team Lead's own scope (their team).
- * No other role gains anything from it.
- */
-export const OVERRIDABLE_DASHBOARD_ACTIONS: Readonly<Partial<Record<SalesCrmAction, readonly string[]>>> = {
-  'dashboard.reports.view': ['TEAM_LEAD'],
 };
 
 export const SALES_CRM_SCOPE_LEVELS = ['COMPANY', 'DEPARTMENT', 'TEAM', 'OWN'] as const;

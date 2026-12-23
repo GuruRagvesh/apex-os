@@ -37,8 +37,8 @@ export const DIRECTORY_ANALYTICS_PAGES: ReadonlyArray<{ section: string; title: 
   { section: 'trainers', title: 'Trainers', action: 'trainers.view' },
 ];
 
-/** The actions the directory itself needs: Manager, Admin and Super Admin (role-held, never granted by a function or override). */
-export const DIRECTORY_ACTIONS: readonly SalesCrmAction[] = ['crm.workspace.open', 'dashboard.analytics.view', 'dashboard.reports.view'];
+/** The actions the directory itself needs: everyone with Sales CRM access holds them (owner, 23 Dec 2026). */
+export const DIRECTORY_ACTIONS: readonly SalesCrmAction[] = ['crm.workspace.open', 'dashboard.reports.view'];
 
 export function canOpenDirectory(actions: readonly string[]): boolean {
   return DIRECTORY_ACTIONS.every((action) => actions.includes(action));
@@ -55,7 +55,11 @@ export const ALL_DIRECTORY_IDS: ReadonlySet<string> = new Set([
   ...DIRECTORY_ANALYTICS_PAGES.map((page) => `analytics:${page.section}`),
 ]);
 
-/** The items this person may see in the directory, reports first then analytics pages (the browser decides the display order). */
+/**
+ * The items this person may see in the directory, reports first then analytics pages (the browser decides the display order). Every
+ * report is for everyone; the analytics pages stay with the people who hold `dashboard.analytics.view` (Team Lead and above) as well as
+ * the page's own action, the rule the section itself applies.
+ */
 export function authorisedDirectoryItems(actions: readonly string[], userId?: string): DirectoryItem[] {
   if (!canOpenDirectory(actions)) return [];
   const built = (kind: DirectoryItemKind, key: string, title: string): DirectoryItem => {
@@ -64,7 +68,7 @@ export function authorisedDirectoryItems(actions: readonly string[], userId?: st
   };
   return [
     ...ANALYTICS_REPORTS.map((report) => built('report', report.slug, report.title)),
-    ...DIRECTORY_ANALYTICS_PAGES.filter((page) => actions.includes(page.action)).map((page) => built('analytics', page.section, page.title)),
+    ...DIRECTORY_ANALYTICS_PAGES.filter((page) => actions.includes('dashboard.analytics.view') && actions.includes(page.action)).map((page) => built('analytics', page.section, page.title)),
   ];
 }
 

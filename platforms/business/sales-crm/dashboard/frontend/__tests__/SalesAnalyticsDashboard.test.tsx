@@ -1421,7 +1421,7 @@ describe("legacy Analytics route and navigation", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("the menu shows Sales Reports (was Analytics and Reports) below Deals (Manager and above); the old interactive Analytics page code stays gone", () => {
+  it("the menu shows Sales Reports (was Analytics and Reports) below Deals (everyone since 23 Dec 2026); the old interactive Analytics page code stays gone", () => {
     const root = path.join(__dirname, "../../..");
     const read = (...parts: string[]) => fs.readFileSync(path.join(root, ...parts), "utf8");
     const routes = read("shell", "frontend", "lib", "crm-routes.ts");
