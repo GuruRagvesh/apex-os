@@ -6,5 +6,5 @@ import styles from "../styles/sales-analytics.module.css";
  */
 export default function OwnWorkNote({ people, userId }: { people: ReadonlyArray<{ id: string }> | undefined; userId: string }) {
   if (!people || people.some((person) => person.id !== userId)) return null;
-  return <p className={styles.blocksFor} role="note">This report shows only your own leads and work.</p>;
+  return <p className={styles.heroNote} role="note">This report shows only your own leads and work.</p>;
 }
