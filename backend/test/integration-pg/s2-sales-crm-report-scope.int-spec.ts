@@ -4,10 +4,10 @@
  *
  * Department SD (Sales): MGR manager · TLD Team Lead with an Admin-set DEPARTMENT scope · TLT Team Lead who leads team T · TLN Team Lead
  * with no team · E1, E2 employees (E1 is in team T) · NEW employee with no leads. Department CT: E3 employee.
- * MGN is a Manager with no department. ADM and SUP are the Admin and Super Admin.
+ * MGC manages CT. LEFT is a former SD employee, removed from the CRM. MGN is a Manager with no department. ADM and SUP are the Admin and Super Admin.
  *
  * Leads (owner): d1 E1 · d2 E2 · d3 MGR · d4 TLT · d5 E3 (CT) · d6 a former CRM owner with no account (SD) · d7 MGN. d1 was created by MGR and first owned by E2.
- * Work on d1: a call by E1, a call by MGR, a call by a former CRM user with no account, and a stage change by E2 while E2 owned it.
+ * Work on d1: a call by E1, calls by MGR, SUP, MGC and LEFT, a call by a former CRM user with no account, and a stage change by E2 while E2 owned it.
  */
 import { ForbiddenException } from '@nestjs/common';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
@@ -24,8 +24,8 @@ const u = (key: string) => `u-s2-${key}`;
 const at = (day: string) => new Date(`${day}T10:00:00.000+05:30`);
 const LEVELS: Record<string, number> = { SUPER_ADMIN: 0, ADMIN: 1, MANAGER: 2, TEAM_LEAD: 3, EMPLOYEE: 4 };
 const PEOPLE: Array<[key: string, role: string, department: string | null]> = [
-  ['sup', 'SUPER_ADMIN', null], ['adm', 'ADMIN', null], ['mgr', 'MANAGER', 'sd'], ['mgn', 'MANAGER', null], ['tld', 'TEAM_LEAD', 'sd'],
-  ['tlt', 'TEAM_LEAD', 'sd'], ['tln', 'TEAM_LEAD', 'sd'], ['e1', 'EMPLOYEE', 'sd'], ['e2', 'EMPLOYEE', 'sd'], ['e3', 'EMPLOYEE', 'ct'], ['new', 'EMPLOYEE', 'sd'],
+  ['sup', 'SUPER_ADMIN', null], ['adm', 'ADMIN', null], ['mgr', 'MANAGER', 'sd'], ['mgn', 'MANAGER', null], ['mgc', 'MANAGER', 'ct'], ['tld', 'TEAM_LEAD', 'sd'],
+  ['tlt', 'TEAM_LEAD', 'sd'], ['tln', 'TEAM_LEAD', 'sd'], ['e1', 'EMPLOYEE', 'sd'], ['e2', 'EMPLOYEE', 'sd'], ['e3', 'EMPLOYEE', 'ct'], ['new', 'EMPLOYEE', 'sd'], ['left', 'EMPLOYEE', 'sd'],
 ];
 const LEAD_REPORTS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task', 'activity', 'new-leads'];
 
@@ -60,7 +60,7 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     for (const id of ['sd', 'ct']) await prisma.department.create({ data: { id: `d-s2-${id}`, name: `S2 ${id}`, salesCrmDefaultAccess: true } as any });
     for (const [key, role, department] of PEOPLE) {
       await prisma.user.create({ data: { id: u(key), roleId: `r-s2-${role}`, departmentId: department ? `d-s2-${department}` : null, name: `S2 ${key}`, email: `${u(key)}@integration.invalid`, password: 'x' } as any });
-      await prisma.salesCrmMember.create({ data: { userId: u(key), state: 'ACTIVE' } as any });
+      await prisma.salesCrmMember.create({ data: { userId: u(key), state: key === 'left' ? 'REMOVED' : 'ACTIVE' } as any });
     }
     await prisma.salesCrmAccessProfile.create({ data: { userId: u('mgn'), mode: 'GRANT', reason: 'test', createdById: u('adm'), updatedById: u('adm') } as any });
     // An Admin widened this Team Lead to the whole department by hand (as for the Sales & Delivery Team Lead).
@@ -82,6 +82,9 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     await act('c1', 'e1', '2026-11-20');
     await act('c2', 'mgr', '2026-11-21');
     await act('c3', null, '2026-11-22');
+    await act('c4', 'sup', '2026-11-23');
+    await act('c5', 'mgc', '2026-11-24');
+    await act('c6', 'left', '2026-11-19');
     await act('s1', 'e2', '2026-11-12', { activityType: 'Stage Change', previousStage: 'Created', newStage: 'Cold' });
     await prisma.salesCrmLeadOwnershipHistory.create({ data: { leadId: 'd1', previousOwnerId: u('e2'), newOwnerId: u('e1'), reason: 'Reassigned', changedById: u('mgr'), changedAt: at('2026-11-15') } as any });
   });
@@ -104,7 +107,7 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     ['tlt', ['e1', 'tlt'], ['d1', 'd4']],                           // their team
     ['tld', ['e1', 'e2', 'new', 'tld'], ['d1', 'd2', 'd6']],        // the department, but never the Manager or another Team Lead
     ['mgr', ['e1', 'e2', 'mgr', 'new', 'tld', 'tln', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd6']], // not the other department
-    ['adm', ['adm', 'e1', 'e2', 'e3', 'mgn', 'mgr', 'new', 'tld', 'tln', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']],
+    ['adm', ['adm', 'e1', 'e2', 'e3', 'mgc', 'mgn', 'mgr', 'new', 'tld', 'tln', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']],
   ])('%s sees the people and leads of their scope only', async (key, people, leads) => {
     expect(await peopleOf(key)).toEqual(people);
     expect(await leadsOf(key)).toEqual(leads);
@@ -143,12 +146,18 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     expect(probe.total).toBe(0);
   });
 
-  it('a Team Lead sees their team\'s work without the Manager\'s; the Manager\'s own report is unchanged', async () => {
-    const lead = await build('tlt', 'activity', { activityTypes: ['Call'] });
-    expect(lead.records.map((row: any) => row.key)).not.toContain(u('mgr'));
-    const manager = await build('mgr', 'activity', { activityTypes: ['Call'] });
-    expect(manager.records.map((row: any) => row.key).sort()).toEqual(['none', u('e1'), u('mgr')].sort());
-    expect(manager.totals.activities).toBe(3);
+  it('a Manager\'s report leaves out the Super Admin and another department\'s Manager who worked on their leads; an Admin\'s does not', async () => {
+    const keys = async (who: string) => (await build(who, 'activity', { activityTypes: ['Call'] })).records.map((row: any) => row.key).sort();
+    // A junior who left the CRM keeps their history in the reports of the Manager and of the Team Lead over the department.
+    expect(await keys('mgr')).toEqual(['none', u('e1'), u('left'), u('mgr')].sort());
+    expect(await keys('tld')).toEqual(['none', u('e1'), u('left')].sort());
+    expect(await keys('tlt')).toEqual(['none', u('e1')].sort());
+    expect(await keys('adm')).toEqual(['none', u('e1'), u('left'), u('mgc'), u('mgr'), u('sup')].sort());
+    // Asking for the hidden row by hand returns nothing.
+    for (const hidden of ['sup', 'mgc']) {
+      const probe: any = await reports.records('activity', { filters: {} as any, metric: 'all', row: u(hidden) }, await as('mgr'));
+      expect(probe.total).toBe(0);
+    }
   });
 
   it('the team Dashboard stays closed to an employee', async () => {

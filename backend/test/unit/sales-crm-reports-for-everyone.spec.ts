@@ -6,13 +6,17 @@ import { workInView } from '../../src/modules/business/sales-crm/dashboard/lead-
 describe('workInView', () => {
   const person = (role: string) => ({ id: 'me', role: { name: role } });
 
-  it.each(['EMPLOYEE', 'TEAM_LEAD'])('%s is shown only the work of the people in view and their own', (role) => {
+  it.each(['EMPLOYEE', 'TEAM_LEAD', 'MANAGER'])('%s is shown only the work of the people in view and their own', (role) => {
     expect([...workInView(person(role), 'TEAM', new Set(['a', 'b']))!].sort()).toEqual(['a', 'b', 'me']);
     expect([...workInView(person(role), 'OWN', new Set())!]).toEqual(['me']);
   });
 
-  it.each(['MANAGER', 'ADMIN', 'SUPER_ADMIN'])('%s is shown everyone\'s work on the leads they see, unless their scope is their own', (role) => {
-    expect(workInView(person(role), 'DEPARTMENT', new Set(['a']))).toBeNull();
+  it('keeps the past work of juniors who have left the CRM', () => {
+    expect([...workInView(person('MANAGER'), 'DEPARTMENT', new Set(['a']), ['left'])!].sort()).toEqual(['a', 'left', 'me']);
+  });
+
+  it.each(['ADMIN', 'SUPER_ADMIN'])('%s is shown everyone\'s work on the leads they see, unless their scope is their own', (role) => {
+    expect(workInView(person(role), 'COMPANY', new Set(['a']))).toBeNull();
     expect([...workInView(person(role), 'OWN', new Set())!]).toEqual(['me']);
   });
 });
