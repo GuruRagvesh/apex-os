@@ -20,7 +20,8 @@ import { SalesCrmAccessGuard } from '../../src/modules/business/sales-crm/access
 import { SalesCrmAuthorizationService } from '../../src/modules/business/sales-crm/access/sales-crm-authorization.service';
 import { SalesCrmMembershipService } from '../../src/modules/business/sales-crm/access/sales-crm-membership.service';
 import {
-  ADMIN_ONLY_ACTIONS, FUNCTION_ACTIONS, ROLE_BASELINE_ACTIONS, SALES_CRM_ACTIONS, SALES_CRM_FUNCTIONS, SalesCrmAction, SalesCrmFunctionId,
+  ADMIN_ONLY_ACTIONS, FUNCTION_ACTIONS, ROLE_BASELINE_ACTIONS,
+  EVERYONE_ACTIONS, SALES_CRM_ACTIONS, SALES_CRM_FUNCTIONS, SalesCrmAction, SalesCrmFunctionId,
 } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { EntitlementProfileInput, EntitlementUserInput, actionsFor, evaluateSalesCrmEntitlement } from '../../src/modules/business/sales-crm/access/sales-crm-entitlement';
 import { LeadAccessPolicy } from '../../src/modules/business/sales-crm/leads/lead-access.policy';
@@ -124,7 +125,7 @@ describe('membership and entry', () => {
 describe('Manager policy (Krunal and Tejas)', () => {
   it('holds exactly the approved Manager operations, from the role baseline plus LEADERSHIP', () => {
     for (const manager of [krunal(), tejas()]) expect([...manager.actions].sort()).toEqual([...APPROVED_MANAGER_ACTIONS].sort());
-    expect([...(ROLE_BASELINE_ACTIONS.MANAGER ?? []), 'crm.workspace.open'].sort()).toEqual([...APPROVED_MANAGER_ACTIONS].sort());
+    expect([...(ROLE_BASELINE_ACTIONS.MANAGER ?? []), ...EVERYONE_ACTIONS].sort()).toEqual([...APPROVED_MANAGER_ACTIONS].sort());
     expect(actionsFor('MANAGER', [])).toEqual(actionsFor('MANAGER', ['LEADERSHIP'])); // LEADERSHIP adds nothing a Manager lacks
   });
 

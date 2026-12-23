@@ -94,7 +94,9 @@ const people: Record<string, { user: EntitlementUserInput; profile: EntitlementP
   employee: { user: base({ id: 'employee' }), profile: grant(['SALES']) },
   leader: { user: base({ id: 'leader' }), profile: grant(['LEADERSHIP']) },
   teamLead: { user: base({ id: 'teamLead', roleName: 'TEAM_LEAD' }), profile: grant(['LEADERSHIP']) },
-  teamLeadOverride: { user: base({ id: 'teamLeadOverride', roleName: 'TEAM_LEAD' }), profile: overrides([{ action: 'dashboard.reports.view', effect: 'ALLOW' }] as any) },
+  denied: { user: base({ id: 'denied' }), profile: overrides([{ action: 'dashboard.reports.view', effect: 'DENY' }] as any) },
+  outsider: { user: base({ id: 'outsider', crmMember: false }), profile: null },
+  sourcing: { user: base({ id: 'sourcing' }), profile: grant(['SOURCING']) },
   manager: { user: base({ id: 'manager', roleName: 'MANAGER' }), profile: grant(['LEADERSHIP']) },
   manager2: { user: base({ id: 'manager2', roleName: 'MANAGER' }), profile: grant(['LEADERSHIP']) },
   admin: { user: base({ id: 'admin', roleName: 'ADMIN' }), profile: null },
@@ -161,15 +163,23 @@ describe('Analytics and Reports directory — direct API', () => {
     remove: (body: unknown) => http().post('/sales-crm/analytics/directory/delete').set('x-test-user', who).send(body as object),
   });
 
-  it.each(['employee', 'leader', 'teamLead'])('%s is refused on every route, and nothing is written', async (who) => {
+  // Sales Reports is for everyone with Sales CRM access; an Admin can still remove it for one person, and non-members stay out.
+  it.each(['denied', 'outsider'])('%s is refused on every route, and nothing is written', async (who) => {
     expect((await as(who).get()).status).toBe(403);
     expect((await as(who).patch({ ids: ['report:activity'], liked: true })).status).toBe(403);
     expect((await as(who).remove({ ids: ['report:activity'] })).status).toBe(403);
     expect(db.appSetting.upsert).not.toHaveBeenCalled();
   });
 
-  // A Team Lead an Admin gave Sales Reports by override opens it too (owner, 22 Dec 2026).
-  it.each(['manager', 'admin', 'superadmin', 'teamLeadOverride'])('%s opens the directory', async (who) => {
+  // The analytics pages need the team Dashboard's action, also for a person whose function reads Trainers.
+  it.each(['employee', 'leader', 'sourcing'])('%s sees every report and no analytics page', async (who) => {
+    const res = await as(who).get();
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((item: any) => item.id)).toEqual(ANALYTICS_REPORTS.map((report) => `report:${report.slug}`));
+    expect((await as(who).patch({ ids: ['analytics:trainers'], liked: true })).status).toBe(403);
+  });
+
+  it.each(['employee', 'teamLead', 'manager', 'admin', 'superadmin'])('%s opens the directory', async (who) => {
     const res = await as(who).get();
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBeGreaterThanOrEqual(ANALYTICS_REPORTS.length);

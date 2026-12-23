@@ -50,6 +50,40 @@ describe('Lead visibility: the routing Manager of a lead sees the details hidden
     }
   });
 
+  describe('a Team Lead (owner, 23 Dec 2026)', () => {
+    const teamLead = (scope: any) => crmUser('tl', { role: 'TEAM_LEAD', actions: ['leads.view'], scope });
+    const team = { level: 'TEAM', departmentIds: [], teamIds: ['t1'], leadTeamUserIds: [lead.ownerId] };
+
+    it('sees every detail on the leads of their own team, but may not change them', () => {
+      for (const flags of [{}, { inRecordScope: false }]) {
+        const view = toLeadView(lead, teamLead(team), policy, {}, flags);
+        expect(view).toMatchObject({ email: 'asha@acme.test', phone: '+919000000001', linkedin: 'in/asha', designation: 'CTO', customFields: { gst: 'X' }, tags: ['hot'] });
+        expect(view.access).toMatchObject({ canViewContact: true, canEdit: false, canChangeStage: false });
+      }
+      expect(toActivityView(sensitiveActivity, lead, teamLead(team), policy)).toMatchObject({ comment: sensitiveActivity.comment });
+      expect(toFollowupView(sensitiveFollowup, lead, teamLead(team), policy)).toMatchObject({ note: sensitiveFollowup.note });
+      expect(toNoteView(sensitiveNote, lead, teamLead(team), policy).body).toBe(sensitiveNote.body);
+    });
+
+    it('keeps the hidden view on a lead of anyone outside the team, also inside their department', () => {
+      for (const scope of [{ ...team, leadTeamUserIds: ['someone-else'] }, { ...dept('d1'), leadTeamUserIds: ['someone-else'] }, { ...team, leadTeamUserIds: undefined }]) {
+        expect(toLeadView(lead, teamLead(scope), policy, {}, { inRecordScope: false })).toMatchObject({ email: null, phone: null, customFields: null });
+      }
+      const removed = teamLead(team);
+      removed.salesCrmEntitlement.hasWorkspaceAccess = false;
+      expect(policy.isTeamLeadOf(lead, removed)).toBe(false);
+      // The list belongs to a Team Lead only.
+      expect(policy.isTeamLeadOf(lead, crmUser('e1', { role: 'EMPLOYEE', scope: team }))).toBe(false);
+    });
+
+    it('sees a lead nobody owns only when it is in their department scope', () => {
+      const unowned = leadRow({ departmentId: 'd1', ownerId: null });
+      expect(policy.isTeamLeadOf(unowned, teamLead({ ...dept('d1'), leadTeamUserIds: [] }))).toBe(true);
+      expect(policy.isTeamLeadOf(unowned, teamLead({ ...dept('d2'), leadTeamUserIds: [] }))).toBe(false);
+      expect(policy.isTeamLeadOf(unowned, teamLead(team))).toBe(false);
+    });
+  });
+
   it('Admin keeps the full view on every lead', () => {
     expect(toLeadView(lead, admin(), policy, {}, { inRecordScope: false })).toMatchObject({ email: 'asha@acme.test', customFields: { gst: 'X' } });
     expect(toActivityView(sensitiveActivity, lead, admin(), policy).comment).toBe(sensitiveActivity.comment);

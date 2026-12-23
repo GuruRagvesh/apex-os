@@ -133,6 +133,8 @@ function clean(params: Record<string, unknown>): Record<string, string> {
 
 export const salesCrmTeamDashboardApi = {
   options: (signal?: AbortSignal) => r<TeamFilterOptions>(api.get('/sales-crm/dashboard/team/options', { signal })),
+  /** The report pages' filter choices, for everyone who holds Sales Reports (the team Dashboard's own need its action). */
+  reportOptions: (signal?: AbortSignal) => r<TeamFilterOptions>(api.get('/sales-crm/analytics/report-options', { signal })),
   dashboard: (params: TeamFilterParams, signal?: AbortSignal) => r<TeamDashboardResponse>(api.get('/sales-crm/dashboard/team', { params: clean({ ...params }), signal })),
   records: (panel: TeamPanelId, params: TeamFilterParams & { subjectId?: string; subjectStage?: string; measure?: TeamRecordsMeasure; offset?: number }, signal?: AbortSignal) =>
     r<TeamRecordsResponse>(api.get(`/sales-crm/dashboard/team/records/${encodeURIComponent(panel)}`, { params: clean({ ...params }), signal })),

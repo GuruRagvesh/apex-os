@@ -26,11 +26,11 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(open(publicEntitlement(evaluateSalesCrmEntitlement(user({ crmMember: true, departmentDefaultAccess: false }), null, { managedDepartmentIds: [], ledTeamIds: [] }, NOW)))).toEqual([]);
     expect(open(null)).toEqual([]);
   });
-  it('workspace without functions opens only the dashboard', () => {
-    expect(open(withFunctions([]))).toEqual(['Sales Dashboard']);
+  it('workspace without functions opens only the dashboard and Sales Reports (for everyone since 23 Dec 2026)', () => {
+    expect(open(withFunctions([]))).toEqual(['Sales Dashboard', 'Sales Reports']);
   });
-  it('Pre-Sales sees Leads, Requirements, Clients, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals or Sales Reports', () => {
-    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Database', 'Settings']);
+  it('Pre-Sales sees Leads, Requirements, Clients, Sales Reports, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals', () => {
+    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Sales Reports', 'Database', 'Settings']);
   });
   it('Sourcing alone does not see Leads', () => {
     const labels = open(withFunctions(['SOURCING']));
@@ -39,7 +39,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
   });
   it('System Administration opens no extra CRM page (its log is in the Apex Activity log), never Apex access administration', () => {
     const e = withFunctions(['SYSTEM_ADMINISTRATION']);
-    expect(open(e)).toEqual(['Sales Dashboard']);
+    expect(open(e)).toEqual(['Sales Dashboard', 'Sales Reports']);
     expect(e.actions).not.toContain('crm.access.admin');
   });
   it('Admin opens everything and keeps the labelled preview of unmigrated pages', () => {

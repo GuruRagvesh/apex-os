@@ -101,6 +101,12 @@
 .heroKpis:empty {
   display: none;
 }
+/* A plain line on the dark report header ("This report shows only your own leads and work."). */
+.heroNote {
+  margin: 0;
+  font-size: var(--crm-fs-14, 14px);
+  color: #FFFFFF;
+}
 .eyebrow {
   margin: 0;
   font-size: var(--crm-fs-12, 12px);

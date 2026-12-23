@@ -5,13 +5,12 @@ import { RequireSalesCrmAccess, RequireSalesCrmAction } from '../access/sales-cr
 import { DeleteDirectoryItemsDto, UpdateDirectoryPreferencesDto } from './dto/report-directory.dto';
 import { ReportDirectoryService } from './report-directory.service';
 
-// The Analytics and Reports directory (2026-12-08): Manager, Admin and Super Admin (`dashboard.reports.view`, role-held). Each item is
+// The Sales Reports directory: everyone with Sales CRM access (`dashboard.reports.view`, owner 23 Dec 2026). Each item is
 // checked again in the service; a preference changes only the caller's own directory.
 @ApiTags('Sales CRM — Analytics and Reports directory')
 @ApiBearerAuth()
 @RequireSalesCrmAccess()
 @RequireSalesCrmAction('crm.workspace.open')
-@RequireSalesCrmAction('dashboard.analytics.view')
 @RequireSalesCrmAction('dashboard.reports.view')
 @Controller('sales-crm/analytics/directory')
 export class ReportDirectoryController {

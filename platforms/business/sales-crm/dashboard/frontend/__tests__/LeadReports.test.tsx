@@ -115,6 +115,34 @@ describe("lead report filters (pure)", () => {
   });
 });
 
+describe("Sales Reports for everyone (23 Dec 2026)", () => {
+  const EMPLOYEE = ["crm.workspace.open", "leads.view", "dashboard.reports.view"];
+  const note = "This report shows only your own leads and work.";
+
+  it("an Employee with nobody under them builds the report, is told it is their own work, and has no Download or Share", async () => {
+    const user = userEvent.setup();
+    mockEntitlement = entitle(EMPLOYEE);
+    mockOptions.mockResolvedValue({ ...OPTIONS, scopeLevel: "OWN", people: [{ id: "u1", name: "Asha Rao" }], capabilities: { merge: false, delete: false, export: false } });
+    renderUi(<ReportPage slug="follow-up-analysis" />);
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await user.click(build());
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: /^Download/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Share report/ })).not.toBeInTheDocument();
+  });
+
+  it("a person with people under them sees no such note, and keeps Download and Share", async () => {
+    const user = userEvent.setup();
+    renderUi(<ReportPage slug="follow-up-analysis" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Person|^Lead Creator|^User|^Name/ })).toBeEnabled());
+    await user.click(build());
+    await screen.findByRole("table");
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Download/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Share report/ })).toBeInTheDocument();
+  });
+});
+
 describe("Lead Follow-up Analysis by User", () => {
   it("Download saves the built report as shown, its Total row last (22 Dec 2026)", async () => {
     const user = userEvent.setup();

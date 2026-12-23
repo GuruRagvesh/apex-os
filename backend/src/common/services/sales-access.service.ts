@@ -19,7 +19,7 @@ export interface ResolvedCrmScope {
   /** DEPARTMENT: the scope departments. */
   departmentIds: string[];
   /**
-   * TEAM: members and team leads of the scope teams, plus the actor.
+   * TEAM: members and team leads of the scope teams, a Team Lead's direct reports, plus the actor.
    * DEPARTMENT: users whose Apex department is a scope department, plus the actor.
    * COMPANY / OWN: the actor only.
    */
@@ -487,16 +487,18 @@ export class SalesAccessService {
       const term = String(filters.search);
       const contains = { contains: term, mode: 'insensitive' };
       // Contact fields are searchable only where the caller may see them (Admin,
-      // an explicit leads.contact.view grant, or their own leads), so search
+      // an explicit leads.contact.view grant, their own leads or their team's), so search
       // cannot be used to probe hidden emails or phone numbers.
       const entitlement = user?.salesCrmEntitlement;
       const canSearchAllContacts = this.access.isAdmin(user) || Boolean(entitlement?.actions?.includes('leads.contact.view'));
+      // A Team Lead's own team (owner, 23 Dec 2026), as LeadAccessPolicy.isTeamLeadOf shows it.
+      const teamIds: string[] = entitlement?.scope?.leadTeamUserIds ?? [];
       const contactFields = [{ email: contains }, { phone: contains }, { alternatePhone: contains }];
       where.OR = [
         { company: contains },
         { poc: contains },
         { location: contains },
-        ...(canSearchAllContacts ? contactFields : user?.id ? contactFields.map((field) => ({ AND: [{ ownerId: user.id }, field] })) : []),
+        ...(canSearchAllContacts ? contactFields : user?.id ? contactFields.map((field) => ({ AND: [{ ownerId: teamIds.length ? { in: [user.id, ...teamIds] } : user.id }, field] })) : []),
       ];
     }
     if (filters.scope === 'personal' && user?.id) where.ownerId = user.id;
@@ -599,16 +601,17 @@ export class SalesAccessService {
     const entitlement = this.entitlementFor(user);
     if (!entitlement) return null;
     const scope = entitlement.scope ?? { level: 'OWN', departmentIds: [], teamIds: [] };
-    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [] }, departmentUsers, db);
+    return this.resolveIds(user.id, { level: scope.level, departmentIds: scope.departmentIds ?? [], teamIds: scope.teamIds ?? [], reportUserIds: scope.reportUserIds ?? [] }, departmentUsers, db);
   }
 
-  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[] }, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope> {
-    if (scope.level === 'TEAM' && scope.teamIds.length) {
+  private async resolveIds(userId: string, scope: { level: CrmScopeLevel; departmentIds: string[]; teamIds: string[]; reportUserIds?: string[] }, departmentUsers = true, db: Prisma.TransactionClient | PrismaService = this.prisma): Promise<ResolvedCrmScope> {
+    const reports = scope.reportUserIds ?? [];
+    if (scope.level === 'TEAM' && (scope.teamIds.length || reports.length)) {
       const [members, teams] = await Promise.all([
         db.teamMember.findMany({ where: { teamId: { in: scope.teamIds }, team: { isActive: true } }, select: { userId: true } }),
         db.team.findMany({ where: { id: { in: scope.teamIds }, isActive: true }, select: { teamLeadId: true } }),
       ]);
-      const ids = await this.activeMembersOnly(userId, [userId, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])], db);
+      const ids = await this.activeMembersOnly(userId, [userId, ...reports, ...members.map((m) => m.userId), ...(teams.map((t) => t.teamLeadId).filter(Boolean) as string[])], db);
       return { level: 'TEAM', departmentIds: [], userIds: ids };
     }
     if (scope.level === 'DEPARTMENT' && scope.departmentIds.length) {
