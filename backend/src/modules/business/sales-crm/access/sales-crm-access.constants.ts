@@ -166,7 +166,8 @@ export const ROLE_BASELINE_ACTIONS: Record<string, readonly SalesCrmAction[]> = 
     'clients.view', 'trainers.view', 'database.view', 'analytics.view', 'crm.audit.view',
     'dashboard.analytics.view', 'dashboard.data_health.view', 'dashboard.revenue.view', 'dashboard.export',
   ],
-  TEAM_LEAD: ['trainers.view', 'deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
+  // `leads.view` (owner, 23 Dec 2026): a Team Lead opens Leads whatever CRM functions they were given; it is read only.
+  TEAM_LEAD: ['leads.view', 'trainers.view', 'deals.amount.view', 'dashboard.analytics.view', 'dashboard.export'],
 };
 
 /**

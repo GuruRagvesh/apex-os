@@ -101,7 +101,43 @@ export class SalesCrmAuthorizationService {
         null, { managedDepartmentIds: [], ledTeamIds: [] }, now,
       );
     }
-    return evaluateSalesCrmEntitlement(loaded.user, loaded.profile, loaded.ctx, now);
+    const entitlement = evaluateSalesCrmEntitlement(loaded.user, loaded.profile, loaded.ctx, now);
+    if (loaded.user.roleName !== 'TEAM_LEAD' || !entitlement.hasWorkspaceAccess || !loaded.lead) return entitlement;
+    try {
+      return { ...entitlement, scope: { ...entitlement.scope, ...(await this.teamLeadPeople(db, userId, loaded.lead, entitlement.scope)) } };
+    } catch (error: any) {
+      // The team could not be read: the Team Lead keeps the plain scope and sees no one else's hidden details.
+      this.logger.error(`Sales CRM team of a Team Lead could not be resolved (${error?.message ?? 'unknown error'})`);
+      return entitlement;
+    }
+  }
+
+  /**
+   * The people under a Team Lead (owner, 23 Dec 2026: every Sales Team Lead, a new one too, sees the leads of their team in full).
+   * A scope an Admin set by hand is followed exactly. Otherwise the team is the Teams they lead plus everyone whose reporting manager
+   * names them; that field is a name, so it is not followed when two active people share it. Only more junior roles are ever included.
+   */
+  private async teamLeadPeople(db: any, userId: string, lead: { name: string; level: number }, scope: SalesCrmEntitlement['scope']): Promise<{ reportUserIds: string[]; leadTeamUserIds: string[] }> {
+    const junior = { id: { not: userId }, isSystemAccount: false, role: { level: { gt: lead.level } } };
+    const idsOf = async (where: any): Promise<string[]> => (await db.user.findMany({ where: { AND: [junior, where] }, select: { id: true } })).map((row: any) => row.id);
+    if (scope.level === 'COMPANY') return { reportUserIds: [], leadTeamUserIds: await idsOf({}) };
+    if (scope.level === 'DEPARTMENT') {
+      const inScope = { in: scope.departmentIds };
+      // As in SalesAccessService: an active member's CRM department decides, otherwise their Apex department.
+      return {
+        reportUserIds: [],
+        leadTeamUserIds: scope.departmentIds.length ? await idsOf({ OR: [
+          { salesCrmMember: { is: { state: 'ACTIVE', departmentId: inScope } } },
+          { departmentId: inScope, NOT: { salesCrmMember: { is: { state: 'ACTIVE', departmentId: { not: null } } } } },
+        ] }) : [],
+      };
+    }
+    if (scope.level !== 'TEAM') return { reportUserIds: [], leadTeamUserIds: [] };
+    const members = scope.teamIds.length ? await idsOf({ teamMemberships: { some: { teamId: { in: scope.teamIds }, team: { isActive: true } } } }) : [];
+    const named = { equals: lead.name.trim(), mode: 'insensitive' as const };
+    const reports = !scope.overridden && lead.name.trim() && (await db.user.count({ where: { isActive: true, name: named } })) === 1
+      ? await idsOf({ reportingManager: named }) : [];
+    return { reportUserIds: reports, leadTeamUserIds: [...new Set([...members, ...reports])] };
   }
 
   /**
@@ -368,12 +404,12 @@ export class SalesCrmAuthorizationService {
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
-  async load(db: any, userId: string): Promise<{ user: EntitlementUserInput; profile: EntitlementProfileInput | null; ctx: { managedDepartmentIds: string[]; ledTeamIds: string[] } } | null> {
+  async load(db: any, userId: string): Promise<{ user: EntitlementUserInput; profile: EntitlementProfileInput | null; ctx: { managedDepartmentIds: string[]; ledTeamIds: string[] }; lead?: { name: string; level: number } } | null> {
     const row = await db.user.findUnique({
       where: { id: userId },
       select: {
-        id: true, isActive: true, isSystemAccount: true, employmentState: true, accessEndsAt: true, departmentId: true,
-        role: { select: { name: true } },
+        id: true, name: true, isActive: true, isSystemAccount: true, employmentState: true, accessEndsAt: true, departmentId: true,
+        role: { select: { name: true, level: true } },
         department: { select: { salesCrmDefaultAccess: true } },
         salesCrmAccessProfile: { include: PROFILE_INCLUDE },
         salesCrmMember: { select: { state: true, departmentId: true } },
@@ -416,6 +452,7 @@ export class SalesCrmAuthorizationService {
         version: p.version,
       } : null,
       ctx: { managedDepartmentIds: managed.map((m: any) => m.departmentId), ledTeamIds: led.map((t: any) => t.id) },
+      ...(roleName === 'TEAM_LEAD' && typeof row.role?.level === 'number' ? { lead: { name: row.name ?? '', level: row.role.level } } : {}),
     };
   }
 

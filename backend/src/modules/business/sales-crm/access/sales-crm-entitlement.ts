@@ -78,6 +78,10 @@ export interface SalesCrmScopeSnapshot {
   departmentIds: string[];
   teamIds: string[];
   overridden: boolean;
+  /** Team Lead on the role's own TEAM scope: people whose reporting manager is this Team Lead, so a new Team Lead's team follows the org chart. */
+  reportUserIds?: string[];
+  /** Team Lead only: the juniors in this scope (never a peer or a senior), people who have left included. Their leads show in full detail. */
+  leadTeamUserIds?: string[];
 }
 
 export interface SalesCrmEntitlement {

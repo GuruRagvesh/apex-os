@@ -4,7 +4,7 @@
  *
  * Department SD (Sales): MGR manager · TLD Team Lead with an Admin-set DEPARTMENT scope · TLT Team Lead who leads team T · TLN Team Lead
  * with no team · E1, E2 employees (E1 is in team T) · NEW employee with no leads. Department CT: E3 employee.
- * MGC manages CT. LEFT is a former SD employee, removed from the CRM. MGN is a Manager with no department. ADM and SUP are the Admin and Super Admin.
+ * TLR is a new Team Lead with no Team and no CRM functions, named as E4's reporting manager. MGC manages CT. LEFT is a former SD employee, removed from the CRM. MGN is a Manager with no department. ADM and SUP are the Admin and Super Admin.
  *
  * Leads (owner): d1 E1 · d2 E2 · d3 MGR · d4 TLT · d5 E3 (CT) · d6 a former CRM owner with no account (SD) · d7 MGN. d1 was created by MGR and first owned by E2.
  * Work on d1: a call by E1, calls by MGR, SUP, MGC and LEFT, a call by a former CRM user with no account, and a stage change by E2 while E2 owned it.
@@ -25,7 +25,7 @@ const at = (day: string) => new Date(`${day}T10:00:00.000+05:30`);
 const LEVELS: Record<string, number> = { SUPER_ADMIN: 0, ADMIN: 1, MANAGER: 2, TEAM_LEAD: 3, EMPLOYEE: 4 };
 const PEOPLE: Array<[key: string, role: string, department: string | null]> = [
   ['sup', 'SUPER_ADMIN', null], ['adm', 'ADMIN', null], ['mgr', 'MANAGER', 'sd'], ['mgn', 'MANAGER', null], ['mgc', 'MANAGER', 'ct'], ['tld', 'TEAM_LEAD', 'sd'],
-  ['tlt', 'TEAM_LEAD', 'sd'], ['tln', 'TEAM_LEAD', 'sd'], ['e1', 'EMPLOYEE', 'sd'], ['e2', 'EMPLOYEE', 'sd'], ['e3', 'EMPLOYEE', 'ct'], ['new', 'EMPLOYEE', 'sd'], ['left', 'EMPLOYEE', 'sd'],
+  ['tlt', 'TEAM_LEAD', 'sd'], ['tln', 'TEAM_LEAD', 'sd'], ['e1', 'EMPLOYEE', 'sd'], ['e2', 'EMPLOYEE', 'sd'], ['e3', 'EMPLOYEE', 'ct'], ['new', 'EMPLOYEE', 'sd'], ['left', 'EMPLOYEE', 'sd'], ['tlr', 'TEAM_LEAD', 'sd'], ['e4', 'EMPLOYEE', 'sd'],
 ];
 const LEAD_REPORTS = ['follow-up-analysis', 'leads-no-contact', 'stage-changes', 'duplicates', 'leads-no-information', 'sources', 'first-contact', 'leads-no-task', 'activity', 'new-leads'];
 
@@ -34,6 +34,8 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
   let reports: LeadReportsService;
   let team: TeamDashboardService;
   let authz: SalesCrmAuthorizationService;
+  let access: SalesAccessService;
+  let policy: LeadAccessPolicy;
 
   /** The person as a signed-in request carries them: the role from the database and the entitlement the guard evaluates. */
   const as = async (key: string): Promise<any> => {
@@ -48,8 +50,8 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     await assertServerIdentity(prisma as any);
     const tva: any = { now: () => new Date(), companyTimezone: () => 'Asia/Kolkata', financialYearStartMonth: () => 4 };
     const roles = new AccessPolicyService(prisma);
-    const access = new SalesAccessService(prisma, roles);
-    const policy = new LeadAccessPolicy(roles);
+    access = new SalesAccessService(prisma, roles);
+    policy = new LeadAccessPolicy(roles);
     const analytics = new AnalyticsService(prisma, access, {} as any, policy);
     authz = new SalesCrmAuthorizationService(prisma, tva, {} as any, {} as any);
     reports = new LeadReportsService(prisma, access, analytics, tva, policy);
@@ -59,7 +61,7 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     for (const [name, level] of Object.entries(LEVELS)) await prisma.role.create({ data: { id: `r-s2-${name}`, name, level } as any });
     for (const id of ['sd', 'ct']) await prisma.department.create({ data: { id: `d-s2-${id}`, name: `S2 ${id}`, salesCrmDefaultAccess: true } as any });
     for (const [key, role, department] of PEOPLE) {
-      await prisma.user.create({ data: { id: u(key), roleId: `r-s2-${role}`, departmentId: department ? `d-s2-${department}` : null, name: `S2 ${key}`, email: `${u(key)}@integration.invalid`, password: 'x' } as any });
+      await prisma.user.create({ data: { id: u(key), roleId: `r-s2-${role}`, departmentId: department ? `d-s2-${department}` : null, name: `S2 ${key}`, email: `${u(key)}@integration.invalid`, reportingManager: key === 'e4' ? 's2 TLR' : null, password: 'x' } as any });
       await prisma.salesCrmMember.create({ data: { userId: u(key), state: key === 'left' ? 'REMOVED' : 'ACTIVE' } as any });
     }
     await prisma.salesCrmAccessProfile.create({ data: { userId: u('mgn'), mode: 'GRANT', reason: 'test', createdById: u('adm'), updatedById: u('adm') } as any });
@@ -78,6 +80,7 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     await lead('d5', 'e3', 'ct');
     await lead('d6', null, 'sd');
     await lead('d7', 'mgn', null);
+    await lead('d8', 'e4', 'sd');
     const act = (id: string, by: string | null, day: string, extra: Record<string, unknown> = {}) => prisma.leadActivity.create({ data: { id, leadId: 'd1', activityType: 'Call', occurredAt: at(day), createdById: by ? u(by) : null, legacyCreatedById: by ? null : 'former-author', ...extra } as any });
     await act('c1', 'e1', '2026-11-20');
     await act('c2', 'mgr', '2026-11-21');
@@ -104,10 +107,11 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
     ['new', ['new'], []],                                           // no leads at all: empty, not refused
     ['tln', ['tln'], []],                                           // a Team Lead who leads no team
     ['mgn', ['mgn'], ['d7']],                                       // a Manager with no department
+    ['tlr', ['e4', 'tlr'], ['d8']],                                 // no Team yet: the people who report to them
     ['tlt', ['e1', 'tlt'], ['d1', 'd4']],                           // their team
-    ['tld', ['e1', 'e2', 'new', 'tld'], ['d1', 'd2', 'd6']],        // the department, but never the Manager or another Team Lead
-    ['mgr', ['e1', 'e2', 'mgr', 'new', 'tld', 'tln', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd6']], // not the other department
-    ['adm', ['adm', 'e1', 'e2', 'e3', 'mgc', 'mgn', 'mgr', 'new', 'tld', 'tln', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']],
+    ['tld', ['e1', 'e2', 'e4', 'new', 'tld'], ['d1', 'd2', 'd6', 'd8']],        // the department, but never the Manager or another Team Lead
+    ['mgr', ['e1', 'e2', 'e4', 'mgr', 'new', 'tld', 'tln', 'tlr', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd6', 'd8']], // not the other department
+    ['adm', ['adm', 'e1', 'e2', 'e3', 'e4', 'mgc', 'mgn', 'mgr', 'new', 'tld', 'tln', 'tlr', 'tlt'], ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8']],
   ])('%s sees the people and leads of their scope only', async (key, people, leads) => {
     expect(await peopleOf(key)).toEqual(people);
     expect(await leadsOf(key)).toEqual(leads);
@@ -158,6 +162,28 @@ describe('S2 Sales Reports: each person sees their own scope (PostgreSQL)', () =
       const probe: any = await reports.records('activity', { filters: {} as any, metric: 'all', row: u(hidden) }, await as('mgr'));
       expect(probe.total).toBe(0);
     }
+  });
+
+  it('a Team Lead, a new one too, sees the full details of their own team\'s leads and of no other lead', async () => {
+    const all = await prisma.lead.findMany({ orderBy: { id: 'asc' } });
+    const open = async (key: string) => { const user = await as(key); return all.filter((row) => policy.canViewContact(row, user) && policy.canViewActivitySensitive(row, user)).map((row) => row.id); };
+    expect(await open('tlr')).toEqual(['d8']);
+    expect(await open('tlt')).toEqual(['d1', 'd4']);
+    expect(await open('tld')).toEqual(['d1', 'd2', 'd6', 'd8']); // not d3 (their Manager) or d4 (another Team Lead)
+    expect(await open('tln')).toEqual([]);
+    expect(await open('e1')).toEqual(['d1']);
+    expect((await as('tlr')).salesCrmEntitlement.actions).toContain('leads.view');
+
+    // Searching by a contact detail finds the team's leads only.
+    await prisma.lead.updateMany({ data: { phone: '+919812345678' } });
+    const found = async (key: string) => (await prisma.lead.findMany({ where: await access.buildLeadReadWhereForUser({ search: '9812345678' }, await as(key)), orderBy: { id: 'asc' } })).map((row) => row.id);
+    expect(await found('tlr')).toEqual(['d8']);
+    expect(await found('tlt')).toEqual(['d1', 'd4']);
+
+    // A second active person with the Team Lead's name makes the reporting line ambiguous, so it is not followed.
+    await prisma.user.update({ where: { id: u('new') }, data: { name: 'S2 tlr' } });
+    expect(await open('tlr')).toEqual([]);
+    await prisma.user.update({ where: { id: u('new') }, data: { name: 'S2 new' } });
   });
 
   it('the team Dashboard stays closed to an employee', async () => {
