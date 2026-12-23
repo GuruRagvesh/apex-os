@@ -2752,6 +2752,7 @@
       "platforms/business/sales-crm/dashboard/frontend/components/DashboardCharts.tsx#axisTicks",
       "platforms/business/sales-crm/dashboard/frontend/components/DownloadReportButton.tsx#DownloadReportButton",
       "platforms/business/sales-crm/dashboard/frontend/components/HeroSlot.tsx#InHero",
+      "platforms/business/sales-crm/dashboard/frontend/components/OwnWorkNote.tsx#OwnWorkNote",
       "platforms/business/sales-crm/dashboard/frontend/components/ReportHero.tsx#ReportHero",
       "platforms/business/sales-crm/dashboard/frontend/components/SalesCrmDashboard.tsx#SalesCrmDashboard",
       "platforms/business/sales-crm/dashboard/frontend/components/TeamDashboard.tsx#teamQueryBase",
