@@ -117,6 +117,27 @@ describe('attendance and leave rules', () => {
     expect((await statement(C.id)).totals).toMatchObject({ given: '14', left: '13' });
   });
 
+  it('imports April although the company setup starts in August, and prices a day already marked final', async () => {
+    await start();
+    const { A } = seed.employees;
+    const late = { effectiveFrom: at('2026-08-27') };
+    await h.prisma.attendancePolicy.updateMany({ data: late });
+    await h.prisma.shiftPolicy.updateMany({ data: late });
+    await h.prisma.holidayCalendar.updateMany({ data: late });
+    await h.prisma.weeklyOffPolicy.updateMany({ data: late });
+    await h.prisma.leavePolicy.updateMany({ data: late });
+    await h.prisma.employeeAttendanceProfile.updateMany({ data: late });
+    const { out } = await importSheet(APRIL);
+    expect(out).toMatchObject({ status: 'APPLIED', applied: 9, failed: 0 });
+    expect((await statement(A.id)).totals).toMatchObject({ used: '5 1/3', left: '8 2/3', unpaid: '1' });
+
+    // A day finalized on its own, in a month that is not closed.
+    await givenAttendance(h.prisma, A.id, '2026-11-03', { punchInAt: new Date('2026-11-03T05:15:00.000Z'), punchOutAt: new Date('2026-11-03T14:30:00.000Z'), evaluationState: 'FINALIZED' });
+    expect((await recalc.preview(seed.actors.admin, A.id, '2026')).changedDays).toBe(1);
+    await recalc.apply(seed.actors.admin, A.id, '2026');
+    expect(await day(A.id, '2026-11-03')).toMatchObject({ leaveDeducted: 0.5 });
+  });
+
   it('undoes an import: the days and the leave are as before', async () => {
     await start();
     const { A } = seed.employees;
