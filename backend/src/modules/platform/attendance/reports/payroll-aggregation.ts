@@ -1,4 +1,5 @@
 import { PunchSource } from '@prisma/client';
+import { DAY_UNITS, daysToUnits, unitsText } from '../rules/attendance-rules';
 
 /**
  * Monthly attendance facts for payroll.
@@ -90,6 +91,8 @@ export interface PayrollSummaryRow {
   manualRecoveryDays: number;
   regularizedDays: number;
   unresolvedDays: number;
+  /** Days of pay to cut, from the attendance and leave rules or unpaid leave. */
+  unpaidDays: number;
 }
 
 const PRESENT_STATUSES = new Set(['PRESENT', 'LATE', 'LATE_EXEMPTED']);
@@ -151,6 +154,8 @@ export function summarise(employee: EmployeeMeta, days: DayFacts[]): PayrollSumm
     unresolvedDays: days.filter(
       (d) => d.evaluationState === 'NEEDS_REVIEW' || d.evaluationState === 'NOT_EVALUATED',
     ).length,
+    // Added up exactly, then written to two decimals (1/3 + 1/3 = 0.67).
+    unpaidDays: Math.round((days.reduce((n, d) => n + daysToUnits(d.lwpDeducted), 0) / DAY_UNITS) * 100) / 100,
   };
 }
 
@@ -206,7 +211,7 @@ export function toRegisterRow(
   if (presence === null && !NON_WORKING_STATUSES.has(day.status)) {
     remarks.push('Presence cannot be calculated');
   }
-  if (day.lwpDeducted > 0) remarks.push(`${day.lwpDeducted} unpaid`);
+  if (day.lwpDeducted > 0) remarks.push(`${unitsText(daysToUnits(day.lwpDeducted))} unpaid`);
 
   return {
     employeeId: employee.employeeId ?? employee.id,

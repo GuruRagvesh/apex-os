@@ -6,13 +6,13 @@
 // shown: what is applied, what is already the same, what is kept but not
 // applied (with why) and what has a problem.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { SearchableSelect, Select } from '@apex/shared-ui';
-import { applyBatch, approveBatch, getRows, type ImportRow } from '../../attendance/import-api';
-import { displayStatus, displayTime, explainCode } from '../../attendance/import-presentation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select, useConfirmDialog } from '@apex/shared-ui';
+import { applyBatch, approveBatch, getBatch, getRows, listBatches, type ImportRow } from '../../attendance/import-api';
+import { BATCH_STATUS, displayStatus, displayTime, explainCode, type BatchStatus } from '../../attendance/import-presentation';
 import { attendanceKeys } from './attendance-api';
 import { sheetApi, setupOf, type CodeMeaning, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
-import { cx, dayMonth } from './attendance-ui';
+import { cx, dayMonth, fullDate } from './attendance-ui';
 import { ImportFormats } from '../../ui/import-formats';
 
 const FIELD_LABEL: Record<SheetField, string> = {
@@ -31,7 +31,7 @@ const MEANING_LABEL: Record<CodeMeaning, string> = {
   PRESENT: 'Present',
   ABSENT: 'Absent',
   HALF_DAY: 'Half day',
-  LEAVE: 'Leave (attendance only)',
+  LEAVE: 'Leave',
   LWP: 'Leave without pay',
   DAY_OFF: 'Weekly off / holiday (kept, not applied)',
   KEEP: 'Not in Apex (kept, not applied)',
@@ -103,6 +103,43 @@ const proposedText = (r: Row) => {
 const problemText = (code: string) =>
   code === 'EMPLOYEE_UNKNOWN' ? 'Not matched to anyone in Apex' : explainCode(code).message;
 
+/** Imports already made, with a way back. Shown until a file is picked. */
+function EarlierImports({ onFail, onUndone }: { onFail: (m: string) => void; onUndone: (m: string) => void }) {
+  const client = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
+  const [busy, setBusy] = useState('');
+  const q = useQuery({ queryKey: [...attendanceKeys.all, 'imports'], queryFn: () => listBatches(20), retry: false, meta: { persist: false } });
+  const made = (Array.isArray(q.data) ? q.data : []).filter((b) => ['APPLIED', 'PARTIALLY_APPLIED', 'UNDONE'].includes(b.status));
+  if (!made.length) return null;
+  const undo = async (id: string, fileName: string, days: number) => {
+    if (!(await confirm({ title: 'Undo this import?', message: `${days} days from ${fileName} go back to what they were. Days corrected after the import keep that correction.`, confirmLabel: 'Undo import', tone: 'danger' }))) return;
+    setBusy(id);
+    onFail('');
+    try {
+      const out = await sheetApi.undo(id);
+      await client.invalidateQueries({ queryKey: attendanceKeys.all });
+      onUndone(`${out.undone} days put back${out.keptLater ? ` · ${out.keptLater} kept a later correction` : ''}`);
+    } catch (e) {
+      onFail(failText(e, 'The import could not be undone. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <Section title="Earlier imports" count={made.length}>
+      {dialog}
+      <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+        {made.map((b) => (
+          <li key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line)', padding: '6px 0' }}>
+            <span><b>{b.fileName}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{[`${b.appliedRows} days`, b.periodFrom && b.periodTo ? `${fullDate(b.periodFrom.slice(0, 10))} to ${fullDate(b.periodTo.slice(0, 10))}` : null, b.uploadedBy?.name, BATCH_STATUS[b.status as BatchStatus]?.label].filter(Boolean).join(' · ')}</small></span>
+            {b.status !== 'UNDONE' && <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => void undo(b.id, b.fileName, b.appliedRows)}>{busy === b.id ? 'Undoing…' : 'Undo'}</button>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const client = useQueryClient();
   const box = useRef<HTMLDivElement>(null);
@@ -111,6 +148,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const [people, setPeople] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState<'' | 'read' | 'check' | 'import' | 'cancel'>('');
   const [err, setErr] = useState('');
+  const [done, setDone] = useState(0);
   const [batch, setBatch] = useState<{ id: string; rows: Row[]; setup: SheetSetup } | null>(null);
 
   useEffect(() => {
@@ -165,6 +203,9 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     if (!batch) return;
     setBusy('import');
     setErr('');
+    setDone(0);
+    // A whole year takes minutes: the server says how many days are in.
+    const watch = window.setInterval(() => void getBatch(batch.id).then((b) => setDone(b.appliedRows ?? 0)).catch(() => {}), 5_000);
     try {
       await approveBatch(batch.id);
       const result = await applyBatch(batch.id);
@@ -174,6 +215,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     } catch (e) {
       setErr(failText(e, 'The import did not finish. Try again.'));
     } finally {
+      window.clearInterval(watch);
       setBusy('');
     }
   };
@@ -224,6 +266,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
             </label>
           )}
 
+          {!file && <EarlierImports onFail={setErr} onUndone={onDone} />}
           {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
           {busy === 'check' && <Box tone="busy">Checking every row against Apex…</Box>}
           {err && <Box tone="bad"><b>{err}</b></Box>}
@@ -415,7 +458,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
             {!batch ? (
               <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading} onClick={() => void check()}>{busy === 'check' ? 'Checking…' : 'Check rows'}</button>
             ) : (
-              <button type="button" className={cx('btn', 'p')} disabled={!!busy || applying === 0} onClick={() => void go()}>{busy === 'import' ? 'Importing…' : `Import ${applying} ${applying === 1 ? 'day' : 'days'}`}</button>
+              <button type="button" className={cx('btn', 'p')} disabled={!!busy || applying === 0} onClick={() => void go()}>{busy === 'import' ? (done > 0 ? `Importing… ${done} of ${applying}` : 'Importing…') : `Import ${applying} ${applying === 1 ? 'day' : 'days'}`}</button>
             )}
           </span>
         </div>

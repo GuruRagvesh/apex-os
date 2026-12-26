@@ -1,5 +1,6 @@
 'use client';
 
+import { dayAmount } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Camera, MapPin } from 'lucide-react';
 import { workdayApi } from '@/lib/api';
@@ -388,8 +389,8 @@ export function AttendanceToday() {
       {day && (day.isLeave || day.leaveDeducted > 0 || day.lwpDeducted > 0) && (
         <p className="apex-text-muted text-xs">
           {day.lwpDeducted > 0
-            ? `${day.lwpDeducted} day unpaid leave applied.`
-            : `${day.leaveDeducted} day leave applied.`}
+            ? `${dayAmount(day.lwpDeducted)} day cut from salary.${day.leaveDeducted > 0 ? ` ${dayAmount(day.leaveDeducted)} day from leave.` : ''}`
+            : `${dayAmount(day.leaveDeducted)} day leave applied.`}
         </p>
       )}
 

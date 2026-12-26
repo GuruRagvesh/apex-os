@@ -27,6 +27,7 @@
  */
 import { addDays, businessDateOf } from '../../insights/insights-period';
 import { countsOn, spansOf, type Span } from '../../insights/people/people.definitions';
+import { isInternPerson } from '../../attendance/rules/attendance-rules';
 import { probationStatusOn } from '../../insights/shared/probation';
 import {
   AGE_GROUPS,
@@ -190,7 +191,7 @@ function departmentOf(p: PersonInput): DepartmentRef {
 
 export function typeOn(person: Pick<Prepared, 'p' | 'exits'>, date: string, withNotice: boolean): EmploymentBucket {
   if (withNotice && person.exits.some((e) => e.resignedOn <= date && e.lastWorkingDay >= date)) return 'SERVING_NOTICE';
-  if (person.p.role === 'INTERN' || /intern/i.test(person.p.employmentType ?? '')) return 'INTERN';
+  if (isInternPerson(person.p)) return 'INTERN';
   if (probationStatusOn(person.p.employmentPeriods, date) === 'PROBATION') return 'PROBATION';
   return isFullTimeText(person.p.employmentType) ? 'FULL_TIME' : 'OTHER';
 }

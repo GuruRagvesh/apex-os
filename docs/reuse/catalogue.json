@@ -536,6 +536,33 @@
       "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
     },
     {
+      "id": "day-amount",
+      "name": "dayAmount",
+      "area": "shared",
+      "kind": "helper",
+      "path": "shared/utilities/day-amount.ts",
+      "line": 5,
+      "exports": [
+        "dayAmount"
+      ],
+      "reuseLevel": "IMPORT",
+      "usedByCount": 8,
+      "testImporters": 1,
+      "usedByExamples": [
+        "frontend/components/attendance-v2/AttendanceSideBoxes.tsx",
+        "frontend/components/attendance-v2/home/HomeCalendarPanel.tsx",
+        "frontend/components/attendance/AttendanceDayDetail.tsx"
+      ],
+      "tests": [
+        "frontend/components/attendance/__tests__/day-amount.test.ts"
+      ],
+      "need": "format",
+      "summary": "A part of a day as text: 0.5 is \"1/2\", 8.666… is \"8 2/3\".",
+      "howToUse": "`import { dayAmount } from '@apex/shared-utilities'`, then `dayAmount(balance.balance)`.",
+      "limits": "For leave and salary-cut amounts. The backend writes the same text from exact units with unitsText() (entry attendance-rules).",
+      "lastVerifiedCommit": "0231837fbc1e8f6655fa2f0a1a831e74c4e912cb"
+    },
+    {
       "id": "auth-store",
       "name": "useAuthStore",
       "area": "frontend-lib",
@@ -1454,6 +1481,30 @@
       "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
     },
     {
+      "id": "leave-record-dialog",
+      "name": "LeaveRecordDialog",
+      "area": "frontend-components",
+      "kind": "component",
+      "path": "frontend/components/hr-management/attendance/leave-record.tsx",
+      "line": 19,
+      "exports": [
+        "LeaveRecordDialog"
+      ],
+      "reuseLevel": "IMPORT",
+      "usedByCount": 2,
+      "testImporters": 0,
+      "usedByExamples": [
+        "frontend/components/attendance-v2/AttendanceSideBoxes.tsx",
+        "frontend/components/hr-management/attendance/leave-balances.tsx"
+      ],
+      "tests": "Backend figures: backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts",
+      "need": "dialog",
+      "summary": "One person's leave record for a year: leave given, every cut with its rule, and HR's changes.",
+      "howToUse": "`<LeaveRecordDialog userId={id} name={name} year={2026} canAdjust={isAdmin} onClose={close} />`.",
+      "limits": "The server allows the person themselves, HR and admins; only admins can change leave.",
+      "lastVerifiedCommit": "0231837fbc1e8f6655fa2f0a1a831e74c4e912cb"
+    },
+    {
       "id": "old-analytics-screen",
       "name": "analyticsApi",
       "area": "platforms",
@@ -2244,6 +2295,34 @@
       "lastVerifiedCommit": "9c775565d2c4b7c4833427652f1057d7cab5845e"
     },
     {
+      "id": "attendance-rules",
+      "name": "AttendanceRulesService, LeaveLedgerService",
+      "area": "backend-modules",
+      "kind": "service",
+      "path": "backend/src/modules/platform/attendance/rules/attendance-rules.service.ts",
+      "line": 25,
+      "exports": [
+        "AttendanceRulesService"
+      ],
+      "reuseLevel": "IMPORT",
+      "usedByCount": 8,
+      "testImporters": 2,
+      "usedByExamples": [
+        "backend/src/modules/operations/leave/balances/leave-balances.service.ts",
+        "backend/src/modules/operations/leave/leave-balance.service.ts",
+        "backend/src/modules/platform/attendance/evaluation/daily-attendance-evaluator.service.ts"
+      ],
+      "tests": [
+        "backend/test/unit/attendance-rules.spec.ts",
+        "backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts"
+      ],
+      "need": "numbers",
+      "summary": "The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts).",
+      "howToUse": "Import AttendanceRulesModule. `rules.rulesOn(date)` is the version for a day (null = rules not started); `ledger.personYear(userId, 2026)` is a balance; `ledger.sync(userId, year, tx)` after changing a day.",
+      "limits": "Amounts are whole numbers of 1/3600 day, so thirds stay exact: use the helpers in attendance-rules.ts, never add floats. No rule version saved means everything works as before.",
+      "lastVerifiedCommit": "0231837fbc1e8f6655fa2f0a1a831e74c4e912cb"
+    },
+    {
       "id": "test-env-guard",
       "name": "installTestEnvironmentGuard",
       "area": "backend-test",
@@ -2514,7 +2593,10 @@
       "frontend/components/attendance/holiday-api.ts#upcomingHolidays",
       "frontend/components/attendance/import-api.ts#applyBatch",
       "frontend/components/attendance/import-api.ts#approveBatch",
+      "frontend/components/attendance/import-api.ts#getBatch",
       "frontend/components/attendance/import-api.ts#getRows",
+      "frontend/components/attendance/import-api.ts#listBatches",
+      "frontend/components/attendance/import-presentation.ts#BATCH_STATUS",
       "frontend/components/attendance/import-presentation.ts#canApprove",
       "frontend/components/attendance/import-presentation.ts#canPrepare",
       "frontend/components/attendance/import-presentation.ts#displayStatus",
@@ -2578,6 +2660,8 @@
       "frontend/components/hr-management/attendance/attendance-api.ts#attendanceApi",
       "frontend/components/hr-management/attendance/attendance-api.ts#attendanceKeys",
       "frontend/components/hr-management/attendance/attendance-requests-view.tsx#AttendanceRequestsView",
+      "frontend/components/hr-management/attendance/attendance-rules-api.ts#attendanceRulesApi",
+      "frontend/components/hr-management/attendance/attendance-rules-api.ts#attendanceRulesKeys",
       "frontend/components/hr-management/attendance/attendance-tab.tsx#AttendanceTab",
       "frontend/components/hr-management/attendance/attendance-transfer.tsx#TransferDialog",
       "frontend/components/hr-management/attendance/attendance-ui.tsx#DASH",
@@ -3511,6 +3595,14 @@
       "backend/src/modules/platform/attendance/reports/payroll-aggregation.ts#summarise",
       "backend/src/modules/platform/attendance/reports/payroll-aggregation.ts#toRegisterRow",
       "backend/src/modules/platform/attendance/reports/payroll-report.service.ts#PayrollReportService",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#DAY_UNITS",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#daysToUnits",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#isInternPerson",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#toUnits",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#unitsText",
+      "backend/src/modules/platform/attendance/rules/attendance-rules.ts#unitsToDays",
+      "backend/src/modules/platform/attendance/rules/leave-ledger.service.ts#LeaveLedgerService",
+      "backend/src/modules/platform/attendance/rules/rules-recalculation.service.ts#RulesRecalculationService",
       "backend/src/modules/platform/attendance/timeline/employee-timeline.service.ts#EmployeeTimelineService",
       "backend/src/modules/platform/attendance/timeline/profile-continuity.ts#closeProfilesAt",
       "backend/src/modules/platform/attendance/timeline/profile-continuity.ts#reopenProfileFrom",

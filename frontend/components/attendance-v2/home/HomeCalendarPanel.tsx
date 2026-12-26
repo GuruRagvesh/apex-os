@@ -1,5 +1,6 @@
 'use client';
 
+import { dayAmount } from '@apex/shared-utilities';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { pageRect, pageViewport } from '@apex/shared-utilities';
 import { createPortal } from 'react-dom';
@@ -1070,8 +1071,8 @@ function PersonalLeaveUsageModal({ userId, personName, today, isIntern, isOwn, o
           : unavailable ? <div className={s.leaveAnalysisState}>Leave analysis could not be loaded. Refresh to try again.</div>
           : <>
             <div className={s.leaveAnalysisModalKpis}>
-              <article className="apex-tip-host"><span>Allocated days</span><strong>{allocated}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Total leave assigned for this leave year.</span><p className="sr-only">Total leave assigned for this leave year.</p></article>
-              <article className="apex-tip-host" data-tone="remaining"><span>Used days</span><strong>{used}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Approved leave charged against allocation.</span><p className="sr-only">Approved leave charged against allocation.</p></article>
+              <article className="apex-tip-host"><span>Allocated days</span><strong>{dayAmount(allocated)}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Total leave assigned for this leave year.</span><p className="sr-only">Total leave assigned for this leave year.</p></article>
+              <article className="apex-tip-host" data-tone="remaining"><span>Used days</span><strong>{dayAmount(used)}<small> days</small></strong><span className="apex-tip" aria-hidden="true">Approved leave charged against allocation.</span><p className="sr-only">Approved leave charged against allocation.</p></article>
               <button type="button" data-tone="used" aria-expanded={expanded === 'taken'} aria-controls="leave-analysis-records" onClick={() => setExpanded((value) => value === 'taken' ? null : 'taken')}>
                 <span>Leaves taken</span><strong>{approvedRecords.length}<small> request{approvedRecords.length === 1 ? '' : 's'}</small></strong><p className="sr-only">Approved leave types and exact dates.</p><em className={s.leaveMoreChip}>{expanded === 'taken' ? 'Less' : 'More'} <ChevronDown size={13} /></em>
               </button>

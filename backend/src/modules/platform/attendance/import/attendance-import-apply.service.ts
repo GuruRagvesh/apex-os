@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -18,6 +19,8 @@ import {
   SettledAttendanceError,
 } from '../evaluation/attendance-settlement';
 import { lockAttendanceMonth } from '../evaluation/attendance-month-lock';
+import { AttendanceRulesService } from '../rules/attendance-rules.service';
+import { LeaveLedgerService } from '../rules/leave-ledger.service';
 import { buildCorrectionRecord } from '../regularization/correction-proposal';
 import { classifyRow } from './import-classify';
 import { assertCorrectionImportMode, correctionEntrySource } from './import-mode';
@@ -45,15 +48,6 @@ import { assertCorrectionImportMode, correctionEntrySource } from './import-mode
 const OPEN_CORRECTION_STATUSES = ['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED'] as const;
 
 /**
- * Applicable rows per transaction.
- *
- * Small on purpose. Each row runs the evaluator and holds a month lock, and a
- * long transaction blocks the payroll close for that month; a failure also
- * costs only the chunk. Each employee-day is still atomic in its own right.
- */
-const APPLY_CHUNK = 25;
-
-/**
  * How long an apply lease stays fresh without a heartbeat.
  *
  * Long enough that an ordinary chunk cannot look dead -- a chunk of 25 rows,
@@ -77,6 +71,19 @@ const APPLY_LEASE_MS = 2 * 60 * 1000;
  * assumption rather than a bound.
  */
 const HEARTBEAT_INTERVAL_MS = 20 * 1000;
+
+/** People whose days are applied side by side when HR's own sheet is imported. */
+const SHEET_LANES = 4;
+
+const byPerson = <T extends { userId: string | null }>(rows: T[]): T[][] => {
+  const lanes = new Map<string | null, T[]>();
+  for (const row of rows) {
+    const lane = lanes.get(row.userId);
+    if (lane) lane.push(row);
+    else lanes.set(row.userId, [row]);
+  }
+  return [...lanes.values()];
+};
 
 /**
  * What a finished batch is called.
@@ -147,6 +154,8 @@ export class AttendanceImportApplyService {
     private readonly eventLogger: EventLoggerService,
     private readonly evaluator: DailyAttendanceEvaluatorService,
     private readonly leaveFacts: LeaveFactsService,
+    @Optional() private readonly rules?: AttendanceRulesService,
+    @Optional() private readonly ledger?: LeaveLedgerService,
   ) {}
 
   private actorId(actor: any): string {
@@ -373,13 +382,18 @@ export class AttendanceImportApplyService {
       where: { batchId, classification: 'MATCH' },
     });
 
+    if (claimed.sheetSetup) await this.coverEarlierDays(rows, applierId);
+
     let applied = 0;
     let stale = 0;
     let failed = 0;
     let lastBeat = this.tva.now().getTime();
 
-    outer: for (let i = 0; i < rows.length; i += APPLY_CHUNK) {
-      for (const row of rows.slice(i, i + APPLY_CHUNK)) {
+    let lost = false;
+    let stop = false;
+    const applyInOrder = async (lane: typeof rows) => {
+      for (const row of lane) {
+        if (stop) return;
         const outcome = await this.applyRow(row, claimed, applierId);
         if (outcome === 'APPLIED') applied += 1;
         else if (outcome === 'SKIPPED_STALE') stale += 1;
@@ -387,26 +401,43 @@ export class AttendanceImportApplyService {
           // Somebody else legitimately took this batch over while we were
           // working. Stop immediately and write nothing further -- including
           // the batch status, which now belongs to them.
-          return {
-            reference: claimed.reference,
-            status: 'SUPERSEDED',
-            attempted: applied + stale + failed,
-            applied,
-            stale,
-            failed,
-            noOps,
-          };
+          lost = true;
+          stop = true;
+          return;
         } else failed += 1;
 
         // Checked after every row, so the gap between beats is bounded by one
-        // row plus the interval rather than by a whole chunk.
+        // row plus the interval.
         const now = this.tva.now().getTime();
         if (now - lastBeat >= HEARTBEAT_INTERVAL_MS) {
-          if (!(await this.beat(batchId, claimed.applyAttemptId))) break outer;
           lastBeat = now;
+          if (!(await this.beat(batchId, claimed.applyAttemptId, applied))) stop = true;
         }
       }
+    };
+    // HR's own sheet can hold a whole company's year. Different people's days do
+    // not depend on each other, so a few people run side by side; one person's
+    // days always go in date order. Every other import stays one row at a time.
+    const lanes = claimed.sheetSetup ? byPerson(rows) : [rows];
+    const next = lanes[Symbol.iterator]();
+    await Promise.all(
+      Array.from({ length: Math.min(SHEET_LANES, lanes.length) }, async () => {
+        for (let lane = next.next(); !lane.done && !stop; lane = next.next()) await applyInOrder(lane.value);
+      }),
+    );
+    if (lost) {
+      return {
+        reference: claimed.reference,
+        status: 'SUPERSEDED',
+        attempted: applied + stale + failed,
+        applied,
+        stale,
+        failed,
+        noOps,
+      };
     }
+
+    await this.followRules(batchId);
 
     const status = batchOutcome({
       totalRows: claimed.totalRows ?? rows.length + noOps,
@@ -467,6 +498,125 @@ export class AttendanceImportApplyService {
     };
   }
 
+  /**
+   * HR's sheet can go back further than a person's attendance setup (Apex began
+   * tracking on a later day). Those days could not be judged at all, so the
+   * person's first setup is carried back to the first day of the sheet, never
+   * to before they joined. The later setup is not touched.
+   */
+  private async coverEarlierDays(rows: any[], actorId: string) {
+    const firstDay = new Map<string, Date>();
+    for (const r of rows) {
+      const seen = firstDay.get(r.userId);
+      if (!seen || r.businessDate < seen) firstDay.set(r.userId, r.businessDate);
+    }
+    for (const [userId, day] of firstDay) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+        const first = await tx.employeeAttendanceProfile.findFirst({ where: { userId }, orderBy: { effectiveFrom: 'asc' } });
+        if (!first) return;
+        const begins = this.tva.companyBusinessDate(first.effectiveFrom);
+        const user = await tx.user.findUnique({ where: { id: userId }, select: { joiningDate: true } });
+        const joined = user?.joiningDate ? this.tva.companyBusinessDate(user.joiningDate) : null;
+        const wanted = this.tva.companyBusinessDate(day);
+        const from = joined && joined > wanted ? joined : wanted;
+        if (from >= begins) return;
+        const until = new Date(`${begins}T00:00:00.000Z`);
+        until.setUTCDate(until.getUTCDate() - 1);
+        const { id: _id, createdAt: _c, updatedAt: _u, effectiveFrom: _f, effectiveTo: _t, ...same } = first;
+        await tx.employeeAttendanceProfile.create({
+          data: { ...same, effectiveFrom: new Date(`${from}T00:00:00.000Z`), effectiveTo: until, updatedById: actorId },
+        });
+      });
+    }
+  }
+
+  /**
+   * After the rows are in: days of the batch that already agreed with the sheet
+   * (MATCH) but were decided before the rules are priced too, and each person's
+   * leave follows their days once, not once per row.
+   */
+  private async followRules(batchId: string) {
+    if (!this.rules || !this.ledger) return;
+    const rows = await this.prisma.attendanceImportRow.findMany({
+      where: { batchId, userId: { not: null }, businessDate: { not: null }, OR: [{ classification: 'MATCH' }, { applyState: { in: ['APPLIED', 'UNDONE'] } }] },
+      select: { userId: true, businessDate: true, classification: true },
+    });
+    const years = new Map<string, { userId: string; year: number }>();
+    for (const r of rows) {
+      const date = this.tva.companyBusinessDate(r.businessDate!);
+      const year = this.ledger.yearOf(date);
+      years.set(`${r.userId}|${year}`, { userId: r.userId!, year });
+      if (r.classification !== 'MATCH' || !(await this.rules.rulesOn(date))) continue;
+      const day = await this.prisma.dailyAttendance.findUnique({
+        where: { userId_date: { userId: r.userId!, date: r.businessDate! } },
+        select: { cutUnits: true },
+      });
+      if (!day || day.cutUnits !== null) continue;
+      const result = await this.evaluator.evaluate(r.userId!, date);
+      await this.prisma.$transaction((tx) => this.evaluator.reviseForRules(tx, r.userId!, date, result));
+    }
+    for (const { userId, year } of years.values()) await this.ledger.sync(userId, year);
+  }
+
+  /**
+   * Puts back what one import changed. Every day returns to what Apex would say
+   * without the sheet; a day that had no record before has none again. A day
+   * corrected after the import keeps that later correction. Refused as a whole
+   * when a month of the batch was closed since.
+   */
+  async undo(actor: any, batchId: string): Promise<{ undone: number; keptLater: number }> {
+    if (!this.accessPolicy.isAdmin(actor)) throw new ForbiddenException('Only an Admin or Super Admin can undo an attendance import.');
+    const batch = await this.prisma.attendanceImportBatch.findUnique({ where: { id: batchId } });
+    if (!batch) throw new NotFoundException('Import batch not found');
+    if (batch.status !== 'APPLIED' && batch.status !== 'PARTIALLY_APPLIED') {
+      throw new ForbiddenException('Only an import that was applied can be undone.');
+    }
+    const rows = await this.prisma.attendanceImportRow.findMany({ where: { batchId, applyState: 'APPLIED' }, orderBy: { businessDate: 'asc' } });
+    const months = [...new Set(rows.map((r) => businessMonthOf(this.tva.companyBusinessDate(r.businessDate!))))];
+    const closed = await this.prisma.attendanceMonthClose.findMany({ where: { month: { in: months }, status: { in: ['FINALIZED', 'SENT'] } }, select: { month: true } });
+    if (closed.length) {
+      throw new ForbiddenException(`This import cannot be undone: ${closed.map((c) => c.month).join(', ')} is closed for payroll.`);
+    }
+
+    let undone = 0;
+    let keptLater = 0;
+    for (const row of rows) {
+      const userId = row.userId!;
+      const date = row.businessDate!;
+      const businessDate = this.tva.companyBusinessDate(date);
+      const done = await this.prisma.$transaction(async (tx) => {
+        await lockAttendanceMonth(tx, businessMonthOf(businessDate));
+        const day = await tx.dailyAttendance.findUnique({ where: { userId_date: { userId, date } } });
+        const later = day?.lastRegularizationId !== row.regularizationId;
+        if (!later && row.regularizationId) {
+          // The correction was the import's own; the batch row keeps what it was and what it replaced.
+          await tx.attendanceRegularization.delete({ where: { id: row.regularizationId } });
+          if (row.currentStatus === null) await tx.dailyAttendance.delete({ where: { userId_date: { userId, date } } });
+          else await this.evaluator.reviseForApprovedCorrection(tx, userId, businessDate, null, { authority: 'APPROVED_SHEET_IMPORT', skipLedger: true });
+        }
+        await tx.attendanceImportRow.update({ where: { id: row.id }, data: { applyState: later ? 'APPLIED' : 'UNDONE' } });
+        return !later;
+      });
+      if (done) undone += 1;
+      else keptLater += 1;
+    }
+    await this.followRules(batchId);
+    await this.prisma.attendanceImportBatch.update({ where: { id: batchId }, data: { status: 'UNDONE' } });
+    this.eventLogger
+      .log({
+        actorId: this.actorId(actor),
+        entityType: 'AttendanceImportBatch',
+        entityId: batchId,
+        action: 'ATTENDANCE_IMPORT_UNDONE' as any,
+        fromState: batch.status,
+        toState: 'UNDONE',
+        metadata: { reference: batch.reference, undone, keptLater },
+      })
+      .catch(() => {});
+    return { undone, keptLater };
+  }
+
   /** Whether a run is still alive. A missing heartbeat is a dead one. */
   private leaseIsFresh(batch: { applyHeartbeatAt?: Date | null }): boolean {
     if (!batch.applyHeartbeatAt) return false;
@@ -480,12 +630,13 @@ export class AttendanceImportApplyService {
    * replaced cannot refresh somebody else's lease and make a live run look
    * dead -- or a dead one look live.
    */
-  private async beat(batchId: string, attemptId: string | null): Promise<boolean> {
+  private async beat(batchId: string, attemptId: string | null, appliedSoFar?: number): Promise<boolean> {
     if (!attemptId) return false;
     const result = await this.prisma.attendanceImportBatch
       .updateMany({
         where: { id: batchId, applyAttemptId: attemptId },
-        data: { applyHeartbeatAt: this.tva.now() },
+        // The page shows how far a long import is.
+        data: { applyHeartbeatAt: this.tva.now(), ...(appliedSoFar === undefined ? {} : { appliedRows: appliedSoFar }) },
       })
       .catch(() => ({ count: 0 }));
 
@@ -972,6 +1123,7 @@ export class AttendanceImportApplyService {
             status: 'HR_APPROVED',
             hrApproverId: batch.approvedById,
             hrDecisionAt: this.tva.now(),
+            ...(sheet ? { proposedLeaveType: row.proposedLeaveType, proposedHalfDay: row.proposedHalfDay } : {}),
           },
         });
 
@@ -980,7 +1132,7 @@ export class AttendanceImportApplyService {
           row.userId,
           businessDate,
           correction.id,
-          { authority },
+          { authority, skipLedger: true },
         );
 
         // Written in the same transaction as the revision it describes.

@@ -153,8 +153,13 @@ export function leaveTypeOfCode(code: string): string {
   if (l === 'sl' || l === 'ml' || l === 'sickleave') return 'SICK';
   if (['pl', 'el', 'al', 'paidleave', 'earnedleave', 'privilegeleave', 'annualleave'].includes(l)) return 'ANNUAL';
   if (l === 'co' || l === 'coff' || l === 'compoff') return 'COMP_OFF';
+  if (l === 'emergency' || l === 'emergencyleave') return 'EMERGENCY';
+  if (l === 'lwp' || l === 'unpaid' || l === 'unpaidleave' || l === 'leavewithoutpay') return 'UNPAID';
   return '';
 }
+
+/** A "Leave type" cell as Apex writes it: "Casual Leave" -> CASUAL. Anything else is passed on, to be reported. */
+const leaveTypeCell = (text: string) => leaveTypeOfCode(text) || (/^(casual|sick|annual)$/i.test(text.trim()) ? text.trim().toUpperCase() : text);
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -531,7 +536,7 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
       rawPunchIn: '',
       rawPunchOut: '',
       rawHalfDay: cellText(at(row, 'halfDay')),
-      rawLeaveType: cellText(at(row, 'leaveType')),
+      rawLeaveType: leaveTypeCell(cellText(at(row, 'leaveType'))),
       rawReason: reasonFor(row),
       punchInCell: undefined as Cell,
       punchOutCell: undefined as Cell,
@@ -624,7 +629,7 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
       rawPunchOut: cellText(punchOutCell as Cell),
       punchInCell: punchInCell as Cell,
       punchOutCell: punchOutCell as Cell,
-      rawLeaveType: meaning === 'LEAVE' ? (base.rawLeaveType || leaveTypeOfCode(statusText)) : base.rawLeaveType,
+      rawLeaveType: meaning === 'LEAVE' ? (base.rawLeaveType || leaveTypeOfCode(statusText)) : meaning === 'HALF_DAY' ? base.rawLeaveType : '',
       source: { sheetRow: line, cells },
     });
   }

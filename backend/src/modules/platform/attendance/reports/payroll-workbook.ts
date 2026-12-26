@@ -160,6 +160,7 @@ function addSummarySheet(wb: ExcelJS.Workbook, input: WorkbookInput) {
     { header: 'Manual Recovery', key: 'manualRecoveryDays', width: 16 },
     { header: 'Regularized', key: 'regularizedDays', width: 12 },
     { header: 'Unresolved', key: 'unresolvedDays', width: 12 },
+    { header: 'Cut from salary (days)', key: 'unpaidDays', width: 20 },
   ]);
 
   for (const s of input.summaries) {

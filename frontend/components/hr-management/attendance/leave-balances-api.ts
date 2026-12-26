@@ -28,6 +28,17 @@ export interface LeaveBalanceLine {
   policyDays: number | null;
   proRataYear: number | null;
   proRataToDate: number | null;
+  /** Set when the attendance and leave rules decide the year. Exact amounts as text. */
+  rules?: {
+    given: string;
+    used: string;
+    left: string;
+    salary: string;
+    pools: Array<{ name: 'Casual' | 'Emergency' | 'Monthly'; left: string }>;
+    recordedThrough: string | null;
+    /** HR's own figure and how far Apex is from it; "0" = they agree. */
+    check: { sheet: string; apex: string; difference: string } | null;
+  } | null;
 }
 
 export interface LeaveBalancesData {
@@ -36,6 +47,8 @@ export interface LeaveBalancesData {
   from: string;
   to: string;
   today: string;
+  /** The attendance and leave rules decide this year. */
+  ruled?: boolean;
   years: number[];
   departments: Array<{ id: string; label: string }>;
   can: { change: boolean };

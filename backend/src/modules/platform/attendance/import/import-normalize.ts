@@ -366,7 +366,9 @@ export function normalizeRow(raw: RawImportRow, context: NormalizeContext): Norm
   }
 
   const leaveTypeText = upper(raw.rawLeaveType);
-  if (status === 'LEAVE') {
+  // HR's own sheet may say which leave paid for a half day.
+  const halfDayLeave = status === 'HALF_DAY' && context.halfDaySessionOptional === true;
+  if (status === 'LEAVE' || halfDayLeave) {
     if (leaveTypeText && !LEAVE_TYPES.includes(leaveTypeText as any)) {
       problems.push(problem('LEAVE_TYPE_UNKNOWN', 'That is not a leave type Apex OS holds.', raw.rawLeaveType,
         `Use one of: ${LEAVE_TYPES.join(', ')}.`));
@@ -437,7 +439,7 @@ export function normalizeRow(raw: RawImportRow, context: NormalizeContext): Norm
       proposedPunchIn: punchIn,
       proposedPunchOut: punchOut,
       proposedHalfDay: (halfDay || null) as any,
-      proposedLeaveType: (status === 'LEAVE' ? leaveTypeText || null : null) as any,
+      proposedLeaveType: (status === 'LEAVE' || halfDayLeave ? leaveTypeText || null : null) as any,
       normalizedReason: reason,
     },
   };

@@ -1,5 +1,6 @@
 'use client';
 
+import { dayAmount } from '@apex/shared-utilities';
 import { useQuery } from '@tanstack/react-query';
 import {
   expiringSoon,
@@ -41,11 +42,11 @@ function Row({
       <span className="apex-text-muted text-xs">{label}</span>
       <span className="flex items-baseline gap-2">
         <span className="apex-text text-sm font-semibold tabular-nums">
-          {available === null ? '—' : available}
+          {dayAmount(available)}
         </span>
         {(used !== undefined || pending !== undefined) && (
           <span className="apex-text-subtle text-[11px] tabular-nums">
-            {used !== undefined ? `${used} used` : ''}
+            {used !== undefined ? `${dayAmount(used)} used` : ''}
             {used !== undefined && pending ? ' · ' : ''}
             {pending ? `${pending} pending` : ''}
           </span>

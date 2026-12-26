@@ -1,5 +1,6 @@
 'use client';
 
+import { dayAmount } from '@apex/shared-utilities';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
@@ -218,7 +219,7 @@ export function AttendanceDayDetail({
             <DrawerFact
               label="Leave"
               value={
-                day.lwpDeducted > 0 ? `${day.lwpDeducted} unpaid` : `${day.leaveDeducted} day`
+                [day.leaveDeducted > 0 ? `${dayAmount(day.leaveDeducted)} day` : '', day.lwpDeducted > 0 ? `${dayAmount(day.lwpDeducted)} unpaid` : ''].filter(Boolean).join(' · ')
               }
             />
           )}

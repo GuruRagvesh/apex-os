@@ -139,7 +139,7 @@ export const MODE: Record<ImportMode, { label: string; help: string }> = {
 
 export const BATCH_STATUSES = [
   'UPLOADING', 'VALIDATING', 'READY_FOR_REVIEW', 'HAS_ERRORS', 'APPROVED',
-  'APPLYING', 'APPLIED', 'PARTIALLY_APPLIED', 'REVIEW_REQUIRED', 'FAILED', 'CANCELLED',
+  'APPLYING', 'APPLIED', 'PARTIALLY_APPLIED', 'REVIEW_REQUIRED', 'FAILED', 'CANCELLED', 'UNDONE',
 ] as const;
 export type BatchStatus = (typeof BATCH_STATUSES)[number];
 
@@ -196,6 +196,10 @@ export const BATCH_STATUS: Record<BatchStatus, StatusPresentation> = {
   CANCELLED: {
     label: 'Cancelled', tone: 'muted', action: 'NONE',
     detail: 'This batch was cancelled.',
+  },
+  UNDONE: {
+    label: 'Undone', tone: 'muted', action: 'NONE',
+    detail: 'This batch was applied and then undone. Attendance is as it was before it.',
   },
 };
 

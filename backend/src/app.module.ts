@@ -49,6 +49,7 @@ import { RegularizationModule } from './modules/platform/attendance/regularizati
 import { AttendanceActivityModule } from './modules/platform/attendance/activity/attendance-activity.module';
 import { PayrollReportModule } from './modules/platform/attendance/reports/payroll-report.module';
 import { AttendanceConsoleModule } from './modules/platform/attendance/console/attendance-console.module';
+import { RulesAdminModule } from './modules/platform/attendance/rules/rules-admin.module';
 import { AttendanceImportModule } from './modules/platform/attendance/import/attendance-import.module';
 import { AttendanceRecoveryModule } from './modules/platform/attendance/recovery/recovery.module';
 import { AttendanceExceptionModule } from './modules/platform/attendance/exceptions/attendance-exception.module';
@@ -116,6 +117,8 @@ const isTest = process.env.NODE_ENV === 'test';
     AttendanceActivityModule,
     PayrollReportModule,
     AttendanceConsoleModule,
+    // Before the import module: both sit under /attendance.
+    RulesAdminModule,
     AttendanceImportModule,
     // Read-only Data Health (Phase 2A). No jobs, no writes; recovery is flagged off by default.
     AttendanceRecoveryModule,

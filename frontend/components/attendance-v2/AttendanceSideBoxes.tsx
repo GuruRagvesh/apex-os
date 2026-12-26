@@ -1,8 +1,12 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarRange, Plus } from 'lucide-react';
+import { CalendarRange, ListChecks, Plus } from 'lucide-react';
+import { useAuthStore } from '@apex/core-identity';
+import { dayAmount } from '@apex/shared-utilities';
+import { LeaveRecordDialog } from '../hr-management/attendance/leave-record';
 import { countedOnLabel, getMyCompOffCredits, getMyLeaveBalance } from '../attendance/leave-balance-api';
 import s from './my-attendance.module.css';
 
@@ -12,6 +16,8 @@ import s from './my-attendance.module.css';
  * shows "—" and "Unavailable", never 0.
  */
 export function LeaveBox() {
+  const { user } = useAuthStore();
+  const [record, setRecord] = useState(false);
   const annual = useQuery({
     queryKey: ['my-leave-balance', 'ANNUAL'],
     queryFn: () => getMyLeaveBalance('ANNUAL'),
@@ -28,7 +34,7 @@ export function LeaveBox() {
   const balance = annual.data;
   const countedOn = countedOnLabel(balance);
   const annualCaption = balance && known(balance.allocation)
-    ? [countedOn ? `${balance.allocation} on ${countedOn}` : `of ${balance.allocation}`, known(balance.approved) ? `${balance.approved} used${countedOn ? ' since' : ''}` : null, known(balance.pending) ? `${balance.pending} pending` : null]
+    ? [countedOn ? `${dayAmount(balance.allocation)} on ${countedOn}` : `of ${dayAmount(balance.allocation)}`, known(balance.approved) ? `${dayAmount(balance.approved)} used${countedOn ? ' since' : ''}` : null, known(balance.pending) ? `${dayAmount(balance.pending)} pending` : null]
       .filter(Boolean).join(' · ')
     : undefined;
 
@@ -56,7 +62,9 @@ export function LeaveBox() {
       <div className={s.boxActions}>
         <Link href="/leave" className={s.outlineButton}><CalendarRange aria-hidden="true" />Total leaves</Link>
         <Link href="/leave?apply=true" className={s.filledButton}><Plus aria-hidden="true" />Apply leave</Link>
+        {balance?.source === 'RULES' && user && <button type="button" className={s.outlineButton} onClick={() => setRecord(true)}><ListChecks aria-hidden="true" />Every cut</button>}
       </div>
+      {record && user && <LeaveRecordDialog userId={user.id} name={user.name ?? 'You'} onClose={() => setRecord(false)} />}
     </section>
   );
 }
@@ -73,7 +81,7 @@ function LeaveTile({ label, value, loading, unavailable, caption }: {
   return (
     <div className={s.leaveTile} data-unavailable={unavailable || undefined}>
       <small>{label}</small>
-      <span className={s.leaveValue}><strong>{shown ? value : '—'}</strong>{shown && <span>days</span>}</span>
+      <span className={s.leaveValue}><strong>{shown ? dayAmount(value) : '—'}</strong>{shown && <span>days</span>}</span>
       <span className={s.leaveCaption}>
         {unavailable ? 'Unavailable' : loading ? 'Loading' : !known ? 'Not recorded' : caption ?? ''}
       </span>

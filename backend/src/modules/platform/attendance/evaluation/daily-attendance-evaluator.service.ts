@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { DailyAttendanceStatus } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -30,6 +30,9 @@ import {
   HALF_DAY_MAXIMUM_MINUTES,
   HALF_DAY_REQUIRED_MINUTES,
 } from './refined-attendance-policy';
+import { AttendanceRulesService } from '../rules/attendance-rules.service';
+import { LeaveLedgerService } from '../rules/leave-ledger.service';
+import { applyDayRules, type GoverningDecision } from '../rules/day-rules';
 import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
 
 /**
@@ -52,6 +55,14 @@ export class AttendanceNotOfficialError extends ConflictException {
       calculationReason,
     });
   }
+}
+
+/** What the evaluation read about the day, for the rules to price it. */
+interface DayFactsSeen {
+  /** A rule version governs the date. */
+  ruled: boolean;
+  leave: LeaveDayFacts | null;
+  decision: GoverningDecision | null;
 }
 
 /**
@@ -82,7 +93,11 @@ export class DailyAttendanceEvaluatorService {
     private readonly tva: TVAService,
     private readonly dailyContext: DailyContextService,
     private readonly leaveFacts: LeaveFactsService,
+    @Optional() private readonly rules?: AttendanceRulesService,
+    @Optional() private readonly ledger?: LeaveLedgerService,
   ) {}
+
+  private readonly logger = new Logger(DailyAttendanceEvaluatorService.name);
 
   /**
    * Evaluates one employee-date WITHOUT writing anything.
@@ -95,6 +110,39 @@ export class DailyAttendanceEvaluatorService {
     userId: string,
     businessDate: string,
     client: any = this.prisma,
+  ): Promise<DailyAttendanceResult> {
+    const governing = (await this.rules?.rulesOn(businessDate)) ?? null;
+    const facts: DayFactsSeen = { ruled: governing !== null, leave: null, decision: null };
+    const result = await this.evaluateFacts(userId, businessDate, client, facts);
+    if (!governing || !result.official) return result;
+
+    // The rules price the day; they do not decide what happened on it. What
+    // happened (punches, leave, corrections) was settled above.
+    const ruled = applyDayRules(result, {
+      rules: governing.rules,
+      ruleVersionId: governing.id,
+      leave: facts.leave,
+      decision: facts.decision,
+      arrivalSeconds: result.punchInAt ? this.companySeconds(result.punchInAt) : null,
+    });
+    ruled.sourceFingerprint = this.fingerprint(ruled);
+    return ruled;
+  }
+
+  /** Seconds after midnight, company time. */
+  private companySeconds(value: Date): number {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: this.tva.companyTimezone(), hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(value);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return part('hour') * 3600 + part('minute') * 60 + part('second');
+  }
+
+  private async evaluateFacts(
+    userId: string,
+    businessDate: string,
+    client: any,
+    facts: DayFactsSeen,
   ): Promise<DailyAttendanceResult> {
     const at = new Date(`${businessDate}T00:00:00.000Z`);
     const context = await this.dailyContext.resolveDailyContext(userId, at);
@@ -129,6 +177,14 @@ export class DailyAttendanceEvaluatorService {
       return this.nonWorkingDay(userId, businessDate, context, leave, flags);
     }
 
+    facts.leave = leave;
+
+    // Under the rules an HR correction, or HR's own sheet, decides the day
+    // before approved leave does. (Without rules, leave is read first.)
+    if (facts.ruled && leave.hasApprovedLeave && (await this.hasDecidedStatus(client, userId, businessDate))) {
+      return this.workingDay(userId, businessDate, context, { hasApprovedLeave: false, kind: 'NONE', leaveRequestId: leave.leaveRequestId }, flags, client, facts);
+    }
+
     // ── Working day with proven leave ────────────────────────────────────
     if (
       leave.hasApprovedLeave &&
@@ -140,7 +196,24 @@ export class DailyAttendanceEvaluatorService {
     }
 
     // ── Working day: punch and workday facts ─────────────────────────────
-    return this.workingDay(userId, businessDate, context, leave, flags, client);
+    return this.workingDay(userId, businessDate, context, leave, flags, client, facts);
+  }
+
+  /** Whether an applied correction (HR's or an imported sheet's) states this day's status. */
+  private async hasDecidedStatus(client: any, userId: string, businessDate: string): Promise<boolean> {
+    const row = await client.attendanceRegularization.findFirst({
+      where: {
+        userId,
+        date: this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`)),
+        proposedStatus: { not: null },
+        OR: [
+          { status: 'HR_APPROVED', hrDecisionAt: { not: null } },
+          { status: 'APPROVED', applicationStatus: 'APPLIED', decidedAt: { not: null } },
+        ],
+      },
+      select: { id: true },
+    });
+    return row !== null;
   }
 
   /**
@@ -182,6 +255,14 @@ export class DailyAttendanceEvaluatorService {
       update: data,
     });
 
+    if (this.ledger) {
+      // The day is saved either way; a ledger that could not follow it is
+      // brought in line by the next change to any of the person's days.
+      await this.ledger.sync(userId, this.ledger.yearOf(businessDate)).catch((error: any) => {
+        this.logger.error(`Leave ledger did not follow ${userId} ${businessDate}: ${error?.message ?? error}`);
+      });
+    }
+
     return { result, persisted: true, reason: 'WRITTEN' as const, record };
   }
 
@@ -199,8 +280,9 @@ export class DailyAttendanceEvaluatorService {
     tx: any,
     userId: string,
     businessDate: string,
-    regularizationId: string,
-    options: { authority?: CorrectionAuthority } = {},
+    regularizationId: string | null,
+    // skipLedger: an import changes hundreds of days and syncs each person once at the end.
+    options: { authority?: CorrectionAuthority; skipLedger?: boolean } = {},
   ): Promise<{ before: any; after: any; result: DailyAttendanceResult }> {
     const date = this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
     const before = await tx.dailyAttendance.findUnique({
@@ -271,7 +353,33 @@ export class DailyAttendanceEvaluatorService {
       },
     });
 
+    if (!options.skipLedger) await this.ledger?.sync(userId, this.ledger.yearOf(businessDate), tx);
+
     return { before, after, result };
+  }
+
+  /**
+   * Works out one stored day again under the rules in force on it, for an
+   * Admin's recalculation. Unlike evaluateAndPersist() it also rewrites a day
+   * finalized by the nightly job (which stays finalized), and never one in a
+   * month closed for payroll or sent to Finance. The caller syncs the ledger.
+   */
+  async reviseForRules(tx: any, userId: string, businessDate: string, result: DailyAttendanceResult): Promise<boolean> {
+    if (!result.official || result.status === null) return false;
+    await lockAttendanceMonth(tx, businessMonthOf(businessDate));
+    const date = this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
+    const [before, monthClose] = await Promise.all([
+      tx.dailyAttendance.findUnique({ where: { userId_date: { userId, date } } }),
+      tx.attendanceMonthClose.findUnique({ where: { month: businessMonthOf(businessDate) }, select: { status: true } }),
+    ]);
+    if (!before || before.sourceFingerprint === result.sourceFingerprint) return false;
+    if (assessSettlement({ day: before, monthClose }, 'APPROVED_SHEET_IMPORT').blocked.length > 0) return false;
+    const staysFinal = before.evaluationState === 'FINALIZED' && result.evaluationState === 'CALCULATED';
+    await tx.dailyAttendance.update({
+      where: { id: before.id },
+      data: { ...this.toRow(result), ...(staysFinal ? { evaluationState: 'FINALIZED' } : {}), revision: (before.revision ?? 0) + 1 },
+    });
+    return true;
   }
 
   /**
@@ -435,7 +543,8 @@ export class DailyAttendanceEvaluatorService {
     context: DailyAttendanceContext,
     leave: LeaveDayFacts,
     flags: AttendanceExceptionFlag[],
-    client: any = this.prisma,
+    client: any,
+    facts: DayFactsSeen,
   ): Promise<DailyAttendanceResult> {
     const date = this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
 
@@ -507,6 +616,8 @@ export class DailyAttendanceEvaluatorService {
           requestedPunchIn: true,
           requestedPunchOut: true,
           proposedStatus: true,
+          entrySource: true,
+          ...(facts.ruled ? { proposedLeaveType: true, proposedHalfDay: true } : {}),
         },
       }),
     ]);
@@ -566,6 +677,14 @@ export class DailyAttendanceEvaluatorService {
     const correctedOut = correction?.requestedPunchOut ?? null;
     const isCorrected = !!correction && (!!correctedIn || !!correctedOut || !!correction.proposedStatus);
     if (isCorrected) flags.push('CORRECTED_BY_REGULARIZATION');
+    if (isCorrected) {
+      facts.decision = {
+        status: correction.proposedStatus ?? null,
+        fromSheet: correction.entrySource === 'BULK_IMPORT' || correction.entrySource === 'HISTORICAL_IMPORT',
+        leaveType: correction.proposedLeaveType ?? null,
+        halfDaySession: correction.proposedHalfDay ?? null,
+      };
+    }
 
     // Resolved here, above the early returns, purely so every working-day
     // result can REPORT the bar it was judged against — including the open-day
@@ -1168,6 +1287,8 @@ export class DailyAttendanceEvaluatorService {
       leaveDeducted: r.leaveDeducted,
       lwpDeducted: r.lwpDeducted,
       provenance: r.provenance,
+      // Left out (undefined) without rules, so older digests stay the same.
+      cut: r.cut,
     });
     return createHash('sha256').update(canonical).digest('hex');
   }
@@ -1207,6 +1328,17 @@ export class DailyAttendanceEvaluatorService {
         r.provenance.attendancePolicyVersion != null
           ? String(r.provenance.attendancePolicyVersion)
           : null,
+      ...(r.cut
+        ? {
+            cutUnits: r.cut.units,
+            cutLeaveEligible: r.cut.leaveEligible,
+            cutDetail: r.cut.detail as any,
+            ruleVersionId: r.cut.ruleVersionId,
+            decidedBy: r.cut.decidedBy,
+            leaveType: r.cut.leaveType,
+            halfDaySession: r.cut.halfDaySession,
+          }
+        : {}),
     };
   }
   private explicitHalfDay(input: {

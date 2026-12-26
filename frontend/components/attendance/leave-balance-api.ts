@@ -23,7 +23,7 @@ export interface LeaveBalance {
   setupStatus?: 'RESOLVED' | 'POLICY_SETUP_PENDING';
   unmeasuredRequests?: number;
   /** Where the allocation comes from: the leave policy, HR's balance sheet or an edit. */
-  source?: 'POLICY' | 'SHEET' | 'MANUAL';
+  source?: 'POLICY' | 'SHEET' | 'MANUAL' | 'RULES';
   /** Set when HR gave the days left on a day: leave is counted from this day (the day after). */
   countedFrom?: string | null;
 }

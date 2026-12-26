@@ -8,12 +8,14 @@
  * saved for everyone at once. Admin and Super Admin change balances; HR and
  * admins see them.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { LeaveBalanceService } from '../leave-balance.service';
+import { LeaveLedgerService, type PersonLeaveYear } from '../../../platform/attendance/rules/leave-ledger.service';
+import { DAY_UNITS, daysToUnits, unitsNumber, unitsText } from '../../../platform/attendance/rules/attendance-rules';
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
 import { csvTemplate, jsonTemplate, leaveImportPrompt, readLeaveUpload, xlsxTemplate } from './leave-balance-formats';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
@@ -44,6 +46,17 @@ export interface LeaveBalanceLine {
   policyDays: number | null;
   proRataYear: number | null;
   proRataToDate: number | null;
+  /** Set when the attendance and leave rules decide this year: the balance worked out from the days. Amounts are exact text ("8 2/3"). */
+  rules: {
+    given: string;
+    used: string;
+    left: string;
+    salary: string;
+    pools: Array<{ name: 'Casual' | 'Emergency' | 'Monthly'; left: string }>;
+    recordedThrough: string | null;
+    /** HR's own figure from a sheet or an edit, and how far Apex is from it on that day. "0" = they agree. */
+    check: { sheet: string; apex: string; difference: string } | null;
+  } | null;
 }
 
 type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; lastWorkingDate: Date | null; role: { name: string } | null; department: { name: string } | null };
@@ -73,6 +86,7 @@ export class LeaveBalancesService {
     private readonly tva: TVAService,
     private readonly access: AccessPolicyService,
     private readonly balances: LeaveBalanceService,
+    @Optional() private readonly ledger?: LeaveLedgerService,
   ) {}
 
   private mayView(actor: any) {
@@ -148,6 +162,8 @@ export class LeaveBalancesService {
       from: start,
       to: end,
       today,
+      /** The attendance and leave rules decide this year: change leave with an adjustment, not a new balance. */
+      ruled: (await this.ledger?.governs(year)) ?? false,
       years: [thisYear + 1, thisYear, thisYear - 1, thisYear - 2],
       departments: departments.map((d) => ({ id: d.id, label: d.name })),
       can: { change: this.access.isAdmin(actor) },
@@ -156,13 +172,15 @@ export class LeaveBalancesService {
   }
 
   private async line(p: Person, year: number, own: any, range: { start: string; end: string; today: string }): Promise<LeaveBalanceLine> {
-    const [balance, policyDays] = await Promise.all([
+    const [balance, policyDays, ruled] = await Promise.all([
       this.balances.getLeaveBalance(p.id, year).catch(() => null),
       this.balances.policyAllocation(p.id, year).catch(() => null),
+      this.ledger ? this.ledger.personYear(p.id, year) : null,
     ]);
     const share = proRata({ policyDays, fyStart: range.start, fyEnd: range.end, joinedOn: day(p.joiningDate), leftOn: day(p.lastWorkingDate), today: range.today });
     const used = balance?.approved ?? 0;
-    const days = own ? Number(own.days) : balance?.allocation ?? null;
+    const days = ruled ? balance?.allocation ?? null : own ? Number(own.days) : balance?.allocation ?? null;
+    const round = (n: number) => Math.round(n * 100) / 100;
     return {
       userId: p.id,
       name: p.name,
@@ -171,7 +189,7 @@ export class LeaveBalancesService {
       joinedOn: day(p.joiningDate),
       leftOn: day(p.lastWorkingDate),
       kind: own ? own.kind : 'POLICY',
-      days,
+      days: days === null ? null : round(days),
       asOfDate: own?.asOfDate ? day(new Date(own.asOfDate)) : null,
       source: own ? own.source : 'POLICY',
       note: own?.note ?? null,
@@ -179,22 +197,46 @@ export class LeaveBalancesService {
       updatedBy: own?.actorName ?? null,
       used: Math.round(used * 100) / 100,
       waiting: Math.round((balance?.pending ?? 0) * 100) / 100,
-      left: days === null ? null : Math.round((days - used) * 100) / 100,
+      left: ruled ? round(ruled.left / DAY_UNITS) : days === null ? null : round(days - used),
       policyDays,
       proRataYear: share.year,
       proRataToDate: share.toDate,
+      rules: ruled ? this.ruledLine(ruled, own) : null,
     };
+  }
+
+  private ruledLine(y: PersonLeaveYear, own: any): LeaveBalanceLine['rules'] {
+    const pools = y.intern
+      ? [{ name: 'Monthly' as const, left: unitsText(y.pools.MONTHLY.left) }]
+      : [{ name: 'Casual' as const, left: unitsText(y.pools.CASUAL.left) }, { name: 'Emergency' as const, left: unitsText(y.pools.EMERGENCY.left) }];
+    let check: NonNullable<LeaveBalanceLine['rules']>['check'] = null;
+    if (own) {
+      const asOf = own.kind === 'LEFT_ON_DATE' ? day(new Date(own.asOfDate)) : null;
+      // Left on that day = everything given, adjusted, used or lapsed up to it.
+      const apex = asOf ? y.lines.filter((l) => l.kind !== 'LWP' && l.date <= asOf).reduce((n, l) => n + l.units, 0) : y.given + y.adjusted;
+      const sheet = daysToUnits(Number(own.days));
+      check = { sheet: `${unitsText(sheet)}${asOf ? ` left on ${niceDay(asOf)}` : ' for the year'}`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
+    }
+    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), pools, recordedThrough: y.recordedThrough, check };
   }
 
   /** The list as CSV, the columns the page shows. */
   async csv(actor: any, query: { year?: string; departmentId?: string; search?: string }) {
     const data = await this.list(actor, query);
     const safe = (v: unknown) => {
+      if (typeof v === 'number') return String(v);
       const s = v === null || v === undefined ? '' : String(v);
       const t = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
       return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
     };
     const head = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Balance from', 'Days', 'Counted on', 'Used', 'Waiting', 'Left now', 'Policy days', ...(SHOW_PRO_RATA ? ['Pro rata (year)', 'Pro rata (to date)'] : []), 'Note'];
+    if (data.ruled) {
+      // As decimals: a spreadsheet reads "1/3" as the first of March.
+      const decimal = (text?: string) => (text === undefined ? '' : unitsNumber(text));
+      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
+      const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'HR sheet', 'Difference from sheet'];
+      return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [ruledHead.join(','), ...rows].join('\r\n') };
+    }
     const from = (l: LeaveBalanceLine) => (l.source === 'POLICY' ? 'Leave policy' : l.source === 'SHEET' ? 'Sheet import' : 'Edited');
     const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, from(l), l.days, l.asOfDate, l.used, l.waiting, l.left, l.policyDays, ...(SHOW_PRO_RATA ? [l.proRataYear, l.proRataToDate] : []), l.note].map(safe).join(','));
     return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [head.join(','), ...rows].join('\r\n') };
@@ -204,6 +246,7 @@ export class LeaveBalancesService {
   async setOne(actor: any, userId: string, input: { year?: number | string; kind?: string; days?: number | string; asOfDate?: string; note?: string }) {
     this.mayChange(actor);
     const year = this.yearOf(input.year);
+    if (await this.ledger?.governs(year)) throw new BadRequestException('The attendance and leave rules work out this year’s balances. Add or take leave in the person’s leave record instead.');
     const kind = input.kind === 'LEFT_ON_DATE' ? 'LEFT_ON_DATE' : input.kind === 'ALLOWED' ? 'ALLOWED' : null;
     if (!kind) throw new BadRequestException('kind must be ALLOWED or LEFT_ON_DATE');
     const days = Number(input.days);

@@ -13,6 +13,8 @@ import {
 } from '../../platform/attendance/punch/punch-evidence.types';
 import { PolicyVersionService } from '../../platform/attendance/policy/policy-version.service';
 import { EmployeeTimelineService } from '../../platform/attendance/timeline/employee-timeline.service';
+import { LeaveLedgerService } from '../../platform/attendance/rules/leave-ledger.service';
+import { unitsToDays } from '../../platform/attendance/rules/attendance-rules';
 import { allocationFor, bucketOf, type PaidBucket } from './leave-rules';
 
 /** Balance for one paid bucket, or both together (no bucket). */
@@ -27,7 +29,7 @@ export interface LeaveBalanceResult {
   /** Requests whose duration could not be measured yet (calendar setup pending). */
   unmeasuredRequests: number;
   /** Where the allocation came from: the leave policy, or the person's own balance (sheet import or an edit). */
-  source?: 'POLICY' | 'SHEET' | 'MANUAL';
+  source?: 'POLICY' | 'SHEET' | 'MANUAL' | 'RULES';
   /** For a balance counted on a day ("left on 1 Dec"): leave from this day on counts against it. */
   countedFrom?: string | null;
 }
@@ -48,6 +50,17 @@ const nextDay = (day: string) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** ["2026-05-01", "2026-05-02", "2026-05-05"] -> [["2026-05-01", "2026-05-02"], ["2026-05-05", "2026-05-05"]] */
+const runsOf = (dates: string[]): Array<[string, string]> => {
+  const runs: Array<[string, string]> = [];
+  for (const d of dates) {
+    const last = runs[runs.length - 1];
+    if (last && nextDay(last[1]) === d) last[1] = d;
+    else runs.push([d, d]);
+  }
+  return runs;
+};
+
 /** Raised when no leave policy governs the date. The caller saves the request as setup-pending. */
 export class LeavePolicyUnresolvedError extends Error {
   constructor() {
@@ -65,6 +78,7 @@ export class LeaveBalanceService {
     private workingDays: LeaveWorkingDayService,
     @Optional() private policies?: PolicyVersionService,
     @Optional() private timeline?: EmployeeTimelineService,
+    @Optional() private ledger?: LeaveLedgerService,
   ) {}
 
   /**
@@ -145,6 +159,9 @@ export class LeaveBalanceService {
   ): Promise<number> {
     const bucket = leaveType ? bucketOf({ type: leaveType }) : null;
     if (leaveType && !bucket) return 0;
+    // Under the attendance and leave rules, the ledger says what the person was given.
+    const ruled = await this.ledger?.personYear(userId, year);
+    if (ruled) return unitsToDays(ruled.given + ruled.adjusted - ruled.lapsed);
     // The person's own balance (sheet import or an edit) wins over the policy.
     const own = await this.ownBalance(userId, year);
     if (own) return own.days;
@@ -308,6 +325,8 @@ export class LeaveBalanceService {
     asOf?: Date,
   ): Promise<LeaveBalanceResult> {
     const bucket = leaveType ? bucketOf({ type: leaveType }) : null;
+    const ruled = await this.ruledBalance(userId, year, bucket);
+    if (ruled) return ruled;
 
     // THE BALANCE WINDOW IS THE FINANCIAL YEAR (April to March). Unchanged by
     // Phase 3; every caller passes the FY start year.
@@ -398,6 +417,70 @@ export class LeaveBalanceService {
       source: own ? own.source : 'POLICY',
       countedFrom: own?.countFrom ?? null,
     };
+  }
+
+  /**
+   * The balance under the attendance and leave rules: what the ledger works out
+   * from the days, less approved leave on days that have no record yet (leave
+   * booked ahead). Null when the rules do not reach the year.
+   */
+  private async ruledBalance(userId: string, year: number, bucket: PaidBucket | null, excludeLeaveId?: string): Promise<LeaveBalanceResult | null> {
+    const ledger = await this.ledger?.personYear(userId, year);
+    if (!ledger) return null;
+    const requests = await this.prisma.leaveRequest.findMany({
+      where: {
+        userId,
+        startDate: { lte: this.tva.companyDayEnd(new Date(`${ledger.yearEnd}T00:00:00.000Z`)) },
+        endDate: { gte: this.tva.companyDayStart(new Date(`${ledger.yearStart}T00:00:00.000Z`)) },
+        status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] },
+        ...(excludeLeaveId ? { id: { not: excludeLeaveId } } : {}),
+      },
+    });
+    const recorded = new Set(ledger.dayDates);
+    let ahead = 0;
+    let pending = 0;
+    let unmeasured = 0;
+    for (const request of requests) {
+      if (!bucketOf(request)) continue;
+      const approved = request.status === LeaveStatus.APPROVED;
+      // Only this year's part of the request, and for approved leave only the
+      // days the ledger has not already counted.
+      const dates = this.workingDays
+        .enumerateBusinessDates(request.startDate, request.endDate)
+        .filter((d) => d >= ledger.yearStart && d <= ledger.yearEnd && !(approved && recorded.has(d)));
+      if (dates.length === 0) continue;
+      let days = 0;
+      try {
+        if (request.isHalfDay) days = 0.5;
+        // Runs of days in a row, so the calendar is read once for each run.
+        else for (const [from, to] of runsOf(dates)) days += await this.getDurationForRequest(from, to, false, userId);
+      } catch (error) {
+        if (!(error instanceof LeaveCalendarUnresolvedError)) throw error;
+        unmeasured += 1;
+        continue;
+      }
+      if (approved) ahead += days;
+      else pending += days;
+    }
+    const left = Math.max(0, unitsToDays(ledger.left) - ahead);
+    const given = unitsToDays(ledger.given + ledger.adjusted - ledger.lapsed);
+    return {
+      allocation: given,
+      approved: given - left,
+      pending,
+      balance: left,
+      bucket,
+      setupStatus: 'RESOLVED',
+      unmeasuredRequests: unmeasured,
+      source: 'RULES',
+      countedFrom: null,
+    };
+  }
+
+  /** Paid leave still free for one request being approved, under the rules. Null = the rules do not apply. */
+  async ruledAvailable(userId: string, startDate: Date, leaveId: string): Promise<number | null> {
+    const year = this.tva.financialYear(startDate).startYear;
+    return (await this.ruledBalance(userId, year, 'ANNUAL', leaveId))?.balance ?? null;
   }
 
   /**

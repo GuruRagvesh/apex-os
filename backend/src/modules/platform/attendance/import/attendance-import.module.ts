@@ -3,6 +3,7 @@ import { AttendanceImportService } from './attendance-import.service';
 import { AttendanceImportApplyService } from './attendance-import-apply.service';
 import { AttendanceImportController } from './attendance-import.controller';
 import { DailyAttendanceModule } from '../evaluation/daily-attendance.module';
+import { AttendanceRulesModule } from '../rules/attendance-rules.module';
 import { BackupVaultModule } from '../../backup-vault/backup-vault.module';
 
 /**
@@ -18,7 +19,7 @@ import { BackupVaultModule } from '../../backup-vault/backup-vault.module';
  * CommonModule.
  */
 @Module({
-  imports: [DailyAttendanceModule, BackupVaultModule],
+  imports: [DailyAttendanceModule, BackupVaultModule, AttendanceRulesModule],
   controllers: [AttendanceImportController],
   providers: [AttendanceImportService, AttendanceImportApplyService],
   exports: [AttendanceImportService, AttendanceImportApplyService],

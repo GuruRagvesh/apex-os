@@ -45,6 +45,7 @@ import {
   KEPT_MESSAGE,
   codesIn,
   headingSignature,
+  leaveTypeOfCode,
   peopleIn,
   readShape,
   rememberable,
@@ -239,12 +240,51 @@ export class AttendanceImportService {
    * the import's own history, so next month's sheet fills in by itself.
    */
   private async rememberedSetup(signature: string): Promise<{ columns?: Record<string, SheetField>; codes?: Record<string, CodeMeaning> } | undefined> {
+    // What HR confirmed is kept on its own: how a layout reads (ImportLayout) and
+    // what each code means in every sheet (AttendanceCodeMap). An import made
+    // before those tables existed still answers from its own history.
+    const [layout, codeRows] = await Promise.all([
+      this.prisma.importLayout.findUnique({ where: { fingerprint: signature } }),
+      this.prisma.attendanceCodeMap.findMany(),
+    ]);
+    const codes = Object.fromEntries(codeRows.map((c) => [c.code, c.meaning as CodeMeaning]));
+    if (layout) return { columns: layout.columns as any, codes };
     const last = await this.prisma.attendanceImportBatch.findFirst({
       where: { sheetSetup: { path: ['signature'], equals: signature } },
       orderBy: { uploadedAt: 'desc' },
       select: { sheetSetup: true },
     });
-    return (last?.sheetSetup as any)?.remember ?? undefined;
+    const remembered = (last?.sheetSetup as any)?.remember;
+    if (remembered) return { ...remembered, codes: { ...(remembered.codes ?? {}), ...codes } };
+    return codeRows.length ? { codes } : undefined;
+  }
+
+  /** People HR picked in an earlier sheet, by the way the sheet writes them. */
+  private async rememberedPeople(): Promise<Record<string, string>> {
+    const rows = await this.prisma.personAlias.findMany({ select: { alias: true, userId: true } });
+    return Object.fromEntries(rows.map((r) => [r.alias, r.userId]));
+  }
+
+  /** Keeps what HR confirmed for the next sheet: the layout, the codes used and the people picked. */
+  private async rememberSetup(actor: any, setup: SheetSetup, grid: Cell[][]) {
+    const actorId = actor?.id ?? actor?.sub;
+    const { columns } = rememberable(setup, grid);
+    const fingerprint = headingSignature(grid, setup.headerRow);
+    if (fingerprint) {
+      await this.prisma.importLayout.upsert({
+        where: { fingerprint },
+        create: { fingerprint, columns: columns as any, savedById: actorId },
+        update: { columns: columns as any, savedById: actorId },
+      });
+    }
+    for (const { code, meaning } of codesIn(grid, setup)) {
+      const value = { meaning, leaveType: (meaning === 'LEAVE' ? leaveTypeOfCode(code) || null : null) as any, savedById: actorId, savedByName: actor?.name ?? 'Unknown' };
+      // A "code" longer than this is a note somebody typed in a day cell.
+      if (code.length <= 40) await this.prisma.attendanceCodeMap.upsert({ where: { code }, create: { code, ...value }, update: value });
+    }
+    for (const [alias, userId] of Object.entries(setup.people ?? {})) {
+      if (userId) await this.prisma.personAlias.upsert({ where: { alias }, create: { alias, userId, confirmedById: actorId }, update: { userId, confirmedById: actorId } });
+    }
   }
 
   /** Who each person of the sheet is in Apex: HR's pick, then Employee ID, then name. */
@@ -300,7 +340,7 @@ export class AttendanceImportService {
     const layout = setup.layout ?? (shape.layout === 'GRID' ? 'GRID' : columns.some((c) => c.field === 'date') ? 'DAILY' : 'SUMMARY');
     const codes = { ...(saved?.codes ?? {}), ...(setup.codes ?? {}) };
     const directory = await this.directory();
-    const people = this.matchPeople(peopleIn(grid, { columns: columnMap, headerRow: shape.headerRow }), directory, setup.people);
+    const people = this.matchPeople(peopleIn(grid, { columns: columnMap, headerRow: shape.headerRow }), directory, { ...(await this.rememberedPeople()), ...(setup.people ?? {}) });
 
     return {
       fileName: input.fileName,
@@ -348,7 +388,7 @@ export class AttendanceImportService {
     if (sheet) {
       const { sheets, chosen } = await this.pickSheet(input.buffer, input.fileName, sheet.sheet);
       directory = await this.directory();
-      const matches = new Map(this.matchPeople(peopleIn(chosen.grid, sheet), directory, sheet.people).map((m) => [m.key, m.userId]));
+      const matches = new Map(this.matchPeople(peopleIn(chosen.grid, sheet), directory, { ...(await this.rememberedPeople()), ...(sheet.people ?? {}) }).map((m) => [m.key, m.userId]));
       const rows = sheetRows(chosen.grid, sheet, input.fileName, (p) => (p ? matches.get(p.key) ?? null : null));
       sources = new Map(rows.map((r) => [r.rowNumber, r.source]));
       kept = rows.filter((r) => r.kept);
@@ -670,6 +710,7 @@ export class AttendanceImportService {
             } as any,
           },
         });
+        await this.rememberSetup(actor, input.setup, chosen.grid);
       }
 
       return { id: batch.id, reference: batch.reference, status: result.summary.approvable ? 'READY_FOR_REVIEW' : 'HAS_ERRORS' };
@@ -808,7 +849,7 @@ export class AttendanceImportService {
     return this.prisma.attendanceImportRow.findMany({
       where: { batchId: id, ...(filter ? { classification: filter as any } : {}) },
       orderBy: { rowNumber: 'asc' },
-      take: 5000,
+      take: 20_000,
     });
   }
 
