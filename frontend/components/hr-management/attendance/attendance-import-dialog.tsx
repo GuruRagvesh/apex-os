@@ -47,6 +47,7 @@ const KEPT_TEXT: Record<string, string> = {
   KEPT_DAY_OFF: 'Weekly off or holiday',
   KEPT_NO_STATUS: 'No status or times',
   KEPT_NOT_A_DAY: 'Not a day (total or note)',
+  KEPT_SECOND_PUNCH: 'Second punch, joined with the row above',
   KEPT_SUMMARY_ONLY: 'Monthly totals only',
   KEPT_DAY_NOT_IN_MONTH: 'Day not in that month',
   KEPT_NO_DAY_MARKED: 'No day marked',

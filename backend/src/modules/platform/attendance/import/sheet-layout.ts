@@ -14,6 +14,7 @@
  *
  * Pure: no database, no clock except the "today" passed in.
  */
+import { MIN_REASON_ENTERED_CORRECTION } from '../regularization/correction-proposal';
 import type { Cell, RawImportRow } from './import-rows';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,7 +41,8 @@ export type KeptCode =
   | 'KEPT_NOT_A_DAY'
   | 'KEPT_SUMMARY_ONLY'
   | 'KEPT_DAY_NOT_IN_MONTH'
-  | 'KEPT_NO_DAY_MARKED';
+  | 'KEPT_NO_DAY_MARKED'
+  | 'KEPT_SECOND_PUNCH';
 
 export const KEPT_MESSAGE: Record<KeptCode, string> = {
   KEPT_CODE_NOT_IN_APEX: 'This code has no attendance status in Apex. Kept as written, not applied.',
@@ -50,6 +52,7 @@ export const KEPT_MESSAGE: Record<KeptCode, string> = {
   KEPT_SUMMARY_ONLY: 'Monthly totals only. Apex needs day-by-day records to change attendance. Kept, not applied.',
   KEPT_DAY_NOT_IN_MONTH: 'This day does not exist in the chosen month. Kept, not applied.',
   KEPT_NO_DAY_MARKED: 'No day is marked for this person. Kept, not applied.',
+  KEPT_SECOND_PUNCH: 'Another punch of the same day. Its times are joined with the row above.',
 };
 
 /** How HR set the sheet up (from the read step, after any changes HR made). */
@@ -512,7 +515,12 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
   };
   const at = (row: Cell[], field: SheetField): Cell => (col(field) >= 0 ? row[col(field)] : undefined);
   const days = setup.layout === 'GRID' ? dayColumns(header, setup.columns) : new Map<number, number>();
-  const reasonFor = (row: Cell[]) => cellText(at(row, 'reason')) || `Imported from ${fileName}`;
+  const reasonFor = (row: Cell[]) => {
+    const note = cellText(at(row, 'reason'));
+    if (!note) return `Imported from ${fileName}`;
+    // A short note ("9.39") is kept, with where it came from, so it never stops the row.
+    return note.length < MIN_REASON_ENTERED_CORRECTION ? `${note} (note in ${fileName})` : note;
+  };
   const meaningOf = (value: string): CodeMeaning => setup.codes[codeKey(value)] ?? guessCode(value);
 
   const out: SheetRow[] = [];
@@ -619,6 +627,23 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
       out.push(keep(line, meaning === 'DAY_OFF' ? 'KEPT_DAY_OFF' : 'KEPT_CODE_NOT_IN_APEX', { rawDate, dateCell: iso ?? dateCell, keptValue: statusText }));
       continue;
     }
+    const inText = cellText(punchInCell as Cell);
+    const outText = cellText(punchOutCell as Cell);
+    // Punch machines split one day over two lines (often merged cells): first in, last out.
+    let from = out.length - 1;
+    while (from > 0 && out[from].kept === 'KEPT_SECOND_PUNCH') from -= 1;
+    const above = out[from];
+    if (meaning === 'PRESENT' && above && joinsRowAbove(above, { line: line - (out.length - 1 - from), key: base.personKey, rawDate, inText, outText })) {
+      const times = [above.rawPunchIn, above.rawPunchOut, inText, outText].filter(Boolean).sort();
+      const first = [above.rawPunchIn, inText].filter(Boolean).sort()[0] ?? '';
+      const last = times[times.length - 1];
+      above.rawPunchIn = first;
+      above.punchInCell = first;
+      above.rawPunchOut = last === first ? '' : last;
+      above.punchOutCell = above.rawPunchOut;
+      out.push(keep(line, 'KEPT_SECOND_PUNCH', { rawDate, dateCell: iso ?? dateCell, keptValue: [inText, outText].filter(Boolean).join(' to ') }));
+      continue;
+    }
     out.push({
       ...base,
       rowNumber: line,
@@ -633,7 +658,32 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
       source: { sheetRow: line, cells },
     });
   }
+  // The same minute in and out is one punch, so the out time is missing.
+  for (const row of out) {
+    if (!row.kept && row.rawPunchIn && row.rawPunchIn === row.rawPunchOut) {
+      row.rawPunchOut = '';
+      row.punchOutCell = '';
+    }
+  }
   return out;
+}
+
+const CLOCK = /^\d{2}:\d{2}$/;
+
+/** Whether this line is a further punch of the day on the line directly above it. */
+function joinsRowAbove(above: SheetRow, row: { line: number; key: string | null; rawDate: string; inText: string; outText: string }): boolean {
+  const readable = (t: string) => !t || CLOCK.test(t);
+  return (
+    !above.kept &&
+    above.source.sheetRow === row.line - 1 &&
+    row.key !== null &&
+    above.personKey === row.key &&
+    above.rawDate === row.rawDate &&
+    above.rawStatus === 'PRESENT' &&
+    Boolean(above.rawPunchIn || above.rawPunchOut) &&
+    Boolean(row.inText || row.outText) &&
+    [above.rawPunchIn, above.rawPunchOut, row.inText, row.outText].every(readable)
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

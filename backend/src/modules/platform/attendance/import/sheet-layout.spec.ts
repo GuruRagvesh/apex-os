@@ -118,6 +118,33 @@ describe('sheet-layout: reading HR attendance sheets', () => {
       expect(rows).toHaveLength(5);
     });
 
+    it('joins a day split over two lines, and never refuses a short note or a single punch', () => {
+      const split = [
+        ['Employee Name', 'Date', 'Status', 'Notes', 'Punch in time', 'Punch out time'],
+        ['Asha Rao', '05-Jun-2026', 'Present', '9.39', '09:41 AM', null],
+        ['Asha Rao', '05-Jun-2026', 'Present', '9.39', '09:41 AM', '06:29 PM'],
+        ['Asha Rao', '06-Jun-2026', 'Present', null, '09:47 AM', '09:47 AM'],
+        ['Asha Rao', '06-Jun-2026', 'Present', null, '09:47 AM', '06:59 PM'],
+        ['Asha Rao', '08-Jun-2026', 'Present', null, '06:33 PM', '06:33 PM'],
+        ['Asha Rao', '09-Jun-2026', 'Present', null, '09:30 AM', '06:30 PM'],
+        ['Ravi Jain', '09-Jun-2026', 'Present', null, '09:35 AM', '06:40 PM'],
+        ['Asha Rao', '09-Jun-2026', 'Present', null, '09:50 AM', '06:30 PM'],
+      ];
+      const shape = readShape(split as any, 'june.xlsx', '2026-12-09');
+      const columns = Object.fromEntries(shape.columns.map((c) => [String(c.index), c.field]));
+      const rows = sheetRows(split as any, { sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', columns, codes: {} }, 'june.xlsx', () => 'u1');
+      expect(rows.filter((r) => !r.kept).map((r) => [r.rawEmployeeName, r.rawDate, r.rawPunchIn, r.rawPunchOut, r.rawReason])).toEqual([
+        ['Asha Rao', '2026-06-05', '09:41', '18:29', '9.39 (note in june.xlsx)'],
+        ['Asha Rao', '2026-06-06', '09:47', '18:59', 'Imported from june.xlsx'],
+        ['Asha Rao', '2026-06-08', '18:33', '', 'Imported from june.xlsx'],
+        ['Asha Rao', '2026-06-09', '09:30', '18:30', 'Imported from june.xlsx'],
+        ['Ravi Jain', '2026-06-09', '09:35', '18:40', 'Imported from june.xlsx'],
+        // Not directly below its own day: still two rows for one day, for HR to settle.
+        ['Asha Rao', '2026-06-09', '09:50', '18:30', 'Imported from june.xlsx'],
+      ]);
+      expect(rows.filter((r) => r.kept).map((r) => r.kept)).toEqual(['KEPT_SECOND_PUNCH', 'KEPT_SECOND_PUNCH']);
+    });
+
     it('identifies the person by HR’s pick, and lets a half day skip the session', () => {
       const employee = { id: 'u1', employeeId: 'E001', name: 'Asha Rao', joiningDate: null, lastWorkingDate: null };
       const row: any = {
