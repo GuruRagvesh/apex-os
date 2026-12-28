@@ -221,6 +221,8 @@ function GenderDept({ data }: { data: PeopleTabData }) {
 function TenureAge({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const { rows, company } = data.makeup.tenureAgeByDepartment;
+  const few = (r: { people: number }) => r.people < data.assumptions.smallGroupMin;
+  const shown = rows.filter((r) => !few(r)).length; // rows come largest first, so the small ones are last
   const maxT = Math.max(0, ...rows.map((r) => r.averageTenureYears ?? 0));
   const maxA = Math.max(0, ...rows.map((r) => r.averageAgeYears ?? 0));
   const cols = [
@@ -244,6 +246,14 @@ function TenureAge({ data }: { data: PeopleTabData }) {
                   {rows.map((r, i) => {
                     const v = r[c.key];
                     const y = i * rh + 24;
+                    if (few(r)) {
+                      return ci > 0 ? null : (
+                        <g key={r.id}>
+                          <text x={lw - 12} y={y + 12} textAnchor="end" style={LABEL_STYLE}>{r.label}</text>
+                          <text className={s.hid} x={lw} y={y + 12}>{TOO_FEW}</text>
+                        </g>
+                      );
+                    }
                     const w = v == null ? 0 : (w0 * v) / c.mx;
                     const tip = <TipBody label={r.label} rows={[[v == null ? DASH : c.fmt(v) + c.unit, c.name, 'var(--s2)'], [c.avg == null ? DASH : c.fmt(c.avg) + c.unit, 'company average']]} />;
                     return (
@@ -251,13 +261,12 @@ function TenureAge({ data }: { data: PeopleTabData }) {
                         {ci === 0 && <text x={lw - 12} y={y + 12} textAnchor="end" style={LABEL_STYLE}>{r.label}</text>}
                         <rect x={x0} y={y} width={w0} height={16} rx={4} fill="#F1F5F3" />
                         {v != null && <rect className={`${s.bar} ${s.growx}`} style={delay(i * 60)} x={x0} y={y} width={w} height={16} rx={4} fill="var(--s2)" {...tipProps(tip)} />}
-                        <text className={s.vl} x={x0 + w0 + 6} y={y + 12}>{v == null ? (r.people < data.assumptions.smallGroupMin ? '' : DASH) : c.fmt(v)}</text>
-                        {v == null && r.people < data.assumptions.smallGroupMin && <text className={s.hid} x={x0 + 6} y={y + 12}>{TOO_FEW}</text>}
+                        <text className={s.vl} x={x0 + w0 + 6} y={y + 12}>{v == null ? DASH : c.fmt(v)}</text>
                       </g>
                     );
                   })}
-                  {c.avg != null && (
-                    <line x1={x0 + (w0 * c.avg) / c.mx} x2={x0 + (w0 * c.avg) / c.mx} y1={20} y2={rows.length * rh + 22} stroke="var(--text)" strokeWidth={1.5} strokeDasharray="3 3" />
+                  {c.avg != null && shown > 0 && (
+                    <line x1={x0 + (w0 * c.avg) / c.mx} x2={x0 + (w0 * c.avg) / c.mx} y1={20} y2={shown * rh + 14} stroke="var(--text)" strokeWidth={1.5} strokeDasharray="3 3" />
                   )}
                 </g>
               );
