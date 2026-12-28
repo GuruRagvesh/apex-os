@@ -483,3 +483,35 @@ describe('hm: hours and minutes', () => {
     expect(hm(0)).toBe('0h 00m');
   });
 });
+
+describe('Attendance: groups under 5 people cannot be worked back from the totals', () => {
+  const staff = (dept: { id: string; name: string }, n: number, over: Partial<AttPerson> = {}, tag = '') =>
+    Array.from({ length: n }, (_, i) => person(`${dept.id}${tag}-${i}`, { department: dept, gender: 'Female', ...over }));
+  const run = (people: AttPerson[], filters: Partial<AnalyticsInput['filters']> = {}) =>
+    computeAttendanceTab(analytics({
+      people,
+      days: people.map((p) => day(p.id, '2026-11-02')),
+      reportDays: people.map((p) => rd(p.id, '2026-11-02', 'Present', { present: 1 })) as AnalyticsInput['reportDays'],
+      filters: { departmentId: null, type: null, search: null, ...filters },
+    }));
+  const D3 = { id: 'd3', name: 'Dept Three' };
+  const seen = (rows: Array<{ label: string; people: number | null; hidden: boolean; agg: unknown }>) => rows.map((g) => [g.label, g.people, g.hidden, g.agg !== null]);
+
+  it('departments: merged when they reach 5 together, else the next-smallest is hidden too', () => {
+    const merged = run([...staff(D1, 9), ...staff(D2, 3), ...staff(D3, 2)]).byDepartment;
+    expect(seen(merged)).toEqual([['Dept One', 9, false, true], ['Other small departments', 5, false, true]]);
+    expect(merged[1]).toMatchObject({ includes: ['Dept Three (2)', 'Dept Two (3)'], agg: { people: 5 } });
+    expect(seen(run([...staff(D1, 9), ...staff(D2, 6), ...staff(D3, 2)]).byDepartment)).toEqual([['Dept One', 9, false, true], ['Dept Three', 2, true, false], ['Dept Two', 6, true, false]]);
+  });
+
+  it('employment types follow the same rule', () => {
+    const t = run([...staff(D1, 9), ...staff(D1, 3, { role: 'INTERN' }, 'i'), ...staff(D1, 3, { employmentType: 'Contract' }, 'c')]);
+    expect(seen(t.byType)).toEqual([['Full time', 9, false, true], ['Other small groups', 6, false, true]]);
+  });
+
+  it('gender: a hidden group sends no head count, and one department shows no split with a small group in it', () => {
+    const people = [...staff(D1, 9), ...staff(D1, 3, { gender: 'Male' }, 'm'), ...staff(D2, 8, { gender: 'Male' })];
+    expect(seen(run(people).byGender!)).toEqual([['Women', 9, false, true], ['Men', 11, false, true]]);
+    expect(seen(run(people, { departmentId: 'd1' }).byGender!)).toEqual([['Women', null, true, false], ['Men', null, true, false]]);
+  });
+});

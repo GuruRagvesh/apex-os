@@ -34,6 +34,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
       "SERVING_NOTICE": 2,
       "OTHER": 0
     },
+    "genderTooFew": false,
     "genderMix": {
       "women": {
         "count": 15,
@@ -305,6 +306,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
           "id": "d-corporate-training",
           "label": "Corporate Training",
           "people": 17,
+          "hidden": false,
           "averageTenureYears": 1.9,
           "averageAgeYears": 32
         },
@@ -312,6 +314,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
           "id": "d-sales-delivery",
           "label": "Sales Delivery",
           "people": 12,
+          "hidden": false,
           "averageTenureYears": 1.3,
           "averageAgeYears": 29
         },
@@ -319,6 +322,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
           "id": "d-platform",
           "label": "Platform",
           "people": 6,
+          "hidden": false,
           "averageTenureYears": 1.4,
           "averageAgeYears": 30
         },
@@ -326,6 +330,7 @@ export const PEOPLE_DESIGN_FIXTURE: PeopleTabData = {
           "id": "d-leadership",
           "label": "Leadership",
           "people": 3,
+          "hidden": false,
           "averageTenureYears": 3.8,
           "averageAgeYears": 41
         }

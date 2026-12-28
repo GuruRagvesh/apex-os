@@ -62,10 +62,13 @@ export interface TrendBucket {
 export interface GroupRow {
   key: string;
   label: string;
-  /** Null when the group is hidden because it is smaller than SMALL_GROUP_MIN. */
+  /** Null when the group is hidden (the under-5 rule, hr-small-groups.ts). */
   agg: Agg | null;
-  people: number;
+  /** Null for a hidden gender group: how many there are is a personal fact too. */
+  people: number | null;
   hidden: boolean;
+  /** Only on the merged row: the groups in it. */
+  includes?: string[];
 }
 
 export interface LeaderList {

@@ -64,29 +64,33 @@ describe('a group under 5 people', () => {
   // The charts measure their box; jsdom has no ResizeObserver.
   beforeAll(() => { global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver; });
 
-  it('cards: headcount stays; mix, tenure and age say too few people, and no figure is drawn', () => {
+  it('cards: tenure and gender say too few people; employment mix still shows', () => {
     const k = PEOPLE_DESIGN_FIXTURE.kpis;
+    const none = { count: null, share: null, hidden: true };
     const { container } = render(<PeopleKpis data={withKpis({
-      headcount: 1, employmentMix: null, attrition: { ...k.attrition, rate: null, last12Months: null, flagged: false },
-      tenure: { averageYears: null, medianYears: null, longestYears: null }, age: { averageYears: null, known: 1, notRecorded: 0, largestGroup: null }, newJoiners: { count: 0, share: null },
+      headcount: 1, genderTooFew: true, genderMix: { ...k.genderMix, women: none, men: none, nonBinary: none, preferNotToSay: none },
+      tenure: { averageYears: null, medianYears: null, longestYears: null }, age: { averageYears: null, known: 1, notRecorded: 0, largestGroup: null },
     })} />);
     expect(hover('Average tenure')).toContain('Too few people to show');
-    expect(hover('Employment mix')).toContain('Too few people to show');
+    expect(hover('Gender mix')).toContain('Too few people to show');
+    expect(hover('Gender mix')).not.toContain('Women');
+    expect(hover('Employment mix')).toContain(String(k.employmentMix.FULL_TIME));
     expect(container.textContent).not.toMatch(/NaN|null|undefined/);
   });
 
-  it('charts: a one-person department has a headcount but no split, tenure or age', () => {
+  it('charts: the merged row names what is in it; a hidden row has no figures; headcount keeps its split', () => {
     const m = PEOPLE_DESIGN_FIXTURE.makeup;
-    const dept = { id: 'one', label: 'Dept One' };
+    const one = { id: 'one', label: 'Dept One' };
+    const merged = { id: 'other-small', label: 'Other small departments', hidden: false, includes: ['Dept Two (3)', 'Dept Three (2)'] };
     const { container } = render(<PeopleMakeup data={{ ...PEOPLE_DESIGN_FIXTURE, makeup: { ...m,
-      byDepartment: [{ ...dept, total: 1, split: null }],
-      genderByDepartment: [{ ...dept, total: 1, hidden: true, split: null }],
+      byDepartment: [{ ...one, total: 1, split: { FULL_TIME: 1, PROBATION: 0, INTERN: 0, SERVING_NOTICE: 0, OTHER: 0 } }],
+      genderByDepartment: [{ ...one, total: 6, hidden: true, split: null }],
       ageGroups: { averageYears: null, notRecorded: 0, groups: null },
-      tenureAgeByDepartment: { rows: [{ ...dept, people: 1, averageTenureYears: null, averageAgeYears: null }], company: { averageTenureYears: null, averageAgeYears: null } },
+      tenureAgeByDepartment: { rows: [{ ...merged, people: 5, averageTenureYears: 2, averageAgeYears: 30 }, { ...one, people: 6, hidden: true, averageTenureYears: null, averageAgeYears: null }], company: { averageTenureYears: 2, averageAgeYears: 30 } },
     } }} />);
-    expect(screen.getAllByText(/Too few people to show/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Other small departments: Dept Two (3), Dept Three (2)')).toBeTruthy();
     const rows = [...container.querySelectorAll('table')].map((x) => x.querySelector('tbody')?.textContent);
-    expect(rows).toEqual(expect.arrayContaining(['Dept One1hiddenhiddenhiddenhiddenhidden', 'Dept One1——']));
+    expect(rows).toEqual(expect.arrayContaining(['Dept One110000', 'Dept Onehiddenhiddenhiddenhidden', 'Other small departments52.0 yrs30Dept One6hiddenhidden']));
     expect(container.textContent).not.toMatch(/NaN|null|undefined/);
   });
 });

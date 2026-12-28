@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import type { Agg, AttendanceTabData, GroupRow, TrendBucket } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, attP, cx, leaveDays, nice, pct1, useTermProps } from './attendance-ui';
-import { Chart, ChartCard, HiddenTable, Legend } from '../people/people-charts';
+import { Chart, ChartCard, HiddenTable, Includes, Legend } from '../people/people-charts';
 import { TOO_FEW } from '../people/people-format';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
@@ -154,16 +154,18 @@ function AwayChart({ buckets }: { buckets: TrendBucket[] }) {
 }
 
 // ── Departments ─────────────────────────────────────────────────────────────
+type ShownGroup = GroupRow & { agg: Agg; people: number };
+
 function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
   const tipProps = useTip();
-  const G = rows.filter((g) => g.agg && g.people) as Array<GroupRow & { agg: Agg }>;
+  const G = rows.filter((g) => g.agg && g.people) as ShownGroup[];
   const few = rows.filter((g) => g.hidden);
   return (
     <>
       {G.length > 0 && <Chart label="Attendance and leave by department">
         {(W) => {
           const nar = W < 560;
-          const lw = nar ? 0 : lwf(W);
+          const lw = nar ? 0 : Math.max(lwf(W), rows.some((g) => g.includes) ? 186 : 0); // room for the merged row's name
           const aw = 72;
           const rh = nar ? 70 : 44;
           const x0 = lw + aw + 12;
@@ -213,6 +215,7 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
           );
         }}
       </Chart>}
+      <Includes rows={rows} />
       {few.length > 0 && <div className={cx('scale')}>{TOO_FEW}: {few.map((g) => `${g.label} (${g.people})`).join(', ')}</div>}
       <div className={cx('scale')}>Attendance % on the left (red when under {target}%). Bars: days per person of paid leave, unpaid leave and no-shows in these dates.</div>
       <HiddenTable
@@ -229,7 +232,7 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
 
 /** The design's comparison table (gender, employment type). */
 function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
-  const R: Array<[string, (g: GroupRow & { agg: Agg }) => number, number, ('min' | 'max')?]> = [
+  const R: Array<[string, (g: ShownGroup) => number, number, ('min' | 'max')?]> = [
     ['People', (g) => g.people, 0],
     ['Attendance %', (g) => attP(g.agg), 1, 'min'],
     ['Leave days / person', (g) => leaveDays(g.agg) / g.people, 1, 'max'],
@@ -245,7 +248,7 @@ function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
           </thead>
           <tbody>
             {R.map(([label, f, dec, w]) => {
-              const vals = rows.map((g) => (g.agg && g.people ? f(g as GroupRow & { agg: Agg }) : null));
+              const vals = rows.map((g) => (g.agg && g.people ? f(g as ShownGroup) : null));
               const known = vals.filter((v): v is number => v != null);
               const ext = w === 'min' ? Math.min(...known) : Math.max(...known);
               return (
@@ -262,6 +265,7 @@ function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
           </tbody>
         </table>
       </div>
+      <Includes rows={rows} />
       <div className={cx('scale')}>{note}</div>
     </>
   );
@@ -415,7 +419,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         {data.byGender && (
           <ChartCard title="By gender" info={`Attendance % and leave days per person for each gender group. Groups under ${data.assumptions.smallGroupMin} people are hidden.`} right={<span className={cx('sub')}>HR and admins only</span>}>
             {ok && data.byGender.length ? (
-              <CmpTable rows={data.byGender} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden · HR and admins only`} />
+              <CmpTable rows={data.byGender} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden, with the next-smallest if needed so they can't be worked out · HR and admins only`} />
             ) : (
               empty()
             )}
@@ -423,7 +427,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         )}
         <ChartCard title="By employment type" info="Attendance, leave, no-shows and lateness per person for each employment type." right={<span className={cx('sub')}>Per person</span>}>
           {ok && data.byType.length ? (
-            <CmpTable rows={data.byType} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
+            <CmpTable rows={data.byType} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden, with the next-smallest if needed so they can't be worked out${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
           ) : (
             empty()
           )}

@@ -63,11 +63,20 @@ export function Chart({ label, children }: { label: string; children: (W: number
   );
 }
 
+/** Room for the merged row's longer name. */
+const labelWidth = (W: number, rows: Array<{ includes?: string[] }>) => (rows.some((r) => r.includes) ? Math.max(lwf(W), 158) : lwf(W));
+
+/** Under a chart: what the merged row holds. */
+export function Includes({ rows }: { rows: Array<{ label: string; includes?: string[] }> }) {
+  const merged = rows.find((r) => r.includes);
+  return merged ? <div className={s.scale}>{merged.label}: {merged.includes!.join(', ')}</div> : null;
+}
+
 // ── Team make-up ─────────────────────────────────────────────────────────────
 function DeptHeadcount({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const rows = data.makeup.byDepartment;
-  const parts = MIX_ORDER.filter((b) => b !== 'OTHER' || rows.some((d) => (d.split?.OTHER ?? 0) > 0));
+  const parts = MIX_ORDER.filter((b) => b !== 'OTHER' || rows.some((d) => d.split.OTHER > 0));
   const mx = Math.max(1, ...rows.map((d) => d.total));
   return (
     <Chart label="Headcount by department, split by employment type">
@@ -83,7 +92,7 @@ function DeptHeadcount({ data }: { data: PeopleTabData }) {
                 <g key={d.id}>
                   <text x={lw - 12} y={y + 14} textAnchor="end" style={LABEL_STYLE}>{d.label}</text>
                   {parts.map((b) => {
-                    const v = d.split?.[b];
+                    const v = d.split[b];
                     if (!v) return null;
                     const w = ((W - lw - 46) * v) / mx;
                     const x0 = x;
@@ -98,7 +107,7 @@ function DeptHeadcount({ data }: { data: PeopleTabData }) {
                       </g>
                     );
                   })}
-                  <text className={s.vl} x={d.split ? x + 8 : lw} y={y + 15} style={{ fontSize: 14 }}>{d.total}{!d.split && <tspan className={s.hid}> · {TOO_FEW}</tspan>}</text>
+                  <text className={s.vl} x={x + 8} y={y + 15} style={{ fontSize: 14 }}>{d.total}</text>
                 </g>
               );
             })}
@@ -169,7 +178,7 @@ function GenderDept({ data }: { data: PeopleTabData }) {
   return (
     <Chart label="Gender split by department">
       {(W) => {
-        const lw = lwf(W);
+        const lw = labelWidth(W, rows);
         const rh = 40;
         return (
           <svg className={s.c} viewBox={`0 0 ${W} ${rows.length * rh}`}>
@@ -221,18 +230,17 @@ function GenderDept({ data }: { data: PeopleTabData }) {
 function TenureAge({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const { rows, company } = data.makeup.tenureAgeByDepartment;
-  const few = (r: { people: number }) => r.people < data.assumptions.smallGroupMin;
-  const shown = rows.filter((r) => !few(r)).length; // rows come largest first, so the small ones are last
+  const shown = rows.filter((r) => !r.hidden).length; // the hidden rows come last
   const maxT = Math.max(0, ...rows.map((r) => r.averageTenureYears ?? 0));
   const maxA = Math.max(0, ...rows.map((r) => r.averageAgeYears ?? 0));
   const cols = [
-    { title: 'Average tenure (yrs)', name: 'Average tenure', key: 'averageTenureYears', mx: Math.max(5, Math.ceil(maxT)), avg: company.averageTenureYears, fmt: (v: number) => v.toFixed(1), unit: ' yrs' },
-    { title: 'Average age', name: 'Average age', key: 'averageAgeYears', mx: Math.max(50, Math.ceil(maxA / 10) * 10), avg: company.averageAgeYears, fmt: (v: number) => String(Math.round(v)), unit: '' },
+    { title: 'Average tenure (yrs)', short: 'Tenure (yrs)', name: 'Average tenure', key: 'averageTenureYears', mx: Math.max(5, Math.ceil(maxT)), avg: company.averageTenureYears, fmt: (v: number) => v.toFixed(1), unit: ' yrs' },
+    { title: 'Average age', short: 'Age', name: 'Average age', key: 'averageAgeYears', mx: Math.max(50, Math.ceil(maxA / 10) * 10), avg: company.averageAgeYears, fmt: (v: number) => String(Math.round(v)), unit: '' },
   ] as const;
   return (
     <Chart label="Average tenure and age by department, with the company average">
       {(W) => {
-        const lw = lwf(W);
+        const lw = labelWidth(W, rows);
         const rh = 40;
         const col = (W - lw - 24) / 2;
         return (
@@ -242,11 +250,11 @@ function TenureAge({ data }: { data: PeopleTabData }) {
               const w0 = col - 36;
               return (
                 <g key={c.key}>
-                  <text x={x0} y={12} style={{ fontSize: 11.5, fontWeight: 700, fill: 'var(--muted)' }}>{c.title}</text>
+                  <text x={x0} y={12} style={{ fontSize: 11.5, fontWeight: 700, fill: 'var(--muted)' }}>{col < 130 ? c.short : c.title}</text>
                   {rows.map((r, i) => {
                     const v = r[c.key];
                     const y = i * rh + 24;
-                    if (few(r)) {
+                    if (r.hidden) {
                       return ci > 0 ? null : (
                         <g key={r.id}>
                           <text x={lw - 12} y={y + 12} textAnchor="end" style={LABEL_STYLE}>{r.label}</text>
@@ -297,10 +305,10 @@ export function PeopleMakeup({ data }: { data: PeopleTabData }) {
             <ChartCard
               title="Headcount by department"
               info="Employees in each department on the last day picked, split by employment type."
-              right={<Legend items={[['Full time', 'var(--s1)'], ['Probation', 'var(--s2)'], ['Intern', 'var(--s3)'], ['Notice', 'var(--s4)'], ...(m.byDepartment.some((d) => (d.split?.OTHER ?? 0) > 0) ? [['Other', MIX_COLOUR.OTHER] as [string, string]] : [])]} />}
+              right={<Legend items={[['Full time', 'var(--s1)'], ['Probation', 'var(--s2)'], ['Intern', 'var(--s3)'], ['Notice', 'var(--s4)'], ...(m.byDepartment.some((d) => d.split.OTHER > 0) ? [['Other', MIX_COLOUR.OTHER] as [string, string]] : [])]} />}
             >
               <DeptHeadcount data={data} />
-              <HiddenTable caption="Headcount by department" head={['Department', 'Total', ...MIX_ORDER.map((b) => MIX_LABEL[b])]} rows={m.byDepartment.map((d) => [d.label, d.total, ...MIX_ORDER.map((b) => d.split?.[b] ?? 'hidden')])} />
+              <HiddenTable caption="Headcount by department" head={['Department', 'Total', ...MIX_ORDER.map((b) => MIX_LABEL[b])]} rows={m.byDepartment.map((d) => [d.label, d.total, ...MIX_ORDER.map((b) => d.split[b])])} />
             </ChartCard>
             <ChartCard
               title="Age groups"
@@ -314,10 +322,11 @@ export function PeopleMakeup({ data }: { data: PeopleTabData }) {
           <div className={`${s.g2} ${s.mt}`}>
             <ChartCard
               title="Gender by department"
-              info={`Departments under ${fewer} people are hidden so no one can be identified.`}
+              info={`Shown only when every gender group in the department has ${fewer} or more people. A larger department can be hidden too, so a small one can't be worked out from the total.`}
               right={<Legend items={[['Men', 'var(--s1)'], ['Women', 'var(--s3)'], ['Non-binary', 'var(--s6)']]} />}
             >
               <GenderDept data={data} />
+              <Includes rows={m.genderByDepartment} />
               <HiddenTable
                 caption="Gender by department"
                 head={['Department', 'Men', 'Women', 'Non-binary', 'Not recorded']}
@@ -326,11 +335,12 @@ export function PeopleMakeup({ data }: { data: PeopleTabData }) {
             </ChartCard>
             <ChartCard
               title="Tenure and age by department"
-              info="Average years since joining, and average age, for each department. The dashed line is the company average."
+              info="Average years since joining, and average age, for each department. The dashed line is the company average. Departments under 5 people are joined or hidden; a larger one can be hidden too, so a small one can't be worked out from the average."
               right={<Legend items={[['Dept', 'var(--s2)'], ['Company avg', 'var(--text)']]} />}
             >
               <TenureAge data={data} />
-              <HiddenTable caption="Tenure and age by department" head={['Department', 'People', 'Tenure', 'Age']} rows={ta.rows.map((r) => [r.label, r.people, yrs(r.averageTenureYears), r.averageAgeYears == null ? DASH : String(Math.round(r.averageAgeYears))])} />
+              <Includes rows={ta.rows} />
+              <HiddenTable caption="Tenure and age by department" head={['Department', 'People', 'Tenure', 'Age']} rows={ta.rows.map((r) => r.hidden ? [r.label, r.people, 'hidden', 'hidden'] : [r.label, r.people, yrs(r.averageTenureYears), r.averageAgeYears == null ? DASH : String(Math.round(r.averageAgeYears))])} />
             </ChartCard>
           </div>
         </>
