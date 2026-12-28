@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { ConfigService } from '@nestjs/config';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { AttendanceImportService } from '../../src/modules/platform/attendance/import/attendance-import.service';
 import { AttendanceImportController } from '../../src/modules/platform/attendance/import/attendance-import.controller';
@@ -160,6 +160,20 @@ describe('a batch remembers what was uploaded', () => {
     expect(batches[0].failureReason).toContain('R2 unreachable');
     expect(batches[0].vaultObjectKey).toBeUndefined();
     expect(rows).toEqual([]);
+  });
+
+  it('5b. without the backup storage it says so about the sheet, not about a user account', async () => {
+    const { service, vault, batches } = rig();
+    vault.archiveToVault.mockRejectedValueOnce(
+      new ServiceUnavailableException('Backup vault is not configured, so this account cannot be archived. Set the R2 credentials before retiring any user.'),
+    );
+
+    await expect(
+      service.upload(HR, { buffer: csv(ROW), fileName: 'a.csv', mode: 'CURRENT_CORRECTION' }),
+    ).rejects.toThrow(/^The backup storage \(R2\) is not set up on this server\./);
+    expect(batches[0].status).toBe('FAILED');
+    expect(batches[0].failureReason).toMatch(/no attendance was changed/);
+    expect(batches[0].failureReason).not.toMatch(/account/);
   });
 
   it('6. a repeated file is reported, never refused', async () => {

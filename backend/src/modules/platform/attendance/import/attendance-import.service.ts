@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import * as ExcelJS from 'exceljs';
@@ -684,11 +685,7 @@ export class AttendanceImportService {
       // then has no vaultObjectKey, which is how it shows it was not archived.
       const archived = mayImportWithoutArchive(process.env)
         ? null
-        : await this.vault.archiveToVault(
-            objectKey,
-            input.buffer,
-            importContentType(importExtensionOf(input.fileName)),
-          );
+        : await this.archive(objectKey, input);
 
       await this.prisma.attendanceImportBatch.update({
         where: { id: batch.id },
@@ -724,6 +721,22 @@ export class AttendanceImportService {
         })
         .catch(() => {});
       throw error;
+    }
+  }
+
+  /** The vault's own refusals speak of user accounts, so they are said again for an import. */
+  private async archive(objectKey: string, input: { buffer: Buffer; fileName: string }) {
+    try {
+      return await this.vault.archiveToVault(objectKey, input.buffer, importContentType(importExtensionOf(input.fileName)));
+    } catch (error: any) {
+      if (!(error instanceof ServiceUnavailableException)) throw error;
+      const why = /not configured/i.test(error.message)
+        ? 'The backup storage (R2) is not set up on this server'
+        : 'The backup storage (R2) did not accept the file';
+      throw new ServiceUnavailableException(
+        `${why}. Apex keeps a copy of every imported sheet there, so the rows were not checked and no attendance was changed. Ask the person who runs the server to check its R2 settings.`,
+        { cause: error },
+      );
     }
   }
 
