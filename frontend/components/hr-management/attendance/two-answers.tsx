@@ -9,7 +9,7 @@ import { displayStatus } from '../../attendance/import-presentation';
 import type { DataChoice } from './attendance-sheet-api';
 import { cx, fullDate, hm } from './attendance-ui';
 
-export type TwoAnswerRow = ImportRow & { twoAnswers?: 'STATUS' | 'TIMES' | null };
+export type TwoAnswerRow = ImportRow & { twoAnswers?: 'STATUS' | 'TIMES' | null; chosenBefore?: DataChoice | null };
 
 const PAGE = 100;
 const AWAY = ['ABSENT', 'LEAVE', 'LWP'];
@@ -17,11 +17,12 @@ const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en
 
 /** What one side says: a status, and its punch times with the hours between them. */
 function answer(status: string | null, punchIn: string | null, punchOut: string | null) {
-  // An earlier import can leave Apex's punches on a day it marked absent: Apex's own data is the punches.
-  const title = punchIn || punchOut ? (AWAY.includes(status ?? '') || status === 'MISSING_PUNCH' ? 'Punched' : displayStatus(status)) : displayStatus(status);
+  // A day can have punches and no result yet, and an earlier import can leave Apex's punches on a day it marked absent: in both, Apex's own data is the punches.
+  const title = punchIn || punchOut ? (!status || AWAY.includes(status) || status === 'MISSING_PUNCH' ? 'Punched' : displayStatus(status)) : displayStatus(status);
   if (!punchIn && !punchOut) return { title, times: 'No punch times' };
   const minutes = punchIn && punchOut ? Math.round((new Date(punchOut).getTime() - new Date(punchIn).getTime()) / 60_000) : null;
-  return { title, times: `${time(punchIn) ?? 'No punch in'} to ${time(punchOut) ?? 'no punch out'}${minutes !== null && minutes > 0 ? ` · ${hm(minutes)}` : ''}` };
+  const nextDay = punchIn && punchOut && new Date(punchIn).toDateString() !== new Date(punchOut).toDateString();
+  return { title, times: `${time(punchIn) ?? 'No punch in'} to ${punchOut ? `${time(punchOut)}${nextDay ? ' next day' : ''}` : 'no punch out'}${minutes !== null && minutes > 0 ? ` · ${hm(minutes)}` : ''}` };
 }
 
 function Block({ side, who, chosen, onClick, title, times }: { side: string; who: string; chosen: boolean; onClick: () => void; title: string; times: string }) {
@@ -41,7 +42,7 @@ function Block({ side, who, chosen, onClick, title, times }: { side: string; who
 }
 
 export function TwoAnswers({ rows, busy, error, onApply, onBack }: { rows: TwoAnswerRow[]; busy: boolean; error?: string; onApply: (choices: Record<string, DataChoice>) => void; onBack: () => void }) {
-  const [choices, setChoices] = useState<Record<string, DataChoice>>({});
+  const [choices, setChoices] = useState<Record<string, DataChoice>>(() => Object.fromEntries(rows.filter((r) => r.chosenBefore).map((r) => [r.id, r.chosenBefore!])));
   const [only, setOnly] = useState<'ALL' | 'STATUS' | 'TIMES'>('ALL');
   const [shown, setShown] = useState(PAGE);
   const list = only === 'ALL' ? rows : rows.filter((r) => r.twoAnswers === only);
@@ -58,7 +59,7 @@ export function TwoAnswers({ rows, busy, error, onApply, onBack }: { rows: TwoAn
       <div className={cx('mbox')} style={{ width: 'min(900px, calc(calc(100vw / var(--apex-zoom, 1)) - 24px))' }}>
         <div className={cx('ch')}><h3 id="two-answers-title">{rows.length === 1 ? '1 day has' : `${rows.length} days have`} different data in the system and the sheet</h3></div>
         <div className={cx('bd')} style={{ paddingBottom: 0 }}>
-          <p style={{ margin: '0 0 10px', color: 'var(--muted)', fontSize: 13 }}>Click the correct one for each day. The other one is not used.</p>
+          <p style={{ margin: '0 0 10px', color: 'var(--muted)', fontSize: 13 }}>Click the correct one for each day. The other one is not used.{rows.some((r) => r.chosenBefore) && ' Days you chose before are already selected; you can change them.'}</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
             {status > 0 && status < rows.length && <>{tab('ALL', 'All', rows.length)}{tab('STATUS', 'Status differs', status)}{tab('TIMES', 'Only times differ', rows.length - status)}</>}
           </div>

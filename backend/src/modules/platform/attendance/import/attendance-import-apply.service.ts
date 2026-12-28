@@ -1024,10 +1024,11 @@ export class AttendanceImportApplyService {
         ],
         warnings: classified.warnings.map((w) => w.code),
         currentStatus: current?.status ?? null,
-        currentPunchIn: current?.punchInAt ?? null,
-        currentPunchOut: current?.punchOutAt ?? null,
-        currentPunchInEvidenceId: current?.punchInEvidenceId ?? null,
-        currentPunchOutEvidenceId: current?.punchOutEvidenceId ?? null,
+        // A day with no result yet keeps the punches Apex recorded, as read at upload.
+        currentPunchIn: current ? current.punchInAt : row.currentPunchIn,
+        currentPunchOut: current ? current.punchOutAt : row.currentPunchOut,
+        currentPunchInEvidenceId: current ? current.punchInEvidenceId : row.currentPunchInEvidenceId,
+        currentPunchOutEvidenceId: current ? current.punchOutEvidenceId : row.currentPunchOutEvidenceId,
         currentFingerprint: current?.sourceFingerprint ?? null,
       };
     });

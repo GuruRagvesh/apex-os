@@ -183,6 +183,53 @@ describe('attendance and leave rules', () => {
     await expect(h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'SHEET' })).rejects.toThrow('already imported');
   });
 
+  it('asks on a first import too, when Apex holds a day it never worked out', async () => {
+    await start();
+    const { A } = seed.employees;
+    const session = (d: string, out: Date | null, autoClosed = false) => h.prisma.workSession.create({
+      data: { userId: A.id, date: at(d), loginAt: new Date(`${d}T05:05:00.000Z`), startWorkAt: new Date(`${d}T05:10:00.000Z`), logoutAt: out, autoClosed, status: 'LOGGED_OUT' },
+    });
+    for (const d of ['2026-04-06', '2026-04-07', '2026-04-08']) await session(d, new Date(`${d}T14:15:00.000Z`));
+    await session('2026-04-09', new Date('2026-04-09T09:04:00.000Z'), true);
+    // Photo punches, still without a result.
+    await givenAttendance(h.prisma, A.id, '2026-04-10');
+    await h.prisma.dailyAttendance.delete({ where: { userId_date: { userId: A.id, date: at('2026-04-10') } } });
+    const lines = [
+      'TE-010,Employee A,2026-04-06,A,,,,',
+      'TE-010,Employee A,2026-04-07,A,,,,',
+      'TE-010,Employee A,2026-04-08,P,10:40,19:45,,', // the same as Apex
+      'TE-010,Employee A,2026-04-09,A,,,,', // the evening auto-close is not a punch out
+      'TE-010,Employee A,2026-04-10,P,09:50,18:55,,',
+      'TE-010,Employee A,2026-04-13,A,,,,', // nothing in Apex
+    ];
+    const admin = seed.actors.admin;
+    const ask = async (batchId: string) => Object.fromEntries((await h.imports.rowsOf(admin, batchId)).filter((r) => r.twoAnswers).map((r) => [r.businessDate!.toISOString().slice(8, 10), r]));
+    const { batch } = await checkSheet(lines);
+    const asked = await ask(batch.id);
+    expect(Object.entries(asked).map(([d, r]) => [d, r.classification, r.twoAnswers, r.chosenBefore]).sort()).toEqual([
+      ['06', 'NEW', 'STATUS', null], ['07', 'NEW', 'STATUS', null], ['09', 'NEW', 'STATUS', null], ['10', 'NEW', 'TIMES', null],
+    ]);
+    expect(asked['09']).toMatchObject({ currentStatus: null, currentPunchIn: new Date('2026-04-09T05:10:00.000Z'), currentPunchOut: null });
+
+    expect(await h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'SHEET', [asked['07'].id]: 'SYSTEM', [asked['09'].id]: 'SYSTEM', [asked['10'].id]: 'SYSTEM' })).toEqual({ system: 3, sheet: 1 });
+    await h.apply.approve({ id: seed.actors.hr.id, role: { name: 'ADMIN' } }, batch.id);
+    expect(await h.apply.apply(admin, batch.id)).toMatchObject({ status: 'APPLIED', applied: 6, failed: 0 });
+    expect(await day(A.id, '2026-04-06')).toMatchObject({ status: 'ABSENT', punchInAt: null, punchOutAt: null });
+    expect(await day(A.id, '2026-04-07')).toMatchObject({ punchInAt: new Date('2026-04-07T05:10:00.000Z'), punchOutAt: new Date('2026-04-07T14:15:00.000Z') });
+    expect((await day(A.id, '2026-04-07'))!.status).not.toBe('ABSENT');
+    expect(await day(A.id, '2026-04-09')).toMatchObject({ status: 'MISSING_PUNCH', punchOutAt: null });
+    expect(await day(A.id, '2026-04-10')).toMatchObject({ status: 'PRESENT', punchInAt: new Date('2026-04-10T04:05:00.000Z') });
+
+    // The same sheet again: only the days that kept Apex's data differ, with the earlier answer ready.
+    const again = await ask((await checkSheet(lines)).batch.id);
+    expect(Object.entries(again).map(([d, r]) => [d, r.chosenBefore]).sort()).toEqual([['07', 'SYSTEM'], ['09', 'SYSTEM'], ['10', 'SYSTEM']]);
+
+    // Undo leaves no result behind, and Apex's own records are untouched.
+    await h.apply.undo(admin, batch.id);
+    expect(await day(A.id, '2026-04-07')).toBeNull();
+    expect(await h.prisma.workSession.count({ where: { userId: A.id } })).toBe(4);
+  });
+
   it('covers days before the person’s attendance setup, never before they joined', async () => {
     await start();
     const { B, C } = seed.employees;

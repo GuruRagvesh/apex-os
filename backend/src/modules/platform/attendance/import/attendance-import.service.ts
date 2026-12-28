@@ -5,6 +5,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { dayPunches, sessionEvidenceOn, sessionTimes } from '../evaluation/day-punches';
+import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
 import { createHash, randomBytes } from 'crypto';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -31,6 +33,7 @@ import {
   buildErrorFileRows,
   classifyRow,
   mustRestoreApex,
+  type ClassifyContext,
   summarise,
   twoAnswers,
   type ClassifiedRow,
@@ -537,6 +540,10 @@ export class AttendanceImportService {
       ]),
     );
 
+    const recordedByKey = sheet && periodFrom && periodTo
+      ? await this.recordedDays(resolved.map((r) => r.proposal!).filter((p) => !currentByKey.has(key(p.userId, p.businessDate))))
+      : undefined;
+
     // ── Leave authority, only for rows that claim it ──────────────────────
     //
     // Asked employee-day by employee-day through LeaveFactsService, because
@@ -572,6 +579,7 @@ export class AttendanceImportService {
     const rows = normalized.map((row) =>
       classifyRow(row, {
         currentByKey,
+        recordedByKey,
         monthStatusByMonth: new Map(monthCloses.map((m) => [m.month, m.status])),
         openCorrections: new Set(
           openCorrections.map((c) => key(c.userId, this.tva.companyBusinessDate(c.date))),
@@ -877,7 +885,74 @@ export class AttendanceImportService {
       orderBy: { rowNumber: 'asc' },
       take: 20_000,
     });
-    return rows.map((row) => ({ ...row, twoAnswers: twoAnswers(row) }));
+    const asked = rows.map((row) => ({ ...row, twoAnswers: twoAnswers(row) }));
+    const before = await this.chosenBefore(id, asked.filter((r) => r.twoAnswers));
+    return asked.map((row) => ({ ...row, chosenBefore: before.get(row.id) ?? null }));
+  }
+
+  /** What HR chose for the same days in an earlier import, so the same sheet is not decided from nothing again. */
+  private async chosenBefore(batchId: string, rows: { id: string; userId: string | null; businessDate: Date | null }[]) {
+    const found = new Map<string, 'SYSTEM' | 'SHEET'>();
+    if (!rows.length) return found;
+    const dates = rows.map((r) => r.businessDate!.getTime());
+    const earlier = await this.prisma.attendanceImportRow.findMany({
+      where: {
+        batchId: { not: batchId },
+        userId: { in: [...new Set(rows.map((r) => r.userId!))] },
+        businessDate: { gte: new Date(Math.min(...dates)), lte: new Date(Math.max(...dates)) },
+        OR: ['SYSTEM', 'SHEET'].map((choice) => ({ sourceCells: { path: ['twoAnswers', 'choice'], equals: choice } })),
+      },
+      select: { userId: true, businessDate: true, sourceCells: true },
+      orderBy: { batch: { createdAt: 'asc' } },
+    });
+    const day = (r: { userId: string | null; businessDate: Date | null }) => `${r.userId}|${r.businessDate!.getTime()}`;
+    const last = new Map(earlier.map((r) => [day(r), (r.sourceCells as any).twoAnswers.choice]));
+    for (const r of rows) if (last.has(day(r))) found.set(r.id, last.get(day(r)));
+    return found;
+  }
+
+  /** Punches, or Start Work sessions, of days that have no attendance result yet. Read as the evaluator reads them. */
+  private async recordedDays(days: { userId: string; businessDate: string }[]) {
+    const out: NonNullable<ClassifyContext['recordedByKey']> = new Map();
+    if (!days.length) return out;
+    const dates = days.map((d) => d.businessDate).sort();
+    const at = (d: string) => this.tva.companyDateOnly(new Date(`${d}T00:00:00.000Z`));
+    const userId = { in: [...new Set(days.map((d) => d.userId))] };
+    const range = { gte: at(dates[0]), lte: at(dates[dates.length - 1]) };
+    const [punches, sessions, setting] = await Promise.all([
+      this.prisma.attendancePunchEvidence.findMany({
+        where: { userId, businessDate: range },
+        orderBy: { serverOccurredAt: 'asc' },
+        select: { id: true, userId: true, businessDate: true, type: true, serverOccurredAt: true },
+      }),
+      this.prisma.workSession.findMany({
+        where: { userId, date: range },
+        orderBy: { createdAt: 'asc' },
+        select: { userId: true, date: true, startWorkAt: true, logoutAt: true, autoClosed: true },
+      }),
+      this.prisma.appSetting.findUnique({ where: { key: ATTENDANCE_V2_SETTING_KEY } }),
+    ]);
+    const group = <T extends { userId: string }>(rows: T[], date: (r: T) => Date) => {
+      const by = new Map<string, T[]>();
+      for (const r of rows) {
+        const k = `${r.userId}|${this.tva.companyBusinessDate(date(r))}`;
+        by.set(k, [...(by.get(k) ?? []), r]);
+      }
+      return by;
+    };
+    const punchesOf = group(punches, (r) => r.businessDate);
+    const sessionsOf = group(sessions, (r) => r.date);
+    const from = (setting?.value as any)?.punchEvidenceRequiredFrom;
+    for (const { userId: person, businessDate } of days) {
+      const k = `${person}|${businessDate}`;
+      const evidence = punchesOf.get(k) ?? [];
+      const { punchIn, punchOut } = dayPunches(evidence);
+      const worked = evidence.length || sessionEvidenceOn(businessDate, from) === 'NOT_EVIDENCE' ? { in: null, out: null } : sessionTimes(sessionsOf.get(k) ?? []);
+      const punchInAt = punchIn?.serverOccurredAt ?? worked.in;
+      const punchOutAt = punchOut?.serverOccurredAt ?? worked.out;
+      if (punchInAt || punchOutAt) out.set(k, { punchInAt, punchOutAt, punchInEvidenceId: punchIn?.id ?? null, punchOutEvidenceId: punchOut?.id ?? null });
+    }
+    return out;
   }
 
   /**
@@ -896,7 +971,7 @@ export class AttendanceImportService {
       const batch = await tx.attendanceImportBatch.findUnique({ where: { id }, select: { status: true, sheetSetup: true } });
       if (!batch) throw new NotFoundException('Import batch not found');
       if (!batch.sheetSetup || batch.status !== 'READY_FOR_REVIEW') throw new BadRequestException('This sheet was already imported or cancelled. Check it again.');
-      const rows = await tx.attendanceImportRow.findMany({ where: { batchId: id, classification: 'CHANGE' } });
+      const rows = await tx.attendanceImportRow.findMany({ where: { batchId: id, classification: { in: ['NEW', 'CHANGE'] } } });
       const open = new Map(rows.filter((r) => twoAnswers(r)).map((r) => [r.id, r]));
       if (answers.some(([rowId]) => !open.has(rowId))) throw new BadRequestException('One of these days no longer has two answers. Check the sheet again.');
 

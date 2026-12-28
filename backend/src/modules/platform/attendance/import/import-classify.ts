@@ -59,6 +59,11 @@ export interface CurrentDay {
 export interface ClassifyContext {
   /** `${userId}|${businessDate}` -> the official record. */
   currentByKey: Map<string, CurrentDay>;
+  /**
+   * `${userId}|${businessDate}` -> what Apex recorded on a day it never worked
+   * out a result for. The day stays NEW; HR is asked when the sheet disagrees.
+   */
+  recordedByKey?: Map<string, { punchInAt: Date | null; punchOutAt: Date | null; punchInEvidenceId: string | null; punchOutEvidenceId: string | null }>;
   /** `yyyy-MM` -> close status. */
   monthStatusByMonth: Map<string, string>;
   /** `${userId}|${businessDate}` for days with an unresolved correction. */
@@ -274,7 +279,19 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
 
   // ── Nothing on record yet ───────────────────────────────────────────────
   if (!current) {
-    return { ...base, classification: 'NEW', current: null, proposed, settlementReasons: settlement.reasons };
+    const recorded = context.recordedByKey?.get(rowKey);
+    const seen = recorded
+      ? {
+          status: null,
+          punchIn: iso(recorded.punchInAt),
+          punchOut: iso(recorded.punchOutAt),
+          punchInEvidenceId: recorded.punchInEvidenceId,
+          punchOutEvidenceId: recorded.punchOutEvidenceId,
+          sourceFingerprint: null,
+          hasEvidence: Boolean(recorded.punchInEvidenceId || recorded.punchOutEvidenceId),
+        }
+      : null;
+    return { ...base, classification: 'NEW', current: seen, proposed, settlementReasons: settlement.reasons };
   }
 
   // ── Does the proposal actually differ? ──────────────────────────────────
@@ -327,7 +344,7 @@ export interface TwoAnswerRow {
  * nobody punched, or a time only one side has, is no disagreement.
  */
 export function twoAnswers(row: TwoAnswerRow): 'STATUS' | 'TIMES' | null {
-  if (row.classification !== 'CHANGE' || !row.proposedStatus) return null;
+  if ((row.classification !== 'CHANGE' && row.classification !== 'NEW') || !row.proposedStatus) return null;
   const punched = Boolean(row.currentPunchIn || row.currentPunchOut);
   const sheetAway = AWAY.includes(row.proposedStatus);
   if (sheetAway && punched) return 'STATUS';
@@ -339,11 +356,12 @@ export function twoAnswers(row: TwoAnswerRow): 'STATUS' | 'TIMES' | null {
 
 /**
  * Apex's own answer is not what the day says now: an earlier import made it
- * absent and left Apex's punches on it. Keeping Apex's data then means giving
- * the day those punches back, not leaving the row out.
+ * absent and left Apex's punches on it, or the day has punches and no result
+ * yet. Keeping Apex's data then means giving the day those punches, not leaving
+ * the row out.
  */
 export const mustRestoreApex = (row: TwoAnswerRow): boolean =>
-  AWAY.includes(row.currentStatus ?? '') && Boolean(row.currentPunchIn || row.currentPunchOut);
+  (!row.currentStatus || AWAY.includes(row.currentStatus)) && Boolean(row.currentPunchIn || row.currentPunchOut);
 
 export interface ImportSummary {
   totalRows: number;
