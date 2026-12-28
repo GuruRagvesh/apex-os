@@ -2596,6 +2596,7 @@
       "frontend/components/attendance/import-api.ts#getBatch",
       "frontend/components/attendance/import-api.ts#getRows",
       "frontend/components/attendance/import-api.ts#listBatches",
+      "frontend/components/attendance/import-api.ts#rePreviewBatch",
       "frontend/components/attendance/import-presentation.ts#BATCH_STATUS",
       "frontend/components/attendance/import-presentation.ts#canApprove",
       "frontend/components/attendance/import-presentation.ts#canPrepare",
