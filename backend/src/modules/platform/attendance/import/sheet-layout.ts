@@ -532,7 +532,8 @@ const WORKED_NOTE = /\b(wfh|work(ed|ing)?|home|office|client|visit|event|trainin
 export function dayDoubt(meaning: CodeMeaning, note: string, hasTimes: boolean): DayDoubt | null {
   const away = meaning === 'ABSENT' || meaning === 'LEAVE' || meaning === 'LWP';
   if ((away || meaning === 'DAY_OFF') && hasTimes) return 'PUNCHES';
-  if (meaning === 'ABSENT' && note) return 'NOTE';
+  // A note that only repeats the status ("Absent") raises no question.
+  if (meaning === 'ABSENT' && note && guessCode(note) !== 'ABSENT') return 'NOTE';
   if ((meaning === 'LEAVE' || meaning === 'LWP') && WORKED_NOTE.test(note)) return 'NOTE';
   return null;
 }

@@ -224,6 +224,7 @@ describe('sheet-layout: days HR is asked about', () => {
     ]);
     expect(dayDoubt('LEAVE', 'Work from home', false)).toBe('NOTE');
     expect(dayDoubt('LEAVE', 'Family function', false)).toBeNull();
+    expect(dayDoubt('ABSENT', 'Absent', false)).toBeNull();
   });
 
   it('changes nothing by itself', () => {
