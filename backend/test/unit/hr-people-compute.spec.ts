@@ -95,8 +95,9 @@ describe('People: KPIs on the hand-counted set', () => {
   it('joined, left and net change in the range', () => {
     expect(k.netChange).toEqual({ joined: 3, left: 1, net: 2 });
     expect(k.attrition.leavers).toBe(1);
-    expect(k.attrition.rate).toBeCloseTo(1 / k.attrition.averageHeadcount, 1);
-    expect(k.attrition.flagged).toBe(k.attrition.last12Months! > 0.15);
+    // Average headcount over the 12 months is under 5 here, so the rate is withheld (tested on a larger group below).
+    expect(k.attrition.averageHeadcount).toBeLessThan(5);
+    expect(k.attrition).toMatchObject({ rate: null, flagged: false });
   });
 
   it('attrition has one definition: the 12 months to the last day counted, and says which months', () => {
@@ -259,5 +260,49 @@ describe('People: small helpers', () => {
     const csv = peopleCsv([{ id: '1', name: '=HYPERLINK("x")', department: 'A, B', type: 'Full time', joined: '2026-01-01', lastDay: null, status: 'Active', tenure: '1 years' }]);
     expect(csv.split('\r\n')[0]).toBe('Name,Department,Type,Joined,Last day,Status,Tenure');
     expect(csv.split('\r\n')[1]).toBe(`"'=HYPERLINK(""x"")","A, B",Full time,2026-01-01,,Active,1 years`);
+  });
+});
+
+describe('People: no average, share or breakdown for fewer than 5 people', () => {
+  const five = [1, 2, 3, 4, 5].map((n) => person(`P${n}`, { gender: 'Female', dateOfBirth: d('1990-01-01'), start: '2024-01-01' }));
+  const two = [1, 2].map((n) => person(`Q${n}`, { gender: 'Male', dateOfBirth: d('1970-01-01'), start: '2020-01-01', department: D2 }));
+  const both = computePeopleTab(input({ people: [...five, ...two], exits: [] }));
+
+  it('department charts: a department of 5 shows, one of 2 keeps only its headcount', () => {
+    expect(both.makeup.byDepartment.map((r) => [r.id, r.total, r.split === null])).toEqual([['d1', 5, false], ['d2', 2, true]]);
+    const [big, small] = both.makeup.tenureAgeByDepartment.rows;
+    expect(big.averageTenureYears).not.toBeNull();
+    expect(big.averageAgeYears).not.toBeNull();
+    expect(small).toMatchObject({ people: 2, averageTenureYears: null, averageAgeYears: null });
+  });
+
+  it('attrition: with 5 or more people on average, leavers over that average, and the flag', () => {
+    const leaver = person('L', { start: '2024-01-01', end: '2026-08-31' });
+    const a = computePeopleTab(input({ people: [...five, leaver], exits: [] })).kpis.attrition;
+    expect(a.leavers).toBe(1);
+    expect(a.rate).toBeCloseTo(1 / a.averageHeadcount, 2);
+    expect(a.flagged).toBe(a.rate! > 0.15);
+  });
+
+  it('5 people of whom 4 have a date of birth: tenure shows, age does not', () => {
+    const people = five.map((p, i) => (i === 0 ? { ...p, dateOfBirth: null } : p));
+    const row = computePeopleTab(input({ people, exits: [] })).makeup.tenureAgeByDepartment.rows[0];
+    expect(row.averageTenureYears).not.toBeNull();
+    expect(row.averageAgeYears).toBeNull();
+  });
+
+  it('picking a small department does not bring the figures back on the cards', () => {
+    const small = computePeopleTab(input({ people: [...five, ...two], exits: [], departmentId: 'd2' }));
+    expect(small.kpis).toMatchObject({
+      headcount: 2,
+      employmentMix: null,
+      attrition: { rate: null, last12Months: null, flagged: false },
+      tenure: { averageYears: null, medianYears: null, longestYears: null },
+      age: { averageYears: null, largestGroup: null },
+      newJoiners: { share: null },
+    });
+    expect(small.makeup.ageGroups.groups).toBeNull();
+    expect(small.makeup.tenureAgeByDepartment.company).toEqual({ averageTenureYears: null, averageAgeYears: null });
+    expect(small.movement.heatmap.years.every((y) => y.attrition === null)).toBe(true);
   });
 });

@@ -210,6 +210,8 @@ describe('HR Attendance: the analytics view', () => {
       ['Dept Two', 1],
     ]);
     expect(tab.byType.map((g) => g.label)).toEqual(['Full time', 'Intern']);
+    // Every group here is under 5 people: the count stays, the figures do not leave the server.
+    expect([...tab.byDepartment, ...tab.byType].every((g) => g.hidden && g.agg === null && g.people > 0)).toBe(true);
   });
 
   it('filters by department, type and name', () => {

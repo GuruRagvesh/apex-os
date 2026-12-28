@@ -18,6 +18,7 @@
  */
 import { LEFT_COMPANY_STATUSES } from '../../../operations/assets/asset-states';
 import type { HolderState } from '../../../operations/assets/asset-holder-state';
+import { SMALL_GROUP_MIN } from '../people/hr-people.constants';
 import { computeAssetsHealth } from './hr-assets-health.compute';
 import type {
   AssetCondition,
@@ -574,7 +575,12 @@ export function computeAssetsTab(input: TabInput): AssetsTabData {
     depLines.set(id, line);
   }
   const byDepartment = [...depLines.values()]
-    .map((l) => ({ id: l.id, label: l.label, items: l.items, people: l.people.size, perPerson: l.people.size ? round2(l.items / l.people.size) : null, inRepair: l.inRepair, withLeavers: l.withLeavers }))
+    .map((l) => {
+      const base = { id: l.id, label: l.label, items: l.items, people: l.people.size };
+      return l.people.size < SMALL_GROUP_MIN
+        ? { ...base, perPerson: null, inRepair: null, withLeavers: null }
+        : { ...base, perPerson: round2(l.items / l.people.size), inRepair: l.inRepair, withLeavers: l.withLeavers };
+    })
     .sort((a, b) => b.items - a.items || a.label.localeCompare(b.label));
 
   // Top holders

@@ -27,12 +27,13 @@ export interface PeopleRange {
 
 export interface PeopleKpis {
   headcount: number;
-  employmentMix: Record<EmploymentBucket, number>;
+  /** Null when headcount is under SMALL_GROUP_MIN; so are the averages and shares below. */
+  employmentMix: Record<EmploymentBucket, number> | null;
   genderMix: Record<GenderBucket, MaybeHidden>;
   attrition: {
     /**
      * Leavers in the 12 months up to the end of the selected dates ÷ average
-     * headcount over those months; null when average headcount is 0.
+     * headcount over those months; null when that average is under SMALL_GROUP_MIN.
      */
     rate: number | null;
     leavers: number;
@@ -109,8 +110,9 @@ export interface PeopleTabData {
     notRecorded: { probationEnds: number; contractEnds: number };
   };
   makeup: {
-    byDepartment: Array<DepartmentRef & { total: number; split: Record<EmploymentBucket, number> }>;
-    ageGroups: { averageYears: number | null; notRecorded: number; groups: Array<{ key: string; label: string; count: number }> };
+    /** Departments under SMALL_GROUP_MIN people keep their total; split and averages are null. */
+    byDepartment: Array<DepartmentRef & { total: number; split: Record<EmploymentBucket, number> | null }>;
+    ageGroups: { averageYears: number | null; notRecorded: number; groups: Array<{ key: string; label: string; count: number }> | null };
     genderByDepartment: Array<DepartmentRef & { total: number; hidden: boolean; split: Record<GenderBucket, number> | null }>;
     tenureAgeByDepartment: {
       rows: Array<DepartmentRef & { people: number; averageTenureYears: number | null; averageAgeYears: number | null }>;

@@ -141,9 +141,10 @@ export interface DepartmentLine {
   label: string;
   items: number;
   people: number;
+  /** These three are null when fewer than SMALL_GROUP_MIN people hold the items. */
   perPerson: number | null;
-  inRepair: number;
-  withLeavers: number;
+  inRepair: number | null;
+  withLeavers: number | null;
 }
 
 export interface AttentionRow {

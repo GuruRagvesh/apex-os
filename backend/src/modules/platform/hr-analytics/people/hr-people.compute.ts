@@ -288,7 +288,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const last12From = addMonths(monthOf(until), -11);
   const left12 = people.reduce((n, x) => n + leftIn(x, monthStart(last12From), leaveUntil).length, 0);
   const avg12 = averageHeadcount(last12From, until);
-  const last12 = avg12 > 0 ? left12 / avg12 : null;
+  // Under SMALL_GROUP_MIN people, no average, share or breakdown: it would point at one person.
+  const last12 = avg12 >= SMALL_GROUP_MIN ? left12 / avg12 : null;
+  const small = headcount < SMALL_GROUP_MIN;
 
   // Tenure, age, new joiners on the last day counted.
   const tenures: number[] = [];
@@ -309,6 +311,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   // the few people who have one, so it is not shown; the card says how many are known.
   const agesShown = ages.length >= SMALL_GROUP_MIN;
   const averageAge = agesShown ? r1(avg(ages)) : null;
+  const averageTenure = small ? null : r1(avg(tenures));
 
   // Departments (today's department of each person).
   const deptRows = new Map<string, { ref: DepartmentRef; people: Prepared[] }>();
@@ -322,6 +325,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const depts = [...deptRows.values()].sort((a, b) => b.people.length - a.people.length || byLabel(a.ref, b.ref));
 
   const byDepartment = depts.map(({ ref, people: ps }) => {
+    if (ps.length < SMALL_GROUP_MIN) return { ...ref, total: ps.length, split: null };
     const split = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Record<EmploymentBucket, number>;
     for (const x of ps) split[typeOn(x, until, true)] += 1;
     return { ...ref, total: ps.length, split };
@@ -335,7 +339,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const tenureAgeRows = depts.map(({ ref, people: ps }) => {
     const t = ps.map((x) => years(spanOn(x, until)!.start, until));
     const a = ps.filter((x) => x.p.dateOfBirth).map((x) => ageOn(businessDateOf(x.p.dateOfBirth!), until));
-    return { ...ref, people: ps.length, averageTenureYears: r1(avg(t)), averageAgeYears: r1(avg(a)) };
+    return { ...ref, people: ps.length, averageTenureYears: t.length < SMALL_GROUP_MIN ? null : r1(avg(t)), averageAgeYears: a.length < SMALL_GROUP_MIN ? null : r1(avg(a)) };
   });
 
   // Movement by month or quarter over the range; months after today are empty.
@@ -399,7 +403,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     const leftYear = months.reduce((n, m) => n + (m.left ?? 0), 0);
     const lastCounted = months.filter((m) => m.left !== null).pop();
     const yearAvg = lastCounted ? averageHeadcount(startMonth, minDate(monthEnd(lastCounted.month), today)) : 0;
-    heatYears.push({ label: `FY ${fy}–${String(fy + 1).slice(2)}`, months, left: leftYear, attrition: yearAvg > 0 ? leftYear / yearAvg : null });
+    heatYears.push({ label: `FY ${fy}–${String(fy + 1).slice(2)}`, months, left: leftYear, attrition: yearAvg >= SMALL_GROUP_MIN ? leftYear / yearAvg : null });
   }
 
   // Upcoming events, always the next UPCOMING_DAYS days from today. Department and type filters apply.
@@ -526,7 +530,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     dataGaps,
     kpis: {
       headcount,
-      employmentMix: mix,
+      employmentMix: small ? null : mix,
       genderMix,
       // One definition: the 12 months up to the end of the selected dates, the same window the flag uses.
       attrition: {
@@ -538,9 +542,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
         last12Months: last12,
         flagged: last12 !== null && last12 > ATTRITION_FLAG_LEVEL,
       },
-      tenure: { averageYears: r1(avg(tenures)), medianYears: r1(median(tenures)), longestYears: tenures.length ? round1(Math.max(...tenures)) : null },
+      tenure: { averageYears: averageTenure, medianYears: small ? null : r1(median(tenures)), longestYears: !small && tenures.length ? round1(Math.max(...tenures)) : null },
       age: { averageYears: averageAge, known: ages.length, notRecorded: noDob, largestGroup: agesShown ? largest : null },
-      newJoiners: { count: newJoiners, share: headcount > 0 ? newJoiners / headcount : null },
+      newJoiners: { count: newJoiners, share: small ? null : newJoiners / headcount },
       netChange: { joined, left, net: joined - left },
     },
     upcoming: {
@@ -554,9 +558,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     },
     makeup: {
       byDepartment,
-      ageGroups: { averageYears: averageAge, notRecorded: noDob, groups: groupCounts },
+      ageGroups: { averageYears: averageAge, notRecorded: noDob, groups: agesShown || !ages.length ? groupCounts : null },
       genderByDepartment,
-      tenureAgeByDepartment: { rows: tenureAgeRows, company: { averageTenureYears: r1(avg(tenures)), averageAgeYears: r1(avg(ages)) } },
+      tenureAgeByDepartment: { rows: tenureAgeRows, company: { averageTenureYears: averageTenure, averageAgeYears: averageAge } },
     },
     movement: {
       granularity,

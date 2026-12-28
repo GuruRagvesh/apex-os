@@ -149,7 +149,7 @@ describe('analytics', () => {
   });
   it('by type and by department', () => {
     expect(t.byType.map((x) => [x.label, x.total, x.inUse, x.spare, x.inRepair, x.withLeavers])).toEqual([['Laptop', 3, 1, 0, 1, 1], ['Monitor', 3, 1, 2, 0, 0]]);
-    expect(t.byDepartment.map((x) => [x.label, x.items, x.people, x.perPerson, x.withLeavers])).toEqual([['Dept One', 2, 2, 1, 0], ['Dept Two', 1, 1, 1, 1]]);
+    expect(t.byDepartment.map((x) => [x.label, x.items, x.people, x.perPerson, x.inRepair, x.withLeavers])).toEqual([['Dept One', 2, 2, null, null, null], ['Dept Two', 1, 1, null, null, null]]); // under 5 people
   });
   it('available stock: check first when the last return noted damage', () => {
     expect(t.available).toEqual([{ type: 'Monitor', ready: 1, checkFirst: 1 }]);
@@ -494,5 +494,14 @@ describe('asset health, problems, configurations and holders', () => {
     const none = healthTab({ allocations: [] }).holders;
     expect(none.itemsPerHolder).toBeNull();
     expect(none.itemsPerHolderWhy).toMatch(/nobody holds/i);
+  });
+});
+
+describe('by department: under 5 people only the item count is sent', () => {
+  it('5 holders show the average and the split', () => {
+    const people = [1, 2, 3, 4, 5].map((n) => person(`h${n}`, `Holder ${n}`, D1));
+    const assets = people.map((p, i) => asset(`h-a${i}`, `H-${i}`, 'tl', { status: 'ALLOCATED' }));
+    const allocations = people.map((p, i) => alloc(`h-x${i}`, `h-a${i}`, p.id, '2026-05-01'));
+    expect(tab({ people, assets, allocations }).byDepartment).toEqual([{ id: 'd1', label: 'Dept One', items: 5, people: 5, perPerson: 1, inRepair: 0, withLeavers: 0 }]);
   });
 });

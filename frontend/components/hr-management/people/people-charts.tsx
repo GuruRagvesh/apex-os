@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import s from './people.module.css';
 import type { PeopleTabData } from './people-types';
 import { dayMonth, monthLabel, rangeLabel } from './people-range';
-import { MIX_COLOUR, MIX_LABEL, MIX_ORDER } from './people-format';
+import { MIX_COLOUR, MIX_LABEL, MIX_ORDER, TOO_FEW } from './people-format';
 import { Info, TipBody, useBoxWidth, useTip } from './people-ui';
 
 const DASH = '—';
@@ -67,7 +67,7 @@ export function Chart({ label, children }: { label: string; children: (W: number
 function DeptHeadcount({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const rows = data.makeup.byDepartment;
-  const parts = MIX_ORDER.filter((b) => b !== 'OTHER' || rows.some((d) => d.split.OTHER > 0));
+  const parts = MIX_ORDER.filter((b) => b !== 'OTHER' || rows.some((d) => (d.split?.OTHER ?? 0) > 0));
   const mx = Math.max(1, ...rows.map((d) => d.total));
   return (
     <Chart label="Headcount by department, split by employment type">
@@ -83,7 +83,7 @@ function DeptHeadcount({ data }: { data: PeopleTabData }) {
                 <g key={d.id}>
                   <text x={lw - 12} y={y + 14} textAnchor="end" style={LABEL_STYLE}>{d.label}</text>
                   {parts.map((b) => {
-                    const v = d.split[b];
+                    const v = d.split?.[b];
                     if (!v) return null;
                     const w = ((W - lw - 46) * v) / mx;
                     const x0 = x;
@@ -98,7 +98,7 @@ function DeptHeadcount({ data }: { data: PeopleTabData }) {
                       </g>
                     );
                   })}
-                  <text className={s.vl} x={x + 8} y={y + 15} style={{ fontSize: 14 }}>{d.total}</text>
+                  <text className={s.vl} x={d.split ? x + 8 : lw} y={y + 15} style={{ fontSize: 14 }}>{d.total}{!d.split && <tspan className={s.hid}> · {TOO_FEW}</tspan>}</text>
                 </g>
               );
             })}
@@ -111,7 +111,7 @@ function DeptHeadcount({ data }: { data: PeopleTabData }) {
 
 function AgeGroups({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
-  const groups = data.makeup.ageGroups.groups;
+  const groups = data.makeup.ageGroups.groups ?? [];
   const known = groups.reduce((a, g) => a + g.count, 0);
   const top = Math.max(0, ...groups.map((g) => g.count));
   const mx = Math.max(10, Math.ceil(top / 10) * 10);
@@ -180,7 +180,7 @@ function GenderDept({ data }: { data: PeopleTabData }) {
                 return (
                   <g key={d.id}>
                     {label}
-                    <text className={s.hid} x={lw} y={y + 10}>Hidden · fewer than {data.assumptions.smallGroupMin} people</text>
+                    <text className={s.hid} x={lw} y={y + 10}>{TOO_FEW}</text>
                   </g>
                 );
               }
@@ -221,6 +221,8 @@ function GenderDept({ data }: { data: PeopleTabData }) {
 function TenureAge({ data }: { data: PeopleTabData }) {
   const tipProps = useTip();
   const { rows, company } = data.makeup.tenureAgeByDepartment;
+  const few = (r: { people: number }) => r.people < data.assumptions.smallGroupMin;
+  const shown = rows.filter((r) => !few(r)).length; // rows come largest first, so the small ones are last
   const maxT = Math.max(0, ...rows.map((r) => r.averageTenureYears ?? 0));
   const maxA = Math.max(0, ...rows.map((r) => r.averageAgeYears ?? 0));
   const cols = [
@@ -244,6 +246,14 @@ function TenureAge({ data }: { data: PeopleTabData }) {
                   {rows.map((r, i) => {
                     const v = r[c.key];
                     const y = i * rh + 24;
+                    if (few(r)) {
+                      return ci > 0 ? null : (
+                        <g key={r.id}>
+                          <text x={lw - 12} y={y + 12} textAnchor="end" style={LABEL_STYLE}>{r.label}</text>
+                          <text className={s.hid} x={lw} y={y + 12}>{TOO_FEW}</text>
+                        </g>
+                      );
+                    }
                     const w = v == null ? 0 : (w0 * v) / c.mx;
                     const tip = <TipBody label={r.label} rows={[[v == null ? DASH : c.fmt(v) + c.unit, c.name, 'var(--s2)'], [c.avg == null ? DASH : c.fmt(c.avg) + c.unit, 'company average']]} />;
                     return (
@@ -255,8 +265,8 @@ function TenureAge({ data }: { data: PeopleTabData }) {
                       </g>
                     );
                   })}
-                  {c.avg != null && (
-                    <line x1={x0 + (w0 * c.avg) / c.mx} x2={x0 + (w0 * c.avg) / c.mx} y1={20} y2={rows.length * rh + 22} stroke="var(--text)" strokeWidth={1.5} strokeDasharray="3 3" />
+                  {c.avg != null && shown > 0 && (
+                    <line x1={x0 + (w0 * c.avg) / c.mx} x2={x0 + (w0 * c.avg) / c.mx} y1={20} y2={shown * rh + 14} stroke="var(--text)" strokeWidth={1.5} strokeDasharray="3 3" />
                   )}
                 </g>
               );
@@ -287,18 +297,18 @@ export function PeopleMakeup({ data }: { data: PeopleTabData }) {
             <ChartCard
               title="Headcount by department"
               info="Employees in each department on the last day picked, split by employment type."
-              right={<Legend items={[['Full time', 'var(--s1)'], ['Probation', 'var(--s2)'], ['Intern', 'var(--s3)'], ['Notice', 'var(--s4)'], ...(m.byDepartment.some((d) => d.split.OTHER > 0) ? [['Other', MIX_COLOUR.OTHER] as [string, string]] : [])]} />}
+              right={<Legend items={[['Full time', 'var(--s1)'], ['Probation', 'var(--s2)'], ['Intern', 'var(--s3)'], ['Notice', 'var(--s4)'], ...(m.byDepartment.some((d) => (d.split?.OTHER ?? 0) > 0) ? [['Other', MIX_COLOUR.OTHER] as [string, string]] : [])]} />}
             >
               <DeptHeadcount data={data} />
-              <HiddenTable caption="Headcount by department" head={['Department', 'Total', ...MIX_ORDER.map((b) => MIX_LABEL[b])]} rows={m.byDepartment.map((d) => [d.label, d.total, ...MIX_ORDER.map((b) => d.split[b])])} />
+              <HiddenTable caption="Headcount by department" head={['Department', 'Total', ...MIX_ORDER.map((b) => MIX_LABEL[b])]} rows={m.byDepartment.map((d) => [d.label, d.total, ...MIX_ORDER.map((b) => d.split?.[b] ?? 'hidden')])} />
             </ChartCard>
             <ChartCard
               title="Age groups"
               info={`Age from date of birth on the last day picked.${ageGap ? ` ${ageGap} ${ageGap === 1 ? 'employee' : 'employees'} without a date of birth ${ageGap === 1 ? 'is' : 'are'} not shown.` : ''}`}
               right={<span className={s.sub}>Average {m.ageGroups.averageYears == null ? DASH : Math.round(m.ageGroups.averageYears)}</span>}
             >
-              {m.ageGroups.groups.every((g) => g.count === 0) ? <p className={s.empty}>Not recorded · no dates of birth on file.</p> : <AgeGroups data={data} />}
-              <HiddenTable caption="Age groups" head={['Group', 'People']} rows={m.ageGroups.groups.map((g) => [g.label, g.count])} />
+              {!m.ageGroups.groups ? <p className={s.empty}>{TOO_FEW}</p> : m.ageGroups.groups.every((g) => g.count === 0) ? <p className={s.empty}>Not recorded · no dates of birth on file.</p> : <AgeGroups data={data} />}
+              <HiddenTable caption="Age groups" head={['Group', 'People']} rows={(m.ageGroups.groups ?? []).map((g) => [g.label, g.count])} />
             </ChartCard>
           </div>
           <div className={`${s.g2} ${s.mt}`}>

@@ -5,6 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { TipProvider } from '../people/people-ui';
+import { PeopleMakeup } from '../people/people-charts';
 import { PeopleKpis } from '../people/people-kpis';
 import { PEOPLE_DESIGN_FIXTURE } from '../people/people-design-fixture';
 import type { PeopleTabData } from '../people/people-types';
@@ -56,5 +57,36 @@ describe('People KPI cards', () => {
     const g = PEOPLE_DESIGN_FIXTURE.kpis.genderMix;
     render(<PeopleKpis data={withKpis({ genderMix: { ...g, notRecorded: { count: 1, share: 1 / 38, hidden: false } } })} />);
     expect(hover('Gender mix')).toContain('1 not recorded');
+  });
+});
+
+describe('a group under 5 people', () => {
+  // The charts measure their box; jsdom has no ResizeObserver.
+  beforeAll(() => { global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver; });
+
+  it('cards: headcount stays; mix, tenure and age say too few people, and no figure is drawn', () => {
+    const k = PEOPLE_DESIGN_FIXTURE.kpis;
+    const { container } = render(<PeopleKpis data={withKpis({
+      headcount: 1, employmentMix: null, attrition: { ...k.attrition, rate: null, last12Months: null, flagged: false },
+      tenure: { averageYears: null, medianYears: null, longestYears: null }, age: { averageYears: null, known: 1, notRecorded: 0, largestGroup: null }, newJoiners: { count: 0, share: null },
+    })} />);
+    expect(hover('Average tenure')).toContain('Too few people to show');
+    expect(hover('Employment mix')).toContain('Too few people to show');
+    expect(container.textContent).not.toMatch(/NaN|null|undefined/);
+  });
+
+  it('charts: a one-person department has a headcount but no split, tenure or age', () => {
+    const m = PEOPLE_DESIGN_FIXTURE.makeup;
+    const dept = { id: 'one', label: 'Dept One' };
+    const { container } = render(<PeopleMakeup data={{ ...PEOPLE_DESIGN_FIXTURE, makeup: { ...m,
+      byDepartment: [{ ...dept, total: 1, split: null }],
+      genderByDepartment: [{ ...dept, total: 1, hidden: true, split: null }],
+      ageGroups: { averageYears: null, notRecorded: 0, groups: null },
+      tenureAgeByDepartment: { rows: [{ ...dept, people: 1, averageTenureYears: null, averageAgeYears: null }], company: { averageTenureYears: null, averageAgeYears: null } },
+    } }} />);
+    expect(screen.getAllByText(/Too few people to show/).length).toBeGreaterThanOrEqual(1);
+    const rows = [...container.querySelectorAll('table')].map((x) => x.querySelector('tbody')?.textContent);
+    expect(rows).toEqual(expect.arrayContaining(['Dept One1hiddenhiddenhiddenhiddenhidden', 'Dept One1——']));
+    expect(container.textContent).not.toMatch(/NaN|null|undefined/);
   });
 });
