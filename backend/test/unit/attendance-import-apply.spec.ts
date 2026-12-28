@@ -617,7 +617,7 @@ describe('nothing here writes attendance directly', () => {
   it('34. the controller exposes approve and apply, and still deletes nothing', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
     expect(surface).toEqual([
-      'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
+      'applyBatch', 'approve', 'cancel', 'chooseData', 'constructor', 'errors', 'findOne', 'list',
       'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'undo', 'upload', 'uploadSheet',
     ]);
 

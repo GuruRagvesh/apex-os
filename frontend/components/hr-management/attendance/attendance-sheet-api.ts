@@ -66,12 +66,17 @@ export interface SheetReading {
   issues?: Array<{ sheet: string; row: string; problem: string }>;
 }
 
+/** Whose data a day gets when Apex and the sheet disagree. */
+export type DataChoice = 'SYSTEM' | 'SHEET';
+
 export interface SheetRowSource {
   sheetRow: number;
   column?: string;
   cells: Record<string, string>;
   /** HR chose another status than the sheet's. */
   decision?: { sheetStatus: string; choice: DayChoice; byName?: string };
+  /** Apex and the sheet disagreed, and HR chose one. */
+  twoAnswers?: { choice: DataChoice; byName?: string };
 }
 
 const BASE = '/attendance/import';
@@ -91,6 +96,7 @@ export const sheetApi = {
   upload: (file: File, setup: SheetSetup) => r<{ id: string; reference: string; status: string }>(api.post(`${BASE}/sheet`, form(file, setup), UPLOAD)),
   /** Puts back every day an applied import changed. */
   undo: (id: string) => r<{ undone: number; keptLater: number }>(api.post(`${BASE}/${id}/undo`, undefined, { timeout: 600_000 })),
+  chooseData: (id: string, choices: Record<string, DataChoice>) => r<{ system: number; sheet: number }>(api.post(`${BASE}/${id}/choices`, { choices }, { timeout: 300_000 })),
   cancel: (id: string) => r<unknown>(api.post(`${BASE}/${id}/cancel`)),
   prompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/sheet-prompts`)),
   downloadTemplate: async (format: ImportFormat) => {

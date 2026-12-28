@@ -98,6 +98,35 @@ describe('HR Attendance: Import sheet', () => {
     expect(onDone).toHaveBeenCalledWith('Imported 1 day');
   });
 
+  it('shows days where the system and the sheet differ, and applies the side HR clicks', async () => {
+    const two = (id: string, over: Record<string, unknown>) => row({ id, classification: 'CHANGE', currentStatus: 'HALF_DAY', currentPunchIn: '2026-11-01T05:10:00.000Z', currentPunchOut: '2026-11-01T09:04:00.000Z', twoAnswers: 'STATUS', proposedStatus: 'ABSENT', ...over });
+    const before = [two('r1', {}), two('r2', { rawName: 'Test Two', twoAnswers: 'TIMES', proposedStatus: 'PRESENT', proposedPunchIn: '2026-11-01T04:00:00.000Z' }), row({ id: 'r3' })];
+    let rows: unknown = before;
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? {} : rows));
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b7', reference: 'AI-7', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ system: 1, sheet: 1 });
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('2 days have different data in the system and the sheet');
+    const apply = screen.getByRole('button', { name: 'Apply this' });
+    expect(apply).toBeDisabled();
+    // One side for the whole list, then one day changed by hand.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select all 2' })[1]);
+    fireEvent.click(screen.getByRole('radio', { name: /^System data, Test One/ }));
+    expect(screen.getByRole('radio', { name: /^Sheet data, Test One.*Absent/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Every day is chosen')).toBeInTheDocument();
+    rows = [{ ...before[0], classification: 'KEPT', twoAnswers: null, messages: ['KEPT_SYSTEM_DATA'], sourceCells: { sheetRow: 2, cells: {}, twoAnswers: { choice: 'SYSTEM', byName: 'Test HR' } } }, before[1], before[2]];
+    fireEvent.click(apply);
+    await screen.findByText('Test HR chose the system data');
+    expect(post).toHaveBeenLastCalledWith('/attendance/import/b7/choices', { choices: { r1: 'SYSTEM', r2: 'SHEET' } }, expect.anything());
+    expect(screen.queryByText(/different data in the system/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Import 2 days' })).toBeEnabled();
+  });
+
   it('says which days were missed, stays open, and saves only those', async () => {
     let made = [{ id: 'b9', fileName: 'nov.xlsx', status: 'PARTIALLY_APPLIED', appliedRows: 1, failedRows: 1, periodFrom: null, periodTo: null }];
     post

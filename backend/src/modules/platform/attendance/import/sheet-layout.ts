@@ -49,7 +49,8 @@ export type KeptCode =
   | 'KEPT_SUMMARY_ONLY'
   | 'KEPT_DAY_NOT_IN_MONTH'
   | 'KEPT_NO_DAY_MARKED'
-  | 'KEPT_SECOND_PUNCH';
+  | 'KEPT_SECOND_PUNCH'
+  | 'KEPT_SYSTEM_DATA';
 
 export const KEPT_MESSAGE: Record<KeptCode, string> = {
   KEPT_CODE_NOT_IN_APEX: 'This code has no attendance status in Apex. Kept as written, not applied.',
@@ -60,6 +61,7 @@ export const KEPT_MESSAGE: Record<KeptCode, string> = {
   KEPT_DAY_NOT_IN_MONTH: 'This day does not exist in the chosen month. Kept, not applied.',
   KEPT_NO_DAY_MARKED: 'No day is marked for this person. Kept, not applied.',
   KEPT_SECOND_PUNCH: 'Another punch of the same day. Its times are joined with the row above.',
+  KEPT_SYSTEM_DATA: "HR chose to keep Apex's own data for this day. The sheet's row is not applied.",
 };
 
 /** How HR set the sheet up (from the read step, after any changes HR made). */

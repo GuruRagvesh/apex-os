@@ -307,6 +307,44 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
   return { ...base, classification: 'CHANGE', current: currentView, proposed, settlementReasons: settlement.reasons };
 }
 
+const AWAY = ['ABSENT', 'LEAVE', 'LWP'];
+
+/** The parts of a stored row this question needs. */
+export interface TwoAnswerRow {
+  classification: string | null;
+  proposedStatus: string | null;
+  proposedPunchIn: Date | null;
+  proposedPunchOut: Date | null;
+  currentStatus: string | null;
+  currentPunchIn: Date | null;
+  currentPunchOut: Date | null;
+}
+
+/**
+ * Apex and the sheet both know something about the day and they disagree, so HR
+ * chooses. STATUS: one says away, the other has punches (or approved leave).
+ * TIMES: both have times and they differ. A day Apex only marked Absent because
+ * nobody punched, or a time only one side has, is no disagreement.
+ */
+export function twoAnswers(row: TwoAnswerRow): 'STATUS' | 'TIMES' | null {
+  if (row.classification !== 'CHANGE' || !row.proposedStatus) return null;
+  const punched = Boolean(row.currentPunchIn || row.currentPunchOut);
+  const sheetAway = AWAY.includes(row.proposedStatus);
+  if (sheetAway && punched) return 'STATUS';
+  if (row.currentStatus === 'LEAVE' || row.currentStatus === 'LWP') return row.proposedStatus === row.currentStatus ? null : 'STATUS';
+  if (row.proposedStatus === 'HALF_DAY' && punched && row.currentStatus !== 'HALF_DAY' && !row.proposedPunchIn && !row.proposedPunchOut) return 'STATUS';
+  const differ = (sheet: Date | null, apex: Date | null) => Boolean(sheet && apex && !sameMinute(sheet, apex));
+  return differ(row.proposedPunchIn, row.currentPunchIn) || differ(row.proposedPunchOut, row.currentPunchOut) ? 'TIMES' : null;
+}
+
+/**
+ * Apex's own answer is not what the day says now: an earlier import made it
+ * absent and left Apex's punches on it. Keeping Apex's data then means giving
+ * the day those punches back, not leaving the row out.
+ */
+export const mustRestoreApex = (row: TwoAnswerRow): boolean =>
+  AWAY.includes(row.currentStatus ?? '') && Boolean(row.currentPunchIn || row.currentPunchOut);
+
 export interface ImportSummary {
   totalRows: number;
   newRows: number;

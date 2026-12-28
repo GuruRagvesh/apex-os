@@ -30,7 +30,9 @@ import {
 import {
   buildErrorFileRows,
   classifyRow,
+  mustRestoreApex,
   summarise,
+  twoAnswers,
   type ClassifiedRow,
   type CurrentDay,
   type ImportSummary,
@@ -870,11 +872,55 @@ export class AttendanceImportService {
   /** The stored rows, so a preview survives the request that produced it. */
   async rowsOf(actor: any, id: string, filter?: string) {
     await this.findOne(actor, id);
-    return this.prisma.attendanceImportRow.findMany({
+    const rows = await this.prisma.attendanceImportRow.findMany({
       where: { batchId: id, ...(filter ? { classification: filter as any } : {}) },
       orderBy: { rowNumber: 'asc' },
       take: 20_000,
     });
+    return rows.map((row) => ({ ...row, twoAnswers: twoAnswers(row) }));
+  }
+
+  /**
+   * HR's answer for the days Apex and the sheet disagree on, before the import.
+   * SHEET leaves the row as it is; SYSTEM keeps Apex's data. Who chose is kept
+   * with the row. Nothing on attendance changes here.
+   */
+  async chooseData(actor: any, id: string, raw: unknown): Promise<{ system: number; sheet: number }> {
+    this.assertMayImportSheet(actor);
+    const answers = Object.entries((raw ?? {}) as Record<string, unknown>);
+    if (typeof raw !== 'object' || Array.isArray(raw) || !answers.length || answers.some(([, v]) => v !== 'SYSTEM' && v !== 'SHEET')) {
+      throw new BadRequestException('Choose the system data or the sheet data for each day.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "attendance_import_batches" WHERE id = ${id} FOR UPDATE`;
+      const batch = await tx.attendanceImportBatch.findUnique({ where: { id }, select: { status: true, sheetSetup: true } });
+      if (!batch) throw new NotFoundException('Import batch not found');
+      if (!batch.sheetSetup || batch.status !== 'READY_FOR_REVIEW') throw new BadRequestException('This sheet was already imported or cancelled. Check it again.');
+      const rows = await tx.attendanceImportRow.findMany({ where: { batchId: id, classification: 'CHANGE' } });
+      const open = new Map(rows.filter((r) => twoAnswers(r)).map((r) => [r.id, r]));
+      if (answers.some(([rowId]) => !open.has(rowId))) throw new BadRequestException('One of these days no longer has two answers. Check the sheet again.');
+
+      const by = { byId: actor?.id ?? actor?.sub, byName: actor?.name ?? undefined };
+      let system = 0;
+      let kept = 0;
+      for (const [rowId, choice] of answers) {
+        const row = open.get(rowId)!;
+        const data: Record<string, unknown> = { sourceCells: { ...((row.sourceCells as object | null) ?? {}), twoAnswers: { choice, ...by } } };
+        if (choice === 'SYSTEM') {
+          system += 1;
+          if (mustRestoreApex(row)) {
+            // No status: the day is worked out from Apex's punches like any other day.
+            Object.assign(data, { proposedStatus: null, proposedPunchIn: row.currentPunchIn, proposedPunchOut: row.currentPunchOut, proposedHalfDay: null, proposedLeaveType: null });
+          } else {
+            kept += 1;
+            Object.assign(data, { classification: 'KEPT', messages: ['KEPT_SYSTEM_DATA'] });
+          }
+        }
+        await tx.attendanceImportRow.update({ where: { id: rowId }, data });
+      }
+      if (kept) await tx.attendanceImportBatch.update({ where: { id }, data: { changeRows: { decrement: kept } } });
+      return { system, sheet: answers.length - system };
+    }, { maxWait: 15_000, timeout: 240_000 });
   }
 
   /**

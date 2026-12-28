@@ -11,9 +11,10 @@ import { SearchableSelect, Select, useConfirmDialog } from '@apex/shared-ui';
 import { applyBatch, approveBatch, getBatch, getRows, listBatches, rePreviewBatch, type ImportRow } from '../../attendance/import-api';
 import { BATCH_STATUS, displayStatus, displayTime, explainCode, type BatchStatus } from '../../attendance/import-presentation';
 import { attendanceKeys } from './attendance-api';
-import { sheetApi, setupOf, type CodeMeaning, type DayChoice, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
+import { sheetApi, setupOf, type CodeMeaning, type DataChoice, type DayChoice, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
 import { cx, dayMonth, fullDate } from './attendance-ui';
 import { CHOICE_LABEL, DaysToDecide } from './days-to-decide';
+import { TwoAnswers, type TwoAnswerRow } from './two-answers';
 import { ImportFormats } from '../../ui/import-formats';
 import { httpMessage } from '../http-error';
 
@@ -53,9 +54,10 @@ const KEPT_TEXT: Record<string, string> = {
   KEPT_SUMMARY_ONLY: 'Monthly totals only',
   KEPT_DAY_NOT_IN_MONTH: 'Day not in that month',
   KEPT_NO_DAY_MARKED: 'No day marked',
+  KEPT_SYSTEM_DATA: 'System data kept',
 };
 
-type Row = ImportRow & { sourceCells?: SheetRowSource | null };
+type Row = TwoAnswerRow & { sourceCells?: SheetRowSource | null };
 
 /** The server's sentence for a refused call; the fallback only when no answer came back. */
 const failText = (error: unknown, fallback: string): string => httpMessage(error) ?? fallback;
@@ -90,6 +92,7 @@ function RowLine({ row, extra }: { row: Row; extra: ReactNode }) {
     <li style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}>
       <b>Line {line}</b>{src?.column ? ` · column ${src.column}` : ''}{who ? ` · ${who}` : ''}{date ? ` · ${date}` : ''} · {extra}
       {src?.decision && <small style={{ display: 'block' }}>Sheet said {src.decision.sheetStatus || 'nothing'} · {src.decision.byName ? `${src.decision.byName} chose` : 'chosen'} {CHOICE_LABEL[src.decision.choice]}</small>}
+      {src?.twoAnswers && <small style={{ display: 'block' }}>{src.twoAnswers.byName ?? 'HR'} chose the {src.twoAnswers.choice === 'SYSTEM' ? 'system' : 'sheet'} data</small>}
       {cells && <small style={{ display: 'block', color: 'var(--muted)' }}>{cells}</small>}
     </li>
   );
@@ -97,7 +100,8 @@ function RowLine({ row, extra }: { row: Row; extra: ReactNode }) {
 
 const proposedText = (r: Row) => {
   const times = r.proposedPunchIn || r.proposedPunchOut ? ` ${displayTime(r.proposedPunchIn)}–${displayTime(r.proposedPunchOut)}` : '';
-  return `${displayStatus(r.proposedStatus)}${times}`;
+  // No status: Apex's own punches, and the day is worked out from them.
+  return `${r.proposedStatus ? displayStatus(r.proposedStatus) : 'System data'}${times}`;
 };
 const problemText = (code: string) =>
   code === 'EMPLOYEE_UNKNOWN' ? 'Not matched to anyone in Apex' : explainCode(code).message;
@@ -171,10 +175,10 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const [reading, setReading] = useState<SheetReading | null>(null);
   const [people, setPeople] = useState<Record<string, string | null>>({});
   const [days, setDays] = useState<Record<string, DayChoice>>({});
-  const [busy, setBusy] = useState<'' | 'read' | 'check' | 'import' | 'cancel'>('');
+  const [busy, setBusy] = useState<'' | 'read' | 'check' | 'choose' | 'import' | 'cancel'>('');
   const [err, setErr] = useState('');
   const [done, setDone] = useState(0);
-  const [batch, setBatch] = useState<{ id: string; rows: Row[]; setup: SheetSetup } | null>(null);
+  const [batch, setBatch] = useState<{ id: string; rows: Row[]; setup: SheetSetup; chosen?: boolean } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && void close();
@@ -227,6 +231,30 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     }
   };
 
+  /** The days with two answers are settled before the preview shows what will be imported. */
+  const applyChoices = async (choices: Record<string, DataChoice>) => {
+    if (!batch) return;
+    setBusy('choose');
+    setErr('');
+    try {
+      await sheetApi.chooseData(batch.id, choices);
+      setBatch({ ...batch, rows: (await getRows(batch.id)) as Row[], chosen: true });
+    } catch (e) {
+      setErr(failText(e, 'The choices could not be saved. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+  /** Back to the sheet: the checked batch is cancelled, and Check rows makes a new one. */
+  const back = async () => {
+    if (!batch) return;
+    setBusy('cancel');
+    await sheetApi.cancel(batch.id).catch(() => {});
+    setBatch(null);
+    setErr('');
+    setBusy('');
+  };
+
   const go = async () => {
     if (!batch) return;
     setBusy('import');
@@ -271,6 +299,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const same = by('MATCH');
   const kept = by('KEPT');
   const problems = rows.filter((r) => r.classification === 'INVALID' || r.classification === 'CONFLICT');
+  const differ = batch && !batch.chosen ? rows.filter((r) => r.twoAnswers) : [];
   const applying = toAdd.length + toChange.length;
 
   const toCheck = reading?.people.filter((p) => p.how === 'ambiguous' || p.how === 'none') ?? [];
@@ -312,7 +341,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
           {!file && <EarlierImports onFail={setErr} onUndone={onDone} />}
           {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
           {busy === 'check' && <Box tone="busy">Checking every row against Apex…</Box>}
-          {err && <Box tone="bad"><b>{err}</b></Box>}
+          {err && !differ.length && <Box tone="bad"><b>{err}</b></Box>}
 
           {reading && !batch && (
             <>
@@ -512,6 +541,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
           </span>
         </div>
       </div>
+      {differ.length > 0 && <TwoAnswers key={batch!.id} rows={differ} busy={!!busy} error={err} onApply={(choices) => void applyChoices(choices)} onBack={() => void back()} />}
     </div>
   );
 }
