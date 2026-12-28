@@ -30,6 +30,7 @@ import { CLOSED_MONTH_STATUSES, OPEN_FIX_REQUEST_STATUSES } from '../../insights
 import { addDays } from '../../insights/insights-period';
 import { addMonths, BUCKET_LABEL, BUCKETS, genderOf, monthEnd, monthsFromTo, NO_DEPARTMENT, typeOn, type PersonInput } from '../people/hr-people.compute';
 import type { DepartmentRef, EmploymentBucket, GenderBucket } from '../people/hr-people.types';
+import { enough, OTHER_SMALL_KEY, protectGroups } from '../people/hr-small-groups';
 import {
   ATTENDANCE_TARGET_PCT,
   DEFAULT_MINIMUM_WORKING_MINUTES,
@@ -572,23 +573,33 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   }));
 
   // Groups.
-  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[], hideSmall: boolean): GroupRow[] =>
-    order
-      .map((k) => {
-        const agg = sumRecords(all.filter((r) => key(r) === k));
-        const hidden = hideSmall && agg.people > 0 && agg.people < SMALL_GROUP_MIN;
-        return { key: k, label: label(k), agg: hidden ? null : agg, people: agg.people, hidden };
-      })
+  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[], what: 'departments' | 'groups', gender = false): GroupRow[] => {
+    const groups = order
+      .map((k) => all.filter((r) => key(r) === k))
+      .map((records) => ({ records, people: sumRecords(records).people }))
       .filter((g) => g.people > 0);
+    const keyOf = (g: (typeof groups)[number]) => key(g.records[0]);
+    // A person can be in two types over the months, so a union is counted, not added up.
+    const union = (gs: typeof groups) => sumRecords(gs.flatMap((g) => g.records));
+    // One department or type: with a gender group under 5 in it, the other counts would give it away, so no split.
+    const noSplit = gender && Boolean(input.filters.departmentId || input.filters.type) && groups.some((g) => keyOf(g) !== 'notRecorded' && !enough(g.people));
+    const { shown, merged, hidden } = noSplit ? { shown: [], merged: [], hidden: groups } : protectGroups(groups, (g) => g.people, (gs) => enough(union(gs).people));
+    const rows: GroupRow[] = shown.map((g) => ({ key: keyOf(g), label: label(keyOf(g)), agg: sumRecords(g.records), people: g.people, hidden: false }));
+    if (merged.length) {
+      const agg = union(merged);
+      rows.push({ key: OTHER_SMALL_KEY, label: `Other small ${what}`, agg, people: agg.people, hidden: false, includes: merged.map((g) => (gender ? label(keyOf(g)) : `${label(keyOf(g))} (${g.people})`)) });
+    }
+    return [...rows, ...hidden.map((g) => ({ key: keyOf(g), label: label(keyOf(g)), agg: null, people: gender ? null : g.people, hidden: true }))];
+  };
   const deptLabels = new Map(all.map((r) => [r.dept.id, r.dept.label]));
   const deptOrder = departmentOptions(input.people).map((d) => d.id).filter((id) => deptLabels.has(id));
-  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder, false);
+  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder, 'departments');
   const genderKey = (r: PersonMonth) => genderOf((byId.get(r.userId) as AttPerson).gender);
   const byGender =
     input.scope === 'COMPANY'
-      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'], true)
+      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'], 'groups', true)
       : null;
-  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS, false);
+  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS, 'groups');
 
   // Per person (leaders, people counts on the cards).
   const perPerson = new Map<string, Agg>();

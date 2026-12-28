@@ -9,6 +9,7 @@ import { EventLoggerService, OperationalAction } from '../../../common/services/
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
 import { LeaveBalanceService, LeavePolicyUnresolvedError } from './leave-balance.service';
 import { LeaveSettlementService } from './leave-settlement.service';
+import { LeaveDayUpdateService } from './leave-day-update.service';
 import {
   ATTENDANCE_V2_DEFAULTS,
   ATTENDANCE_V2_SETTING_KEY,
@@ -102,6 +103,7 @@ export class LeaveService {
     @Optional() private workingDays?: LeaveWorkingDayService,
     @Optional() private evidenceStorage?: LeaveEvidenceStorage,
     @Optional() private setupIssues?: UserSetupIssuesService,
+    @Optional() private dayUpdate?: LeaveDayUpdateService,
   ) {}
 
   private get frontendUrl() {
@@ -569,6 +571,7 @@ export class LeaveService {
       if (chain && raw.approvalStage === 'HR_REVIEW') {
         await this.assertHrStep(raw, approverId, user);
         const { leave: updated, settlement } = await this.leaveSettlement.settleAndApprove({ leaveId: id, hrApproverId: approverId });
+        await this.dayUpdate?.afterApproval(id, approverId);
         this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_APPROVED, fromState: 'HR_REVIEW', toState: settlement ? 'APPROVED' : 'APPROVED (settlement pending setup)' }).catch(() => {});
         this.gateway.emitLeaveStatusChanged(id, 'APPROVED', raw.userId);
         await this.notifyDecision(raw, 'APPROVED', settlement);
@@ -597,6 +600,7 @@ export class LeaveService {
         approverId,
         routed: true,
       });
+      await this.dayUpdate?.afterApproval(id, approverId);
       this.eventLogger.log({
         actorId: approverId,
         entityType: 'LeaveRequest',
@@ -624,8 +628,10 @@ export class LeaveService {
 
     const updated = await this.prisma.leaveRequest.update({
       where: { id },
-      data: { status: LeaveStatus.APPROVED, approvedBy: approverId, approvedAt: this.tva.now() },
+      // COMPLETE: attendance believes only leave whose approval chain has finished.
+      data: { status: LeaveStatus.APPROVED, approvalStage: 'COMPLETE', approvedBy: approverId, approvedAt: this.tva.now() },
     });
+    await this.dayUpdate?.afterApproval(id, approverId);
     this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_APPROVED, fromState: 'PENDING', toState: 'APPROVED' }).catch(() => {});
     this.gateway.emitLeaveStatusChanged(id, 'APPROVED', leave.userId);
     await this.notifyDecision(leave, 'APPROVED', null);
@@ -819,6 +825,7 @@ export class LeaveService {
         leaveId: leave.id,
         hrApproverId: approverId,
       });
+      await this.dayUpdate?.afterApproval(leave.id, approverId);
       this.eventLogger.log({
         actorId: approverId,
         entityType: 'LeaveRequest',

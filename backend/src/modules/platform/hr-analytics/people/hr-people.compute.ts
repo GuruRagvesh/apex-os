@@ -39,6 +39,7 @@ import {
   SMALL_GROUP_MIN,
   UPCOMING_DAYS,
 } from './hr-people.constants';
+import { enough, OTHER_SMALL_KEY, protectGroups } from './hr-small-groups';
 import type {
   DepartmentRef,
   EmploymentBucket,
@@ -267,10 +268,48 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     mix[typeOn(x, until, true)] += 1;
     genderCounts[genderOf(x.p.gender)] += 1;
   }
-  // "Not recorded" is missing data, not a group of people, so it is never hidden:
-  // the card can always account for everyone in headcount.
+  // Personal facts (gender, tenure, age) follow the under-5 rule in hr-small-groups.ts.
+  const genders = (ps: Prepared[]) => {
+    const split = Object.fromEntries(GENDERS.map((g) => [g, 0])) as Record<GenderBucket, number>;
+    for (const x of ps) split[genderOf(x.p.gender)] += 1;
+    return split;
+  };
+  // "Not recorded" is missing data, not a gender group.
+  const genderEnough = (split: Record<GenderBucket, number>, only: GenderBucket[] = GENDERS) => only.every((g) => g === 'notRecorded' || enough(split[g]));
+  const dobs = (ps: Prepared[]) => ps.filter((x) => x.p.dateOfBirth).length;
+  const together = (groups: Prepared[][]) => groups.flat();
+  const protectSize = (groups: Prepared[][], count: (ps: Prepared[]) => number) => protectGroups(groups, count, (g) => enough(count(together(g))));
+  const protectGender = (groups: Prepared[][]) => {
+    // A gender the whole view already hides is not used against the departments.
+    const whole = genders(together(groups));
+    const visible = GENDERS.filter((g) => enough(whole[g]));
+    return protectGroups(groups, (ps) => ps.length, (g) => together(g).length >= SMALL_GROUP_MIN && genderEnough(genders(together(g))), (g) => genderEnough(genders(together(g)), visible));
+  };
+  const groupsOf = (ps: Prepared[], key: (x: Prepared) => string) => {
+    const by = new Map<string, Prepared[]>();
+    for (const x of ps) by.set(key(x), [...(by.get(key(x)) ?? []), x]);
+    return [...by.values()];
+  };
+  /** Is the picked department or type hidden when it stands next to the others? Then a filter must not show it either. */
+  const hiddenByFilter = (protect: (groups: Prepared[][]) => { hidden: Prepared[][] }) => {
+    const here = all.filter((x) => works(x, until));
+    const hides = (pool: Prepared[], key: (x: Prepared) => string, picked: string | null) =>
+      picked !== null && protect(groupsOf(pool, key)).hidden.some((ps) => key(ps[0]) === picked);
+    return (
+      hides(here.filter((x) => !input.type || filterType(x) === input.type), (x) => x.dept.id, input.departmentId) ||
+      hides(here.filter((x) => inDept(x.dept)), filterType, input.type)
+    );
+  };
+
+  // The company split hides only the genders under 5. A department, type or team shows
+  // its split only when every gender in it has 5 or more.
+  const wholeCompany = input.scope === 'COMPANY' && !input.departmentId && !input.type;
+  const genderTooFew = headcount > 0 && !wholeCompany && (!genderEnough(genderCounts) || hiddenByFilter(protectGender));
   const genderMix = Object.fromEntries(
-    GENDERS.map((g) => [g, g === 'notRecorded' ? { count: genderCounts[g], share: headcount > 0 ? genderCounts[g] / headcount : null, hidden: false } : hidden(genderCounts[g], headcount)]),
+    GENDERS.map((g) => {
+      if (g === 'notRecorded') return [g, { count: genderCounts[g], share: headcount > 0 ? genderCounts[g] / headcount : null, hidden: false }];
+      return [g, genderTooFew ? { count: null, share: null, hidden: true } : hidden(genderCounts[g], headcount)];
+    }),
   ) as Record<GenderBucket, MaybeHidden>;
 
   // Joined and left.
@@ -289,6 +328,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const left12 = people.reduce((n, x) => n + leftIn(x, monthStart(last12From), leaveUntil).length, 0);
   const avg12 = averageHeadcount(last12From, until);
   const last12 = avg12 > 0 ? left12 / avg12 : null;
+  const small = headcount < SMALL_GROUP_MIN || hiddenByFilter((g) => protectSize(g, (ps) => ps.length));
 
   // Tenure, age, new joiners on the last day counted.
   const tenures: number[] = [];
@@ -307,8 +347,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
   const largest = groupCounts.reduce<(typeof groupCounts)[number] | null>((best, g) => (g.count > 0 && (!best || g.count > best.count) ? g : best), null);
   // With fewer than SMALL_GROUP_MIN dates of birth, an average would point at
   // the few people who have one, so it is not shown; the card says how many are known.
-  const agesShown = ages.length >= SMALL_GROUP_MIN;
+  const agesShown = !small && ages.length >= SMALL_GROUP_MIN && !hiddenByFilter((g) => protectSize(g, dobs));
   const averageAge = agesShown ? r1(avg(ages)) : null;
+  const averageTenure = small ? null : r1(avg(tenures));
 
   // Departments (today's department of each person).
   const deptRows = new Map<string, { ref: DepartmentRef; people: Prepared[] }>();
@@ -326,17 +367,30 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     for (const x of ps) split[typeOn(x, until, true)] += 1;
     return { ...ref, total: ps.length, split };
   });
-  const genderByDepartment = depts.map(({ ref, people: ps }) => {
-    if (ps.length < SMALL_GROUP_MIN) return { ...ref, total: ps.length, hidden: true, split: null };
-    const split = Object.fromEntries(GENDERS.map((g) => [g, 0])) as Record<GenderBucket, number>;
-    for (const x of ps) split[genderOf(x.p.gender)] += 1;
-    return { ...ref, total: ps.length, hidden: false, split };
-  });
-  const tenureAgeRows = depts.map(({ ref, people: ps }) => {
-    const t = ps.map((x) => years(spanOn(x, until)!.start, until));
-    const a = ps.filter((x) => x.p.dateOfBirth).map((x) => ageOn(businessDateOf(x.p.dateOfBirth!), until));
-    return { ...ref, people: ps.length, averageTenureYears: r1(avg(t)), averageAgeYears: r1(avg(a)) };
-  });
+  /** Department rows under the under-5 rule: shown, then the merged row, then the hidden ones. */
+  const deptGroups = (protect: typeof protectGender) => {
+    const { shown, merged, hidden: out } = protect(depts.map((x) => x.people));
+    const row = (ps: Prepared[], isHidden: boolean) => ({ ref: ps[0].dept, people: ps, hidden: isHidden, includes: undefined as string[] | undefined });
+    const rows = shown.map((ps) => row(ps, false));
+    if (merged.length) {
+      const label = merged.every((ps) => ps.length < SMALL_GROUP_MIN) ? 'Other small departments' : 'Other departments';
+      rows.push({ ref: { id: OTHER_SMALL_KEY, label }, people: together(merged), hidden: false, includes: merged.map((ps) => `${ps[0].dept.label} (${ps.length})`) });
+    }
+    return [...rows, ...out.map((ps) => row(ps, true))];
+  };
+  const genderByDepartment = deptGroups(protectGender).map((r) => ({ ...r.ref, total: r.people.length, hidden: r.hidden, split: r.hidden ? null : genders(r.people), includes: r.includes }));
+
+  const tenureGroups = deptGroups((g) => protectSize(g, (ps) => ps.length));
+  // Ages count the people with a date of birth, so a department can show tenure and not age.
+  const ageHidden = protectGroups(tenureGroups, (r) => dobs(r.people), (g) => !g.some((r) => r.hidden) && g.length === 1 && enough(dobs(g[0].people)), (g) => enough(dobs(g.flatMap((r) => r.people)))).hidden;
+  const tenureAgeRows = tenureGroups.map((r) => ({
+    ...r.ref,
+    people: r.people.length,
+    hidden: r.hidden,
+    averageTenureYears: r.hidden ? null : r1(avg(r.people.map((x) => years(spanOn(x, until)!.start, until)))),
+    averageAgeYears: ageHidden.includes(r) ? null : r1(avg(r.people.filter((x) => x.p.dateOfBirth).map((x) => ageOn(businessDateOf(x.p.dateOfBirth!), until)))),
+    includes: r.includes,
+  }));
 
   // Movement by month or quarter over the range; months after today are empty.
   const rangeMonths = monthsFromTo(input.fromMonth, input.toMonth);
@@ -528,6 +582,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
       headcount,
       employmentMix: mix,
       genderMix,
+      genderTooFew,
       // One definition: the 12 months up to the end of the selected dates, the same window the flag uses.
       attrition: {
         rate: last12,
@@ -538,7 +593,7 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
         last12Months: last12,
         flagged: last12 !== null && last12 > ATTRITION_FLAG_LEVEL,
       },
-      tenure: { averageYears: r1(avg(tenures)), medianYears: r1(median(tenures)), longestYears: tenures.length ? round1(Math.max(...tenures)) : null },
+      tenure: { averageYears: averageTenure, medianYears: small ? null : r1(median(tenures)), longestYears: !small && tenures.length ? round1(Math.max(...tenures)) : null },
       age: { averageYears: averageAge, known: ages.length, notRecorded: noDob, largestGroup: agesShown ? largest : null },
       newJoiners: { count: newJoiners, share: headcount > 0 ? newJoiners / headcount : null },
       netChange: { joined, left, net: joined - left },
@@ -554,9 +609,9 @@ export function computePeopleTab(input: PeopleComputeInput): PeopleTabData {
     },
     makeup: {
       byDepartment,
-      ageGroups: { averageYears: averageAge, notRecorded: noDob, groups: groupCounts },
+      ageGroups: { averageYears: averageAge, notRecorded: noDob, groups: agesShown || !ages.length ? groupCounts : null },
       genderByDepartment,
-      tenureAgeByDepartment: { rows: tenureAgeRows, company: { averageTenureYears: r1(avg(tenures)), averageAgeYears: r1(avg(ages)) } },
+      tenureAgeByDepartment: { rows: tenureAgeRows, company: { averageTenureYears: averageTenure, averageAgeYears: averageAge } },
     },
     movement: {
       granularity,

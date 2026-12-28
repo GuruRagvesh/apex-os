@@ -29,10 +29,12 @@ export interface PeopleKpis {
   headcount: number;
   employmentMix: Record<EmploymentBucket, number>;
   genderMix: Record<GenderBucket, MaybeHidden>;
+  /** One department, type or team with a gender group under 5: no gender split at all. */
+  genderTooFew: boolean;
   attrition: {
     /**
      * Leavers in the 12 months up to the end of the selected dates ÷ average
-     * headcount over those months; null when average headcount is 0.
+     * headcount over those months; null when that average is under SMALL_GROUP_MIN.
      */
     rate: number | null;
     leavers: number;
@@ -109,11 +111,15 @@ export interface PeopleTabData {
     notRecorded?: { probationEnds: number; contractEnds: number };
   };
   makeup: {
+    /**
+     * Gender, tenure and age are personal facts: rows follow the under-5 rule (hr-small-groups.ts).
+     * `hidden` rows carry no figures; `includes` is only on the merged row and names what is in it.
+     */
     byDepartment: Array<DepartmentRef & { total: number; split: Record<EmploymentBucket, number> }>;
-    ageGroups: { averageYears: number | null; notRecorded: number; groups: Array<{ key: string; label: string; count: number }> };
-    genderByDepartment: Array<DepartmentRef & { total: number; hidden: boolean; split: Record<GenderBucket, number> | null }>;
+    ageGroups: { averageYears: number | null; notRecorded: number; groups: Array<{ key: string; label: string; count: number }> | null };
+    genderByDepartment: Array<DepartmentRef & { total: number; hidden: boolean; split: Record<GenderBucket, number> | null; includes?: string[] }>;
     tenureAgeByDepartment: {
-      rows: Array<DepartmentRef & { people: number; averageTenureYears: number | null; averageAgeYears: number | null }>;
+      rows: Array<DepartmentRef & { people: number; hidden: boolean; averageTenureYears: number | null; averageAgeYears: number | null; includes?: string[] }>;
       company: { averageTenureYears: number | null; averageAgeYears: number | null };
     };
   };

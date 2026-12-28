@@ -10,6 +10,8 @@ export interface AbsentDayRow {
   why: string;
   paidLeft: number | null;
   blocked: string | null;
+  /** HR to review: leave was approved for this day but the day could not follow (month closed). */
+  review?: boolean;
 }
 
 export interface AbsentDayAnswer {

@@ -8,6 +8,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { SettingsModule } from '../../platform/settings/settings.module';
 import { LeaveWorkingDayService } from './leave-working-day.service';
 import { LeaveSettlementService } from './leave-settlement.service';
+import { LeaveDayUpdateService } from './leave-day-update.service';
+import { DailyAttendanceModule } from '../../platform/attendance/evaluation/daily-attendance.module';
 import { EmployeeTimelineModule } from '../../platform/attendance/timeline/employee-timeline.module';
 import { BusinessCalendarModule } from '../../platform/attendance/calendar/business-calendar.module';
 import { CompOffService } from './comp-off.service';
@@ -33,10 +35,12 @@ import { LeaveBalancesController } from './balances/leave-balances.controller';
     BusinessCalendarModule,
     PolicyVersionModule,
     AttendanceRulesModule,
+    // An approval works out again the stored absent days it covers.
+    DailyAttendanceModule,
     // Phase 3: leave setup issues are recorded through the shared service.
     UsersModule,
   ],
-  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService, LeaveEvidenceStorage, LeaveSchedulerService, LeaveBalancesService],
+  providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, LeaveDayUpdateService, CompOffService, LeaveRoutingService, LeaveEvidenceStorage, LeaveSchedulerService, LeaveBalancesService],
   controllers: [LeaveController, CompOffController, LeaveBalancesController],
   exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService],
 })

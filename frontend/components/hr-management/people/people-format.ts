@@ -1,5 +1,7 @@
 // How People numbers are written. A missing value is "—", never 0.
 export const DASH = '—';
+/** In place of an average, share or breakdown the server withheld (a group under 5 people). */
+export const TOO_FEW = 'Too few people to show';
 
 export const num = (n: number | null | undefined) => (n == null ? DASH : n.toLocaleString('en-IN'));
 export const pct = (share: number | null | undefined, digits = 0) => (share == null ? DASH : `${(share * 100).toFixed(digits)}%`);

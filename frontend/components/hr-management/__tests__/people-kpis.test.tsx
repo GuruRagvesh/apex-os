@@ -5,6 +5,7 @@ jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join
 import { fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { TipProvider } from '../people/people-ui';
+import { PeopleMakeup } from '../people/people-charts';
 import { PeopleKpis } from '../people/people-kpis';
 import { PEOPLE_DESIGN_FIXTURE } from '../people/people-design-fixture';
 import type { PeopleTabData } from '../people/people-types';
@@ -56,5 +57,40 @@ describe('People KPI cards', () => {
     const g = PEOPLE_DESIGN_FIXTURE.kpis.genderMix;
     render(<PeopleKpis data={withKpis({ genderMix: { ...g, notRecorded: { count: 1, share: 1 / 38, hidden: false } } })} />);
     expect(hover('Gender mix')).toContain('1 not recorded');
+  });
+});
+
+describe('a group under 5 people', () => {
+  // The charts measure their box; jsdom has no ResizeObserver.
+  beforeAll(() => { global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver; });
+
+  it('cards: tenure and gender say too few people; employment mix still shows', () => {
+    const k = PEOPLE_DESIGN_FIXTURE.kpis;
+    const none = { count: null, share: null, hidden: true };
+    const { container } = render(<PeopleKpis data={withKpis({
+      headcount: 1, genderTooFew: true, genderMix: { ...k.genderMix, women: none, men: none, nonBinary: none, preferNotToSay: none },
+      tenure: { averageYears: null, medianYears: null, longestYears: null }, age: { averageYears: null, known: 1, notRecorded: 0, largestGroup: null },
+    })} />);
+    expect(hover('Average tenure')).toContain('Too few people to show');
+    expect(hover('Gender mix')).toContain('Too few people to show');
+    expect(hover('Gender mix')).not.toContain('Women');
+    expect(hover('Employment mix')).toContain(String(k.employmentMix.FULL_TIME));
+    expect(container.textContent).not.toMatch(/NaN|null|undefined/);
+  });
+
+  it('charts: the merged row names what is in it; a hidden row has no figures; headcount keeps its split', () => {
+    const m = PEOPLE_DESIGN_FIXTURE.makeup;
+    const one = { id: 'one', label: 'Dept One' };
+    const merged = { id: 'other-small', label: 'Other small departments', hidden: false, includes: ['Dept Two (3)', 'Dept Three (2)'] };
+    const { container } = render(<PeopleMakeup data={{ ...PEOPLE_DESIGN_FIXTURE, makeup: { ...m,
+      byDepartment: [{ ...one, total: 1, split: { FULL_TIME: 1, PROBATION: 0, INTERN: 0, SERVING_NOTICE: 0, OTHER: 0 } }],
+      genderByDepartment: [{ ...one, total: 6, hidden: true, split: null }],
+      ageGroups: { averageYears: null, notRecorded: 0, groups: null },
+      tenureAgeByDepartment: { rows: [{ ...merged, people: 5, averageTenureYears: 2, averageAgeYears: 30 }, { ...one, people: 6, hidden: true, averageTenureYears: null, averageAgeYears: null }], company: { averageTenureYears: 2, averageAgeYears: 30 } },
+    } }} />);
+    expect(screen.getByText('Other small departments: Dept Two (3), Dept Three (2)')).toBeTruthy();
+    const rows = [...container.querySelectorAll('table')].map((x) => x.querySelector('tbody')?.textContent);
+    expect(rows).toEqual(expect.arrayContaining(['Dept One110000', 'Dept Onehiddenhiddenhiddenhidden', 'Other small departments52.0 yrs30Dept One6hiddenhidden']));
+    expect(container.textContent).not.toMatch(/NaN|null|undefined/);
   });
 });
