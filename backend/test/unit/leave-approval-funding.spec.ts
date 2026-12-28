@@ -68,6 +68,8 @@ function settlementRig(f: SettleFixtures = {}) {
   const balanceCalls: string[] = [];
   const balance: any = {
     ownBalance: jest.fn(() => Promise.resolve(f.own ?? null)),
+    // No attendance and leave rules saved: the policy balance decides.
+    ruledAvailable: jest.fn(async () => null),
     getYearlyAllocation: jest.fn(() => {
       balanceCalls.push('allocation');
       return Promise.resolve(f.allocation ?? 14);

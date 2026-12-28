@@ -46,6 +46,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [people-popup](#people-popup) — Standard Apex modal shell: title, icon, footer, dismiss policy, busy state. `IMPORT`, used by 14
 - [confirm-dialog](#confirm-dialog) — In-app replacement for window.confirm that returns a promise. `IMPORT`, used by 13
 - [crm-dialog](#crm-dialog) — CRM modal shell of kind info, form or confirm. `IMPORT`, used by 36
+- [leave-record-dialog](#leave-record-dialog) — One person's leave record for a year: leave given, every cut with its rule, and HR's changes. `IMPORT`, used by 2
 
 **Pills, avatars, loading, empty and error states**
 
@@ -81,6 +82,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [hr-attendance-ui](#hr-attendance-ui) — HR attendance helpers: CSS-module class join, dates, "8h 05m" hours, initials, empty block, "nice" axis rounding, glossary tooltips. `IMPORT`, used by 12
 - [wp-ticket-format](#wp-ticket-format) — Ticket tab formatters and query-string builder. `COPY`, used by 2
 - [crm-format](#crm-format) — CRM formatters: ₹ with Indian grouping ("Hidden" for null), dates, initials. `IMPORT`, used by 12
+- [day-amount](#day-amount) — A part of a day as text: 0.5 is "1/2", 8.666… is "8 2/3". `IMPORT`, used by 8
 
 **Backend: who may see what (scope, roles, guards, Testing exclusion)**
 
@@ -108,6 +110,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [shared-definitions](#shared-definitions) — Metric rules shared by the dashboards: percent (null when the denominator is 0), long-running timers, tracked hours, group labels. `IMPORT`, used by 12
 - [attendance-day](#attendance-day) — Classifies a stored attendance day (present, absent, leave, holiday…). `IMPORT`, used by 3
 - [work-definitions](#work-definitions) — Work and Productivity metric rules: counted tickets, buckets, tracked seconds, rates, review flags. `IMPORT`, used by 1
+- [attendance-rules](#attendance-rules) — The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts). `IMPORT`, used by 8
 
 **Backend: audit log, feature switches, notifications, files, email, database**
 
@@ -372,6 +375,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** IMPORT
 - **Tests:** `frontend/__tests__/notification-bell.test.tsx`, `frontend/__tests__/topbar-shared-bell.test.tsx`, `backend/test/unit/sales-crm-access-store.spec.ts`, … and 42 more
 - **Limits and duplicates:** Never read .data again (scripts/frontend/verify-api-response-contract.mjs checks this).
+
+<a id="day-amount"></a>
+#### day-amount: dayAmount
+
+- **What:** A part of a day as text: 0.5 is "1/2", 8.666… is "8 2/3".
+- **Where:** `shared/utilities/day-amount.ts:5`; exports `dayAmount`
+- **How to use:** `import { dayAmount } from '@apex/shared-utilities'`, then `dayAmount(balance.balance)`.
+- **Used by:** 8 files, e.g. `frontend/components/attendance-v2/AttendanceSideBoxes.tsx`, `frontend/components/attendance-v2/home/HomeCalendarPanel.tsx`, `frontend/components/attendance/AttendanceDayDetail.tsx`
+- **Reuse level:** IMPORT
+- **Tests:** frontend/components/attendance/__tests__/day-amount.test.ts
+- **Limits and duplicates:** For leave and salary-cut amounts. The backend writes the same text from exact units with unitsText() (entry attendance-rules).
 
 ### App shell (frontend/components/layout)
 
@@ -662,6 +676,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** RETIRED — use [kpi-card](#kpi-card) instead
 - **Tests:** No tests
 - **Limits and duplicates:** Attendance Console (/attendance/admin) is hidden when analytics.hrManagement is on. PersonDayPanel in the same folder is live.
+
+<a id="leave-record-dialog"></a>
+#### leave-record-dialog: LeaveRecordDialog
+
+- **What:** One person's leave record for a year: leave given, every cut with its rule, and HR's changes.
+- **Where:** `frontend/components/hr-management/attendance/leave-record.tsx:19`; exports `LeaveRecordDialog`
+- **How to use:** `<LeaveRecordDialog userId={id} name={name} year={2026} canAdjust={isAdmin} onClose={close} />`.
+- **Used by:** 2 files, e.g. `frontend/components/attendance-v2/AttendanceSideBoxes.tsx`, `frontend/components/hr-management/attendance/leave-balances.tsx`
+- **Reuse level:** IMPORT
+- **Tests:** Backend figures: backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts
+- **Limits and duplicates:** The server allows the person themselves, HR and admins; only admins can change leave.
 
 ### frontend/lib and store
 
@@ -1055,6 +1080,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** IMPORT
 - **Tests:** `backend/test/unit/work-analytics-definitions.spec.ts`
 - **Limits and duplicates:** Several rules re-implement Insights rules (see DUPLICATES-AND-GAPS.md); it already imports finishedAt and LONG_RUNNING_TIMER_HOURS from Insights.
+
+<a id="attendance-rules"></a>
+#### attendance-rules: AttendanceRulesService, LeaveLedgerService
+
+- **What:** The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts).
+- **Where:** `backend/src/modules/platform/attendance/rules/attendance-rules.service.ts:25`; exports `AttendanceRulesService`
+- **How to use:** Import AttendanceRulesModule. `rules.rulesOn(date)` is the version for a day (null = rules not started); `ledger.personYear(userId, 2026)` is a balance; `ledger.sync(userId, year, tx)` after changing a day.
+- **Used by:** 8 files, e.g. `backend/src/modules/operations/leave/balances/leave-balances.service.ts`, `backend/src/modules/operations/leave/leave-balance.service.ts`, `backend/src/modules/platform/attendance/evaluation/daily-attendance-evaluator.service.ts`
+- **Reuse level:** IMPORT
+- **Tests:** backend/test/unit/attendance-rules.spec.ts, backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts
+- **Limits and duplicates:** Amounts are whole numbers of 1/3600 day, so thirds stay exact: use the helpers in attendance-rules.ts, never add floats. No rule version saved means everything works as before.
 
 ### Backend test tooling
 

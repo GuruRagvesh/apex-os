@@ -7,7 +7,7 @@ import { useAuthStore } from '@apex/core-identity';
 import { LEAVE_STATUS_LABELS } from '../lib/leave-status';
 import { knownNumber, metricText, presentLeaveError } from '../lib/leave-presentation';
 import { CompOffGrantPanel } from '../components/CompOffGrantPanel';
-import { cn, formatDate, getInitials } from '@apex/shared-utilities';
+import { cn, dayAmount, formatDate, getInitials } from '@apex/shared-utilities';
 import {
   Plus, CheckCircle, XCircle, AlertTriangle, Info, ChevronDown, Check, X, Send, Plane,
 } from 'lucide-react';
@@ -708,10 +708,10 @@ export default function LeavePage() {
                           ) : balanceData ? (
                             <div className="flex w-fit flex-wrap items-center gap-x-6 gap-y-2 rounded-[12px] border border-[var(--border-primary)] p-2.5">
                               {[
-                                ['Quota', `${balanceData.allocation} days`],
-                                ['Approved', `${balanceData.approved} days`],
-                                ['Pending', `${balanceData.pending} days`],
-                                ['Balance Before', `${balanceData.balance} days`],
+                                ['Quota', `${dayAmount(balanceData.allocation)} days`],
+                                ['Approved', `${dayAmount(balanceData.approved)} days`],
+                                ['Pending', `${dayAmount(balanceData.pending)} days`],
+                                ['Balance Before', `${dayAmount(balanceData.balance)} days`],
                               ].map(([label, value]) => (
                                 <div key={label}>
                                   <p className="text-[var(--text-secondary)]">{label}</p>
@@ -721,7 +721,7 @@ export default function LeavePage() {
                               <div>
                                 <p className="text-[var(--text-secondary)]">Balance After Approval</p>
                                 <p className="font-bold" style={{ color: duration !== null && balanceData.balance - duration < 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>
-                                  {duration === null ? 'Unavailable' : `${Math.max(0, balanceData.balance - duration)} days`}
+                                  {duration === null ? 'Unavailable' : `${dayAmount(Math.max(0, balanceData.balance - duration))} days`}
                                 </p>
                               </div>
                             </div>
@@ -949,8 +949,8 @@ export default function LeavePage() {
               <span>
                 This request = <strong>{formDuration} working day{formDuration !== 1 ? 's' : ''}</strong>
                 {isHalfDay && ' (half-day)'}
-                {exceedsBalance && ` — exceeds your remaining balance of ${myBalance?.balance ?? 0} days`}
-                {!exceedsBalance && knownBalance != null && ` · ${knownBalance - formDuration} days remaining after`}
+                {exceedsBalance && ` — exceeds your remaining balance of ${dayAmount(myBalance?.balance ?? 0)} days`}
+                {!exceedsBalance && knownBalance != null && ` · ${dayAmount(knownBalance - formDuration)} days remaining after`}
               </span>
             </div>
           )}

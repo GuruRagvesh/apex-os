@@ -224,6 +224,7 @@ model User {
   /// password through a single-use invitation link. Login is refused meanwhile.
   passwordSetupRequired                Boolean                               @default(false)
   invitations                          UserInvitation[]
+  attendanceAliases                    PersonAlias[]
 
   @@index([departmentId])
   @@index([roleId])
@@ -1867,12 +1868,145 @@ model DailyAttendance {
   updatedAt               DateTime                       @updatedAt
   user                    User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  // ── Attendance and leave rules (AttendanceRuleVersion) ──────────────────
+  // Set only on days worked out by the rules. Amounts are whole numbers of
+  // 1/3600 of a day (1/2 = 1800, 1/3 = 1200), so nothing is ever rounded.
+  // leaveDeducted / lwpDeducted above are how the leave ledger funded the cut.
+  /// The day's whole cut. Null = decided before the rules applied.
+  cutUnits         Int?
+  /// The cut may be taken from leave (false: straight from salary).
+  cutLeaveEligible Boolean?
+  /// Why: [{ rule, label, units }], before the daily maximum.
+  cutDetail        Json?
+  ruleVersionId    String?
+  /// Who decided the day. First wins: correction, sheet, leave, live, automatic.
+  decidedBy        DayDecidedBy?
+  /// The leave type of a leave day (from the leave request or HR's sheet).
+  leaveType        LeaveType?
+  halfDaySession   HalfDaySession?
+
   @@unique([userId, date])
   @@index([userId])
   @@index([date])
   @@index([status])
   @@index([evaluationState])
   @@map("daily_attendance")
+}
+
+enum DayDecidedBy {
+  CORRECTION
+  IMPORT
+  LEAVE
+  LIVE
+  AUTO
+}
+
+/// One dated version of the company's attendance and leave rules. Never edited:
+/// a change is a new row, and the newest row starting on or before a day
+/// governs that day. With no row at all, attendance works as it did before.
+model AttendanceRuleVersion {
+  id            String   @id @default(cuid())
+  version       Int      @unique
+  effectiveFrom DateTime @db.Date
+  /// Checked by parseRules() (attendance/rules/attendance-rules.ts).
+  rules         Json
+  reason        String
+  createdById   String
+  createdByName String
+  createdAt     DateTime @default(now())
+
+  @@index([effectiveFrom])
+  @@map("attendance_rule_versions")
+}
+
+enum LeaveLedgerKind {
+  CREDIT
+  LAPSED
+  USED
+  LWP
+  ADJUSTMENT
+}
+
+enum LeavePool {
+  CASUAL
+  EMERGENCY
+  /// An intern's leave for one month.
+  MONTHLY
+}
+
+/// Every change to a person's leave, one line each. Lines are never edited or
+/// deleted: when a day changes, its line is reversed and a new one is written.
+/// Leave left = the sum of units over lines that are not reversed (LWP lines
+/// carry no pool and are the unpaid part).
+model LeaveLedgerEntry {
+  id                String          @id @default(cuid())
+  userId            String
+  /// The year the financial year starts in (2026 = Apr 2026 to Mar 2027).
+  financialYear     Int
+  entryDate         DateTime        @db.Date
+  kind              LeaveLedgerKind
+  pool              LeavePool?
+  /// 1/3600 of a day. Above 0 adds leave, below 0 takes it (LWP: unpaid part).
+  units             Int
+  /// What the line is about, e.g. "DAY:<id>:CASUAL". One live line per key.
+  lineKey           String
+  dailyAttendanceId String?
+  leaveRequestId    String?
+  ruleVersionId     String?
+  reason            String?
+  actorId           String?
+  actorName         String?
+  createdAt         DateTime        @default(now())
+  reversedAt        DateTime?
+  reversedReason    String?
+
+  @@index([userId, financialYear, reversedAt])
+  @@index([dailyAttendanceId])
+  @@map("leave_ledger_entries")
+}
+
+/// What a code in HR's sheets means. The newest row for a code is used.
+model AttendanceCodeMap {
+  id          String     @id @default(cuid())
+  /// Upper case, as codeKey() writes it.
+  code        String     @unique
+  meaning     String
+  leaveType   LeaveType?
+  savedById   String
+  savedByName String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@map("attendance_code_maps")
+}
+
+/// How a sheet with these headings is read, so the next one fills in by itself.
+model ImportLayout {
+  id          String   @id @default(cuid())
+  /// headingSignature() of the sheet.
+  fingerprint String   @unique
+  /// Heading -> field.
+  columns     Json
+  savedById   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("attendance_import_layouts")
+}
+
+/// A person as an old sheet writes them, confirmed once by HR.
+model PersonAlias {
+  id            String   @id @default(cuid())
+  /// SheetPerson.key: "id:..." or "name:...".
+  alias         String   @unique
+  userId        String
+  confirmedById String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("attendance_person_aliases")
 }
 
 model AttendanceRegularization {
@@ -1951,10 +2085,13 @@ model AttendanceRegularization {
   staleDetectedAt          DateTime?
   staleFingerprint         String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdBy User?    @relation("RegularizationCreator", fields: [createdById], references: [id])
+  /// What HR's sheet said about the leave, for a day imported from it.
+  proposedLeaveType LeaveType?
+  proposedHalfDay   HalfDaySession?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdBy         User?           @relation("RegularizationCreator", fields: [createdById], references: [id])
 
   @@index([userId, date])
   @@index([status])
@@ -3397,6 +3534,8 @@ enum AttendanceImportStatus {
   REVIEW_REQUIRED
   FAILED
   CANCELLED
+  /// Applied, then undone by an Admin. The batch and its rows stay as the record.
+  UNDONE
 }
 
 enum AttendanceImportRowClass {
@@ -3418,6 +3557,8 @@ enum AttendanceImportRowState {
   /// applying, so the approved comparison no longer described it.
   SKIPPED_STALE
   FAILED
+  /// The import was undone and the day put back.
+  UNDONE
 }
 
 /// Employee-supplied supporting files, separate from immutable punch evidence.

@@ -18,7 +18,7 @@ import {
 import Link from 'next/link';
 import { PRIORITY_COLORS } from '@apex/shared-configuration';
 import { STATUS_COLORS } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
-import { cn, formatDate } from '@apex/shared-utilities';
+import { cn, dayAmount, formatDate } from '@apex/shared-utilities';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@apex/core-identity';
 import { SalesCrmAccessPanel } from './SalesCrmAccessPanel';
@@ -389,10 +389,10 @@ export default function UserDetailPage() {
               <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider mb-3">Leave Balances</h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
-                  { label: 'Yearly Allocation', value: leaveBalance?.allocation ?? '12 days', color: 'text-indigo-600 bg-indigo-50 border-indigo-100' },
-                  { label: 'Approved (Taken)', value: leaveBalance?.approved ? `${leaveBalance.approved} days` : '0 days', color: 'text-green-600 bg-green-50 border-green-100' },
-                  { label: 'Pending Approval', value: leaveBalance?.pending ? `${leaveBalance.pending} days` : '0 days', color: 'text-amber-600 bg-amber-50 border-amber-100' },
-                  { label: 'Remaining Balance', value: leaveBalance?.balance ? `${leaveBalance.balance} days` : '12 days', color: 'text-violet-600 bg-violet-50 border-violet-100' },
+                  { label: 'Yearly Allocation', value: leaveBalance ? `${dayAmount(leaveBalance.allocation)} days` : '—', color: 'text-indigo-600 bg-indigo-50 border-indigo-100' },
+                  { label: 'Approved (Taken)', value: leaveBalance ? `${dayAmount(leaveBalance.approved)} days` : '—', color: 'text-green-600 bg-green-50 border-green-100' },
+                  { label: 'Pending Approval', value: leaveBalance ? `${dayAmount(leaveBalance.pending)} days` : '—', color: 'text-amber-600 bg-amber-50 border-amber-100' },
+                  { label: 'Remaining Balance', value: leaveBalance ? `${dayAmount(leaveBalance.balance)} days` : '—', color: 'text-violet-600 bg-violet-50 border-violet-100' },
                 ].map((stat, i) => (
                   <div key={i} className={cn('p-4 rounded-xl border text-center shadow-sm transition-all hover:scale-[1.02]', stat.color)}>
                     <p className="text-2xl font-bold mb-1">{stat.value}</p>

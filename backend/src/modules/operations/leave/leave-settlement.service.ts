@@ -154,6 +154,11 @@ export class LeaveSettlementService {
     // Unpaid leave is unpaid by request; nothing is drawn from a bucket.
     if (!bucket) return this.split(requestedDays, 0);
 
+    // Under the attendance and leave rules the ledger is the answer. This split is
+    // what is expected today; the days themselves settle it.
+    const available = await this.balance.ruledAvailable(leave.userId, leave.startDate, leave.id);
+    if (available !== null) return this.split(requestedDays, available);
+
     const year = this.tva.financialYear(leave.startDate).startYear;
     let allocation: number;
     try {

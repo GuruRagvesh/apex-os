@@ -70,6 +70,8 @@ function form(file: File, setup?: Partial<SheetSetup>) {
 export const sheetApi = {
   read: (file: File, setup?: Partial<SheetSetup>) => r<SheetReading>(api.post(`${BASE}/read`, form(file, setup), UPLOAD)),
   upload: (file: File, setup: SheetSetup) => r<{ id: string; reference: string; status: string }>(api.post(`${BASE}/sheet`, form(file, setup), UPLOAD)),
+  /** Puts back every day an applied import changed. */
+  undo: (id: string) => r<{ undone: number; keptLater: number }>(api.post(`${BASE}/${id}/undo`, undefined, { timeout: 600_000 })),
   cancel: (id: string) => r<unknown>(api.post(`${BASE}/${id}/cancel`)),
   prompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/sheet-prompts`)),
   downloadTemplate: async (format: ImportFormat) => {

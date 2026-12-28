@@ -329,7 +329,7 @@ describe('apply executes against the present, not the preview', () => {
     await service.apply(HR, 'batch-1');
 
     // BULK_IMPORT is what makes the settlement gate refuse a closed period.
-    expect(revised[0].opts).toEqual({ authority: 'BULK_IMPORT' });
+    expect(revised[0].opts).toEqual({ authority: 'BULK_IMPORT', skipLedger: true });
   });
 
   it('14. it takes the shared month lock before reading anything', async () => {
@@ -559,7 +559,7 @@ describe('nothing here writes attendance directly', () => {
     // A template batch revises as BULK_IMPORT; HR's own sheet, imported by an
     // Admin or Super Admin, as APPROVED_SHEET_IMPORT (owner decision, 9 Dec 2026).
     expect(src).toContain("const authority = sheet ? 'APPROVED_SHEET_IMPORT' : 'BULK_IMPORT';");
-    expect(src).toContain('{ authority },');
+    expect(src).toContain('{ authority, skipLedger: true },');
   });
 
   it('33. the month lock is the shared helper, not a reimplementation', () => {
@@ -571,7 +571,7 @@ describe('nothing here writes attendance directly', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
     expect(surface).toEqual([
       'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'undo', 'upload', 'uploadSheet',
     ]);
 
     const controller = readFileSync(
@@ -726,7 +726,8 @@ describe('the apply lease', () => {
     // Scoped, so a zombie worker cannot make a live run look dead -- or keep a
     // lease alive that somebody else now owns.
     expect(beat.where.applyAttemptId).toBeTruthy();
-    expect(beat.data).toEqual({ applyHeartbeatAt: expect.any(Date) });
+    // How many days are in so far goes with it, for the page's progress.
+    expect(beat.data).toEqual({ applyHeartbeatAt: expect.any(Date), appliedRows: 1 });
   });
 
   it('42b. losing the batch mid-run stops the worker rather than writing on', async () => {

@@ -1,0 +1,202 @@
+/**
+ * Leave that follows the attendance days, as one pure function.
+ *
+ * A person's leave for a year is not typed in anywhere. It is the leave the
+ * rules give, plus HR's adjustments, minus the cuts of the days, taken in date
+ * order: each cut uses casual leave, then emergency leave, then salary. Working
+ * it out again from the same days always gives the same lines, so an import, a
+ * correction or an undo only has to change the days.
+ */
+import {
+  toUnits,
+  yearlyEntitlement,
+  type AttendanceRuleSet,
+  type FundingSource,
+  type LeavePoolName,
+} from './attendance-rules';
+
+export type LedgerKind = 'CREDIT' | 'LAPSED' | 'USED' | 'LWP' | 'ADJUSTMENT';
+
+export interface LedgerLine {
+  /** One live line per key; see LeaveLedgerEntry.lineKey. */
+  key: string;
+  date: string;
+  kind: LedgerKind;
+  pool: LeavePoolName | null;
+  units: number;
+  dayId?: string | null;
+  leaveRequestId?: string | null;
+  ruleVersionId?: string | null;
+  reason?: string | null;
+}
+
+/** One attendance day, as the ledger needs it. */
+export interface LedgerDay {
+  id: string;
+  date: string;
+  leaveRequestId?: string | null;
+  /**
+   * The whole cut, when the rules decided the day and its month is still open.
+   * Null for a day decided before the rules, or in a closed month: its stored
+   * leave and unpaid parts then stand as they are.
+   */
+  cutUnits: number | null;
+  leaveEligible: boolean;
+  /** Take emergency leave before casual (the day is an emergency leave). */
+  emergencyFirst: boolean;
+  storedLeaveUnits: number;
+  storedUnpaidUnits: number;
+}
+
+export interface LedgerAdjustment {
+  key: string;
+  date: string;
+  pool: LeavePoolName;
+  units: number;
+  reason: string | null;
+}
+
+export interface LedgerInput {
+  rules: AttendanceRuleSet;
+  ruleVersionId: string | null;
+  /** The order of the version in force on a day, when it differs from `rules`. */
+  fundingOrderOn?: (date: string) => FundingSource[];
+  yearStart: string;
+  yearEnd: string;
+  /** Interns' monthly leave is given up to this day; later months are not given yet. */
+  today: string;
+  joinedOn: string | null;
+  leftOn: string | null;
+  intern: boolean;
+  days: LedgerDay[];
+  adjustments: LedgerAdjustment[];
+}
+
+export interface LedgerResult {
+  lines: LedgerLine[];
+  /** How each day's cut was paid for. */
+  days: Map<string, { leaveUnits: number; unpaidUnits: number; writable: boolean }>;
+  given: number;
+  adjusted: number;
+  lapsed: number;
+  used: number;
+  unpaid: number;
+  left: number;
+  pools: Record<LeavePoolName, { given: number; used: number; left: number }>;
+}
+
+const monthEnd = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+};
+const nextMonth = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+export function projectLedger(input: LedgerInput): LedgerResult {
+  const { rules, yearStart, yearEnd } = input;
+  const lines: LedgerLine[] = [];
+  const days: LedgerResult['days'] = new Map();
+  const pools: LedgerResult['pools'] = {
+    CASUAL: { given: 0, used: 0, left: 0 },
+    EMERGENCY: { given: 0, used: 0, left: 0 },
+    MONTHLY: { given: 0, used: 0, left: 0 },
+  };
+
+  type Event =
+    | { date: string; order: 0; line: LedgerLine }
+    | { date: string; order: 1; day: LedgerDay }
+    | { date: string; order: 2; lapse: string };
+  const events: Event[] = [];
+  const credit = (key: string, date: string, pool: LeavePoolName, units: number, reason: string) => {
+    if (units > 0) events.push({ date, order: 0, line: { key, date, kind: 'CREDIT', pool, units, ruleVersionId: input.ruleVersionId, reason } });
+  };
+
+  const from = input.joinedOn && input.joinedOn > yearStart ? input.joinedOn : yearStart;
+  const employed = from <= yearEnd && (!input.leftOn || input.leftOn >= yearStart);
+  if (employed && input.intern) {
+    const units = toUnits(rules.leave.internMonthlyDays)!;
+    const lastDay = [yearEnd, input.today, input.leftOn ?? yearEnd].sort()[0];
+    for (let month = from.slice(0, 7); `${month}-01` <= lastDay; month = nextMonth(month)) {
+      const start = month === from.slice(0, 7) ? from : `${month}-01`;
+      if (start !== `${month}-01` && Number(start.slice(8, 10)) > rules.leave.joinMonthCountsUntilDay) continue;
+      credit(`CREDIT:MONTHLY:${month}`, start, 'MONTHLY', units, 'Leave for the month');
+      // Lapses only once the month is over.
+      if (monthEnd(month) < input.today) events.push({ date: monthEnd(month), order: 2, lapse: month });
+    }
+  } else if (employed) {
+    const share = yearlyEntitlement(rules, { yearStart, yearEnd, joinedOn: input.joinedOn });
+    const why = from === yearStart ? 'Leave for the year' : `Joined in the year: casual leave for ${share.months} month${share.months === 1 ? '' : 's'}`;
+    credit('CREDIT:CASUAL', from, 'CASUAL', share.casual, why);
+    credit('CREDIT:EMERGENCY', from, 'EMERGENCY', share.emergency, 'Leave for the year');
+  }
+  for (const a of input.adjustments) {
+    events.push({ date: a.date, order: 0, line: { key: a.key, date: a.date, kind: 'ADJUSTMENT', pool: a.pool, units: a.units, reason: a.reason } });
+  }
+  for (const day of input.days) events.push({ date: day.date, order: 1, day });
+  events.sort((a, b) => (a.date === b.date ? a.order - b.order : a.date < b.date ? -1 : 1));
+
+  let given = 0;
+  let adjusted = 0;
+  let lapsed = 0;
+  let unpaid = 0;
+
+  for (const e of events) {
+    if (e.order === 0) {
+      const pool = e.line.pool!;
+      pools[pool].left += e.line.units;
+      if (e.line.kind === 'CREDIT') { given += e.line.units; pools[pool].given += e.line.units; } else adjusted += e.line.units;
+      lines.push(e.line);
+      continue;
+    }
+    if (e.order === 2) {
+      const left = pools.MONTHLY.left;
+      if (left > 0) {
+        pools.MONTHLY.left = 0;
+        lapsed += left;
+        lines.push({ key: `LAPSED:MONTHLY:${e.lapse}`, date: e.date, kind: 'LAPSED', pool: 'MONTHLY', units: -left, reason: 'Not used in the month' });
+      }
+      continue;
+    }
+
+    const { day } = e;
+    const open = day.cutUnits !== null;
+    let fromLeave = open ? (day.leaveEligible ? day.cutUnits! : 0) : day.storedLeaveUnits;
+    let salary = open ? day.cutUnits! - fromLeave : day.storedUnpaidUnits;
+    const asked = fromLeave;
+    // Interns have one pool; for everyone else the rules say which comes first.
+    let order: LeavePoolName[] = input.intern
+      ? ['MONTHLY', 'CASUAL', 'EMERGENCY']
+      : ((input.fundingOrderOn?.(day.date) ?? rules.fundingOrder).filter((s) => s !== 'SALARY') as LeavePoolName[]);
+    if (day.emergencyFirst && order.includes('EMERGENCY')) order = ['EMERGENCY', ...order.filter((p) => p !== 'EMERGENCY')];
+    for (const pool of order) {
+      const take = Math.min(fromLeave, Math.max(0, pools[pool].left));
+      if (take <= 0) continue;
+      pools[pool].left -= take;
+      pools[pool].used += take;
+      fromLeave -= take;
+      lines.push({ key: `DAY:${day.id}:${pool}`, date: day.date, kind: 'USED', pool, units: -take, dayId: day.id, leaveRequestId: day.leaveRequestId ?? null });
+    }
+    // What leave cannot cover is unpaid. The balance never goes below 0.
+    salary += fromLeave;
+    if (salary > 0) {
+      unpaid += salary;
+      lines.push({ key: `DAY:${day.id}:LWP`, date: day.date, kind: 'LWP', pool: null, units: -salary, dayId: day.id, leaveRequestId: day.leaveRequestId ?? null });
+    }
+    days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, writable: open });
+  }
+
+  const all = Object.values(pools);
+  return {
+    lines,
+    days,
+    given,
+    adjusted,
+    lapsed,
+    used: all.reduce((n, p) => n + p.used, 0),
+    unpaid,
+    left: all.reduce((n, p) => n + p.left, 0),
+    pools,
+  };
+}

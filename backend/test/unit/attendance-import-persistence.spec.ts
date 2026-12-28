@@ -379,7 +379,7 @@ describe('PHASE 4 STILL WRITES NO ATTENDANCE', () => {
     const writes = [...src.matchAll(/prisma\.(\w+)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/g)]
       .map((m) => m[1]);
 
-    expect([...new Set(writes)].sort()).toEqual(['attendanceImportBatch', 'attendanceImportRow']);
+    expect([...new Set(writes)].sort()).toEqual(['attendanceCodeMap', 'attendanceImportBatch', 'attendanceImportRow', 'importLayout', 'personAlias']);
   });
 
   it('24. approve and apply exist, and neither writes attendance from here', () => {
@@ -391,7 +391,7 @@ describe('PHASE 4 STILL WRITES NO ATTENDANCE', () => {
 
     expect(surface).toEqual([
       'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'undo', 'upload', 'uploadSheet',
     ]);
     expect(controller).toContain('this.apply.approve(user, id)');
     expect(controller).toContain('this.apply.apply(user, id)');

@@ -1,4 +1,5 @@
 import type { DailyAttendanceStatus, HalfDaySession, LeaveType } from '@prisma/client';
+import type { CutLine } from '../rules/attendance-rules';
 
 /**
  * Daily attendance evaluation contract (AE-1).
@@ -170,6 +171,18 @@ export interface EvaluationProvenance {
   workSessionIds: string[];
 }
 
+/** What the attendance and leave rules made of a day. */
+export interface DayRuleResult {
+  units: number;
+  /** May be taken from leave; false goes straight to salary. */
+  leaveEligible: boolean;
+  detail: CutLine[];
+  ruleVersionId: string;
+  decidedBy: 'CORRECTION' | 'IMPORT' | 'LEAVE' | 'LIVE' | 'AUTO';
+  leaveType: LeaveType | null;
+  halfDaySession: HalfDaySession | null;
+}
+
 /**
  * The evaluator's answer.
  *
@@ -233,6 +246,13 @@ export interface DailyAttendanceResult {
    */
   leaveDeducted: number;
   lwpDeducted: number;
+
+  /**
+   * The day's cut under the attendance and leave rules, in 1/3600 of a day.
+   * Absent when no rule version governs the date. leaveDeducted / lwpDeducted
+   * above are then provisional: the leave ledger decides how the cut is paid.
+   */
+  cut?: DayRuleResult;
 
   requiresReview: boolean;
   /**

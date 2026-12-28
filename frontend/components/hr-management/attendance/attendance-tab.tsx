@@ -87,7 +87,7 @@ const VIEW_CARDS: Array<{ key: View; title: string; text: string; icon: React.Re
   {
     key: 'balances',
     title: 'Leave balances',
-    text: "Days left per person, from HR's sheet",
+    text: "Leave used and left per person",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 20h16" /><path d="M7 16V9M12 16V5M17 16v-4" /></svg>,
   },
 ];

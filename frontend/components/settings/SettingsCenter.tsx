@@ -18,6 +18,7 @@ import {
   ExternalLink, Globe2, IndianRupee, Mail, MapPin,
   Network,
   BookOpenCheck, PencilLine, Check, Activity, ChevronDown, ChevronUp, Trash2, Plus, ToggleRight,
+  CalendarCheck,
 } from 'lucide-react';
 import { cn } from '@apex/shared-utilities';
 import { useTheme, type ThemeId, type ThemeChoice, type AccentId } from '@apex/shared-utilities/use-theme';
@@ -28,6 +29,7 @@ import { AvailabilityControl } from '@/components/profile/AvailabilityControl';
 import { OrganizationHierarchySection } from './OrganizationHierarchySection';
 import { ComplianceSettings } from '@/components/transitions/ComplianceSettings';
 import { WidgetAppearanceSetting } from '@/components/workday/widget/WidgetAppearanceSetting';
+import { AttendanceRulesSettings } from '@/components/settings/AttendanceRulesSettings';
 import { FeatureSwitchesSettings } from '@/components/hr-management/FeatureSwitchesSettings';
 import { BreakSoundPicker, DEFAULT_BREAK_SOUND, isBreakSoundId } from '@/components/notifications/BreakSoundPicker';
 import { MyPoliciesSection } from './MyPoliciesSection';
@@ -1919,7 +1921,7 @@ function ThemeCard({ name, desc, kind, selected, disabled = false, onSelect, acc
 // ─────────────────────────────────────────────────────────────────────────────
 type SectionId =
   | 'profile' | 'appearance' | 'notifications' | 'security' | 'team'
-  | 'my-policies' | 'policy-admin' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance' | 'activity-log' | 'feature-switches';
+  | 'my-policies' | 'policy-admin' | 'attendance-rules' | 'company' | 'ticket-classification' | 'hierarchy' | 'compliance' | 'activity-log' | 'feature-switches';
 
 type SettingsNavItem = { id: SectionId; label: string; icon: React.ReactNode; keywords: string };
 type SettingsNavGroup = { label: string; items: SettingsNavItem[] };
@@ -1959,14 +1961,15 @@ export function SettingsCenter() {
   const itemById = (id: SectionId) => [...accountItems, ...teamItems, ...organizationItems].find((item) => item.id === id);
   const listed = (ids: SectionId[]) => ids.map(itemById).filter((item): item is SettingsNavItem => !!item);
   const policiesItem: SettingsNavItem = { id: 'policy-admin', label: 'Policies', icon: <BookOpenCheck size={16} />, keywords: 'policy administration publish' };
+  const rulesItem: SettingsNavItem = { id: 'attendance-rules', label: 'Attendance rules', icon: <CalendarCheck size={16} />, keywords: 'attendance leave rules late half day cut salary casual emergency intern recalculate' };
   const companyItem = itemById('company');
   const featureSwitchesItem: SettingsNavItem = { id: 'feature-switches', label: 'Feature switches', icon: <ToggleRight size={16} />, keywords: 'feature switch flag rollout hr management people attendance assets my assets' };
   const pageGroups: SettingsNavGroup[] = [
-    { label: 'General settings', items: listed(['security', 'appearance', 'notifications', 'my-policies']) },
+    { label: 'General settings', items: [...listed(['security', 'appearance', 'notifications', 'my-policies']), ...(isPolicyEditor && !isAdmin ? [rulesItem] : [])] },
     ...(isLead ? [{ label: 'Team settings', items: listed(['team']) }] : []),
     ...(isAdmin ? [{ label: 'Organization settings', items: [
       ...(companyItem ? [{ ...companyItem, label: 'Company profile' }] : []),
-      ...(isPolicyEditor ? [policiesItem] : []),
+      ...(isPolicyEditor ? [policiesItem, rulesItem] : []),
       ...listed(['compliance', 'hierarchy', 'ticket-classification']),
       // Feature switches back in the menu, Super Admin only (owner, 16 Dec 2026).
       ...(roleName === 'SUPER_ADMIN' ? [featureSwitchesItem] : []),
@@ -1980,7 +1983,7 @@ export function SettingsCenter() {
     const resolved = (mapped === 'preferences' ? 'notifications' : mapped) as SectionId;
     // Not in any menu, but opened by its address: Policy administration (policy editors) and
     // Feature switches (Super Admin only: /settings?tab=feature-switches, owner, 14 Dec 2026).
-    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }] : []), ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const }] : [])];
+    const allowedItems = [...accountItems, ...teamItems, ...organizationItems, ...(isPolicyEditor ? [{ id: 'policy-admin' as const }, { id: 'attendance-rules' as const }] : []), ...(roleName === 'SUPER_ADMIN' ? [{ id: 'feature-switches' as const }] : [])];
     const allowed = allowedItems.map((item) => item.id);
     setActive(allowed.includes(resolved) ? resolved : 'profile');
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2028,6 +2031,7 @@ export function SettingsCenter() {
           {active === 'security' && <SecuritySection user={user} />}
           {active === 'my-policies' && <MyPoliciesSection canManagePolicies={isPolicyEditor} onManagePolicies={() => { setActive('policy-admin'); window.history.replaceState(null, '', '/settings?tab=policy-admin'); }} />}
           {active === 'policy-admin' && isPolicyEditor && <PolicyAdministrationSection onBack={() => { setActive('my-policies'); window.history.replaceState(null, '', '/settings?tab=my-policies'); }} />}
+          {active === 'attendance-rules' && isPolicyEditor && <AttendanceRulesSettings />}
           {active === 'team' && isLead && <TeamLeadershipSection />}
           {active === 'company' && isAdmin && <div className="space-y-4"><CompanySection /><AppearanceSettings mode="company" /></div>}
           {active === 'ticket-classification' && isAdmin && <TaskTypesSettings />}

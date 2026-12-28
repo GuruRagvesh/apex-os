@@ -17,6 +17,7 @@ import { LeaveEvidenceStorage } from './leave-evidence.storage';
 import { LeaveSchedulerService } from './leave-scheduler.service';
 import { UsersModule } from '../../core/users/users.module';
 import { PolicyVersionModule } from '../../platform/attendance/policy/policy-version.module';
+import { AttendanceRulesModule } from '../../platform/attendance/rules/attendance-rules.module';
 import { LeaveBalancesService } from './balances/leave-balances.service';
 import { LeaveBalancesController } from './balances/leave-balances.controller';
 
@@ -31,6 +32,7 @@ import { LeaveBalancesController } from './balances/leave-balances.controller';
     EmployeeTimelineModule,
     BusinessCalendarModule,
     PolicyVersionModule,
+    AttendanceRulesModule,
     // Phase 3: leave setup issues are recorded through the shared service.
     UsersModule,
   ],
