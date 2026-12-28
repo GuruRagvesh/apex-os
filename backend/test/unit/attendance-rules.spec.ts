@@ -103,6 +103,32 @@ describe('the ledger', () => {
       joinedOn: null, leftOn: null, intern: false, days: [], adjustments: [], ...over,
     });
 
+  describe('HR’s balance sheet', () => {
+    const sheet = (units: number, date = '2026-11-30') => ({ date, units, reason: 'sheet' });
+    it('starts from HR’s figure: earlier days, credits and adjustments no longer count', () => {
+      const r = run({
+        hrBalance: sheet(2.5 * 3600),
+        days: [day('2026-06-01', 3600), day('2026-11-30', 3600), day('2026-12-01', 1800), day('2026-12-02', 1200)],
+        adjustments: [{ key: 'a', date: '2026-05-01', pool: 'CASUAL', units: 3600, reason: null }],
+      });
+      expect(unitsText(r.left)).toBe('1 2/3');
+      expect([unitsText(r.given), unitsText(r.used), unitsText(r.unpaid), r.adjusted]).toEqual(['2 1/2', '5/6', '0', 0]);
+      expect(r.pools.EMERGENCY.left / 3600 + r.pools.CASUAL.left / 3600).toBeCloseTo(1 + 2 / 3);
+      expect(r.lines.every((l) => l.date >= '2026-11-30')).toBe(true);
+      // How the earlier days were paid for stays known, for the register and payroll.
+      expect(r.days.get('2026-06-01')).toMatchObject({ leaveUnits: 3600, unpaidUnits: 0 });
+    });
+    it('keeps a figure below 0 as HR wrote it, and later cuts are salary', () => {
+      const r = run({ hrBalance: sheet(-26 * 3600), days: [day('2026-12-01', 3600)] });
+      expect([unitsText(r.left), unitsText(r.used), unitsText(r.unpaid)]).toEqual(['-26', '0', '1']);
+    });
+    it('an intern keeps HR’s figure on the day the month ends, then the monthly rule goes on', () => {
+      const r = run({ intern: true, joinedOn: '2026-09-08', hrBalance: sheet(3 * 3600), today: '2026-12-26' });
+      expect(unitsText(r.left)).toBe('4');
+      expect(r.lapsed).toBe(0);
+    });
+  });
+
   it('uses casual leave, then emergency leave, then salary, and stops at 0', () => {
     const days = Array.from({ length: 16 }, (_, i) => day(`2026-05-${String(i + 1).padStart(2, '0')}`, 3600));
     const r = run({ days });

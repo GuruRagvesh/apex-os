@@ -64,12 +64,12 @@ function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
         {[
-          ['Leave given', d.totals.given],
+          [d.startsFrom ? `Left on ${fullDate(d.startsFrom.date)}` : 'Leave given', d.totals.given],
           ...(d.totals.adjusted !== '0' ? [['Changed by HR', d.totals.adjusted]] : []),
-          ['Leave used', d.totals.used],
+          [d.startsFrom ? 'Used since' : 'Leave used', d.totals.used],
           ...(d.totals.lapsed !== '0' ? [['Ended unused', d.totals.lapsed]] : []),
           ['Leave left', d.totals.left],
-          ['Cut from salary', d.totals.unpaid],
+          [d.startsFrom ? 'Cut from salary since' : 'Cut from salary', d.totals.unpaid],
         ].map(([label, value]) => (
           <div key={label} style={box}><small style={{ ...muted, display: 'block', fontSize: 12 }}>{label}</small><b style={{ fontSize: 20 }}>{value}</b></div>
         ))}
@@ -77,6 +77,8 @@ function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
       <p style={{ margin: '8px 0 0', fontSize: 12.5 }}>
         {pools.filter(([, p]) => p).map(([label, p]) => `${label}: ${p!.left} left of ${p!.given}`).join(' · ')}
       </p>
+
+      {d.startsFrom && <p style={{ ...muted, margin: '8px 0 0', fontSize: 12.5 }}>The balance up to {fullDate(d.startsFrom.date)} is from HR’s sheet. Earlier days are listed below, but they do not change it again.</p>}
 
       <h4 style={{ margin: '16px 0 6px' }}>Every cut</h4>
       {d.days.length === 0 ? <p style={muted}>No leave or pay was cut this year.</p> : (
@@ -90,8 +92,12 @@ function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
                   <td>{x.punchInAt || x.punchOutAt ? `${x.punchInAt ? companyTime(x.punchInAt) : '—'} to ${x.punchOutAt ? companyTime(x.punchOutAt) : '—'}` : '—'}</td>
                   <td style={{ whiteSpace: 'normal', minWidth: 180 }}>{x.reasons.length ? x.reasons.map((l) => `${l.label} (${l.amount})`).join(' + ') : 'Set before the rules, or in a closed month'}</td>
                   <td className={cx('n')}><b>{x.cut}</b></td>
-                  <td className={cx('n')}>{x.leave}</td>
-                  <td className={cx('n')} style={x.salary !== '0' ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{x.salary}</td>
+                  {x.inHrBalance ? <td colSpan={2} className={cx('n')} style={muted}>In HR’s balance</td> : (
+                    <>
+                      <td className={cx('n')}>{x.leave}</td>
+                      <td className={cx('n')} style={x.salary !== '0' ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{x.salary}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

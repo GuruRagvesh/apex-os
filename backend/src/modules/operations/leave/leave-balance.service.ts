@@ -447,7 +447,7 @@ export class LeaveBalanceService {
       // days the ledger has not already counted.
       const dates = this.workingDays
         .enumerateBusinessDates(request.startDate, request.endDate)
-        .filter((d) => d >= ledger.yearStart && d <= ledger.yearEnd && !(approved && recorded.has(d)));
+        .filter((d) => d >= ledger.yearStart && d <= ledger.yearEnd && !(approved && (recorded.has(d) || (ledger.startsFrom !== null && d <= ledger.startsFrom.date))));
       if (dates.length === 0) continue;
       let days = 0;
       try {
@@ -462,7 +462,8 @@ export class LeaveBalanceService {
       if (approved) ahead += days;
       else pending += days;
     }
-    const left = Math.max(0, unitsToDays(ledger.left) - ahead);
+    // HR's sheet may start a person below 0. Their leave booked ahead is then unpaid, and the figure stays as HR gave it.
+    const left = ledger.left < 0 ? unitsToDays(ledger.left) : Math.max(0, unitsToDays(ledger.left) - ahead);
     const given = unitsToDays(ledger.given + ledger.adjusted - ledger.lapsed);
     return {
       allocation: given,
@@ -480,7 +481,8 @@ export class LeaveBalanceService {
   /** Paid leave still free for one request being approved, under the rules. Null = the rules do not apply. */
   async ruledAvailable(userId: string, startDate: Date, leaveId: string): Promise<number | null> {
     const year = this.tva.financialYear(startDate).startYear;
-    return (await this.ruledBalance(userId, year, 'ANNUAL', leaveId))?.balance ?? null;
+    const balance = (await this.ruledBalance(userId, year, 'ANNUAL', leaveId))?.balance ?? null;
+    return balance === null ? null : Math.max(0, balance);
   }
 
   /**

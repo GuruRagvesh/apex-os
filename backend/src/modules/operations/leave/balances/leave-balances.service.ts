@@ -19,7 +19,7 @@ import { DAY_UNITS, daysToUnits, unitsNumber, unitsText } from '../../../platfor
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
 import { csvTemplate, jsonTemplate, leaveImportPrompt, readLeaveUpload, xlsxTemplate } from './leave-balance-formats';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
-import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, sheetFit, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -56,6 +56,8 @@ export interface LeaveBalanceLine {
     recordedThrough: string | null;
     /** HR's own figure from a sheet or an edit, and how far Apex is from it on that day. "0" = they agree. */
     check: { sheet: string; apex: string; difference: string } | null;
+    /** The balance starts from HR's sheet: this much was left on this day. Given and used then count from that day. */
+    startsFrom: { date: string; left: string } | null;
   } | null;
 }
 
@@ -210,14 +212,12 @@ export class LeaveBalancesService {
       ? [{ name: 'Monthly' as const, left: unitsText(y.pools.MONTHLY.left) }]
       : [{ name: 'Casual' as const, left: unitsText(y.pools.CASUAL.left) }, { name: 'Emergency' as const, left: unitsText(y.pools.EMERGENCY.left) }];
     let check: NonNullable<LeaveBalanceLine['rules']>['check'] = null;
-    if (own) {
-      const asOf = own.kind === 'LEFT_ON_DATE' ? day(new Date(own.asOfDate)) : null;
-      // Left on that day = everything given, adjusted, used or lapsed up to it.
-      const apex = asOf ? y.lines.filter((l) => l.kind !== 'LWP' && l.date <= asOf).reduce((n, l) => n + l.units, 0) : y.given + y.adjusted;
+    if (own && !y.startsFrom) {
+      const apex = y.given + y.adjusted;
       const sheet = daysToUnits(Number(own.days));
-      check = { sheet: `${unitsText(sheet)}${asOf ? ` left on ${niceDay(asOf)}` : ' for the year'}`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
+      check = { sheet: `${unitsText(sheet)} for the year`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
     }
-    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), pools, recordedThrough: y.recordedThrough, check };
+    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units) } : null };
   }
 
   /** The list as CSV, the columns the page shows. */
@@ -233,7 +233,7 @@ export class LeaveBalancesService {
     if (data.ruled) {
       // As decimals: a spreadsheet reads "1/3" as the first of March.
       const decimal = (text?: string) => (text === undefined ? '' : unitsNumber(text));
-      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
+      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
       const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'HR sheet', 'Difference from sheet'];
       return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [ruledHead.join(','), ...rows].join('\r\n') };
     }
@@ -364,7 +364,10 @@ export class LeaveBalancesService {
   private async plan(buffer: Buffer, fileName: string, setup: BalanceSetup) {
     const { sheets, issues } = await readLeaveUpload(buffer, fileName);
     const filled = (g: Cell[][]) => g.filter((r) => r?.some((c) => c !== null && c !== undefined && String(c).trim() !== '')).length;
-    const sheet = setup.sheet ? sheets.find((s) => s.name === setup.sheet) : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
+    // The sheet that holds a person and their days left. Several do: the first, as HR ordered them (the working sheets come after).
+    const byFit = [...sheets].sort((a, b) => sheetFit(b.grid) - sheetFit(a.grid));
+    const guess = byFit[0] && sheetFit(byFit[0].grid) > 0 ? byFit[0] : [...sheets].sort((a, b) => filled(b.grid) - filled(a.grid))[0];
+    const sheet = setup.sheet ? sheets.find((s) => s.name === setup.sheet) : guess;
     if (!sheet) throw new BadRequestException(`There is no sheet called "${setup.sheet}" in this file.`);
     const shape = readBalanceShape(sheet.grid, setup);
     const hasLeft = shape.columns.some((c) => c.field === 'left');
@@ -536,7 +539,13 @@ export class LeaveBalancesService {
       await tx.leaveBalanceImport.update({ where: { id: batch.id }, data: { summary } });
       return { id: batch.id, changed };
     }, { timeout: 60_000 });
+    await this.followSheet(plan.lines.filter((l) => l.status === 'CHANGE' && l.save && l.userId).map((l) => l.userId!), plan.year);
     return { alreadyImported: false, importId: result.id, ...plan.counts, changed: result.changed, lines: plan.lines };
+  }
+
+  /** The leave record starts from HR's sheet, so it is worked out again for everyone whose balance changed. */
+  private async followSheet(userIds: string[], year: number) {
+    for (const userId of new Set(userIds)) await this.ledger?.sync(userId, year);
   }
 
   // ─────────────────────────── history and undo ───────────────────────────
@@ -606,8 +615,9 @@ export class LeaveBalancesService {
       const skipped = Math.max(0, Number(summary.changed ?? current.length) - current.length);
       const undone = { at: this.tva.now().toISOString(), byId: actor?.id ?? actor?.sub, byName: actor?.name ?? 'Unknown', restored: current.length, skipped };
       await tx.leaveBalanceImport.update({ where: { id: importId }, data: { summary: { ...summary, undone } } });
-      return undone;
+      return { ...undone, userIds: current.map((b: any) => b.userId as string) };
     }, { timeout: 60_000 });
+    await this.followSheet(result.userIds, batch.financialYear);
     return { restored: result.restored, skipped: result.skipped };
   }
 

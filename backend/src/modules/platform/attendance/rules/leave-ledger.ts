@@ -6,6 +6,9 @@
  * order: each cut uses casual leave, then emergency leave, then salary. Working
  * it out again from the same days always gives the same lines, so an import, a
  * correction or an undo only has to change the days.
+ *
+ * HR's own balance sheet wins: when it says what was left on a day, the balance
+ * starts from that figure and only what happens after that day changes it.
  */
 import {
   toUnits,
@@ -70,6 +73,8 @@ export interface LedgerInput {
   intern: boolean;
   days: LedgerDay[];
   adjustments: LedgerAdjustment[];
+  /** What HR's balance sheet says was left at the end of a day. May be below 0. */
+  hrBalance?: { date: string; units: number; reason: string } | null;
 }
 
 export interface LedgerResult {
@@ -83,6 +88,8 @@ export interface LedgerResult {
   unpaid: number;
   left: number;
   pools: Record<LeavePoolName, { given: number; used: number; left: number }>;
+  /** Set when the balance starts from HR's sheet. The totals and lines above then cover only what came after it. */
+  startsFrom: { date: string; units: number } | null;
 }
 
 const monthEnd = (month: string) => {
@@ -96,7 +103,7 @@ const nextMonth = (month: string) => {
 
 export function projectLedger(input: LedgerInput): LedgerResult {
   const { rules, yearStart, yearEnd } = input;
-  const lines: LedgerLine[] = [];
+  let lines: LedgerLine[] = [];
   const days: LedgerResult['days'] = new Map();
   const pools: LedgerResult['pools'] = {
     CASUAL: { given: 0, used: 0, left: 0 },
@@ -107,7 +114,8 @@ export function projectLedger(input: LedgerInput): LedgerResult {
   type Event =
     | { date: string; order: 0; line: LedgerLine }
     | { date: string; order: 1; day: LedgerDay }
-    | { date: string; order: 2; lapse: string };
+    | { date: string; order: 2; lapse: string }
+    | { date: string; order: 3; balance: NonNullable<LedgerInput['hrBalance']> };
   const events: Event[] = [];
   const credit = (key: string, date: string, pool: LeavePoolName, units: number, reason: string) => {
     if (units > 0) events.push({ date, order: 0, line: { key, date, kind: 'CREDIT', pool, units, ruleVersionId: input.ruleVersionId, reason } });
@@ -135,14 +143,38 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     events.push({ date: a.date, order: 0, line: { key: a.key, date: a.date, kind: 'ADJUSTMENT', pool: a.pool, units: a.units, reason: a.reason } });
   }
   for (const day of input.days) events.push({ date: day.date, order: 1, day });
+  if (input.hrBalance) events.push({ date: input.hrBalance.date, order: 3, balance: input.hrBalance });
   events.sort((a, b) => (a.date === b.date ? a.order - b.order : a.date < b.date ? -1 : 1));
 
   let given = 0;
   let adjusted = 0;
   let lapsed = 0;
   let unpaid = 0;
+  let startsFrom: LedgerResult['startsFrom'] = null;
 
   for (const e of events) {
+    if (e.order === 3) {
+      // Start again from HR's figure. The earlier days keep how they were paid
+      // for (`days`), but they are already inside the figure, so they no longer count.
+      const { date, units, reason } = e.balance;
+      lines = [];
+      adjusted = lapsed = unpaid = 0;
+      given = units;
+      for (const p of Object.values(pools)) p.given = p.used = p.left = 0;
+      const open = (pool: LeavePoolName, part: number) => {
+        pools[pool].given = pools[pool].left = part;
+        lines.push({ key: `HR_BALANCE:${pool}`, date, kind: 'CREDIT', pool, units: part, reason });
+      };
+      if (input.intern) open('MONTHLY', units);
+      else {
+        // The sheet has one figure. Casual leave is used first, so what is left is emergency leave first.
+        const emergency = Math.min(Math.max(0, units), toUnits(rules.leave.emergencyDays)!);
+        open('CASUAL', units - emergency);
+        if (emergency > 0) open('EMERGENCY', emergency);
+      }
+      startsFrom = { date, units };
+      continue;
+    }
     if (e.order === 0) {
       const pool = e.line.pool!;
       pools[pool].left += e.line.units;
@@ -198,5 +230,6 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     unpaid,
     left: all.reduce((n, p) => n + p.left, 0),
     pools,
+    startsFrom,
   };
 }

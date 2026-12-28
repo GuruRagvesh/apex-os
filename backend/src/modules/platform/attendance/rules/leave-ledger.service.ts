@@ -65,7 +65,7 @@ export class LeaveLedgerService {
     const governing = await this.rules.rulesForYear(yearStart, yearEnd);
     if (!governing) return null;
     const range = { gte: new Date(`${yearStart}T00:00:00.000Z`), lte: new Date(`${yearEnd}T00:00:00.000Z`) };
-    const [user, rows, closes, adjustments] = await Promise.all([
+    const [user, rows, closes, adjustments, sheet] = await Promise.all([
       client.user.findUnique({
         where: { id: userId },
         select: { joiningDate: true, lastWorkingDate: true, employmentType: true, role: { select: { name: true } } },
@@ -82,6 +82,10 @@ export class LeaveLedgerService {
       client.leaveLedgerEntry.findMany({
         where: { userId, financialYear: year, kind: 'ADJUSTMENT', reversedAt: null },
         select: { lineKey: true, entryDate: true, pool: true, units: true, reason: true },
+      }),
+      client.employeeLeaveBalance.findUnique({
+        where: { userId_financialYear: { userId, financialYear: year } },
+        select: { kind: true, days: true, asOfDate: true },
       }),
     ]);
     if (!user) throw new NotFoundException('That person is not in Apex.');
@@ -122,6 +126,11 @@ export class LeaveLedgerService {
       intern,
       days,
       adjustments: adjustments.map((a: any) => ({ key: a.lineKey, date: iso(a.entryDate)!, pool: a.pool, units: a.units, reason: a.reason })),
+      // "Left on a day" is a fact HR counted. "Days for the year" is not: the rules give those.
+      hrBalance:
+        sheet?.kind === 'LEFT_ON_DATE' && sheet.asOfDate
+          ? { date: iso(sheet.asOfDate)!, units: daysToUnits(Number(sheet.days)), reason: 'Leave left, from HR’s balance sheet' }
+          : null,
     };
     return {
       ...projectLedger(input),
@@ -230,6 +239,8 @@ export class LeaveLedgerService {
         left: unitsText(result.left),
         unpaid: unitsText(result.unpaid),
       },
+      /** HR's balance sheet decides up to this day; earlier days are listed but already inside it. */
+      startsFrom: result.startsFrom ? { date: result.startsFrom.date, left: unitsText(result.startsFrom.units) } : null,
       pools: result.intern ? { monthly: pool(result.pools.MONTHLY) } : { casual: pool(result.pools.CASUAL), emergency: pool(result.pools.EMERGENCY) },
       credits: result.lines
         .filter((l) => l.kind === 'CREDIT' || l.kind === 'LAPSED' || l.kind === 'ADJUSTMENT')
@@ -244,6 +255,7 @@ export class LeaveLedgerService {
           decidedBy: r.decidedBy,
           leaveType: r.leaveType,
           needsReview: r.evaluationState === 'NEEDS_REVIEW',
+          inHrBalance: result.startsFrom !== null && iso(r.date)! <= result.startsFrom.date,
           reasons: Array.isArray(r.cutDetail) ? (r.cutDetail as any[]).map((l) => ({ label: String(l.label), amount: unitsText(Number(l.units)) })) : [],
           cut: unitsText(split.leaveUnits + split.unpaidUnits),
           leave: unitsText(split.leaveUnits),
@@ -267,8 +279,15 @@ export class LeaveLedgerService {
     const reason = String(body?.reason ?? '').trim();
     if (reason.length < 5 || reason.length > 300) throw new BadRequestException('Write a short reason (5 to 300 characters).');
     const { yearStart, yearEnd } = this.bounds(year);
-    const date = String(body?.date ?? yearStart);
+    const sheet = await this.prisma.employeeLeaveBalance.findUnique({
+      where: { userId_financialYear: { userId, financialYear: year } },
+      select: { kind: true, asOfDate: true },
+    });
+    const countedOn = sheet?.kind === 'LEFT_ON_DATE' ? iso(sheet.asOfDate) : null;
+    const today = this.tva.companyToday();
+    const date = String(body?.date ?? (countedOn ? (today > yearEnd ? yearEnd : today) : yearStart));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < yearStart || date > yearEnd) throw new BadRequestException('The day must be in the financial year.');
+    if (countedOn && date <= countedOn) throw new BadRequestException(`HR’s balance sheet decides the leave up to ${countedOn}. Pick a later day.`);
     const person = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
     if (!person) throw new NotFoundException('That person is not in Apex.');
     const actorId = actor?.id ?? actor?.sub;

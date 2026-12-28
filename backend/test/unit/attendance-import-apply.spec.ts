@@ -69,6 +69,7 @@ function rig(over: any = {}) {
     // void-returning lock asked for as a query is rejected here too.
     ...makeRawSqlDouble((sql, args) => { locks.push([sql, ...args]); return []; }),
     attendanceImportBatch: {
+      findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => {
         // Simulates another worker claiming the batch mid-run.
         if (over.stealAfterRows !== undefined && created.length >= over.stealAfterRows) {

@@ -38,6 +38,8 @@ export interface LeaveBalanceLine {
     recordedThrough: string | null;
     /** HR's own figure and how far Apex is from it; "0" = they agree. */
     check: { sheet: string; apex: string; difference: string } | null;
+    /** The balance starts from HR's sheet: this much was left on this day. Given and used count from then. */
+    startsFrom?: { date: string; left: string } | null;
   } | null;
 }
 

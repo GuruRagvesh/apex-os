@@ -250,7 +250,24 @@ export function sheetCountedOn(grid: Cell[][], headerRow: number): string | null
       if (found) return found;
     }
   }
+  // "April to November 2026": counted at the end of the last month named.
+  for (const row of grid.slice(0, Math.max(0, headerRow))) {
+    for (const cell of row ?? []) {
+      const m = /\b(?:to|till|until|upto|-|–)\s*([a-z]{3,9})[\s,'-]*(\d{4})\b/i.exec(typeof cell === 'string' ? cell : '');
+      const month = m && monthOf(`${m[1]} ${m[2]}`);
+      if (month) return monthEnd(month);
+    }
+  }
   return null;
+}
+
+/** How surely a sheet of the file is the balance sheet: a person with days left beats a person with days allowed. */
+export function sheetFit(grid: Cell[][]): number {
+  const shape = readBalanceShape(grid);
+  if (!shape.headerFound) return 0;
+  const has = (f: BalanceField) => shape.columns.some((c) => c.field === f);
+  if (!has('employeeId') && !has('employeeName')) return 0;
+  return has('left') ? 2 : has('allowed') ? 1 : 0;
 }
 
 /** 2026-11-30 -> "30 Nov 2026". */

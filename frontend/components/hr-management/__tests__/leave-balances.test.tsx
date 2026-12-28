@@ -51,6 +51,15 @@ const RECORD = {
 };
 
 describe('Leave balances worked out by the attendance rules', () => {
+  it('shows HR\'s figure, the day it was counted, and a balance below 0 as it is', async () => {
+    const data = RULED();
+    data.lines = [line({ left: -6.5, rules: { given: '-6 1/2', used: '0', left: '-6 1/2', salary: '1/2', pools: [], recordedThrough: '2026-12-24', check: null, startsFrom: { date: '2026-11-30', left: '-6 1/2' } } })];
+    get.mockResolvedValue(data);
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    expect(await screen.findByText(/-6 1\/2 left/)).toBeTruthy();
+    expect(screen.getByText(/on 30 Nov 2026, used since then counts/)).toBeTruthy();
+  });
+
   it('shows exact amounts, the salary cut and where HR\'s sheet differs; no balance can be typed over', async () => {
     get.mockResolvedValue(RULED());
     withQuery(<LeaveBalances onToast={() => undefined} />);
