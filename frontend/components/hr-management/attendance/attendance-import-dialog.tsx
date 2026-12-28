@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select, useConfirmDialog } from '@apex/shared-ui';
-import { applyBatch, approveBatch, getBatch, getRows, listBatches, type ImportRow } from '../../attendance/import-api';
+import { applyBatch, approveBatch, getBatch, getRows, listBatches, rePreviewBatch, type ImportRow } from '../../attendance/import-api';
 import { BATCH_STATUS, displayStatus, displayTime, explainCode, type BatchStatus } from '../../attendance/import-presentation';
 import { attendanceKeys } from './attendance-api';
 import { sheetApi, setupOf, type CodeMeaning, type DayChoice, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
@@ -102,6 +102,14 @@ const proposedText = (r: Row) => {
 const problemText = (code: string) =>
   code === 'EMPLOYEE_UNKNOWN' ? 'Not matched to anyone in Apex' : explainCode(code).message;
 
+const dayCount = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+/** Days the server could not save (a busy database): compared with today again, then only those are saved. */
+const saveMissed = async (id: string) => {
+  await rePreviewBatch(id);
+  await approveBatch(id);
+  return applyBatch(id);
+};
+
 /** Imports already made, with a way back. Shown until a file is picked. */
 function EarlierImports({ onFail, onUndone }: { onFail: (m: string) => void; onUndone: (m: string) => void }) {
   const client = useQueryClient();
@@ -124,13 +132,30 @@ function EarlierImports({ onFail, onUndone }: { onFail: (m: string) => void; onU
       setBusy('');
     }
   };
+  const again = async (id: string) => {
+    setBusy(id);
+    onFail('');
+    try {
+      const out = await saveMissed(id);
+      const left = out.stale + out.failed;
+      const text = `${dayCount(out.applied)} saved${left ? ` · ${left} still not saved` : ''}`;
+      if (left) onFail(text);
+      else onUndone(text);
+    } catch (e) {
+      onFail(failText(e, 'The missed days could not be saved. Try again.'));
+    } finally {
+      await client.invalidateQueries({ queryKey: attendanceKeys.all });
+      setBusy('');
+    }
+  };
   return (
     <Section title="Earlier imports" count={made.length}>
       {dialog}
       <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
         {made.map((b) => (
           <li key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line)', padding: '6px 0' }}>
-            <span><b>{b.fileName}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{[`${b.appliedRows} days`, b.periodFrom && b.periodTo ? `${fullDate(b.periodFrom.slice(0, 10))} to ${fullDate(b.periodTo.slice(0, 10))}` : null, b.uploadedBy?.name, BATCH_STATUS[b.status as BatchStatus]?.label].filter(Boolean).join(' · ')}</small></span>
+            <span><b>{b.fileName}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{[`${b.appliedRows} days`, b.status === 'PARTIALLY_APPLIED' && b.failedRows ? `${b.failedRows} not saved` : null, b.periodFrom && b.periodTo ? `${fullDate(b.periodFrom.slice(0, 10))} to ${fullDate(b.periodTo.slice(0, 10))}` : null, b.uploadedBy?.name, BATCH_STATUS[b.status as BatchStatus]?.label].filter(Boolean).join(' · ')}</small></span>
+            {b.status === 'PARTIALLY_APPLIED' && b.failedRows > 0 && <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => void again(b.id)}>{busy === b.id ? 'Working…' : 'Save missed days'}</button>}
             {b.status !== 'UNDONE' && <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => void undo(b.id, b.fileName, b.appliedRows)}>{busy === b.id ? 'Undoing…' : 'Undo'}</button>}
           </li>
         ))}
@@ -213,8 +238,13 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
       await approveBatch(batch.id);
       const result = await applyBatch(batch.id);
       await client.invalidateQueries({ queryKey: attendanceKeys.all });
-      const skipped = result.stale + result.failed;
-      onDone(`Imported ${result.applied} ${result.applied === 1 ? 'day' : 'days'}${skipped ? ` · ${skipped} not applied` : ''}`);
+      const missed = result.stale + result.failed;
+      if (!missed) return onDone(`Imported ${dayCount(result.applied)}`);
+      // Stays open: a passing message was easy to miss, and the days looked imported.
+      choose();
+      setErr(result.applied
+        ? `Imported ${dayCount(result.applied)}. ${dayCount(missed)} could not be saved. Press "Save missed days" under Earlier imports.`
+        : 'No day could be saved. Choose the file and import it again.');
     } catch (e) {
       setErr(failText(e, 'The import did not finish. Try again.'));
     } finally {

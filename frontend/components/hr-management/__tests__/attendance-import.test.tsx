@@ -98,6 +98,32 @@ describe('HR Attendance: Import sheet', () => {
     expect(onDone).toHaveBeenCalledWith('Imported 1 day');
   });
 
+  it('says which days were missed, stays open, and saves only those', async () => {
+    let made = [{ id: 'b9', fileName: 'nov.xlsx', status: 'PARTIALLY_APPLIED', appliedRows: 1, failedRows: 1, periodFrom: null, periodTo: null }];
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b9', reference: 'AI-9', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValueOnce({ reference: 'AI-9', status: 'PARTIALLY_APPLIED', attempted: 2, applied: 1, stale: 0, failed: 1, noOps: 0 })
+      .mockResolvedValueOnce({ status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValueOnce({ reference: 'AI-9', status: 'APPLIED', attempted: 1, applied: 1, stale: 0, failed: 0, noOps: 0 });
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? {} : url.endsWith('/preview') ? [row({}), row({})] : made));
+    const onDone = jest.fn();
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={onDone} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 days' }));
+    expect(await screen.findByText(/Imported 1 day\. 1 day could not be saved/)).toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByText(/1 not saved/)).toBeInTheDocument();
+    made = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Save missed days' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('1 day saved'));
+    expect(post.mock.calls.slice(4).map((c) => c[0])).toEqual(['/attendance/import/b9/re-preview', '/attendance/import/b9/approve', '/attendance/import/b9/apply']);
+  });
+
   it('asks about days whose status and note disagree, and sends only what HR chose', async () => {
     const day = (r: number, note: string) => ({ row: r, person: 'Test One', date: `2026-11-0${r}`, sheetStatus: 'Absent', note, punches: '', why: 'NOTE' });
     post

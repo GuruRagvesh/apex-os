@@ -4,7 +4,7 @@
  * leave is worked out from those days, the import can be undone, and days that
  * were already stored change only through the recalculation.
  */
-import { buildHarness, givenApprovedLeave, givenAttendance, Harness, Seed, seedCompany } from './harness';
+import { buildHarness, givenApprovedLeave, givenAttendance, Harness, rawClient, Seed, seedCompany } from './harness';
 import { TVAService } from '../../src/common/services/tva.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
@@ -102,6 +102,26 @@ describe('attendance and leave rules', () => {
     // The registers read these two figures.
     expect((await day(seed.employees.A.id, '2026-04-08'))!.lwpDeducted).toBe(1);
     expect((await day(seed.employees.A.id, '2026-04-02'))!.leaveDeducted).toBeCloseTo(1 / 3, 10);
+  });
+
+  it('saves every day although the month is held longer than a database transaction normally waits', async () => {
+    await start();
+    const other = rawClient();
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => { held = resolve; });
+    const slow = other.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(4271::int, 202604::int)`;
+      held();
+      await new Promise((resolve) => setTimeout(resolve, 7_000));
+    }, { timeout: 30_000 });
+    try {
+      await holding;
+      const { out } = await importSheet(APRIL);
+      expect(out).toMatchObject({ status: 'APPLIED', applied: 9, stale: 0, failed: 0 });
+    } finally {
+      await slow;
+      await other.$disconnect();
+    }
   });
 
   it('covers days before the person’s attendance setup, never before they joined', async () => {

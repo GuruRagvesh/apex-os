@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { PrismaService } from '../../../../prisma/prisma.service';
+import { isDroppedConnection, PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
@@ -74,6 +74,21 @@ const HEARTBEAT_INTERVAL_MS = 20 * 1000;
 
 /** People whose days are applied side by side when HR's own sheet is imported. */
 const SHEET_LANES = 2;
+
+/**
+ * One day may wait for the month's lock and for a slow database. Prisma's own
+ * limits (2 s for a connection, 5 s for the transaction) skipped good days on a
+ * small server. Must stay well under APPLY_LEASE_MS.
+ */
+const ROW_TRANSACTION = { maxWait: 15_000, timeout: 45_000 };
+/** Waits before a day that hit a busy database is tried again. */
+const ROW_RETRY_DELAYS_MS = [500, 2_000];
+
+/** The database was busy or dropped the connection: the day itself is fine, so it is tried again. */
+function isBusyDatabase(error: any): boolean {
+  // Transaction expired, no free connection, write conflict, database unreachable or timed out.
+  return ['P2028', 'P2024', 'P2034', 'P1001', 'P1002', 'P1008'].includes(error?.code) || isDroppedConnection(error);
+}
 
 const byPerson = <T extends { userId: string | null }>(rows: T[]): T[][] => {
   const lanes = new Map<string | null, T[]>();
@@ -388,6 +403,9 @@ export class AttendanceImportApplyService {
 
     if (claimed.sheetSetup) await this.coverEarlierDays(rows, applierId);
 
+    // Days an earlier run of this batch already saved (it is being resumed, or its missed days tried again).
+    const before = await this.prisma.attendanceImportRow.count({ where: { batchId, applyState: 'APPLIED' } });
+
     let applied = 0;
     let stale = 0;
     let failed = 0;
@@ -415,7 +433,7 @@ export class AttendanceImportApplyService {
         const now = this.tva.now().getTime();
         if (now - lastBeat >= HEARTBEAT_INTERVAL_MS) {
           lastBeat = now;
-          if (!(await this.beat(batchId, claimed.applyAttemptId, applied))) stop = true;
+          if (!(await this.beat(batchId, claimed.applyAttemptId, before + applied))) stop = true;
         }
       }
     };
@@ -424,8 +442,10 @@ export class AttendanceImportApplyService {
     // days always go in date order. Every other import stays one row at a time.
     const lanes = claimed.sheetSetup ? byPerson(rows) : [rows];
     const next = lanes[Symbol.iterator]();
+    // Days of one month wait on the same lock, so one month gains nothing from a second lane.
+    const months = new Set(rows.map((r) => businessMonthOf(this.tva.companyBusinessDate(r.businessDate!)))).size;
     await Promise.all(
-      Array.from({ length: Math.min(SHEET_LANES, lanes.length) }, async () => {
+      Array.from({ length: Math.min(SHEET_LANES, lanes.length, months) }, async () => {
         for (let lane = next.next(); !lane.done && !stop; lane = next.next()) await applyInOrder(lane.value);
       }),
     );
@@ -458,7 +478,7 @@ export class AttendanceImportApplyService {
       data: {
         status: status as any,
         appliedAt: this.tva.now(),
-        appliedRows: applied,
+        appliedRows: before + applied,
         failedRows: failed + stale,
         failureReason:
           status === 'FAILED'
@@ -1039,6 +1059,29 @@ export class AttendanceImportApplyService {
     batch: any,
     applierId: string,
   ): Promise<'APPLIED' | 'SKIPPED_STALE' | 'FAILED' | 'LOST_OWNERSHIP'> {
+    for (const delay of ROW_RETRY_DELAYS_MS) {
+      try {
+        return await this.applyRowOnce(row, batch, applierId);
+      } catch {
+        // Only a busy database gets here (see applyRowOnce).
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        // The first try may have been saved although its answer was lost.
+        const saved = await this.prisma.attendanceImportRow
+          .findUnique({ where: { id: row.id }, select: { applyState: true } })
+          .catch(() => null);
+        if (saved?.applyState === 'APPLIED') return 'APPLIED';
+      }
+    }
+    return this.applyRowOnce(row, batch, applierId, true);
+  }
+
+  /** One try. A busy database is thrown for applyRow() to try again, except on the last try. */
+  private async applyRowOnce(
+    row: any,
+    batch: any,
+    applierId: string,
+    lastTry = false,
+  ): Promise<'APPLIED' | 'SKIPPED_STALE' | 'FAILED' | 'LOST_OWNERSHIP'> {
     const businessDate = this.tva.companyBusinessDate(row.businessDate);
 
     try {
@@ -1166,10 +1209,12 @@ export class AttendanceImportApplyService {
             failureReason: null,
           },
         });
-      });
+      }, ROW_TRANSACTION);
 
       return 'APPLIED';
     } catch (error: any) {
+      if (!lastTry && isBusyDatabase(error)) throw error;
+
       // Not our batch any more. Write nothing at all, not even a row status:
       // these rows belong to whoever holds the current attempt.
       if (error instanceof LostOwnership) return 'LOST_OWNERSHIP';
