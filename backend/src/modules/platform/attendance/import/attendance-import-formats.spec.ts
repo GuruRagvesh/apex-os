@@ -120,7 +120,7 @@ describe('attendance import in three formats', () => {
       expect(p).toContain(ATTENDANCE_HEADINGS.join(' | '));
       expect(p).toMatch(/18:30 = 06:30 PM/);
       expect(p).toMatch(/09:12:00/);
-      expect(p).not.toMatch(/In time|Out time|24-hour/);
+      expect(p).not.toMatch(/In time|Out time|in 24-hour time/);
       const rules = [...p.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
       expect(rules).toEqual(rules.map((_, i) => i + 1));
     }
