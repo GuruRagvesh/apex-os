@@ -572,23 +572,23 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   }));
 
   // Groups.
-  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[], hideSmall: boolean): GroupRow[] =>
+  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[]): GroupRow[] =>
     order
       .map((k) => {
         const agg = sumRecords(all.filter((r) => key(r) === k));
-        const hidden = hideSmall && agg.people > 0 && agg.people < SMALL_GROUP_MIN;
+        const hidden = agg.people > 0 && agg.people < SMALL_GROUP_MIN;
         return { key: k, label: label(k), agg: hidden ? null : agg, people: agg.people, hidden };
       })
       .filter((g) => g.people > 0);
   const deptLabels = new Map(all.map((r) => [r.dept.id, r.dept.label]));
   const deptOrder = departmentOptions(input.people).map((d) => d.id).filter((id) => deptLabels.has(id));
-  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder, false);
+  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder);
   const genderKey = (r: PersonMonth) => genderOf((byId.get(r.userId) as AttPerson).gender);
   const byGender =
     input.scope === 'COMPANY'
-      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'], true)
+      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'])
       : null;
-  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS, false);
+  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS);
 
   // Per person (leaders, people counts on the cards).
   const perPerson = new Map<string, Agg>();

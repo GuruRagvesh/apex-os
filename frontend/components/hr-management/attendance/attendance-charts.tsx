@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { Agg, AttendanceTabData, GroupRow, TrendBucket } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, attP, cx, leaveDays, nice, pct1, useTermProps } from './attendance-ui';
 import { Chart, ChartCard, HiddenTable, Legend } from '../people/people-charts';
+import { TOO_FEW } from '../people/people-format';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
 
@@ -156,9 +157,10 @@ function AwayChart({ buckets }: { buckets: TrendBucket[] }) {
 function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
   const tipProps = useTip();
   const G = rows.filter((g) => g.agg && g.people) as Array<GroupRow & { agg: Agg }>;
+  const few = rows.filter((g) => g.hidden);
   return (
     <>
-      <Chart label="Attendance and leave by department">
+      {G.length > 0 && <Chart label="Attendance and leave by department">
         {(W) => {
           const nar = W < 560;
           const lw = nar ? 0 : lwf(W);
@@ -210,19 +212,23 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
             </svg>
           );
         }}
-      </Chart>
+      </Chart>}
+      {few.length > 0 && <div className={cx('scale')}>{TOO_FEW}: {few.map((g) => `${g.label} (${g.people})`).join(', ')}</div>}
       <div className={cx('scale')}>Attendance % on the left (red when under {target}%). Bars: days per person of paid leave, unpaid leave and no-shows in these dates.</div>
       <HiddenTable
         caption="Attendance and leave by department"
         head={['Department', 'People', 'Attendance %', 'Paid leave / person', 'Unpaid leave / person', 'No-shows / person']}
-        rows={G.map((g) => [g.label, g.people, pct1(attP(g.agg)), (away(g.agg, 'paid') / g.people).toFixed(1), (g.agg.unpaidLeave / g.people).toFixed(1), (g.agg.noShow / g.people).toFixed(1)])}
+        rows={[
+          ...G.map((g) => [g.label, g.people, pct1(attP(g.agg)), (away(g.agg, 'paid') / g.people).toFixed(1), (g.agg.unpaidLeave / g.people).toFixed(1), (g.agg.noShow / g.people).toFixed(1)]),
+          ...few.map((g) => [g.label, g.people, 'hidden', 'hidden', 'hidden', 'hidden']),
+        ]}
       />
     </>
   );
 }
 
 /** The design's comparison table (gender, employment type). */
-function CmpTable({ rows, note, hideLabel }: { rows: GroupRow[]; note: string; hideLabel?: boolean }) {
+function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
   const R: Array<[string, (g: GroupRow & { agg: Agg }) => number, number, ('min' | 'max')?]> = [
     ['People', (g) => g.people, 0],
     ['Attendance %', (g) => attP(g.agg), 1, 'min'],
@@ -247,7 +253,7 @@ function CmpTable({ rows, note, hideLabel }: { rows: GroupRow[]; note: string; h
                   <td><b>{label}</b></td>
                   {vals.map((v, i) => (
                     <td key={rows[i].key} className={cx('n')}>
-                      {v == null ? (rows[i].hidden && !hideLabel ? <span className={cx('hidn')}>Hidden</span> : DASH) : w && known.length > 1 && v === ext ? <b style={{ color: 'var(--alert)' }}>{dec ? v.toFixed(1) : v}</b> : dec ? v.toFixed(1) : v}
+                      {v == null ? (rows[i].hidden ? <span className={cx('hidn')} title={TOO_FEW}>Hidden</span> : DASH) : w && known.length > 1 && v === ext ? <b style={{ color: 'var(--alert)' }}>{dec ? v.toFixed(1) : v}</b> : dec ? v.toFixed(1) : v}
                     </td>
                   ))}
                 </tr>
@@ -417,7 +423,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         )}
         <ChartCard title="By employment type" info="Attendance, leave, no-shows and lateness per person for each employment type." right={<span className={cx('sub')}>Per person</span>}>
           {ok && data.byType.length ? (
-            <CmpTable rows={data.byType} hideLabel note={`Red = lowest attendance or highest leave, absence or lateness${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
+            <CmpTable rows={data.byType} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
           ) : (
             empty()
           )}

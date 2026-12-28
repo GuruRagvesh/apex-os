@@ -6,7 +6,7 @@
 import s from './people.module.css';
 import type { PeopleTabData } from './people-types';
 import { dayMonth } from './people-range';
-import { MIX_LABEL, MIX_ORDER } from './people-format';
+import { MIX_LABEL, MIX_ORDER, TOO_FEW } from './people-format';
 import { IconMan, IconWoman, Info, tipText, useCountUp, useTip } from './people-ui';
 
 const DASH = '—';
@@ -42,7 +42,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const asOf = `As of ${dayMonth(data.range.until)}`;
   const departments = data.makeup.byDepartment.filter((d) => d.id !== 'none').length;
   const level = data.assumptions.attritionFlagLevel.value;
-  const mix = MIX_ORDER.filter((b) => b !== 'OTHER' || k.employmentMix.OTHER > 0);
+  const mix = MIX_ORDER.filter((b) => b !== 'OTHER' || (k.employmentMix?.OTHER ?? 0) > 0);
   const g = k.genderMix;
   const known = (x: { count: number | null; hidden: boolean }) => (x.hidden || x.count == null ? null : x.count);
   const women = known(g.women);
@@ -51,6 +51,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const notRecorded = (g.notRecorded.count ?? 0) + (g.preferNotToSay.count ?? 0);
   const fewer = `fewer than ${data.assumptions.smallGroupMin}`;
   const ageMissing = k.age.notRecorded;
+  const tooFew = k.headcount > 0 ? TOO_FEW : null; // no one in view is not "too few"
   const share = (x: { share: number | null; hidden: boolean }) => (x.hidden || x.share == null ? null : x.share * 100);
 
   return (
@@ -62,13 +63,13 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
       <Card
         label="Employment mix"
         tip={tipOf('Employment mix', 'Full time, probation, interns and notice period.')}
-        sub={mix.map((b, i) => <span key={b}>{i ? ' · ' : ''}<b>{k.employmentMix[b]}</b> {SHORT[b] ?? MIX_LABEL[b]}</span>)}
+        sub={!k.employmentMix ? tooFew : mix.map((b, i) => <span key={b}>{i ? ' · ' : ''}<b>{k.employmentMix?.[b]}</b> {SHORT[b] ?? MIX_LABEL[b]}</span>)}
       >
         {/* Numbers instead of a strip (16 Dec 2026), so all eight cards fit in one row. */}
         <div className={s.mixn}>
           {mix.map((b) => (
             <span key={b}>
-              <b className={s.num}>{k.employmentMix[b]}</b>
+              <b className={s.num}>{k.employmentMix?.[b] ?? DASH}</b>
               {MINI[b] ?? MIX_LABEL[b]}
             </span>
           ))}
@@ -104,7 +105,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
         <div className={`${s.kv} ${s.num}`}><Count value={k.attrition.rate == null ? null : k.attrition.rate * 100} format={(v) => `${v.toFixed(0)}%`} /></div>
       </Card>
 
-      <Card label="Average tenure" tip={tipOf('Average tenure', 'How long people have been here.')} sub={<>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></>}>
+      <Card label="Average tenure" tip={tipOf('Average tenure', 'How long people have been here.')} sub={k.tenure.averageYears == null ? tooFew : <>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></>}>
         <div className={`${s.kv} ${s.num}`}>
           {k.tenure.averageYears == null ? DASH : <><Count value={k.tenure.averageYears} format={(v) => v.toFixed(1)} /><small>yrs</small></>}
         </div>
@@ -121,7 +122,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
         </div>
       </Card>
 
-      <Card label="New joiners" tip={tipOf('New joiners', `Here less than ${data.assumptions.newJoinerMonths} months.`)} sub={<><b>{pct0(k.newJoiners.share)}</b> of headcount · under {data.assumptions.newJoinerMonths} months</>}>
+      <Card label="New joiners" tip={tipOf('New joiners', `Here less than ${data.assumptions.newJoinerMonths} months.`)} sub={<>{k.newJoiners.share != null && <><b>{pct0(k.newJoiners.share)}</b> of headcount · </>}under {data.assumptions.newJoinerMonths} months</>}>
         <div className={`${s.kv} ${s.num}`}><Count value={k.newJoiners.count} format={(v) => String(Math.round(v))} /></div>
       </Card>
 

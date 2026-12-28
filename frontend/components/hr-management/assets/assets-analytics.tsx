@@ -11,6 +11,7 @@ import { useState, type ReactNode } from 'react';
 import { openNewAssetForms } from '@/app/(dashboard)/(operations)/assets/new-asset-forms';
 import type { AssetsTabData } from './assets-types';
 import { Chart } from '../people/people-charts';
+import { TOO_FEW } from '../people/people-format';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
 import { Card, Cols, DASH, Empty, HBars, Lg, AMBER, cx, inrShort } from './assets-ui';
@@ -224,6 +225,7 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
               names={['In use', 'In repair', 'With leavers']}
               fmt={perPerson ? (v) => v.toFixed(1) : String}
               rows={data.byDepartment.map((d) => {
+                if (d.inRepair == null || d.withLeavers == null) return { key: d.id, name: d.label, parts: [], note: perPerson ? TOO_FEW : `${d.items} items · ${TOO_FEW}` };
                 const div = perPerson ? Math.max(1, d.people) : 1;
                 return { key: d.id, name: d.label, parts: [(d.items - d.inRepair - d.withLeavers) / div, d.inRepair / div, d.withLeavers / div], right: `· ${d.people} people` };
               })}
@@ -238,7 +240,9 @@ export function AssetsAnalytics({ data, onType, onAttention, onDepartment, onSen
               colors={['var(--s2)', 'var(--s3)', AMBER.damaged, AMBER.missing, 'var(--s4)']}
               names={['Working', 'In repair', 'Damaged', 'Missing', 'With leavers']}
               fmt={(v) => `${Math.round(v)}%`}
-              rows={data.byDepartment.filter((d) => d.items).map((d) => ({ key: d.id, name: d.label, parts: [((d.items - d.inRepair - d.withLeavers) / d.items) * 100, (d.inRepair / d.items) * 100, 0, 0, (d.withLeavers / d.items) * 100] }))}
+              rows={data.byDepartment.filter((d) => d.items).map((d) => (d.inRepair == null || d.withLeavers == null
+                ? { key: d.id, name: d.label, parts: [], note: TOO_FEW }
+                : { key: d.id, name: d.label, parts: [((d.items - d.inRepair - d.withLeavers) / d.items) * 100, (d.inRepair / d.items) * 100, 0, 0, (d.withLeavers / d.items) * 100] }))}
             />
           ) : nothing()}
         </Card>
