@@ -42,13 +42,15 @@ describe('leave approval: Team Lead → Manager → HR', () => {
       isTeamLeadStep: (type: string, snap: any) => new LeaveRoutingService({} as any).isTeamLeadStep(type, snap),
       advanceToManager: jest.fn(async () => (opts.moved === false ? null : { route: { approverId: 'mgr' }, employeeName: 'Eli', teamLeadName: 'Tia' })),
     };
+    const dayUpdate = { afterApproval: jest.fn(async () => undefined) };
     const svc = new LeaveService(
       prisma, { emitLeaveStatusChanged: jest.fn() } as any, notify as any, { get: () => undefined } as any,
       { log: jest.fn(async () => undefined) } as any, {} as any, {} as any, settlement as any, accessPolicy as any,
       { now: () => new Date('2026-12-15T10:00:00Z') } as any, settings as any, {} as any, routing as any,
+      undefined, undefined, undefined, dayUpdate as any,
     );
     jest.spyOn(svc as any, 'notifyDecision').mockResolvedValue(undefined);
-    return { svc, prisma, settlement, routing, notify };
+    return { svc, prisma, settlement, routing, notify, dayUpdate };
   }
 
   it('Team Lead approves: the request moves on to the Manager, nothing is settled', async () => {
@@ -65,6 +67,7 @@ describe('leave approval: Team Lead → Manager → HR', () => {
     expect(t.prisma.leaveRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ approvalStage: 'HR_REVIEW', managerApprovedById: 'mgr' }) }));
     expect(t.settlement.settleAndApprove).not.toHaveBeenCalled();
     expect(t.notify.sendNotification).toHaveBeenCalledWith('hr', 'teamLeaveApply', expect.anything());
+    expect(t.dayUpdate.afterApproval).not.toHaveBeenCalled();
   });
 
   it('no Manager after the Team Lead: on to HR', async () => {
@@ -77,6 +80,7 @@ describe('leave approval: Team Lead → Manager → HR', () => {
     const t = setup({ stage: 'HR_REVIEW' });
     await t.svc.approve('lv1', 'hr');
     expect(t.settlement.settleAndApprove).toHaveBeenCalledWith({ leaveId: 'lv1', hrApproverId: 'hr' });
+    expect(t.dayUpdate.afterApproval).toHaveBeenCalledWith('lv1', 'hr');
   });
 
   it('only HR, Admin or Super Admin decide at the HR step', async () => {
@@ -102,6 +106,7 @@ describe('leave approval: Team Lead → Manager → HR', () => {
     const t = setup({ createdAt: '2026-12-10T09:00:00Z' });
     await t.svc.approve('lv1', 'mgr');
     expect(t.settlement.settleAndApprove).toHaveBeenCalledWith(expect.objectContaining({ approverId: 'mgr', routed: true }));
+    expect(t.dayUpdate.afterApproval).toHaveBeenCalledWith('lv1', 'mgr');
     expect(t.prisma.leaveRequest.updateMany).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,10 @@
  *           leave everywhere;
  *   ABSENT  the day stays absent (unpaid). Can be undone.
  *
+ * HR to review: days whose leave was approved too late to change them (month
+ * closed for payroll). They are listed whatever the cut-off, change nothing by
+ * themselves, and leave the list when HR keeps the day as recorded.
+ *
  * HR, Admin and Super Admin answer. Team leads and managers see their own
  * people's days (the HR Management scope) and cannot answer.
  */
@@ -24,6 +28,7 @@ import { AccessPolicyService } from '../../../../common/services/access-policy.s
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService } from '../hr-scope.service';
 import { DailyAttendanceEvaluatorService } from '../../attendance/evaluation/daily-attendance-evaluator.service';
+import { OperationalAction } from '../../../../common/services/event-logger.service';
 import { buildCorrectionRecord } from '../../attendance/regularization/correction-proposal';
 import { LeaveSettlementService } from '../../../operations/leave/leave-settlement.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
@@ -46,8 +51,10 @@ export interface AbsentDayRow {
   why: string;
   /** Paid leave days left now (may be below 0); null when no policy or balance. */
   paidLeft: number | null;
-  /** Set when the day can no longer be turned into leave (month sent to Finance). */
+  /** Set when the day can no longer be turned into leave here (month closed). */
   blocked: string | null;
+  /** HR to review: leave was approved for this day but the day could not follow (month closed). */
+  review?: boolean;
 }
 
 export interface AbsentDayAnswer {
@@ -150,12 +157,15 @@ export class AbsentDaysService {
     const yesterday = this.addDays(today, -1);
     const can = { decide: this.policy.isHrOrAdmin(viewer) };
     const empty = { startsAfter: cut.company, today, can, open: [] as AbsentDayRow[], answered: [] as AbsentDayAnswer[] };
-    if (!cut.company || !ids.length) return empty;
+    if (!ids.length) return empty;
 
-    const earliestCut = [...ids].map((id) => cut.perUser.get(id) ?? cut.company!).sort()[0];
     const floor = this.addDays(today, -MAX_DAYS_BACK);
-    const from = laterDay(nextDay(earliestCut), floor)!;
-    if (from > yesterday) return empty;
+    const earliestCut = ids.map((id) => cut.perUser.get(id) ?? cut.company).sort()[0];
+    // No import yet: no ordinary days, only the ones waiting for HR's review.
+    const from = earliestCut ? laterDay(nextDay(earliestCut), floor)! : today;
+    const review = await this.reviewDays(ids);
+    if (from > yesterday && !review.size) return empty;
+    const answersFrom = [floor, ...[...review.values()].map((r) => r.date)].sort()[0];
 
     const [days, answers, closes] = await Promise.all([
       this.prisma.dailyAttendance.findMany({
@@ -164,7 +174,7 @@ export class AbsentDaysService {
         orderBy: [{ date: 'desc' }],
       }),
       (this.prisma as any).absentDayCheck.findMany({
-        where: { userId: { in: ids }, businessDate: { gte: asDate(floor) } },
+        where: { userId: { in: ids }, businessDate: { gte: asDate(answersFrom) } },
         orderBy: [{ businessDate: 'desc' }],
       }).catch((error: any) => {
         if (error?.code === 'P2021') throw new BadRequestException('Absent days need the absent_day_checks migration first.');
@@ -173,19 +183,26 @@ export class AbsentDaysService {
       this.prisma.attendanceMonthClose.findMany({ select: { month: true, status: true } }),
     ]);
     const byId = new Map(people.map((p) => [p.id, p]));
-    const answeredKey = new Set(answers.map((a) => `${a.userId}|${iso(a.businessDate)}`));
+    const answeredAt = new Map<string, Date>(answers.map((a) => [`${a.userId}|${iso(a.businessDate)}`, a.decidedAt]));
     const sentMonths = new Set(closes.filter((c) => c.status === 'SENT').map((c) => c.month));
 
     const open: AbsentDayRow[] = [];
+    for (const [key, r] of review) {
+      const p = byId.get(r.userId)!;
+      // An answer given before the leave was approved does not settle it.
+      const answer = answeredAt.get(key);
+      if (answer && answer >= r.at) continue;
+      open.push({ userId: p.id, name: p.name, employeeId: p.employeeId, department: p.department?.name ?? null, date: r.date, status: r.status, why: 'Leave approved after the day was recorded', paidLeft: null, blocked: r.blocked, review: true });
+    }
     for (const d of days) {
       const p = byId.get(d.userId);
-      if (!p) continue;
+      if (!p || review.has(`${d.userId}|${iso(d.date)}`)) continue;
       const date = iso(d.date);
       const cutOff = cut.perUser.get(d.userId) ?? cut.company;
-      if (date <= cutOff) continue;
+      if (!cutOff || date <= cutOff) continue;
       if (p.joiningDate && date < iso(p.joiningDate)) continue;
       if (p.lastWorkingDate && date > iso(p.lastWorkingDate)) continue;
-      if (answeredKey.has(`${d.userId}|${date}`)) continue;
+      if (answeredAt.has(`${d.userId}|${date}`)) continue;
       open.push({
         userId: p.id,
         name: p.name,
@@ -198,6 +215,7 @@ export class AbsentDaysService {
         blocked: sentMonths.has(date.slice(0, 7)) ? 'This month was sent to Finance.' : null,
       });
     }
+    open.sort((a, b) => b.date.localeCompare(a.date));
     const left = await this.paidLeft([...new Set(open.map((r) => r.userId))]);
     for (const r of open) r.paidLeft = left.get(r.userId) ?? null;
 
@@ -219,6 +237,34 @@ export class AbsentDaysService {
         canUndo: can.decide && a.decision === 'ABSENT',
       }));
     return { startsAfter: cut.company, today, can, open, answered };
+  }
+
+  /** Days put aside when leave was approved, still as they were, with that leave still approved. Key: user|date. */
+  private async reviewDays(userIds: string[]) {
+    const out = new Map<string, { userId: string; date: string; status: string; at: Date; blocked: string }>();
+    const events = await this.prisma.operationalEvent.findMany({
+      where: { entityType: 'DailyAttendance', action: OperationalAction.ATTENDANCE_LEAVE_HR_REVIEW },
+      select: { entityId: true, metadata: true, timestamp: true },
+      orderBy: { timestamp: 'asc' },
+    });
+    if (!events.length) return out;
+    const leaveOf = (e: { metadata: unknown }) => (e.metadata as any)?.leaveRequestId as string;
+    const [days, leaves] = await Promise.all([
+      this.prisma.dailyAttendance.findMany({
+        where: { id: { in: events.map((e) => e.entityId) }, userId: { in: userIds }, status: { in: ['ABSENT', 'LWP', 'HALF_DAY'] }, leaveRequestId: null },
+        select: { id: true, userId: true, date: true, status: true },
+      }),
+      this.prisma.leaveRequest.findMany({ where: { id: { in: events.map(leaveOf) }, status: 'APPROVED' }, select: { id: true } }),
+    ]);
+    const byDay = new Map(days.map((d) => [d.id, d]));
+    const approved = new Set(leaves.map((l) => l.id));
+    for (const e of events) {
+      const d = byDay.get(e.entityId);
+      if (!d || !approved.has(leaveOf(e))) continue;
+      const closed = (e.metadata as any)?.reason === 'MONTH_CLOSED';
+      out.set(`${d.userId}|${iso(d.date)}`, { userId: d.userId, date: iso(d.date), status: String(d.status), at: e.timestamp, blocked: closed ? 'The month was already closed for payroll, so nothing was changed.' : 'The day could not be updated, so nothing was changed.' });
+    }
+    return out;
   }
 
   /** HR answers one or more absent days. Each day is done on its own; one failing does not stop the rest. */
@@ -253,15 +299,18 @@ export class AbsentDaysService {
     const person = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
     if (!person) throw new NotFoundException('That person is not in Apex.');
     const day = await this.prisma.dailyAttendance.findUnique({ where: { userId_date: { userId, date: asDate(date) } }, select: { status: true, leaveRequestId: true } });
-    if (!day || !['ABSENT', 'LWP'].includes(String(day.status)) || day.leaveRequestId) throw new BadRequestException('This day is no longer absent.');
+    const review = decision === 'ABSENT' ? (await this.reviewDays([userId])).get(`${userId}|${date}`) : undefined;
+    if (!review && (!day || !['ABSENT', 'LWP'].includes(String(day.status)) || day.leaveRequestId)) throw new BadRequestException('This day is no longer absent.');
     const table = (this.prisma as any).absentDayCheck;
     const earlier = await table.findUnique({ where: { userId_businessDate: { userId, businessDate: asDate(date) } } });
-    if (earlier) throw new BadRequestException(`Already answered by ${earlier.actorName}.`);
+    if (earlier && !(review && earlier.decidedAt < review.at)) throw new BadRequestException(`Already answered by ${earlier.actorName}.`);
     const actorName = actor?.name ?? 'Unknown';
 
     if (decision === 'ABSENT') {
-      await table.create({ data: { userId, businessDate: asDate(date), decision, note: note || null, actorId: actor.id, actorName: actorName } });
-      return { message: 'Kept as absent.' };
+      const answer = { decision, note: note || (review ? 'Kept as recorded; leave was approved too late to change the day' : null), actorId: actor.id, actorName: actorName };
+      if (earlier) await table.update({ where: { id: earlier.id }, data: { ...answer, decidedAt: this.tva.now() } });
+      else await table.create({ data: { userId, businessDate: asDate(date), ...answer } });
+      return { message: review ? 'Kept as recorded.' : 'Kept as absent.' };
     }
 
     const close = await this.prisma.attendanceMonthClose.findUnique({ where: { month: date.slice(0, 7) }, select: { status: true } });
