@@ -736,6 +736,11 @@ export class DailyAttendanceEvaluatorService {
       };
     }
 
+    // HR's sheet says the person was away and states no times: punches Apex holds
+    // for the day stay stored as evidence, but are not the day's official times.
+    const awayOnSheet = !!facts.decision?.fromSheet && !correctedIn && !correctedOut
+      && ['ABSENT', 'LEAVE', 'LWP'].includes(facts.decision.status ?? '');
+
     // Resolved here, above the early returns, purely so every working-day
     // result can REPORT the bar it was judged against — including the open-day
     // and incomplete-pair branches below, which return before the duration
@@ -824,11 +829,11 @@ export class DailyAttendanceEvaluatorService {
     const closed = sessions.filter((s) => !!s.logoutAt);
 
     // Workday totals come from the workday engine, never recomputed here.
-    let workedMinutes = closed.reduce((n, s) => n + (s.totalWorkMinutes ?? 0), 0);
-    const breakMinutes = closed.reduce((n, s) => n + (s.totalBreakMinutes ?? 0), 0);
+    let workedMinutes = awayOnSheet ? 0 : closed.reduce((n, s) => n + (s.totalWorkMinutes ?? 0), 0);
+    const breakMinutes = awayOnSheet ? 0 : closed.reduce((n, s) => n + (s.totalBreakMinutes ?? 0), 0);
 
-    const punchInAt = correctedIn ?? punchIn?.serverOccurredAt ?? sessionIn;
-    const punchOutAt = correctedOut ?? punchOut?.serverOccurredAt ?? sessionOut;
+    const punchInAt = awayOnSheet ? null : correctedIn ?? punchIn?.serverOccurredAt ?? sessionIn;
+    const punchOutAt = awayOnSheet ? null : correctedOut ?? punchOut?.serverOccurredAt ?? sessionOut;
     // The ONE place official worked time is derived rather than read. A
     // correction is a statement that the recorded session is wrong, so there is
     // no engine total to trust -- the corrected span minus the breaks the
@@ -843,7 +848,7 @@ export class DailyAttendanceEvaluatorService {
 
     // ── Still working ────────────────────────────────────────────────────
     // Provisional only: useful for today's UI, explicitly not finalized.
-    if (openSession) {
+    if (openSession && !awayOnSheet) {
       flags.push('WORKDAY_STILL_OPEN');
       return this.build({
         userId,
@@ -1076,8 +1081,8 @@ export class DailyAttendanceEvaluatorService {
       requiredMinutes: requiredForDay,
       leaveDeducted,
       lwpDeducted,
-      punchInEvidenceId: punchIn?.id ?? null,
-      punchOutEvidenceId: punchOut?.id ?? null,
+      punchInEvidenceId: awayOnSheet ? null : punchIn?.id ?? null,
+      punchOutEvidenceId: awayOnSheet ? null : punchOut?.id ?? null,
       workSessionIds,
       leaveRequestId: leave.leaveRequestId,
     });

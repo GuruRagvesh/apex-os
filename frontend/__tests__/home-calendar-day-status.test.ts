@@ -64,6 +64,9 @@ describe('Home day card: final legend (19 Dec 2026)', () => {
     expect(look('PRESENT', { modifiers: ['LATE'] } as Partial<MyAttendanceDayV2>)).toEqual({ kind: 'Late / Short hours', label: 'Late', color: '#C45C0A' });
     expect(look('HALF_DAY')).toMatchObject({ kind: 'Half day', color: '#7C3AED' });
     expect(look('PRESENT', { modifiers: ['REGULARIZED'] } as Partial<MyAttendanceDayV2>)).toMatchObject({ kind: 'Regularized', color: '#218B52' });
+    // A day away keeps its own words: an absence HR entered must not look like a good day.
+    expect(look('ABSENT', { modifiers: ['REGULARIZED'] } as Partial<MyAttendanceDayV2>)).toMatchObject({ kind: 'No show' });
+    expect(look('LEAVE', { modifiers: ['REGULARIZED'] } as Partial<MyAttendanceDayV2>)).toMatchObject({ kind: 'Approved leave' });
     expect(look('WEEKLY_OFF')).toMatchObject({ kind: 'Weekly off', color: '#2767B0' });
     expect(look('UNRESOLVED')).toMatchObject({ kind: 'Needs review', color: '#6F7F94' });
   });

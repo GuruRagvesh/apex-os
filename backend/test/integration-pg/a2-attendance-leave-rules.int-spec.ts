@@ -124,6 +124,23 @@ describe('attendance and leave rules', () => {
     }
   });
 
+  it('an Absent day on the sheet shows no old punch times, also when the day was already Absent', async () => {
+    await start();
+    const { A } = seed.employees;
+    await givenAttendance(h.prisma, A.id, '2026-04-06');
+    const line = ['TE-010,Employee A,2026-04-06,A,,,,'];
+    expect((await importSheet(line)).out).toMatchObject({ applied: 1, failed: 0 });
+    const away = { status: 'ABSENT', punchInAt: null, punchOutAt: null, punchInEvidenceId: null, workedMinutes: 0 };
+    expect(await day(A.id, '2026-04-06')).toMatchObject(away);
+    expect(await h.prisma.attendancePunchEvidence.count({ where: { userId: A.id, businessDate: at('2026-04-06') } })).toBeGreaterThan(0);
+    expect((await importSheet(line)).out).toMatchObject({ attempted: 0, noOps: 1 });
+
+    // As an earlier import left it: Absent, with the old times still on the day.
+    await h.prisma.dailyAttendance.update({ where: { userId_date: { userId: A.id, date: at('2026-04-06') } }, data: { punchInAt: new Date('2026-04-06T05:10:00.000Z') } });
+    expect((await importSheet(line)).out).toMatchObject({ applied: 1 });
+    expect(await day(A.id, '2026-04-06')).toMatchObject(away);
+  });
+
   it('covers days before the person’s attendance setup, never before they joined', async () => {
     await start();
     const { B, C } = seed.employees;

@@ -293,7 +293,14 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
     (!p.proposedPunchIn || sameMinute(p.proposedPunchIn, current.punchInAt)) &&
     (!p.proposedPunchOut || sameMinute(p.proposedPunchOut, current.punchOutAt));
 
-  if (agrees && timesAgree) {
+  // HR's sheet says the person was away, but the day still shows punch times: not the same day.
+  const timesOnAwayDay =
+    context.authority === 'APPROVED_SHEET_IMPORT' &&
+    ['ABSENT', 'LEAVE', 'LWP'].includes(p.proposedStatus ?? '') &&
+    !p.proposedPunchIn && !p.proposedPunchOut &&
+    Boolean(current.punchInAt || current.punchOutAt);
+
+  if (agrees && timesAgree && !timesOnAwayDay) {
     return { ...base, classification: 'MATCH', current: currentView, proposed, settlementReasons: settlement.reasons };
   }
 
