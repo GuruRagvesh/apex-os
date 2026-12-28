@@ -453,8 +453,8 @@ describe('LH-2 approval stage machine', () => {
 
     expect(updates[0].status).toBe('APPROVED');
     expect(updates[0].approvedBy).toBe('mgr-1');
-    // No stage transition and no settlement: production behaviour untouched.
-    expect(updates[0].approvalStage).toBeUndefined();
+    // Final at once: attendance only believes leave whose stage is COMPLETE.
+    expect(updates[0].approvalStage).toBe('COMPLETE');
     expect(settlement.settleAndApprove).not.toHaveBeenCalled();
   });
 

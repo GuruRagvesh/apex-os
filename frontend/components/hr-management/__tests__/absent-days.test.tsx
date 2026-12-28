@@ -43,6 +43,19 @@ describe('Absent days to check', () => {
     expect(await screen.findByText('Starts after the first leave balance or attendance sheet import.')).toBeInTheDocument();
   });
 
+  it('HR to review: leave approved after the month closed has its own list, even before the first import', async () => {
+    const late = { ...DATA(true).open[0], userId: 'u7', name: 'Test Seven', date: '2026-07-03', why: 'Leave approved after the day was recorded', blocked: 'The month was already closed for payroll, so nothing was changed.', review: true };
+    get.mockResolvedValue({ ...DATA(true), startsAfter: null, open: [late], answered: [] });
+    post.mockResolvedValue({ done: 1, failed: 0, results: [{ userId: 'u7', date: '2026-07-03', ok: true, message: 'Kept as recorded.' }] });
+    const toast = jest.fn();
+    withQuery(<AbsentDays onToast={toast} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'HR to review · 1' }));
+    expect(screen.getByText('The month was already closed for payroll, so nothing was changed.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Test Seven.*as leave/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Test Seven, Fri, 03 Jul 2026 as recorded' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('1 day kept as recorded'));
+  });
+
   it('team leads see the days but no answer buttons', async () => {
     get.mockResolvedValue(DATA(false));
     withQuery(<AbsentDays onToast={() => undefined} />);

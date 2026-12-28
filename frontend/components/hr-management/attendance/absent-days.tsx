@@ -5,13 +5,14 @@
 // recorded as absent with no leave behind it waits here. HR, Admin and Super
 // Admin answer: Leave (paid while the balance lasts, or unpaid) or Absent.
 // Team leads and managers see their own people's days only.
+// HR to review: leave approved after the month was closed; nothing changed.
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { cx, fullDate } from './attendance-ui';
 import { companyDay, companyTime, daysText, failText } from './leave-balances-api';
 import { absentDayKeys, absentDaysApi, dayText, type AbsentDayRow, type DecideResult } from './absent-days-api';
 
-type Tab = 'open' | 'answered';
+type Tab = 'open' | 'review' | 'answered';
 const keyOf = (d: { userId: string; date: string }) => `${d.userId}|${d.date}`;
 
 export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: string) => void; embedded?: boolean }) {
@@ -34,7 +35,9 @@ export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: strin
   if (!data) return q.isError ? box(failText(q.error, 'Absent days could not be loaded.')) : box('Loading absent days…');
 
   const can = data.can.decide;
-  const open = data.open;
+  const reviewCount = data.open.filter((d) => d.review).length;
+  const open = data.open.filter((d) => !!d.review === (tab === 'review'));
+  const show = (t: Tab) => { setTab(t); setPicked(new Set()); };
   const chosen = open.filter((d) => picked.has(keyOf(d)));
   const toggle = (d: AbsentDayRow) => setPicked((s) => {
     const n = new Set(s);
@@ -53,7 +56,7 @@ export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: strin
   const keepAbsent = async (days: AbsentDayRow[]) => {
     setBusy(true);
     try {
-      await after(await absentDaysApi.decide({ items: days.map((d) => ({ userId: d.userId, date: d.date })), decision: 'ABSENT' }), 'kept as absent');
+      await after(await absentDaysApi.decide({ items: days.map((d) => ({ userId: d.userId, date: d.date })), decision: 'ABSENT' }), days[0]?.review ? 'kept as recorded' : 'kept as absent');
     } catch (e) {
       setProblems([failText(e, 'Could not be saved. Try again.')]);
     } finally {
@@ -85,14 +88,15 @@ export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: strin
         </div>
       )}
 
-      {!data.startsAfter ? (
+      {!data.startsAfter && !reviewCount ? (
         <p className={cx('sub')} style={{ padding: '16px 0' }}>Starts after the first leave balance or attendance sheet import.</p>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' }}>
             <div className={cx('tg')} role="group" aria-label="Show">
-              <button type="button" className={cx(tab === 'open' && 'on')} aria-pressed={tab === 'open'} onClick={() => setTab('open')}>To answer · {open.length}</button>
-              <button type="button" className={cx(tab === 'answered' && 'on')} aria-pressed={tab === 'answered'} onClick={() => setTab('answered')}>Answered · {data.answered.length}</button>
+              <button type="button" className={cx(tab === 'open' && 'on')} aria-pressed={tab === 'open'} onClick={() => show('open')}>To answer · {data.open.length - reviewCount}</button>
+              {(reviewCount > 0 || tab === 'review') && <button type="button" className={cx(tab === 'review' && 'on')} aria-pressed={tab === 'review'} onClick={() => show('review')}>HR to review · {reviewCount}</button>}
+              <button type="button" className={cx(tab === 'answered' && 'on')} aria-pressed={tab === 'answered'} onClick={() => show('answered')}>Answered · {data.answered.length}</button>
             </div>
             <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, minWidth: 200, textAlign: 'left' }} />
             {/* Always on screen (greyed out until a day is ticked), so ticking never moves the list. */}
@@ -109,9 +113,9 @@ export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: strin
             </div>
           )}
 
-          {tab === 'open' ? (
+          {tab !== 'answered' ? (
             open.length === 0 ? (
-              <p className={cx('sub')} style={{ padding: '16px 0' }}>No absent days to check.</p>
+              <p className={cx('sub')} style={{ padding: '16px 0' }}>{tab === 'review' ? 'Nothing to review.' : 'No absent days to check.'}</p>
             ) : (
               <div className={cx('tw')}>
                 <table className={cx('mTab')}>
@@ -138,12 +142,12 @@ export function AbsentDays({ onToast, embedded = false }: { onToast: (msg: strin
                           <small style={{ display: 'block', color: 'var(--muted)' }}>{[d.employeeId, d.department].filter(Boolean).join(' · ') || '—'}</small>
                         </td>
                         <td>{dayText(d.date)}</td>
-                        <td>{d.why}{d.blocked && <small style={{ display: 'block', color: 'var(--alert)' }}>{d.blocked}</small>}</td>
+                        <td>{d.why}{d.blocked && <small style={{ display: 'block', color: d.review ? 'var(--muted)' : 'var(--alert)' }}>{d.blocked}</small>}</td>
                         <td className={cx('n')} style={{ color: d.paidLeft !== null && d.paidLeft <= 0 ? 'var(--alert)' : undefined }}>{daysText(d.paidLeft)}</td>
                         {can && (
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            <button type="button" className={cx('btn', 'p')} disabled={busy || !!d.blocked} onClick={() => setAsLeave([d])} aria-label={`Mark ${d.name}, ${dayText(d.date)} as leave`}>Leave</button>{' '}
-                            <button type="button" className={cx('btn')} disabled={busy} onClick={() => void keepAbsent([d])} aria-label={`Keep ${d.name}, ${dayText(d.date)} absent`}>Absent</button>
+                            {!d.review && <><button type="button" className={cx('btn', 'p')} disabled={busy || !!d.blocked} onClick={() => setAsLeave([d])} aria-label={`Mark ${d.name}, ${dayText(d.date)} as leave`}>Leave</button>{' '}</>}
+                            <button type="button" className={cx('btn')} disabled={busy} onClick={() => void keepAbsent([d])} aria-label={d.review ? `Keep ${d.name}, ${dayText(d.date)} as recorded` : `Keep ${d.name}, ${dayText(d.date)} absent`}>{d.review ? 'Keep as recorded' : 'Absent'}</button>
                           </td>
                         )}
                       </tr>
