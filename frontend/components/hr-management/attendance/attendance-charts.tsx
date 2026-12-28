@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import type { Agg, AttendanceTabData, GroupRow, TrendBucket } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, attP, cx, leaveDays, nice, pct1, useTermProps } from './attendance-ui';
-import { Chart, ChartCard, HiddenTable, Legend } from '../people/people-charts';
+import { Chart, ChartCard, HiddenTable, Includes, Legend } from '../people/people-charts';
 import { TOO_FEW } from '../people/people-format';
 import { rangeLabel } from '../people/people-range';
 import { TipBody, useTip } from '../people/people-ui';
@@ -154,9 +154,11 @@ function AwayChart({ buckets }: { buckets: TrendBucket[] }) {
 }
 
 // ── Departments ─────────────────────────────────────────────────────────────
+type ShownGroup = GroupRow & { agg: Agg; people: number };
+
 function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
   const tipProps = useTip();
-  const G = rows.filter((g) => g.agg && g.people) as Array<GroupRow & { agg: Agg }>;
+  const G = rows.filter((g) => g.agg && g.people) as ShownGroup[];
   const few = rows.filter((g) => g.hidden);
   return (
     <>
@@ -213,6 +215,7 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
           );
         }}
       </Chart>}
+      <Includes rows={rows} />
       {few.length > 0 && <div className={cx('scale')}>{TOO_FEW}: {few.map((g) => `${g.label} (${g.people})`).join(', ')}</div>}
       <div className={cx('scale')}>Attendance % on the left (red when under {target}%). Bars: days per person of paid leave, unpaid leave and no-shows in these dates.</div>
       <HiddenTable
@@ -229,7 +232,7 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
 
 /** The design's comparison table (gender, employment type). */
 function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
-  const R: Array<[string, (g: GroupRow & { agg: Agg }) => number, number, ('min' | 'max')?]> = [
+  const R: Array<[string, (g: ShownGroup) => number, number, ('min' | 'max')?]> = [
     ['People', (g) => g.people, 0],
     ['Attendance %', (g) => attP(g.agg), 1, 'min'],
     ['Leave days / person', (g) => leaveDays(g.agg) / g.people, 1, 'max'],
@@ -245,7 +248,7 @@ function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
           </thead>
           <tbody>
             {R.map(([label, f, dec, w]) => {
-              const vals = rows.map((g) => (g.agg && g.people ? f(g as GroupRow & { agg: Agg }) : null));
+              const vals = rows.map((g) => (g.agg && g.people ? f(g as ShownGroup) : null));
               const known = vals.filter((v): v is number => v != null);
               const ext = w === 'min' ? Math.min(...known) : Math.max(...known);
               return (
@@ -262,6 +265,7 @@ function CmpTable({ rows, note }: { rows: GroupRow[]; note: string }) {
           </tbody>
         </table>
       </div>
+      <Includes rows={rows} />
       <div className={cx('scale')}>{note}</div>
     </>
   );

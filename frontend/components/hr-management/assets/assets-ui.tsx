@@ -242,7 +242,7 @@ export function Card({ title, right, className, children, label }: { title: stri
 const lwf = (W: number) => Math.round(Math.min(170, Math.max(110, W * 0.3)));
 const LIGHT = /s5|A9DC|F2A0|BFE6|C9D3/;
 
-export interface HRow { key: string; name: string; parts: number[]; colors?: string[]; right?: string; /** Text instead of bars (a figure that is withheld). */ note?: string }
+export interface HRow { key: string; name: string; parts: number[]; colors?: string[]; right?: string }
 
 /** The design's horizontal bars (hbars): one row per label, parts stacked, total at the end. */
 export function HBars({ label, rows, colors, names, fmt = (v: number) => String(v), tot = true, totFmt, right, onPick }: {
@@ -263,7 +263,7 @@ export function HBars({ label, rows, colors, names, fmt = (v: number) => String(
             {rows.map((r, i) => {
               const y = i * rh + 8;
               const cs = r.colors ?? colors;
-              const tip = <TipBody label={r.name} rows={r.note ? [[r.note, '']] : r.parts.map((v, j) => [fmt(v), names[j], cs[j]] as [string, string, string])} />;
+              const tip = <TipBody label={r.name} rows={r.parts.map((v, j) => [fmt(v), names[j], cs[j]] as [string, string, string])} />;
               let x = lw;
               const pick = onPick ? { className: cx('flt'), onClick: () => onPick(r.key) } : {};
               return (
@@ -282,8 +282,7 @@ export function HBars({ label, rows, colors, names, fmt = (v: number) => String(
                       </g>
                     );
                   })}
-                  {r.note && <text className={cx('hid')} x={lw} y={y + 14}>{r.note}</text>}
-                  {tot && !r.note && <text className={cx('vl')} x={x + 8} y={y + 15}>{(totFmt ?? fmt)(T[i])}{right && r.right ? <tspan style={{ fill: 'var(--muted)', fontWeight: 500 }}> {r.right}</tspan> : null}</text>}
+                  {tot && <text className={cx('vl')} x={x + 8} y={y + 15}>{(totFmt ?? fmt)(T[i])}{right && r.right ? <tspan style={{ fill: 'var(--muted)', fontWeight: 500 }}> {r.right}</tspan> : null}</text>}
                 </g>
               );
             })}

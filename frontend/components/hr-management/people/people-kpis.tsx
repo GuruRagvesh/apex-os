@@ -42,7 +42,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const asOf = `As of ${dayMonth(data.range.until)}`;
   const departments = data.makeup.byDepartment.filter((d) => d.id !== 'none').length;
   const level = data.assumptions.attritionFlagLevel.value;
-  const mix = MIX_ORDER.filter((b) => b !== 'OTHER' || (k.employmentMix?.OTHER ?? 0) > 0);
+  const mix = MIX_ORDER.filter((b) => b !== 'OTHER' || k.employmentMix.OTHER > 0);
   const g = k.genderMix;
   const known = (x: { count: number | null; hidden: boolean }) => (x.hidden || x.count == null ? null : x.count);
   const women = known(g.women);
@@ -63,13 +63,13 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
       <Card
         label="Employment mix"
         tip={tipOf('Employment mix', 'Full time, probation, interns and notice period.')}
-        sub={!k.employmentMix ? tooFew : mix.map((b, i) => <span key={b}>{i ? ' · ' : ''}<b>{k.employmentMix?.[b]}</b> {SHORT[b] ?? MIX_LABEL[b]}</span>)}
+        sub={mix.map((b, i) => <span key={b}>{i ? ' · ' : ''}<b>{k.employmentMix[b]}</b> {SHORT[b] ?? MIX_LABEL[b]}</span>)}
       >
         {/* Numbers instead of a strip (16 Dec 2026), so all eight cards fit in one row. */}
         <div className={s.mixn}>
           {mix.map((b) => (
             <span key={b}>
-              <b className={s.num}>{k.employmentMix?.[b] ?? DASH}</b>
+              <b className={s.num}>{k.employmentMix[b]}</b>
               {MINI[b] ?? MIX_LABEL[b]}
             </span>
           ))}
@@ -79,7 +79,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
       <Card
         label="Gender mix"
         tip={tipOf('Gender mix', 'Men and women, from each profile.')}
-        sub={<>
+        sub={k.genderTooFew ? TOO_FEW : <>
           Women <b>{g.women.hidden ? fewer : women ?? DASH}</b> · Non-binary <b>{g.nonBinary.hidden ? fewer : known(g.nonBinary) ?? DASH}</b> · Men <b>{g.men.hidden ? fewer : men ?? DASH}</b>
           {notRecorded > 0 && <> · <b>{notRecorded}</b> not recorded</>}
         </>}
