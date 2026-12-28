@@ -1,5 +1,7 @@
 import {
+  dayDoubt,
   dayOfHeading,
+  daysToDecide,
   guessCode,
   guessField,
   parseSetup,
@@ -193,5 +195,56 @@ describe('sheet-layout: reading HR attendance sheets', () => {
     expect(() => parseSetup('{"columns":{"0":"employeeId","1":"employeeId"}}', true)).toThrow(/same thing/);
     expect(() => parseSetup({ sheet: 'S', headerRow: 0, layout: 'GRID', dateOrder: 'DMY', columns: { '0': 'employeeId' }, codes: {} }, false)).toThrow(/month/);
     expect(parseSetup({ codes: { ' cl ': 'LEAVE' } }, true).codes).toEqual({ CL: 'LEAVE' });
+  });
+});
+
+describe('sheet-layout: days HR is asked about', () => {
+  // Synthetic people and notes only.
+  const grid = [
+    ['Employee Name', 'Date', 'Status', 'Punch In', 'Punch Out', 'Reason/Note'],
+    ['Test One', '2026-07-06', 'Absent', '', '', 'Work from home'],
+    ['Test One', '2026-07-07', 'Absent', '', '', ''],
+    ['Test One', '2026-07-08', 'Absent', '', '', 'Informed, sick'],
+    ['Test One', '2026-07-11', 'Holiday', '10:00 AM', '06:00 PM', ''],
+    ['Test One', '2026-07-12', 'Holiday', '', '', ''],
+    ['Test One', '2026-07-13', 'Leave', '', '', 'Family function'],
+    ['Test One', '2026-07-14', 'Present', '09:30 AM', '06:40 PM', 'Work from home'],
+  ];
+  const setup: SheetSetup = {
+    sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', codes: {},
+    columns: { 0: 'employeeName', 1: 'date', 2: 'status', 3: 'punchIn', 4: 'punchOut', 5: 'reason' },
+  };
+  const rowsOf = (days?: SheetSetup['days']) => new Map(sheetRows(grid, { ...setup, days }, 's.xlsx', () => 'u1').map((r) => [r.rowNumber, r]));
+
+  it('lists Absent with a note and a day off with punches, and nothing else', () => {
+    expect(daysToDecide(grid, setup, 's.xlsx')).toEqual([
+      { row: 2, person: 'Test One', date: '2026-07-06', sheetStatus: 'Absent', note: 'Work from home', punches: '', why: 'NOTE' },
+      { row: 4, person: 'Test One', date: '2026-07-08', sheetStatus: 'Absent', note: 'Informed, sick', punches: '', why: 'NOTE' },
+      { row: 5, person: 'Test One', date: '2026-07-11', sheetStatus: 'Holiday', note: '', punches: '10:00 to 18:00', why: 'PUNCHES' },
+    ]);
+    expect(dayDoubt('LEAVE', 'Work from home', false)).toBe('NOTE');
+    expect(dayDoubt('LEAVE', 'Family function', false)).toBeNull();
+    expect(dayDoubt('ABSENT', 'Absent', false)).toBeNull();
+  });
+
+  it('changes nothing by itself', () => {
+    const rows = rowsOf();
+    expect(rows.get(2)!.rawStatus).toBe('ABSENT');
+    expect(rows.get(5)!.kept).toBe('KEPT_DAY_OFF');
+  });
+
+  it("uses HR's choice and keeps what the sheet said", () => {
+    const rows = rowsOf({ 2: 'PRESENT', 4: 'LEAVE:COMP_OFF', 5: 'PRESENT' });
+    expect(rows.get(2)).toMatchObject({ rawStatus: 'PRESENT', rawReason: 'Work from home', source: { decision: { sheetStatus: 'Absent', choice: 'PRESENT' } } });
+    expect(rows.get(4)).toMatchObject({ rawStatus: 'LEAVE', rawLeaveType: 'COMP_OFF' });
+    expect(rows.get(5)).toMatchObject({ rawStatus: 'PRESENT', rawPunchIn: '10:00', rawPunchOut: '18:00' });
+    expect(rows.get(5)!.kept).toBeUndefined();
+  });
+
+  it('ignores a choice for a day that is not in doubt, and refuses an unknown one', () => {
+    expect(rowsOf({ 3: 'PRESENT' }).get(3)!.rawStatus).toBe('ABSENT');
+    expect(rowsOf({ 8: 'ABSENT' }).get(8)!.rawStatus).toBe('PRESENT');
+    expect(parseSetup({ days: { 2: 'PRESENT' } }, true).days).toEqual({ 2: 'PRESENT' });
+    expect(() => parseSetup({ days: { 2: 'HOLIDAY' } }, true)).toThrow(/not valid/);
   });
 });

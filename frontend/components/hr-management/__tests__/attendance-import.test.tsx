@@ -98,6 +98,101 @@ describe('HR Attendance: Import sheet', () => {
     expect(onDone).toHaveBeenCalledWith('Imported 1 day');
   });
 
+  it('shows days where the system and the sheet differ, and applies the side HR clicks', async () => {
+    const two = (id: string, over: Record<string, unknown>) => row({ id, classification: 'CHANGE', currentStatus: 'HALF_DAY', currentPunchIn: '2026-11-01T05:10:00.000Z', currentPunchOut: '2026-11-01T09:04:00.000Z', twoAnswers: 'STATUS', proposedStatus: 'ABSENT', ...over });
+    const before = [two('r1', {}), two('r2', { rawName: 'Test Two', twoAnswers: 'TIMES', proposedStatus: 'PRESENT', proposedPunchIn: '2026-11-01T04:00:00.000Z' }), row({ id: 'r3' })];
+    let rows: unknown = before;
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? {} : rows));
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b7', reference: 'AI-7', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ system: 1, sheet: 1 });
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('2 days have different data in the system and the sheet');
+    const apply = screen.getByRole('button', { name: 'Apply this' });
+    expect(apply).toBeDisabled();
+    // One side for the whole list, then one day changed by hand.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select all 2' })[1]);
+    fireEvent.click(screen.getByRole('radio', { name: /^System data, Test One/ }));
+    expect(screen.getByRole('radio', { name: /^Sheet data, Test One.*Absent/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Every day is chosen')).toBeInTheDocument();
+    rows = [{ ...before[0], classification: 'KEPT', twoAnswers: null, messages: ['KEPT_SYSTEM_DATA'], sourceCells: { sheetRow: 2, cells: {}, twoAnswers: { choice: 'SYSTEM', byName: 'Test HR' } } }, before[1], before[2]];
+    fireEvent.click(apply);
+    await screen.findByText('Test HR chose the system data');
+    expect(post).toHaveBeenLastCalledWith('/attendance/import/b7/choices', { choices: { r1: 'SYSTEM', r2: 'SHEET' } }, expect.anything());
+    expect(screen.queryByText(/different data in the system/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Import 2 days' })).toBeEnabled();
+  });
+
+  it('shows punches of a day with no result yet, with the side HR chose last time already selected', async () => {
+    const day = (id: string, over: Record<string, unknown>) => row({ id, classification: 'NEW', currentStatus: null, currentPunchIn: '2026-11-01T05:10:00.000Z', currentPunchOut: '2026-11-02T00:10:00.000Z', twoAnswers: 'STATUS', proposedStatus: 'ABSENT', ...over });
+    rowsAre([day('r1', { chosenBefore: 'SYSTEM' }), day('r2', { rawName: 'Test Two', currentPunchOut: null, twoAnswers: 'TIMES', proposedStatus: 'PRESENT', proposedPunchIn: '2026-11-01T04:00:00.000Z', proposedPunchOut: '2026-11-01T13:00:00.000Z' })]);
+    post.mockResolvedValueOnce(READING).mockResolvedValueOnce({ id: 'b7', reference: 'AI-7', status: 'READY_FOR_REVIEW' });
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    expect(await screen.findByRole('radio', { name: /^System data, Test One.*Punched, .*next day/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /^System data, Test Two.*Punched, .*no punch out/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Days you chose before are already selected/)).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 still to choose')).toBeInTheDocument();
+    // Taking the system side of a day it has no punch out for says what that means.
+    expect(screen.queryByText(/no punch out there/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^System data, Test Two/ }));
+    expect(screen.getByText('1 day you gave the system data has no punch out there.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^Sheet data, Test Two/ }));
+    expect(screen.queryByText(/no punch out there/)).toBeNull();
+  });
+
+  it('says which days were missed, stays open, and saves only those', async () => {
+    let made = [{ id: 'b9', fileName: 'nov.xlsx', status: 'PARTIALLY_APPLIED', appliedRows: 1, failedRows: 1, periodFrom: null, periodTo: null }];
+    post
+      .mockResolvedValueOnce(READING)
+      .mockResolvedValueOnce({ id: 'b9', reference: 'AI-9', status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValueOnce({ reference: 'AI-9', status: 'PARTIALLY_APPLIED', attempted: 2, applied: 1, stale: 0, failed: 1, noOps: 0 })
+      .mockResolvedValueOnce({ status: 'READY_FOR_REVIEW' })
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValueOnce({ reference: 'AI-9', status: 'APPLIED', attempted: 1, applied: 1, stale: 0, failed: 0, noOps: 0 });
+    get.mockImplementation((url: string) => Promise.resolve(url.endsWith('sheet-prompts') ? {} : url.endsWith('/preview') ? [row({}), row({})] : made));
+    const onDone = jest.fn();
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={onDone} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 days' }));
+    expect(await screen.findByText(/Imported 1 day\. 1 day could not be saved/)).toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByText(/1 not saved/)).toBeInTheDocument();
+    made = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Save missed days' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('1 day saved'));
+    expect(post.mock.calls.slice(4).map((c) => c[0])).toEqual(['/attendance/import/b9/re-preview', '/attendance/import/b9/approve', '/attendance/import/b9/apply']);
+  });
+
+  it('asks about days whose status and note disagree, and sends only what HR chose', async () => {
+    const day = (r: number, note: string) => ({ row: r, person: 'Test One', date: `2026-11-0${r}`, sheetStatus: 'Absent', note, punches: '', why: 'NOTE' });
+    post
+      .mockResolvedValueOnce({ ...READING, daysToDecide: [day(2, 'Work from home'), day(3, 'Informed, sick')] })
+      .mockResolvedValueOnce({ id: 'b3', reference: 'AI-3', status: 'READY_FOR_REVIEW' });
+    rowsAre([row({ sourceCells: { sheetRow: 2, cells: {}, decision: { sheetStatus: 'Absent', choice: 'PRESENT', byName: 'Test HR' } } })]);
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('Days to decide (2)');
+    expect(screen.getByText('Work from home')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: /^Tick Test One/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Set the ticked days to' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Present' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('To add (1)');
+    const sent = JSON.parse((post.mock.calls[1][1] as FormData).get('setup') as string);
+    expect(sent.days).toEqual({ 2: 'PRESENT' });
+    expect(screen.getByText('Sheet said Absent · Test HR chose Present')).toBeInTheDocument();
+  });
+
   it("shows the server's reason when the rows cannot be checked", async () => {
     // The shared API client rejects with its own Error, not an AxiosError with a response.
     post

@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
+import { dayPunches, sessionEvidenceOn, sessionTimes } from './day-punches';
 import { createHash } from 'crypto';
 import type { DailyAttendanceStatus } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -698,13 +699,7 @@ export class DailyAttendanceEvaluatorService {
       flags.push('APPROVED_CORRECTION_WITHOUT_DECISION_TIME');
     }
 
-    const punchIn = evidence.find((e) => e.type === 'PUNCH_IN') ?? null;
-    // The day's departure is the final punch-out, and only when nothing was
-    // punched in after it: a later punch-in means the real departure is unknown.
-    const lastIn = [...evidence].reverse().find((e) => e.type === 'PUNCH_IN') ?? null;
-    const lastOut = [...evidence].reverse().find((e) => e.type === 'PUNCH_OUT') ?? null;
-    const punchOut =
-      lastOut && (!lastIn || lastOut.serverOccurredAt > lastIn.serverOccurredAt) ? lastOut : null;
+    const { punchIn, punchOut } = dayPunches(evidence as any[]);
     const workSessionIds = sessions.map((s) => s.id);
 
     // Start Work / End Work sessions are attendance evidence only for days
@@ -713,11 +708,7 @@ export class DailyAttendanceEvaluatorService {
     // for review rather than guessed either way.
     const sessionEvidence = evidence.length > 0 ? 'NOT_NEEDED' : await this.sessionEvidenceRule(businessDate, client);
     const sessionsCount = sessionEvidence === 'COUNTS' || sessionEvidence === 'REVIEW';
-    const lastSession = sessions[sessions.length - 1];
-    const sessionIn = sessionsCount ? sessions.find((x) => !!x.startWorkAt)?.startWorkAt ?? null : null;
-    // The 21:00 auto-close is never a real departure.
-    const sessionOut =
-      sessionsCount && lastSession?.logoutAt && !lastSession.autoClosed ? lastSession.logoutAt : null;
+    const { in: sessionIn, out: sessionOut } = sessionTimes(sessionsCount ? sessions : []);
 
     // An approved correction supplies the official punch times the raw evidence
     // could not. Applied HERE, before the branches, so a supplied punch-out
@@ -735,6 +726,11 @@ export class DailyAttendanceEvaluatorService {
         halfDaySession: correction.proposedHalfDay ?? null,
       };
     }
+
+    // HR's sheet says the person was away and states no times: punches Apex holds
+    // for the day stay stored as evidence, but are not the day's official times.
+    const awayOnSheet = !!facts.decision?.fromSheet && !correctedIn && !correctedOut
+      && ['ABSENT', 'LEAVE', 'LWP'].includes(facts.decision.status ?? '');
 
     // Resolved here, above the early returns, purely so every working-day
     // result can REPORT the bar it was judged against — including the open-day
@@ -824,11 +820,11 @@ export class DailyAttendanceEvaluatorService {
     const closed = sessions.filter((s) => !!s.logoutAt);
 
     // Workday totals come from the workday engine, never recomputed here.
-    let workedMinutes = closed.reduce((n, s) => n + (s.totalWorkMinutes ?? 0), 0);
-    const breakMinutes = closed.reduce((n, s) => n + (s.totalBreakMinutes ?? 0), 0);
+    let workedMinutes = awayOnSheet ? 0 : closed.reduce((n, s) => n + (s.totalWorkMinutes ?? 0), 0);
+    const breakMinutes = awayOnSheet ? 0 : closed.reduce((n, s) => n + (s.totalBreakMinutes ?? 0), 0);
 
-    const punchInAt = correctedIn ?? punchIn?.serverOccurredAt ?? sessionIn;
-    const punchOutAt = correctedOut ?? punchOut?.serverOccurredAt ?? sessionOut;
+    const punchInAt = awayOnSheet ? null : correctedIn ?? punchIn?.serverOccurredAt ?? sessionIn;
+    const punchOutAt = awayOnSheet ? null : correctedOut ?? punchOut?.serverOccurredAt ?? sessionOut;
     // The ONE place official worked time is derived rather than read. A
     // correction is a statement that the recorded session is wrong, so there is
     // no engine total to trust -- the corrected span minus the breaks the
@@ -843,7 +839,7 @@ export class DailyAttendanceEvaluatorService {
 
     // ── Still working ────────────────────────────────────────────────────
     // Provisional only: useful for today's UI, explicitly not finalized.
-    if (openSession) {
+    if (openSession && !awayOnSheet) {
       flags.push('WORKDAY_STILL_OPEN');
       return this.build({
         userId,
@@ -1076,8 +1072,8 @@ export class DailyAttendanceEvaluatorService {
       requiredMinutes: requiredForDay,
       leaveDeducted,
       lwpDeducted,
-      punchInEvidenceId: punchIn?.id ?? null,
-      punchOutEvidenceId: punchOut?.id ?? null,
+      punchInEvidenceId: awayOnSheet ? null : punchIn?.id ?? null,
+      punchOutEvidenceId: awayOnSheet ? null : punchOut?.id ?? null,
       workSessionIds,
       leaveRequestId: leave.leaveRequestId,
     });
@@ -1098,9 +1094,7 @@ export class DailyAttendanceEvaluatorService {
     client: any,
   ): Promise<'COUNTS' | 'NOT_EVIDENCE' | 'REVIEW'> {
     const row = await client.appSetting?.findUnique?.({ where: { key: ATTENDANCE_V2_SETTING_KEY } });
-    const from = (row?.value as any)?.punchEvidenceRequiredFrom;
-    if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return 'REVIEW';
-    return businessDate < from ? 'COUNTS' : 'NOT_EVIDENCE';
+    return sessionEvidenceOn(businessDate, (row?.value as any)?.punchEvidenceRequiredFrom);
   }
 
   /**

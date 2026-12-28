@@ -1,4 +1,5 @@
 import type { MyAttendanceDayV2 } from './my-attendance-v2-api';
+import { showsRegularized } from './status-presentation';
 
 /**
  * My Attendance calendar look (canvas page 21, board 1): the Home calendar's day colours,
@@ -47,7 +48,7 @@ function lateOrShort(day: MyAttendanceDayV2): boolean {
 export function dayLook(day: MyAttendanceDayV2): DayLook | null {
   const review = isReviewDay(day);
   if (day.isInProgress) return { label: 'Working', color: WORKING_COLOR, review: false, planned: null };
-  if (day.modifiers.includes('REGULARIZED')) return { label: 'Regularized', color: COLOR.Regularized, review, planned: null };
+  if (showsRegularized(day)) return { label: 'Regularized', color: COLOR.Regularized, review, planned: null };
   // Review and day type are separate facts (as on Home): a late / short day awaiting
   // review stays orange; grey is only for days whose type is still unknown.
   const outcome = day.outcome === 'UNRESOLVED' && lateOrShort(day)

@@ -59,6 +59,11 @@ export interface CurrentDay {
 export interface ClassifyContext {
   /** `${userId}|${businessDate}` -> the official record. */
   currentByKey: Map<string, CurrentDay>;
+  /**
+   * `${userId}|${businessDate}` -> what Apex recorded on a day it never worked
+   * out a result for. The day stays NEW; HR is asked when the sheet disagrees.
+   */
+  recordedByKey?: Map<string, { punchInAt: Date | null; punchOutAt: Date | null; punchInEvidenceId: string | null; punchOutEvidenceId: string | null }>;
   /** `yyyy-MM` -> close status. */
   monthStatusByMonth: Map<string, string>;
   /** `${userId}|${businessDate}` for days with an unresolved correction. */
@@ -274,7 +279,19 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
 
   // ── Nothing on record yet ───────────────────────────────────────────────
   if (!current) {
-    return { ...base, classification: 'NEW', current: null, proposed, settlementReasons: settlement.reasons };
+    const recorded = context.recordedByKey?.get(rowKey);
+    const seen = recorded
+      ? {
+          status: null,
+          punchIn: iso(recorded.punchInAt),
+          punchOut: iso(recorded.punchOutAt),
+          punchInEvidenceId: recorded.punchInEvidenceId,
+          punchOutEvidenceId: recorded.punchOutEvidenceId,
+          sourceFingerprint: null,
+          hasEvidence: Boolean(recorded.punchInEvidenceId || recorded.punchOutEvidenceId),
+        }
+      : null;
+    return { ...base, classification: 'NEW', current: seen, proposed, settlementReasons: settlement.reasons };
   }
 
   // ── Does the proposal actually differ? ──────────────────────────────────
@@ -293,12 +310,58 @@ export function classifyRow(row: NormalizedRow, context: ClassifyContext): Class
     (!p.proposedPunchIn || sameMinute(p.proposedPunchIn, current.punchInAt)) &&
     (!p.proposedPunchOut || sameMinute(p.proposedPunchOut, current.punchOutAt));
 
-  if (agrees && timesAgree) {
+  // HR's sheet says the person was away, but the day still shows punch times: not the same day.
+  const timesOnAwayDay =
+    context.authority === 'APPROVED_SHEET_IMPORT' &&
+    ['ABSENT', 'LEAVE', 'LWP'].includes(p.proposedStatus ?? '') &&
+    !p.proposedPunchIn && !p.proposedPunchOut &&
+    Boolean(current.punchInAt || current.punchOutAt);
+
+  if (agrees && timesAgree && !timesOnAwayDay) {
     return { ...base, classification: 'MATCH', current: currentView, proposed, settlementReasons: settlement.reasons };
   }
 
   return { ...base, classification: 'CHANGE', current: currentView, proposed, settlementReasons: settlement.reasons };
 }
+
+const AWAY = ['ABSENT', 'LEAVE', 'LWP'];
+
+/** The parts of a stored row this question needs. */
+export interface TwoAnswerRow {
+  classification: string | null;
+  proposedStatus: string | null;
+  proposedPunchIn: Date | null;
+  proposedPunchOut: Date | null;
+  currentStatus: string | null;
+  currentPunchIn: Date | null;
+  currentPunchOut: Date | null;
+}
+
+/**
+ * Apex and the sheet both know something about the day and they disagree, so HR
+ * chooses. STATUS: one says away, the other has punches (or approved leave).
+ * TIMES: both have times and they differ. A day Apex only marked Absent because
+ * nobody punched, or a time only one side has, is no disagreement.
+ */
+export function twoAnswers(row: TwoAnswerRow): 'STATUS' | 'TIMES' | null {
+  if ((row.classification !== 'CHANGE' && row.classification !== 'NEW') || !row.proposedStatus) return null;
+  const punched = Boolean(row.currentPunchIn || row.currentPunchOut);
+  const sheetAway = AWAY.includes(row.proposedStatus);
+  if (sheetAway && punched) return 'STATUS';
+  if (row.currentStatus === 'LEAVE' || row.currentStatus === 'LWP') return row.proposedStatus === row.currentStatus ? null : 'STATUS';
+  if (row.proposedStatus === 'HALF_DAY' && punched && row.currentStatus !== 'HALF_DAY' && !row.proposedPunchIn && !row.proposedPunchOut) return 'STATUS';
+  const differ = (sheet: Date | null, apex: Date | null) => Boolean(sheet && apex && !sameMinute(sheet, apex));
+  return differ(row.proposedPunchIn, row.currentPunchIn) || differ(row.proposedPunchOut, row.currentPunchOut) ? 'TIMES' : null;
+}
+
+/**
+ * Apex's own answer is not what the day says now: an earlier import made it
+ * absent and left Apex's punches on it, or the day has punches and no result
+ * yet. Keeping Apex's data then means giving the day those punches, not leaving
+ * the row out.
+ */
+export const mustRestoreApex = (row: TwoAnswerRow): boolean =>
+  (!row.currentStatus || AWAY.includes(row.currentStatus)) && Boolean(row.currentPunchIn || row.currentPunchOut);
 
 export interface ImportSummary {
   totalRows: number;

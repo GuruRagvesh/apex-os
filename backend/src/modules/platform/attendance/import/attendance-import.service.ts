@@ -5,6 +5,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { dayPunches, sessionEvidenceOn, sessionTimes } from '../evaluation/day-punches';
+import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
 import { createHash, randomBytes } from 'crypto';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../../prisma/prisma.service';
@@ -30,7 +32,10 @@ import {
 import {
   buildErrorFileRows,
   classifyRow,
+  mustRestoreApex,
+  type ClassifyContext,
   summarise,
+  twoAnswers,
   type ClassifiedRow,
   type CurrentDay,
   type ImportSummary,
@@ -45,6 +50,7 @@ import { ATTENDANCE_SPEC } from './attendance-import-formats';
 import {
   KEPT_MESSAGE,
   codesIn,
+  daysToDecide,
   headingSignature,
   leaveTypeOfCode,
   peopleIn,
@@ -340,6 +346,8 @@ export class AttendanceImportService {
     const columnMap = Object.fromEntries(columns.filter((c) => c.day === undefined).map((c) => [String(c.index), c.field])) as Record<string, SheetField>;
     const layout = setup.layout ?? (shape.layout === 'GRID' ? 'GRID' : columns.some((c) => c.field === 'date') ? 'DAILY' : 'SUMMARY');
     const codes = { ...(saved?.codes ?? {}), ...(setup.codes ?? {}) };
+    const readCodes = codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes });
+    const dateOrder = setup.dateOrder ?? shape.dateOrder;
     const directory = await this.directory();
     const people = this.matchPeople(peopleIn(grid, { columns: columnMap, headerRow: shape.headerRow }), directory, { ...(await this.rememberedPeople()), ...(setup.people ?? {}) });
 
@@ -351,11 +359,17 @@ export class AttendanceImportService {
       headerRow: shape.headerRow,
       layout,
       month: setup.month ?? shape.month ?? null,
-      dateOrder: setup.dateOrder ?? shape.dateOrder,
+      dateOrder,
       columns,
-      codes: codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes }),
+      codes: readCodes,
       people,
       directory: directory.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })),
+      /** Days HR is asked about before the import: the status says one thing, the note or punches another. */
+      daysToDecide: daysToDecide(
+        grid,
+        { sheet: chosen.name, headerRow: shape.headerRow, layout, dateOrder, columns: columnMap, codes: Object.fromEntries(readCodes.map((c) => [c.code, c.meaning])) },
+        input.fileName,
+      ),
       /** Rows the AI that filled the template was unsure about: shown, never imported. */
       issueCount: issues.length,
       issues: issues.slice(0, 100),
@@ -391,7 +405,9 @@ export class AttendanceImportService {
       directory = await this.directory();
       const matches = new Map(this.matchPeople(peopleIn(chosen.grid, sheet), directory, { ...(await this.rememberedPeople()), ...(sheet.people ?? {}) }).map((m) => [m.key, m.userId]));
       const rows = sheetRows(chosen.grid, sheet, input.fileName, (p) => (p ? matches.get(p.key) ?? null : null));
-      sources = new Map(rows.map((r) => [r.rowNumber, r.source]));
+      // A changed status keeps the sheet's own one and who changed it.
+      const by = { byId: actor?.id ?? actor?.sub, byName: actor?.name ?? undefined };
+      sources = new Map(rows.map((r) => [r.rowNumber, r.source.decision ? { ...r.source, decision: { ...r.source.decision, ...by } } : r.source]));
       kept = rows.filter((r) => r.kept);
       extracted = { rows: rows.filter((r) => !r.kept), problems: [] };
       const header = chosen.grid[sheet.headerRow] ?? [];
@@ -524,6 +540,10 @@ export class AttendanceImportService {
       ]),
     );
 
+    const recordedByKey = sheet && periodFrom && periodTo
+      ? await this.recordedDays(resolved.map((r) => r.proposal!).filter((p) => !currentByKey.has(key(p.userId, p.businessDate))))
+      : undefined;
+
     // ── Leave authority, only for rows that claim it ──────────────────────
     //
     // Asked employee-day by employee-day through LeaveFactsService, because
@@ -559,6 +579,7 @@ export class AttendanceImportService {
     const rows = normalized.map((row) =>
       classifyRow(row, {
         currentByKey,
+        recordedByKey,
         monthStatusByMonth: new Map(monthCloses.map((m) => [m.month, m.status])),
         openCorrections: new Set(
           openCorrections.map((c) => key(c.userId, this.tva.companyBusinessDate(c.date))),
@@ -859,11 +880,122 @@ export class AttendanceImportService {
   /** The stored rows, so a preview survives the request that produced it. */
   async rowsOf(actor: any, id: string, filter?: string) {
     await this.findOne(actor, id);
-    return this.prisma.attendanceImportRow.findMany({
+    const rows = await this.prisma.attendanceImportRow.findMany({
       where: { batchId: id, ...(filter ? { classification: filter as any } : {}) },
       orderBy: { rowNumber: 'asc' },
       take: 20_000,
     });
+    const asked = rows.map((row) => ({ ...row, twoAnswers: twoAnswers(row) }));
+    const before = await this.chosenBefore(id, asked.filter((r) => r.twoAnswers));
+    return asked.map((row) => ({ ...row, chosenBefore: before.get(row.id) ?? null }));
+  }
+
+  /** What HR chose for the same days in an earlier import, so the same sheet is not decided from nothing again. */
+  private async chosenBefore(batchId: string, rows: { id: string; userId: string | null; businessDate: Date | null }[]) {
+    const found = new Map<string, 'SYSTEM' | 'SHEET'>();
+    if (!rows.length) return found;
+    const dates = rows.map((r) => r.businessDate!.getTime());
+    const earlier = await this.prisma.attendanceImportRow.findMany({
+      where: {
+        batchId: { not: batchId },
+        userId: { in: [...new Set(rows.map((r) => r.userId!))] },
+        businessDate: { gte: new Date(Math.min(...dates)), lte: new Date(Math.max(...dates)) },
+        OR: ['SYSTEM', 'SHEET'].map((choice) => ({ sourceCells: { path: ['twoAnswers', 'choice'], equals: choice } })),
+      },
+      select: { userId: true, businessDate: true, sourceCells: true },
+      orderBy: { batch: { createdAt: 'asc' } },
+    });
+    const day = (r: { userId: string | null; businessDate: Date | null }) => `${r.userId}|${r.businessDate!.getTime()}`;
+    const last = new Map(earlier.map((r) => [day(r), (r.sourceCells as any).twoAnswers.choice]));
+    for (const r of rows) if (last.has(day(r))) found.set(r.id, last.get(day(r)));
+    return found;
+  }
+
+  /** Punches, or Start Work sessions, of days that have no attendance result yet. Read as the evaluator reads them. */
+  private async recordedDays(days: { userId: string; businessDate: string }[]) {
+    const out: NonNullable<ClassifyContext['recordedByKey']> = new Map();
+    if (!days.length) return out;
+    const dates = days.map((d) => d.businessDate).sort();
+    const at = (d: string) => this.tva.companyDateOnly(new Date(`${d}T00:00:00.000Z`));
+    const userId = { in: [...new Set(days.map((d) => d.userId))] };
+    const range = { gte: at(dates[0]), lte: at(dates[dates.length - 1]) };
+    const [punches, sessions, setting] = await Promise.all([
+      this.prisma.attendancePunchEvidence.findMany({
+        where: { userId, businessDate: range },
+        orderBy: { serverOccurredAt: 'asc' },
+        select: { id: true, userId: true, businessDate: true, type: true, serverOccurredAt: true },
+      }),
+      this.prisma.workSession.findMany({
+        where: { userId, date: range },
+        orderBy: { createdAt: 'asc' },
+        select: { userId: true, date: true, startWorkAt: true, logoutAt: true, autoClosed: true },
+      }),
+      this.prisma.appSetting.findUnique({ where: { key: ATTENDANCE_V2_SETTING_KEY } }),
+    ]);
+    const group = <T extends { userId: string }>(rows: T[], date: (r: T) => Date) => {
+      const by = new Map<string, T[]>();
+      for (const r of rows) {
+        const k = `${r.userId}|${this.tva.companyBusinessDate(date(r))}`;
+        by.set(k, [...(by.get(k) ?? []), r]);
+      }
+      return by;
+    };
+    const punchesOf = group(punches, (r) => r.businessDate);
+    const sessionsOf = group(sessions, (r) => r.date);
+    const from = (setting?.value as any)?.punchEvidenceRequiredFrom;
+    for (const { userId: person, businessDate } of days) {
+      const k = `${person}|${businessDate}`;
+      const evidence = punchesOf.get(k) ?? [];
+      const { punchIn, punchOut } = dayPunches(evidence);
+      const worked = evidence.length || sessionEvidenceOn(businessDate, from) === 'NOT_EVIDENCE' ? { in: null, out: null } : sessionTimes(sessionsOf.get(k) ?? []);
+      const punchInAt = punchIn?.serverOccurredAt ?? worked.in;
+      const punchOutAt = punchOut?.serverOccurredAt ?? worked.out;
+      if (punchInAt || punchOutAt) out.set(k, { punchInAt, punchOutAt, punchInEvidenceId: punchIn?.id ?? null, punchOutEvidenceId: punchOut?.id ?? null });
+    }
+    return out;
+  }
+
+  /**
+   * HR's answer for the days Apex and the sheet disagree on, before the import.
+   * SHEET leaves the row as it is; SYSTEM keeps Apex's data. Who chose is kept
+   * with the row. Nothing on attendance changes here.
+   */
+  async chooseData(actor: any, id: string, raw: unknown): Promise<{ system: number; sheet: number }> {
+    this.assertMayImportSheet(actor);
+    const answers = Object.entries((raw ?? {}) as Record<string, unknown>);
+    if (typeof raw !== 'object' || Array.isArray(raw) || !answers.length || answers.some(([, v]) => v !== 'SYSTEM' && v !== 'SHEET')) {
+      throw new BadRequestException('Choose the system data or the sheet data for each day.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "attendance_import_batches" WHERE id = ${id} FOR UPDATE`;
+      const batch = await tx.attendanceImportBatch.findUnique({ where: { id }, select: { status: true, sheetSetup: true } });
+      if (!batch) throw new NotFoundException('Import batch not found');
+      if (!batch.sheetSetup || batch.status !== 'READY_FOR_REVIEW') throw new BadRequestException('This sheet was already imported or cancelled. Check it again.');
+      const rows = await tx.attendanceImportRow.findMany({ where: { batchId: id, classification: { in: ['NEW', 'CHANGE'] } } });
+      const open = new Map(rows.filter((r) => twoAnswers(r)).map((r) => [r.id, r]));
+      if (answers.some(([rowId]) => !open.has(rowId))) throw new BadRequestException('One of these days no longer has two answers. Check the sheet again.');
+
+      const by = { byId: actor?.id ?? actor?.sub, byName: actor?.name ?? undefined };
+      let system = 0;
+      let kept = 0;
+      for (const [rowId, choice] of answers) {
+        const row = open.get(rowId)!;
+        const data: Record<string, unknown> = { sourceCells: { ...((row.sourceCells as object | null) ?? {}), twoAnswers: { choice, ...by } } };
+        if (choice === 'SYSTEM') {
+          system += 1;
+          if (mustRestoreApex(row)) {
+            // No status: the day is worked out from Apex's punches like any other day.
+            Object.assign(data, { proposedStatus: null, proposedPunchIn: row.currentPunchIn, proposedPunchOut: row.currentPunchOut, proposedHalfDay: null, proposedLeaveType: null });
+          } else {
+            kept += 1;
+            Object.assign(data, { classification: 'KEPT', messages: ['KEPT_SYSTEM_DATA'] });
+          }
+        }
+        await tx.attendanceImportRow.update({ where: { id: rowId }, data });
+      }
+      if (kept) await tx.attendanceImportBatch.update({ where: { id }, data: { changeRows: { decrement: kept } } });
+      return { system, sheet: answers.length - system };
+    }, { maxWait: 15_000, timeout: 240_000 });
   }
 
   /**

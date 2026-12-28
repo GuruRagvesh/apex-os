@@ -276,13 +276,18 @@ export function isUnavailable(day: MyAttendanceDayV2, field: string): boolean {
   return day.unavailable.some((u) => u.field === field);
 }
 
+/** "Regularized" replaces the day's own words, except on a day away: an absence must not look like a good day. */
+export function showsRegularized(day: Pick<MyAttendanceDayV2, 'modifiers' | 'outcome'>): boolean {
+  return day.modifiers.includes('REGULARIZED') && !['ABSENT', 'LEAVE', 'LWP'].includes(day.outcome ?? '');
+}
+
 /** Presentation of explicit server modifiers; never derives an attendance verdict. */
 export function presentDay(day: MyAttendanceDayV2): StatusPresentation {
   if (day.isInProgress) return presentOutcome('IN_PROGRESS');
   // An approved correction is an audit-approved display override. Preserve
   // the canonical outcome in the payload and day detail, but use the
   // fluorescent-green timeline treatment required by the audit.
-  if (day.modifiers.includes('REGULARIZED')) {
+  if (showsRegularized(day)) {
     return { label: 'Regularized', shortLabel: 'Regularized', color: '#218B52', tint: '#F0FAF4', glyph: '✓' };
   }
   const base = presentOutcome(day.outcome);

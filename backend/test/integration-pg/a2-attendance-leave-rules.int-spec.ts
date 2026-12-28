@@ -4,7 +4,7 @@
  * leave is worked out from those days, the import can be undone, and days that
  * were already stored change only through the recalculation.
  */
-import { buildHarness, givenApprovedLeave, givenAttendance, Harness, Seed, seedCompany } from './harness';
+import { buildHarness, givenApprovedLeave, givenAttendance, Harness, rawClient, Seed, seedCompany } from './harness';
 import { TVAService } from '../../src/common/services/tva.service';
 import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
@@ -48,7 +48,7 @@ describe('attendance and leave rules', () => {
   const start = () => rules.save(seed.actors.admin, { rules: DEFAULT_RULES, effectiveFrom: '2026-04-01', reason: 'The confirmed rulebook' });
 
   /** HR's sheet, read, confirmed, approved and applied as the page does it. */
-  async function importSheet(lines: string[], people: Record<string, string> = {}, header = HEADER) {
+  async function checkSheet(lines: string[], people: Record<string, string> = {}, header = HEADER) {
     const buffer = Buffer.from([header, ...lines].join('\r\n'));
     const read = await h.imports.readSheet(seed.actors.admin, { buffer, fileName: 'sheet.csv' });
     const setup: any = {
@@ -62,6 +62,10 @@ describe('attendance and leave rules', () => {
       people: Object.fromEntries(read.people.filter((p: any) => people[p.sheetName]).map((p: any) => [p.key, people[p.sheetName]])),
     };
     const batch = await h.imports.upload(seed.actors.admin, { buffer, fileName: 'sheet.csv', mode: 'HISTORICAL_MIGRATION', setup });
+    return { read, batch };
+  }
+  async function importSheet(lines: string[], people: Record<string, string> = {}, header = HEADER) {
+    const { read, batch } = await checkSheet(lines, people, header);
     await h.apply.approve({ id: seed.actors.hr.id, role: { name: 'ADMIN' } }, batch.id);
     const out = await h.apply.apply(seed.actors.admin, batch.id);
     return { read, batch, out };
@@ -102,6 +106,128 @@ describe('attendance and leave rules', () => {
     // The registers read these two figures.
     expect((await day(seed.employees.A.id, '2026-04-08'))!.lwpDeducted).toBe(1);
     expect((await day(seed.employees.A.id, '2026-04-02'))!.leaveDeducted).toBeCloseTo(1 / 3, 10);
+  });
+
+  it('saves every day although the month is held longer than a database transaction normally waits', async () => {
+    await start();
+    const other = rawClient();
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => { held = resolve; });
+    const slow = other.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(4271::int, 202604::int)`;
+      held();
+      await new Promise((resolve) => setTimeout(resolve, 7_000));
+    }, { timeout: 30_000 });
+    try {
+      await holding;
+      const { out } = await importSheet(APRIL);
+      expect(out).toMatchObject({ status: 'APPLIED', applied: 9, stale: 0, failed: 0 });
+    } finally {
+      await slow;
+      await other.$disconnect();
+    }
+  });
+
+  it('an Absent day on the sheet shows no old punch times, also when the day was already Absent', async () => {
+    await start();
+    const { A } = seed.employees;
+    await givenAttendance(h.prisma, A.id, '2026-04-06');
+    const line = ['TE-010,Employee A,2026-04-06,A,,,,'];
+    expect((await importSheet(line)).out).toMatchObject({ applied: 1, failed: 0 });
+    const away = { status: 'ABSENT', punchInAt: null, punchOutAt: null, punchInEvidenceId: null, workedMinutes: 0 };
+    expect(await day(A.id, '2026-04-06')).toMatchObject(away);
+    expect(await h.prisma.attendancePunchEvidence.count({ where: { userId: A.id, businessDate: at('2026-04-06') } })).toBeGreaterThan(0);
+    expect((await importSheet(line)).out).toMatchObject({ attempted: 0, noOps: 1 });
+
+    // As an earlier import left it: Absent, with the old times still on the day.
+    await h.prisma.dailyAttendance.update({ where: { userId_date: { userId: A.id, date: at('2026-04-06') } }, data: { punchInAt: new Date('2026-04-06T05:10:00.000Z') } });
+    expect((await importSheet(line)).out).toMatchObject({ applied: 1 });
+    expect(await day(A.id, '2026-04-06')).toMatchObject(away);
+  });
+
+  it('asks when Apex and the sheet disagree, and gives each day the data HR chose', async () => {
+    await start();
+    const { A } = seed.employees;
+    // Apex: 09:35 to 18:40 on each of these days. The 13th was made Absent by an earlier import.
+    for (const d of ['2026-04-06', '2026-04-07', '2026-04-08', '2026-04-09']) await givenAttendance(h.prisma, A.id, d);
+    await givenAttendance(h.prisma, A.id, '2026-04-13', { status: 'ABSENT' });
+    const { batch } = await checkSheet([
+      'TE-010,Employee A,2026-04-06,A,,,,',
+      'TE-010,Employee A,2026-04-07,A,,,,',
+      'TE-010,Employee A,2026-04-08,P,09:50,18:55,,',
+      'TE-010,Employee A,2026-04-09,P,09:35,18:40,,', // the same
+      'TE-010,Employee A,2026-04-10,A,,,,', // nothing in Apex
+      'TE-010,Employee A,2026-04-13,A,,,,',
+    ]);
+    const admin = seed.actors.admin;
+    const rows = await h.imports.rowsOf(admin, batch.id);
+    const asked = Object.fromEntries(rows.filter((r) => r.twoAnswers).map((r) => [r.businessDate!.toISOString().slice(8, 10), r]));
+    expect(Object.entries(asked).map(([d, r]) => [d, r.twoAnswers]).sort()).toEqual([['06', 'STATUS'], ['07', 'STATUS'], ['08', 'TIMES'], ['13', 'STATUS']]);
+
+    const free = rows.find((r) => !r.twoAnswers)!;
+    await expect(h.imports.chooseData(admin, batch.id, { [free.id]: 'SYSTEM' })).rejects.toThrow('no longer has two answers');
+    await expect(h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'BOTH' })).rejects.toThrow('Choose the system data');
+    await expect(h.imports.chooseData(seed.actors.hr, batch.id, { [asked['06'].id]: 'SHEET' })).rejects.toThrow('Admin or Super Admin');
+    expect(await h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'SHEET', [asked['07'].id]: 'SYSTEM', [asked['08'].id]: 'SYSTEM', [asked['13'].id]: 'SYSTEM' })).toEqual({ system: 3, sheet: 1 });
+
+    const after = await h.imports.rowsOf(admin, batch.id);
+    expect(after.find((r) => r.id === asked['07'].id)).toMatchObject({ classification: 'KEPT', messages: ['KEPT_SYSTEM_DATA'], sourceCells: { twoAnswers: { choice: 'SYSTEM' } } });
+    expect((after.find((r) => r.id === asked['06'].id)!.sourceCells as any).cells).toBeTruthy();
+
+    await h.apply.approve({ id: seed.actors.hr.id, role: { name: 'ADMIN' } }, batch.id);
+    expect(await h.apply.apply(admin, batch.id)).toMatchObject({ status: 'APPLIED', attempted: 3, applied: 3 });
+    expect(await day(A.id, '2026-04-06')).toMatchObject({ status: 'ABSENT', punchInAt: null });
+    expect(await day(A.id, '2026-04-07')).toMatchObject({ status: 'PRESENT', punchInAt: new Date('2026-04-07T04:05:00.000Z') });
+    expect(await day(A.id, '2026-04-08')).toMatchObject({ status: 'PRESENT', punchInAt: new Date('2026-04-08T04:05:00.000Z') });
+    expect(await day(A.id, '2026-04-13')).toMatchObject({ status: 'PRESENT', punchInAt: new Date('2026-04-13T04:05:00.000Z') });
+    await expect(h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'SHEET' })).rejects.toThrow('already imported');
+  });
+
+  it('asks on a first import too, when Apex holds a day it never worked out', async () => {
+    await start();
+    const { A } = seed.employees;
+    const session = (d: string, out: Date | null, autoClosed = false) => h.prisma.workSession.create({
+      data: { userId: A.id, date: at(d), loginAt: new Date(`${d}T05:05:00.000Z`), startWorkAt: new Date(`${d}T05:10:00.000Z`), logoutAt: out, autoClosed, status: 'LOGGED_OUT' },
+    });
+    for (const d of ['2026-04-06', '2026-04-07', '2026-04-08']) await session(d, new Date(`${d}T14:15:00.000Z`));
+    await session('2026-04-09', new Date('2026-04-09T09:04:00.000Z'), true);
+    // Photo punches, still without a result.
+    await givenAttendance(h.prisma, A.id, '2026-04-10');
+    await h.prisma.dailyAttendance.delete({ where: { userId_date: { userId: A.id, date: at('2026-04-10') } } });
+    const lines = [
+      'TE-010,Employee A,2026-04-06,A,,,,',
+      'TE-010,Employee A,2026-04-07,A,,,,',
+      'TE-010,Employee A,2026-04-08,P,10:40,19:45,,', // the same as Apex
+      'TE-010,Employee A,2026-04-09,A,,,,', // the evening auto-close is not a punch out
+      'TE-010,Employee A,2026-04-10,P,09:50,18:55,,',
+      'TE-010,Employee A,2026-04-13,A,,,,', // nothing in Apex
+    ];
+    const admin = seed.actors.admin;
+    const ask = async (batchId: string) => Object.fromEntries((await h.imports.rowsOf(admin, batchId)).filter((r) => r.twoAnswers).map((r) => [r.businessDate!.toISOString().slice(8, 10), r]));
+    const { batch } = await checkSheet(lines);
+    const asked = await ask(batch.id);
+    expect(Object.entries(asked).map(([d, r]) => [d, r.classification, r.twoAnswers, r.chosenBefore]).sort()).toEqual([
+      ['06', 'NEW', 'STATUS', null], ['07', 'NEW', 'STATUS', null], ['09', 'NEW', 'STATUS', null], ['10', 'NEW', 'TIMES', null],
+    ]);
+    expect(asked['09']).toMatchObject({ currentStatus: null, currentPunchIn: new Date('2026-04-09T05:10:00.000Z'), currentPunchOut: null });
+
+    expect(await h.imports.chooseData(admin, batch.id, { [asked['06'].id]: 'SHEET', [asked['07'].id]: 'SYSTEM', [asked['09'].id]: 'SYSTEM', [asked['10'].id]: 'SYSTEM' })).toEqual({ system: 3, sheet: 1 });
+    await h.apply.approve({ id: seed.actors.hr.id, role: { name: 'ADMIN' } }, batch.id);
+    expect(await h.apply.apply(admin, batch.id)).toMatchObject({ status: 'APPLIED', applied: 6, failed: 0 });
+    expect(await day(A.id, '2026-04-06')).toMatchObject({ status: 'ABSENT', punchInAt: null, punchOutAt: null });
+    expect(await day(A.id, '2026-04-07')).toMatchObject({ punchInAt: new Date('2026-04-07T05:10:00.000Z'), punchOutAt: new Date('2026-04-07T14:15:00.000Z') });
+    expect((await day(A.id, '2026-04-07'))!.status).not.toBe('ABSENT');
+    expect(await day(A.id, '2026-04-09')).toMatchObject({ status: 'MISSING_PUNCH', punchOutAt: null });
+    expect(await day(A.id, '2026-04-10')).toMatchObject({ status: 'PRESENT', punchInAt: new Date('2026-04-10T04:05:00.000Z') });
+
+    // The same sheet again: only the days that kept Apex's data differ, with the earlier answer ready.
+    const again = await ask((await checkSheet(lines)).batch.id);
+    expect(Object.entries(again).map(([d, r]) => [d, r.chosenBefore]).sort()).toEqual([['07', 'SYSTEM'], ['09', 'SYSTEM'], ['10', 'SYSTEM']]);
+
+    // Undo leaves no result behind, and Apex's own records are untouched.
+    await h.apply.undo(admin, batch.id);
+    expect(await day(A.id, '2026-04-07')).toBeNull();
+    expect(await h.prisma.workSession.count({ where: { userId: A.id } })).toBe(4);
   });
 
   it('covers days before the person’s attendance setup, never before they joined', async () => {
