@@ -47,6 +47,8 @@ export function TwoAnswers({ rows, busy, error, onApply, onBack }: { rows: TwoAn
   const [shown, setShown] = useState(PAGE);
   const list = only === 'ALL' ? rows : rows.filter((r) => r.twoAnswers === only);
   const status = rows.filter((r) => r.twoAnswers === 'STATUS').length;
+  // The sheet has the whole day, and the side chosen has no punch out: it will read as a missing punch.
+  const open = rows.filter((r) => choices[r.id] === 'SYSTEM' && !r.currentPunchOut && r.proposedPunchOut).length;
   const left = rows.length - Object.keys(choices).length;
   const all = (side: DataChoice) => setChoices((now) => ({ ...now, ...Object.fromEntries(list.map((r) => [r.id, side])) }));
   const tab = (key: typeof only, text: string, count: number) => count > 0 && (
@@ -89,6 +91,7 @@ export function TwoAnswers({ rows, busy, error, onApply, onBack }: { rows: TwoAn
           </table>
           {list.length > shown && <button type="button" className={cx('btn')} style={{ marginTop: 8 }} onClick={() => setShown((n) => n + PAGE)}>Show more ({list.length - shown} left)</button>}
         </div>
+        {open > 0 && <p role="status" style={{ margin: 0, padding: '8px 18px', fontSize: 13 }}><b>{open === 1 ? '1 day' : `${open} days`} you gave the system data {open === 1 ? 'has' : 'have'} no punch out there.</b> The sheet has one. With the system data {open === 1 ? 'it' : 'they'} will show as Missing punch.</p>}
         {error && <p role="alert" style={{ margin: 0, padding: '8px 18px', color: 'var(--alert)', fontSize: 13 }}>{error}</p>}
         <div className={cx('mfoot')}>
           <span role="status" style={{ fontSize: 13 }}>{left ? `${left} of ${rows.length} still to choose` : 'Every day is chosen'}</span>

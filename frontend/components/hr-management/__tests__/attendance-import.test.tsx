@@ -129,7 +129,7 @@ describe('HR Attendance: Import sheet', () => {
 
   it('shows punches of a day with no result yet, with the side HR chose last time already selected', async () => {
     const day = (id: string, over: Record<string, unknown>) => row({ id, classification: 'NEW', currentStatus: null, currentPunchIn: '2026-11-01T05:10:00.000Z', currentPunchOut: '2026-11-02T00:10:00.000Z', twoAnswers: 'STATUS', proposedStatus: 'ABSENT', ...over });
-    rowsAre([day('r1', { chosenBefore: 'SYSTEM' }), day('r2', { rawName: 'Test Two', currentPunchOut: null })]);
+    rowsAre([day('r1', { chosenBefore: 'SYSTEM' }), day('r2', { rawName: 'Test Two', currentPunchOut: null, twoAnswers: 'TIMES', proposedStatus: 'PRESENT', proposedPunchIn: '2026-11-01T04:00:00.000Z', proposedPunchOut: '2026-11-01T13:00:00.000Z' })]);
     post.mockResolvedValueOnce(READING).mockResolvedValueOnce({ id: 'b7', reference: 'AI-7', status: 'READY_FOR_REVIEW' });
     withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
     pick();
@@ -139,6 +139,12 @@ describe('HR Attendance: Import sheet', () => {
     expect(screen.getByRole('radio', { name: /^System data, Test Two.*Punched, .*no punch out/ })).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText(/Days you chose before are already selected/)).toBeInTheDocument();
     expect(screen.getByText('1 of 2 still to choose')).toBeInTheDocument();
+    // Taking the system side of a day it has no punch out for says what that means.
+    expect(screen.queryByText(/no punch out there/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^System data, Test Two/ }));
+    expect(screen.getByText('1 day you gave the system data has no punch out there.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^Sheet data, Test Two/ }));
+    expect(screen.queryByText(/no punch out there/)).toBeNull();
   });
 
   it('says which days were missed, stays open, and saves only those', async () => {
