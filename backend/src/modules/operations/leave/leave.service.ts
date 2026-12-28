@@ -312,16 +312,23 @@ export class LeaveService {
       // the request type while old rows remain readable.
     }
 
-    // Comp off needs a full day (540 min) of unexpired overtime credit.
+    // Comp off needs a full day (540 min) of credit that is still valid today and on
+    // the day asked for, and was earned before that day.
     if (leaveType === LeaveType.COMP_OFF) {
       const today = this.tva.companyDateOnly(this.tva.now());
+      const day = this.tva.companyDateOnly(start);
       const credit = await this.prisma.compOffCredit.aggregate({
-        where: { employeeId: userId, status: 'AVAILABLE', expiresAt: { gte: today } },
+        where: {
+          employeeId: userId,
+          status: 'AVAILABLE',
+          earnedFromBusinessDate: { lt: day },
+          expiresAt: { gte: day > today ? day : today },
+        },
         _sum: { remainingMinutes: true },
       });
       if ((credit._sum.remainingMinutes ?? 0) < 540) {
         throw new BadRequestException({
-          message: 'Comp off is available once your overtime adds up to one full day (9 hours).',
+          message: 'No comp-off is available for this day. Work on a weekly off or holiday gives one comp-off day, from the next day until the end of that month.',
           code: 'COMP_OFF_NOT_EARNED',
         });
       }

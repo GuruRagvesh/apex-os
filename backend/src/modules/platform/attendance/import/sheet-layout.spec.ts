@@ -46,6 +46,26 @@ describe('sheet-layout: reading HR attendance sheets', () => {
     expect(dayOfHeading('Total days present')).toBeNull();
   });
 
+  it('reads real Excel times by their clock, so punch out is not lost', () => {
+    expect(toTimeCell(new Date('1899-12-30T18:40:00.000Z'))).toBe('18:40');
+    expect(toTimeCell(new Date('1899-12-30T09:29:59.999Z'))).toBe('09:30');
+    expect(toTimeCell(9.5 / 24)).toBe('09:30');
+    const grid = [
+      ['Employee ID', 'Date', 'Status', 'Punch In', 'Punch Out'],
+      ['E001', '2026-04-01', 'Present', new Date('1899-12-30T09:30:00.000Z'), new Date('1899-12-30T18:40:00.000Z')],
+      ['E001', '2026-04-02', 'Present', 9.5 / 24, 18.5 / 24],
+    ];
+    const setup: SheetSetup = {
+      sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', codes: {},
+      columns: { 0: 'employeeId', 1: 'date', 2: 'status', 3: 'punchIn', 4: 'punchOut' },
+    };
+    const rows = sheetRows(grid as any, setup, 'april.xlsx', () => 'u1');
+    expect(rows.map((r) => [r.rawPunchIn, r.rawPunchOut, r.punchInCell, r.punchOutCell])).toEqual([
+      ['09:30', '18:40', '09:30', '18:40'],
+      ['09:30', '18:30', '09:30', '18:30'],
+    ]);
+  });
+
   describe('a month grid', () => {
     const grid = [
       ['Attendance November 2026'],

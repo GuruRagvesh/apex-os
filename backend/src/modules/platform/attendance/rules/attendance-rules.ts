@@ -98,6 +98,9 @@ export function toUnits(value: string | number): number | null {
 export const isInternPerson = (p: { role?: string | null; employmentType?: string | null }) =>
   p.role === 'INTERN' || /intern/i.test(p.employmentType ?? '');
 
+/** Works without a salary ("Unpaid intern"): leave is counted, but there is no salary to cut. */
+export const isUnpaidPerson = (p: { employmentType?: string | null }) => /unpaid/i.test(p.employmentType ?? '');
+
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /** 3000 -> "5/6", 5400 -> "1 1/2", -1800 -> "-1/2", 0 -> "0". */

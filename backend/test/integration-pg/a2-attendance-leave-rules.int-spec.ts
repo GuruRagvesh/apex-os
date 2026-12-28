@@ -41,6 +41,7 @@ describe('attendance and leave rules', () => {
     await h.prisma.attendanceCodeMap.deleteMany();
     await h.prisma.personAlias.deleteMany();
     await h.prisma.leaveLedgerEntry.deleteMany();
+    await h.prisma.employeeLeaveBalance.deleteMany();
     (rules as any).cached = null;
   });
 
@@ -155,6 +156,43 @@ describe('attendance and leave rules', () => {
     // The same sheet can be imported again.
     expect((await importSheet(APRIL)).out).toMatchObject({ applied: 9 });
     expect((await statement(A.id)).totals.left).toBe('8 2/3');
+  });
+
+  it('starts from HR’s balance sheet, whatever days are imported before it', async () => {
+    await start();
+    const { A } = seed.employees;
+    const balance = { userId: A.id, financialYear: 2026, kind: 'LEFT_ON_DATE' as const, days: 2.5, asOfDate: at('2026-11-30'), source: 'SHEET' as const, actorId: seed.actors.admin.id, actorName: 'HR' };
+    await h.prisma.employeeLeaveBalance.create({ data: balance });
+    await importSheet([...APRIL, 'TE-010,Employee A,2026-12-01,P,10:45,19:45,,']); // April is inside the figure; 1 December costs 1/2
+    const s = await statement(A.id);
+    expect(s.totals).toMatchObject({ given: '2 1/2', used: '1/2', left: '2', unpaid: '0' });
+    expect(s.startsFrom).toEqual({ date: '2026-11-30', left: '2 1/2' });
+    expect(s.days.filter((d: any) => !d.inHrBalance).map((d: any) => d.date)).toEqual(['2026-12-01']);
+
+    await expect(ledger.adjust(seed.actors.admin, A.id, { year: 2026, days: '1', date: '2026-06-01', reason: 'Worked a Sunday' })).rejects.toThrow('Pick a later day');
+    await h.prisma.employeeLeaveBalance.deleteMany();
+    await ledger.sync(A.id, 2026);
+    expect((await statement(A.id)).totals).toMatchObject({ given: '14', used: '5 5/6', left: '8 1/6', unpaid: '1' });
+  });
+
+  it('runs one import at a time, and the second can be started again afterwards', async () => {
+    await start();
+    const { batch } = await importSheet(APRIL.slice(0, 1));
+    const running = (applyHeartbeatAt: Date) => h.prisma.attendanceImportBatch.update({ where: { id: batch.id }, data: { status: 'APPLYING', applyHeartbeatAt } });
+    await running(new Date());
+    await expect(importSheet(APRIL.slice(1, 2))).rejects.toThrow('"sheet.csv" is still being imported');
+    const waiting = await h.prisma.attendanceImportBatch.findFirst({ where: { status: 'READY_FOR_REVIEW' } });
+    // A run that died no longer holds anybody up.
+    await running(new Date(Date.now() - 10 * 60_000));
+    await h.apply.approve(seed.actors.admin, waiting!.id);
+    expect(await h.apply.apply(seed.actors.admin, waiting!.id)).toMatchObject({ status: 'APPLIED', applied: 1 });
+  });
+
+  it('a Sunday or a holiday the sheet marks absent costs nothing', async () => {
+    await start();
+    await importSheet(['TE-010,Employee A,2026-04-05,Absent,,,,', 'TE-010,Employee A,2026-04-06,Absent,,,,']);
+    expect(await day(seed.employees.A.id, '2026-04-05')).toMatchObject({ status: 'WEEKLY_OFF', cutUnits: 0 });
+    expect((await statement(seed.employees.A.id)).totals).toMatchObject({ used: '1', left: '13' });
   });
 
   it('refuses to undo when a month was closed since', async () => {

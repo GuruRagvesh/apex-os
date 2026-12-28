@@ -69,13 +69,14 @@ function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactN
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
-function Section({ title, count, open, alert, children }: { title: string; count?: number; open?: boolean; alert?: boolean; children: ReactNode }) {
+/** `picks`: holds drop-downs. No scroll box of its own then, which would cut off an open list; the pop-up scrolls instead. */
+function Section({ title, count, open, alert, picks, children }: { title: string; count?: number; open?: boolean; alert?: boolean; picks?: boolean; children: ReactNode }) {
   return (
     <details open={open} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
       <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13, color: alert ? 'var(--alert)' : undefined }}>
         {title}{count !== undefined ? ` (${count})` : ''}
       </summary>
-      <div style={{ marginTop: 8, maxHeight: 260, overflowY: 'auto', fontSize: 12.5 }}>{children}</div>
+      <div style={{ marginTop: 8, fontSize: 12.5, ...(picks ? undefined : { maxHeight: 260, overflowY: 'auto' }) }}>{children}</div>
     </details>
   );
 }
@@ -308,7 +309,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               {reading.remembered && <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' }}>Matched the way you set up this layout last time.</p>}
               {reading.layout === 'SUMMARY' && <Box tone="busy">Totals only: rows are kept and shown, but no day can be changed from them.</Box>}
 
-              <Section title="Columns" count={reading.columns.filter((c) => c.day === undefined).length} open>
+              <Section picks title="Columns" count={reading.columns.filter((c) => c.day === undefined).length} open>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <tbody>
                     {reading.columns.filter((c) => c.day === undefined).map((c) => (
@@ -328,7 +329,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               </Section>
 
               {reading.codes.length > 0 && (
-                <Section title="Codes" count={reading.codes.length} open>
+                <Section picks title="Codes" count={reading.codes.length} open>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {reading.codes.map((c) => (
@@ -348,7 +349,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               )}
 
               {toCheck.length > 0 && (
-                <Section title="People to check" count={toCheck.length} open alert>
+                <Section picks title="People to check" count={toCheck.length} open alert>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {toCheck.map((person) => (
@@ -356,7 +357,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'ambiguous' ? 'More than one match' : 'No match'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {(person.candidates.length ? person.candidates : reading.directory).map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>
@@ -368,7 +369,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                 </Section>
               )}
               {matched.length > 0 && (
-                <Section title="People matched" count={matched.length}>
+                <Section picks title="People matched" count={matched.length}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {matched.map((person) => (
@@ -376,7 +377,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'id' ? 'By Employee ID' : person.how === 'name' ? 'By name' : 'Picked'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {reading.directory.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>

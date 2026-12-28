@@ -61,8 +61,10 @@ export type LeaveRecord =
       year: number;
       from: string;
       to: string;
-      person: { id: string; name: string; employeeId: string | null; intern: boolean; joinedOn: string | null };
-      totals: { given: string; adjusted: string; lapsed: string; used: string; left: string; unpaid: string };
+      person: { id: string; name: string; employeeId: string | null; intern: boolean; noSalary?: boolean; joinedOn: string | null };
+      totals: { given: string; adjusted: string; lapsed: string; used: string; left: string; unpaid: string; overLeave?: string };
+      /** HR's balance sheet decides up to this day. */
+      startsFrom?: { date: string; left: string } | null;
       pools: { monthly?: Pool; casual?: Pool; emergency?: Pool };
       credits: Array<{ date: string; kind: 'CREDIT' | 'LAPSED' | 'ADJUSTMENT'; pool: string | null; amount: string; reason: string | null }>;
       days: Array<{
@@ -73,10 +75,13 @@ export type LeaveRecord =
         decidedBy: string | null;
         leaveType: string | null;
         needsReview: boolean;
+        /** Already inside HR's balance figure. */
+        inHrBalance?: boolean;
         reasons: Array<{ label: string; amount: string }>;
         cut: string;
         leave: string;
         salary: string;
+        overLeave?: string;
       }>;
     };
 

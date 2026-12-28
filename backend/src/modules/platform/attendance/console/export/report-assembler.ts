@@ -812,6 +812,9 @@ function missingPunchOf(o: ReportOfficialDay): string {
   return '';
 }
 
+/** A day off that was worked: Present, on a day the company did not schedule. */
+const WORKED_OFF_DAY_REASONS: ReadonlySet<string> = new Set(['WORKED_ON_HOLIDAY', 'WORKED_ON_WEEKLY_OFF']);
+
 function resolveDay(input: DayInput): DayResolution {
   const { e, date, today, official, calendarDay, profile } = input;
   const schedule =
@@ -819,7 +822,7 @@ function resolveDay(input: DayInput): DayResolution {
       ? SCHEDULE.HOLIDAY
       : official?.status === 'WEEKLY_OFF'
         ? SCHEDULE.WEEKLY_OFF
-        : official
+        : official && !WORKED_OFF_DAY_REASONS.has(official.calculationReason ?? '')
           ? SCHEDULE.WORKDAY
           : calendarSchedule(calendarDay);
   const holidayRemark = calendarDay?.holidayName ? `Holiday: ${calendarDay.holidayName}` : null;
@@ -926,10 +929,12 @@ function resolveDay(input: DayInput): DayResolution {
   }
 
   if (PRESENT_STATUSES.has(official.status)) {
+    // A day off that was worked has no hours to complete.
     const short =
-      official.calculationReason === 'REFINED_SHORT_DAY' ||
-      flags.includes('INSUFFICIENT_PRESENCE_SPAN') ||
-      (presence !== null && presence < required);
+      !WORKED_OFF_DAY_REASONS.has(official.calculationReason ?? '') &&
+      (official.calculationReason === 'REFINED_SHORT_DAY' ||
+        flags.includes('INSUFFICIENT_PRESENCE_SPAN') ||
+        (presence !== null && presence < required));
     const late = official.lateMinutes > 0;
     // Short presence and lateness are independent facts. Both are reported in
     // their own columns; a day that is both carries the Short Hours status.

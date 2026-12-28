@@ -93,6 +93,11 @@ type PersonAttendanceInsight = {
   };
 };
 
+/** Comp-off works from the day after it was earned until its last day. */
+function compOffCovers(credit: any, date: string): boolean {
+  return String(credit.earnedFromBusinessDate).slice(0, 10) < date && String(credit.expiresAt).slice(0, 10) >= date;
+}
+
 function localToday(): string {
   return formatCompanyDate(new Date(), 'yyyy-MM-dd');
 }
@@ -446,7 +451,7 @@ export function HomeCalendarPanel() {
           correctionAllowed={canCorrect(popup.date)}
           leaveRange={leaveRange}
           availableCompOff={Array.isArray(compOffCredits.data)
-            ? compOffCredits.data.reduce((sum: number, credit: any) => sum + Number(credit.remainingMinutes ?? credit.creditMinutes ?? 540), 0) / 540
+            ? compOffCredits.data.filter((credit: any) => compOffCovers(credit, popup.date)).reduce((sum: number, credit: any) => sum + Number(credit.remainingMinutes ?? credit.creditMinutes ?? 540), 0) / 540
             : 0}
           onCorrection={() => { setCorrectionDate(popup.date); setPopup(null); }}
           onApplyLeave={(type) => {

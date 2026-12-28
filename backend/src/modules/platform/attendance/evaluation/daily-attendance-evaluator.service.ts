@@ -32,7 +32,7 @@ import {
 } from './refined-attendance-policy';
 import { AttendanceRulesService } from '../rules/attendance-rules.service';
 import { LeaveLedgerService } from '../rules/leave-ledger.service';
-import { applyDayRules, type GoverningDecision } from '../rules/day-rules';
+import { applyDayRules, ATTENDED, type GoverningDecision } from '../rules/day-rules';
 import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
 
 /**
@@ -86,6 +86,14 @@ interface DayFactsSeen {
  *  3. It never mutates evidence. Punch rows and work sessions are read-only
  *     here; the only thing written is the DailyAttendance result itself.
  */
+/** Questions about hours and lateness, which a day off that was worked does not ask. */
+const OFF_DAY_IGNORED_FLAGS: ReadonlySet<AttendanceExceptionFlag> = new Set<AttendanceExceptionFlag>([
+  'LATE_BEYOND_PUNCH_WINDOW',
+  'INSUFFICIENT_PRESENCE_SPAN',
+  'BREAK_EXCEEDS_ALLOWANCE',
+  'INSUFFICIENT_EFFECTIVE_WORK',
+]);
+
 @Injectable()
 export class DailyAttendanceEvaluatorService {
   constructor(
@@ -174,6 +182,8 @@ export class DailyAttendanceEvaluatorService {
     // ── Non-working days ─────────────────────────────────────────────────
     const calendar = context.calendar;
     if (!calendar.expectedCompanyWorkingDay) {
+      const worked = await this.workedOffDay(userId, businessDate, context, client, facts.ruled);
+      if (worked) return worked;
       return this.nonWorkingDay(userId, businessDate, context, leave, flags);
     }
 
@@ -413,6 +423,46 @@ export class DailyAttendanceEvaluatorService {
   // ───────────────────────────────────────────────────────────────────────
   // Branches
   // ───────────────────────────────────────────────────────────────────────
+
+  /**
+   * Work on a weekly off or a holiday: the day is Present with its own punch
+   * times, and costs nothing whatever its hours. It counts once both punches are
+   * there, or when HR (or HR's sheet) says the person was present. Null when
+   * nothing was worked, so the day stays an ordinary day off.
+   */
+  private async workedOffDay(
+    userId: string,
+    businessDate: string,
+    context: DailyAttendanceContext,
+    client: any,
+    ruled: boolean,
+  ): Promise<DailyAttendanceResult | null> {
+    const seen: DayFactsSeen = { ruled, leave: null, decision: null };
+    const day = await this.workingDay(userId, businessDate, context, { hasApprovedLeave: false, kind: 'NONE', leaveRequestId: null }, [], client, seen);
+    const stated = seen.decision?.status ?? null;
+    if (stated !== null && stated !== 'HALF_DAY' && !ATTENDED.has(stated)) return null;
+    if (stated === null && (!day.punchInAt || !day.punchOutAt)) return null;
+
+    const weeklyOff = !context.calendar.override && !context.calendar.holiday.isHoliday && context.calendar.weeklyOff.isWeeklyOff;
+    return this.build({
+      userId,
+      businessDate,
+      context,
+      status: 'PRESENT',
+      reason: weeklyOff ? 'WORKED_ON_WEEKLY_OFF' : 'WORKED_ON_HOLIDAY',
+      flags: day.exceptionFlags.filter((flag) => !OFF_DAY_IGNORED_FLAGS.has(flag)),
+      punchInAt: day.punchInAt,
+      punchOutAt: day.punchOutAt,
+      workedMinutes: day.workedMinutes,
+      breakMinutes: day.breakMinutes,
+      presenceMinutes: day.presenceMinutes,
+      punchInEvidenceId: day.provenance.punchInEvidenceId,
+      punchOutEvidenceId: day.provenance.punchOutEvidenceId,
+      workSessionIds: day.provenance.workSessionIds,
+      leaveDeducted: 0,
+      lwpDeducted: 0,
+    });
+  }
 
   private nonWorkingDay(
     userId: string,

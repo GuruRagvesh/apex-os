@@ -34,10 +34,14 @@ export interface LeaveBalanceLine {
     used: string;
     left: string;
     salary: string;
+    /** Set for someone without a salary: days leave could not cover, which cut nothing. */
+    overLeave?: string | null;
     pools: Array<{ name: 'Casual' | 'Emergency' | 'Monthly'; left: string }>;
     recordedThrough: string | null;
     /** HR's own figure and how far Apex is from it; "0" = they agree. */
     check: { sheet: string; apex: string; difference: string } | null;
+    /** The balance starts from HR's sheet: this much was left on this day. Given and used count from then. */
+    startsFrom?: { date: string; left: string } | null;
   } | null;
 }
 

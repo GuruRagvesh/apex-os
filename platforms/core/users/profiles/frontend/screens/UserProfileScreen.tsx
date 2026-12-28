@@ -697,12 +697,13 @@ export default function UserProfileScreen({ transitionsSlot, crmSlot }: { transi
                 <ReadOnly label="Company" value="TechnoEdge Learning Solutions" />
                 <ReadOnly label={<>Department *<Tip text="Changed through Account & access or a transfer." /></>} value={profile?.department?.name} />
                 <Field label="Designation *" field="designation" readOnly={!canEditAll} />
-                <SelectField label="Employment type *" field="employmentType" options={['Full-time', 'Part-time', 'Contract', 'Intern', 'Consultant']} readOnly={!canEditAll} />
+                <SelectField label="Employment type *" field="employmentType" options={['Full-time', 'Part-time', 'Contract', 'Intern', 'Unpaid intern', 'Consultant']} readOnly={!canEditAll} />
                 <SelectField label="Work mode *" field="workMode" options={['Office', 'Remote', 'Hybrid']} readOnly={!canEditAll} />
                 <Field label="Joining date *" field="joiningDate" type="date" readOnly={!canEditAll} />
                 <Field label="Probation period" field="probationPeriod" readOnly={!canEditAll} />
                 <Field label={<>Probation ends<Tip text="Entered by HR. There is no automatic default; until entered it is Not recorded." /></>} field="probationEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
                 <Field label={<>Contract or internship ends<Tip text="Entered by HR for interns and contract staff. Until entered it is Not recorded." /></>} field="contractEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
+                <Field label={<>Last working day<Tip text="For someone who has left. Save this before you deactivate them, so attendance stops on this day." /></>} field="lastWorkingDate" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
                 <Field label="Reporting manager *" field="reportingManager" readOnly={!canEditAll} />
                 <Field label="Team lead" field="teamLeadName" readOnly={!canEditAll} />
                 <Field label="Work location" field="workLocation" readOnly={!canEditAll} />

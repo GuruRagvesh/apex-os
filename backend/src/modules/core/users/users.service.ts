@@ -682,6 +682,8 @@ export class UsersService {
           isActive: !joinsLater,
           employmentState: joinsLater ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
           scheduledActivationOn: joinsLater ? user.joiningDate : null,
+          // Back at work, so the earlier last working day no longer applies.
+          lastWorkingDate: null,
           roleId,
           departmentId,
           sessionsRevokedAt: new Date(),
@@ -1224,9 +1226,16 @@ export class UsersService {
       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${id} FOR UPDATE`;
       // Plain edits sent alongside isActive:false (PUT) are saved first.
       if (Object.keys(otherFields).length > 0) await tx.user.update({ where: { id }, data: otherFields as any });
-      // Phase 3/4: the attendance profile ends today, so no profile covers the
-      // inactive gap and no absence can be generated for it.
-      await deactivateUser(tx, { userId: id, reason: 'DEACTIVATION', lastDay: this.companyDate(), actorId: actorId ?? null, now, source: 'USERS_API' });
+      // Phase 3/4: the attendance profile ends on the recorded last working day
+      // when that has passed, else today, so no profile covers the inactive gap
+      // and no absence can be generated for it.
+      const today = this.companyDate();
+      const person = await tx.user.findUnique({ where: { id }, select: { lastWorkingDate: true } });
+      const left = person?.lastWorkingDate?.toISOString().slice(0, 10);
+      const lastDay = left && left < today ? left : today;
+      await deactivateUser(tx, { userId: id, reason: 'DEACTIVATION', lastDay, actorId: actorId ?? null, now, source: 'USERS_API' });
+      // A profile that starts after that last working day must not stay open.
+      if (lastDay < today) await closeProfilesAt(tx, id, today, actorId ?? null);
     });
     this.gateway?.disconnectUser?.(id);
     return { message: 'User deactivated' };
@@ -1447,8 +1456,8 @@ export class UsersService {
         if (field in dto) data[field] = dto[field];
       }
 
-      // The two end dates may be cleared: an empty value stores "not recorded".
-      for (const field of ['probationEndsOn', 'contractEndsOn']) {
+      // These dates may be cleared: an empty value stores "not recorded".
+      for (const field of ['probationEndsOn', 'contractEndsOn', 'lastWorkingDate']) {
         if (field in data && (data[field] === '' || data[field] === undefined)) data[field] = null;
       }
 
@@ -1478,6 +1487,9 @@ export class UsersService {
         if (joinedOn && data[field] instanceof Date && data[field].getTime() <= new Date(joinedOn).getTime()) {
           throw new BadRequestException(`${field === 'probationEndsOn' ? 'Probation' : 'Contract'} end date must be after the joining date.`);
         }
+      }
+      if (joinedOn && data.lastWorkingDate instanceof Date && data.lastWorkingDate.getTime() < new Date(joinedOn).getTime()) {
+        throw new BadRequestException('Last working day cannot be before the joining date.');
       }
       // Login email is corrected only through the dedicated, audited
       // adminCorrectEmail() path (validated, deduped, logged) — never through

@@ -213,9 +213,22 @@ export function toIsoDate(cell: Cell, order: DateOrder): string | null {
   return null;
 }
 
-/** "9:30 AM", "09.30", "0930" -> "09:30"; Excel fractions and Date cells pass through. */
+const DAY_MS = 86_400_000;
+/** The clock time of a moment given in days, to the second Excel meant: 09:29:59.999 is 09:30. */
+const clockOf = (days: number): string => {
+  const seconds = Math.round((days - Math.floor(days)) * 86_400) % 86_400;
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}`;
+};
+
+/**
+ * "9:30 AM", "09.30", "0930" -> "09:30". A real Excel time (a Date or a fraction of
+ * a day) is read as its clock time too: as a Date its text is only its day, so an in
+ * and an out time would look like the same punch.
+ */
 export function toTimeCell(cell: Cell): Cell {
-  if (cell === null || cell === undefined || cell instanceof Date || typeof cell === 'number') return cell;
+  if (cell instanceof Date) return Number.isNaN(cell.getTime()) ? '' : clockOf(cell.getTime() / DAY_MS);
+  if (typeof cell === 'number') return Number.isFinite(cell) && cell % 1 !== 0 ? clockOf(cell) : cell;
+  if (cell === null || cell === undefined) return cell;
   const t = cellText(cell);
   if (!t) return '';
   const m = /^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([ap]\.?m\.?)?$/i.exec(t);

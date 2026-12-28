@@ -18,7 +18,7 @@ import {
   businessMonthOf,
   SettledAttendanceError,
 } from '../evaluation/attendance-settlement';
-import { lockAttendanceMonth } from '../evaluation/attendance-month-lock';
+import { lockAttendanceImportRun, lockAttendanceMonth } from '../evaluation/attendance-month-lock';
 import { AttendanceRulesService } from '../rules/attendance-rules.service';
 import { LeaveLedgerService } from '../rules/leave-ledger.service';
 import { buildCorrectionRecord } from '../regularization/correction-proposal';
@@ -73,7 +73,7 @@ const APPLY_LEASE_MS = 2 * 60 * 1000;
 const HEARTBEAT_INTERVAL_MS = 20 * 1000;
 
 /** People whose days are applied side by side when HR's own sheet is imported. */
-const SHEET_LANES = 4;
+const SHEET_LANES = 2;
 
 const byPerson = <T extends { userId: string | null }>(rows: T[]): T[][] => {
   const lanes = new Map<string | null, T[]>();
@@ -209,6 +209,8 @@ export class AttendanceImportApplyService {
       if (sheet && !this.accessPolicy.isAdmin(actor)) {
         throw new ForbiddenException('Only an Admin or Super Admin can import an attendance sheet.');
       }
+      // HR approves and imports in one press, so a refusal here leaves the sheet ready to press again.
+      if (sheet) await this.assertNoOtherImportRunning(tx, batchId);
 
       // MAKER/CHECKER. Also a database CHECK constraint -- an import can rewrite
       // months of attendance, and this should hold against a code path that
@@ -328,6 +330,8 @@ export class AttendanceImportApplyService {
             : `This batch is ${batch.status.toLowerCase().replace(/_/g, ' ')} and cannot be applied.`,
         );
       }
+
+      await this.assertNoOtherImportRunning(tx, batchId);
 
       return tx.attendanceImportBatch.update({
         where: { id: batchId },
@@ -617,6 +621,21 @@ export class AttendanceImportApplyService {
     return { undone, keptLater };
   }
 
+  /**
+   * One import runs at a time. Two sheets side by side wait on each other's
+   * month locks while holding the few database connections there are, and rows
+   * of both then fail. Called inside the claim, behind a lock, so two imports
+   * started in the same moment cannot both pass.
+   */
+  private async assertNoOtherImportRunning(tx: any, batchId: string) {
+    await lockAttendanceImportRun(tx);
+    const other = await tx.attendanceImportBatch.findFirst({
+      where: { id: { not: batchId }, status: 'APPLYING', applyHeartbeatAt: { gt: new Date(this.tva.now().getTime() - APPLY_LEASE_MS) } },
+      select: { fileName: true },
+    });
+    if (other) throw new ConflictException(`"${other.fileName}" is still being imported. Wait until it finishes, then import this sheet.`);
+  }
+
   /** Whether a run is still alive. A missing heartbeat is a dead one. */
   private leaseIsFresh(batch: { applyHeartbeatAt?: Date | null }): boolean {
     if (!batch.applyHeartbeatAt) return false;
@@ -713,6 +732,8 @@ export class AttendanceImportApplyService {
           'That run is still alive. Wait for it to finish rather than starting a second one.',
         );
       }
+
+      await this.assertNoOtherImportRunning(tx, batchId);
 
       return tx.attendanceImportBatch.update({
         where: { id: batchId },

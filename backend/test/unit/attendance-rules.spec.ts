@@ -1,5 +1,7 @@
 import {
   DEFAULT_RULES,
+  isInternPerson,
+  isUnpaidPerson,
   parseRules,
   secondsOf,
   toUnits,
@@ -103,18 +105,56 @@ describe('the ledger', () => {
       joinedOn: null, leftOn: null, intern: false, days: [], adjustments: [], ...over,
     });
 
+  describe('HR’s balance sheet', () => {
+    const sheet = (units: number, date = '2026-11-30') => ({ date, units, reason: 'sheet' });
+    it('starts from HR’s figure: earlier days, credits and adjustments no longer count', () => {
+      const r = run({
+        hrBalance: sheet(2.5 * 3600),
+        days: [day('2026-06-01', 3600), day('2026-11-30', 3600), day('2026-12-01', 1800), day('2026-12-02', 1200)],
+        adjustments: [{ key: 'a', date: '2026-05-01', pool: 'CASUAL', units: 3600, reason: null }],
+      });
+      expect(unitsText(r.left)).toBe('1 2/3');
+      expect([unitsText(r.given), unitsText(r.used), unitsText(r.unpaid), r.adjusted]).toEqual(['2 1/2', '5/6', '0', 0]);
+      expect(r.pools.EMERGENCY.left / 3600 + r.pools.CASUAL.left / 3600).toBeCloseTo(1 + 2 / 3);
+      expect(r.lines.every((l) => l.date >= '2026-11-30')).toBe(true);
+      // How the earlier days were paid for stays known, for the register and payroll.
+      expect(r.days.get('2026-06-01')).toMatchObject({ leaveUnits: 3600, unpaidUnits: 0 });
+    });
+    it('keeps a figure below 0 as HR wrote it, and later cuts are salary', () => {
+      const r = run({ hrBalance: sheet(-26 * 3600), days: [day('2026-12-01', 3600)] });
+      expect([unitsText(r.left), unitsText(r.used), unitsText(r.unpaid)]).toEqual(['-26', '0', '1']);
+    });
+    it('an intern keeps HR’s figure on the day the month ends, then the monthly rule goes on', () => {
+      const r = run({ intern: true, joinedOn: '2026-09-08', hrBalance: sheet(3 * 3600), today: '2026-12-26' });
+      expect(unitsText(r.left)).toBe('4');
+      expect(r.lapsed).toBe(0);
+    });
+  });
+
+  it('an unpaid intern: leave is counted, but salary is never cut', () => {
+    const r = run({
+      intern: true, noSalary: true, joinedOn: '2026-12-01', today: '2026-12-26',
+      days: [day('2026-12-02', 3600), day('2026-12-03', 5400), day('2026-12-04', 3600, { leaveEligible: false }), day('2026-11-05', null as any, { cutUnits: null, storedUnpaidUnits: 1800 })],
+    });
+    // The closed month keeps the half day it was reported with.
+    expect([r.used, r.unpaid, r.overLeave, r.left].map((u) => u / 3600)).toEqual([1, 0.5, 2.5, 0]);
+    expect(r.days.get('2026-12-03')).toEqual({ leaveUnits: 0, unpaidUnits: 0, overUnits: 5400, writable: true });
+    expect(r.lines.filter((l) => l.kind === 'LWP' && l.date >= '2026-12-01')).toEqual([]);
+    expect([isUnpaidPerson({ employmentType: 'Unpaid intern' }), isUnpaidPerson({ employmentType: 'Intern' }), isInternPerson({ employmentType: 'Unpaid intern' })]).toEqual([true, false, true]);
+  });
+
   it('uses casual leave, then emergency leave, then salary, and stops at 0', () => {
     const days = Array.from({ length: 16 }, (_, i) => day(`2026-05-${String(i + 1).padStart(2, '0')}`, 3600));
     const r = run({ days });
     expect([r.pools.CASUAL.used, r.pools.EMERGENCY.used, r.unpaid, r.left].map((u) => u / 3600)).toEqual([12, 2, 2, 0]);
-    expect(r.days.get('2026-05-13')).toEqual({ leaveUnits: 3600, unpaidUnits: 0, writable: true });
-    expect(r.days.get('2026-05-15')).toEqual({ leaveUnits: 0, unpaidUnits: 3600, writable: true });
+    expect(r.days.get('2026-05-13')).toEqual({ leaveUnits: 3600, unpaidUnits: 0, overUnits: 0, writable: true });
+    expect(r.days.get('2026-05-15')).toEqual({ leaveUnits: 0, unpaidUnits: 3600, overUnits: 0, writable: true });
   });
 
   it('splits one day between leave and salary and never charges a part twice', () => {
     const r = run({ joinedOn: '2027-03-20', today: '2027-03-31', days: [day('2027-03-22', 3600), day('2027-03-23', 1800), day('2027-03-24', 3000)] });
     // 2 emergency days: 1 + 1/2, then 1/2 of the 5/6.
-    expect(r.days.get('2027-03-24')).toEqual({ leaveUnits: 1800, unpaidUnits: 1200, writable: true });
+    expect(r.days.get('2027-03-24')).toEqual({ leaveUnits: 1800, unpaidUnits: 1200, overUnits: 0, writable: true });
     for (const d of r.days.values()) expect(d.leaveUnits + d.unpaidUnits).toBeLessThanOrEqual(3600);
     expect(r.left).toBe(0);
   });
@@ -142,7 +182,7 @@ describe('the ledger', () => {
 
   it('leaves a closed month as it was reported', () => {
     const r = run({ days: [day('2026-05-04', 0, { cutUnits: null, storedLeaveUnits: 1800, storedUnpaidUnits: 1800 })] });
-    expect(r.days.get('2026-05-04')).toEqual({ leaveUnits: 1800, unpaidUnits: 1800, writable: false });
+    expect(r.days.get('2026-05-04')).toEqual({ leaveUnits: 1800, unpaidUnits: 1800, overUnits: 0, writable: false });
     expect(r.left).toBe(13.5 * 3600);
   });
 

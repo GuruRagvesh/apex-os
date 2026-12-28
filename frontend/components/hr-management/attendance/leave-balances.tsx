@@ -178,7 +178,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   );
 }
 
-/** Balances worked out by the attendance and leave rules. HR's sheet is only a check here. */
+/** Balances under the attendance and leave rules: from HR's sheet and what came after it, or from the days of the whole year. */
 function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: string; onOpen: (l: LeaveBalanceLine) => void }) {
   return (
     <div className={cx('tw')}>
@@ -186,12 +186,12 @@ function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: 
         <thead>
           <tr>
             <th>Name</th>
-            <th className={cx('n')}>Leave given</th>
+            <th className={cx('n')} title="From HR's sheet, or the leave the rules give for the year">Leave given</th>
             <th className={cx('n')}>Used</th>
             <th className={cx('n')} title="Leave waiting for approval">Waiting</th>
             <th className={cx('n')}>Left</th>
             <th className={cx('n')} title="Days with no leave left, or unpaid leave">Cut from salary</th>
-            <th title="HR's own balance sheet, compared with Apex on the same day">HR sheet</th>
+            <th title="What HR's own balance sheet says">HR sheet</th>
             <th><span className="sr-only">Leave record</span></th>
           </tr>
         </thead>
@@ -205,10 +205,10 @@ function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: 
               <td className={cx('n')}>{l.rules.given}</td>
               <td className={cx('n')}>{l.rules.used}</td>
               <td className={cx('n')}>{l.waiting ? daysText(l.waiting) : '—'}</td>
-              <td className={cx('n')}><b>{l.rules.left}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · ')}</small></td>
-              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.salary}</td>
+              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined}><b>{l.rules.left}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · ')}</small></td>
+              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary<small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{l.rules.overLeave} over leave</small></> : l.rules.salary}</td>
               <td>
-                {!l.rules.check ? '—' : l.rules.check.difference === '0' ? `${l.rules.check.sheet} · same` : (
+                {l.rules.startsFrom ? <>{l.rules.startsFrom.left} left<small style={{ display: 'block', color: 'var(--muted)' }}>on {fullDate(l.rules.startsFrom.date)}, used since then counts</small></> : !l.rules.check ? '—' : l.rules.check.difference === '0' ? `${l.rules.check.sheet} · same` : (
                   <span style={{ color: '#B45309' }}>{l.rules.check.sheet}<small style={{ display: 'block' }}>Apex has {l.rules.check.apex} ({l.rules.check.difference.startsWith('-') ? '' : '+'}{l.rules.check.difference})</small></span>
                 )}
               </td>

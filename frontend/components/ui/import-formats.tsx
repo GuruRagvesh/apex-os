@@ -3,7 +3,7 @@
 /**
  * The three ways to give Apex a sheet filled by an AI: Excel, CSV or JSON.
  * One row per format with its template and its AI prompt. The prompt is
- * copied, never shown. HR gives the AI the prompt, the template and their
+ * copied, never shown. HR gives the AI the prompt, the template (not needed for attendance) and their
  * own sheet, then uploads what the AI sends back.
  *
  * Shared by every import pop-up (assets, leave balances, attendance, tickets). Each passes how

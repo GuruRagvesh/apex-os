@@ -6,6 +6,9 @@
  * order: each cut uses casual leave, then emergency leave, then salary. Working
  * it out again from the same days always gives the same lines, so an import, a
  * correction or an undo only has to change the days.
+ *
+ * HR's own balance sheet wins: when it says what was left on a day, the balance
+ * starts from that figure and only what happens after that day changes it.
  */
 import {
   toUnits,
@@ -68,21 +71,29 @@ export interface LedgerInput {
   joinedOn: string | null;
   leftOn: string | null;
   intern: boolean;
+  /** Has no salary: what leave cannot cover is counted as over leave, never as a salary cut. */
+  noSalary?: boolean;
   days: LedgerDay[];
   adjustments: LedgerAdjustment[];
+  /** What HR's balance sheet says was left at the end of a day. May be below 0. */
+  hrBalance?: { date: string; units: number; reason: string } | null;
 }
 
 export interface LedgerResult {
   lines: LedgerLine[];
   /** How each day's cut was paid for. */
-  days: Map<string, { leaveUnits: number; unpaidUnits: number; writable: boolean }>;
+  days: Map<string, { leaveUnits: number; unpaidUnits: number; overUnits: number; writable: boolean }>;
   given: number;
   adjusted: number;
   lapsed: number;
   used: number;
   unpaid: number;
+  /** Cut that leave could not cover, for someone without a salary. */
+  overLeave: number;
   left: number;
   pools: Record<LeavePoolName, { given: number; used: number; left: number }>;
+  /** Set when the balance starts from HR's sheet. The totals and lines above then cover only what came after it. */
+  startsFrom: { date: string; units: number } | null;
 }
 
 const monthEnd = (month: string) => {
@@ -96,7 +107,7 @@ const nextMonth = (month: string) => {
 
 export function projectLedger(input: LedgerInput): LedgerResult {
   const { rules, yearStart, yearEnd } = input;
-  const lines: LedgerLine[] = [];
+  let lines: LedgerLine[] = [];
   const days: LedgerResult['days'] = new Map();
   const pools: LedgerResult['pools'] = {
     CASUAL: { given: 0, used: 0, left: 0 },
@@ -107,7 +118,8 @@ export function projectLedger(input: LedgerInput): LedgerResult {
   type Event =
     | { date: string; order: 0; line: LedgerLine }
     | { date: string; order: 1; day: LedgerDay }
-    | { date: string; order: 2; lapse: string };
+    | { date: string; order: 2; lapse: string }
+    | { date: string; order: 3; balance: NonNullable<LedgerInput['hrBalance']> };
   const events: Event[] = [];
   const credit = (key: string, date: string, pool: LeavePoolName, units: number, reason: string) => {
     if (units > 0) events.push({ date, order: 0, line: { key, date, kind: 'CREDIT', pool, units, ruleVersionId: input.ruleVersionId, reason } });
@@ -135,14 +147,39 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     events.push({ date: a.date, order: 0, line: { key: a.key, date: a.date, kind: 'ADJUSTMENT', pool: a.pool, units: a.units, reason: a.reason } });
   }
   for (const day of input.days) events.push({ date: day.date, order: 1, day });
+  if (input.hrBalance) events.push({ date: input.hrBalance.date, order: 3, balance: input.hrBalance });
   events.sort((a, b) => (a.date === b.date ? a.order - b.order : a.date < b.date ? -1 : 1));
 
   let given = 0;
   let adjusted = 0;
   let lapsed = 0;
   let unpaid = 0;
+  let overLeave = 0;
+  let startsFrom: LedgerResult['startsFrom'] = null;
 
   for (const e of events) {
+    if (e.order === 3) {
+      // Start again from HR's figure. The earlier days keep how they were paid
+      // for (`days`), but they are already inside the figure, so they no longer count.
+      const { date, units, reason } = e.balance;
+      lines = [];
+      adjusted = lapsed = unpaid = overLeave = 0;
+      given = units;
+      for (const p of Object.values(pools)) p.given = p.used = p.left = 0;
+      const open = (pool: LeavePoolName, part: number) => {
+        pools[pool].given = pools[pool].left = part;
+        lines.push({ key: `HR_BALANCE:${pool}`, date, kind: 'CREDIT', pool, units: part, reason });
+      };
+      if (input.intern) open('MONTHLY', units);
+      else {
+        // The sheet has one figure. Casual leave is used first, so what is left is emergency leave first.
+        const emergency = Math.min(Math.max(0, units), toUnits(rules.leave.emergencyDays)!);
+        open('CASUAL', units - emergency);
+        if (emergency > 0) open('EMERGENCY', emergency);
+      }
+      startsFrom = { date, units };
+      continue;
+    }
     if (e.order === 0) {
       const pool = e.line.pool!;
       pools[pool].left += e.line.units;
@@ -180,11 +217,15 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     }
     // What leave cannot cover is unpaid. The balance never goes below 0.
     salary += fromLeave;
+    // A closed month stands as it was reported.
+    const over = input.noSalary && open ? salary : 0;
+    salary -= over;
+    overLeave += over;
     if (salary > 0) {
       unpaid += salary;
       lines.push({ key: `DAY:${day.id}:LWP`, date: day.date, kind: 'LWP', pool: null, units: -salary, dayId: day.id, leaveRequestId: day.leaveRequestId ?? null });
     }
-    days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, writable: open });
+    days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, overUnits: over, writable: open });
   }
 
   const all = Object.values(pools);
@@ -196,7 +237,9 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     lapsed,
     used: all.reduce((n, p) => n + p.used, 0),
     unpaid,
+    overLeave,
     left: all.reduce((n, p) => n + p.left, 0),
     pools,
+    startsFrom,
   };
 }

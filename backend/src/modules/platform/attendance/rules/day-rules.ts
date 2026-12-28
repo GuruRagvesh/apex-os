@@ -35,7 +35,7 @@ export interface DayRulesInput {
   arrivalSeconds: number | null;
 }
 
-const ATTENDED: ReadonlySet<string> = new Set(['PRESENT', 'LATE', 'LATE_EXEMPTED']);
+export const ATTENDED: ReadonlySet<string> = new Set(['PRESENT', 'LATE', 'LATE_EXEMPTED']);
 
 const LEAVE_LABEL: Record<LeaveType, string> = {
   ANNUAL: 'Leave',
@@ -77,6 +77,8 @@ export function applyDayRules(result: DailyAttendanceResult, input: DayRulesInpu
     case 'HOLIDAY':
     case 'COMPANY_CLOSURE':
     case 'WEEKLY_OFF':
+    case 'WORKED_ON_HOLIDAY':
+    case 'WORKED_ON_WEEKLY_OFF':
       break;
 
     case 'APPROVED_PAID_LEAVE':
