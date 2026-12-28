@@ -33,6 +33,13 @@ export type CodeMeaning = (typeof CODE_MEANINGS)[number];
 
 export type DateOrder = 'DMY' | 'MDY';
 
+/** What HR may choose for a day the sheet leaves in doubt. "LEAVE:x" names the leave type. */
+export const DAY_CHOICES = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LEAVE', 'LEAVE:CASUAL', 'LEAVE:SICK', 'LEAVE:EMERGENCY', 'LEAVE:COMP_OFF', 'LWP'] as const;
+export type DayChoice = (typeof DAY_CHOICES)[number];
+
+/** Why a day is in doubt: its status says "not at work", but its note or its punches may say otherwise. */
+export type DayDoubt = 'NOTE' | 'PUNCHES';
+
 /** Why a row is kept but not applied. Stored as the row's message code. */
 export type KeptCode =
   | 'KEPT_CODE_NOT_IN_APEX'
@@ -70,6 +77,8 @@ export interface SheetSetup {
   codes: Record<string, CodeMeaning>;
   /** Person key -> Apex user id, or null for "not in Apex". Missing keys are matched automatically. */
   people?: Record<string, string | null>;
+  /** Row number -> what HR chose for a day in doubt. Read only for days that are in doubt; no entry = as the sheet says. */
+  days?: Record<string, DayChoice>;
 }
 
 export interface SheetColumnView {
@@ -495,6 +504,8 @@ export interface RowSource {
   /** The day column a grid row came from. */
   column?: string;
   cells: Record<string, string>;
+  /** HR chose another status than the sheet's for this day. */
+  decision?: { sheetStatus: string; choice: DayChoice; byId?: string; byName?: string };
 }
 
 export interface SheetRow extends RawImportRow {
@@ -506,6 +517,24 @@ export interface SheetRow extends RawImportRow {
   kept?: KeptCode;
   /** The code the sheet used, for a kept row. */
   keptValue?: string;
+  /** Set when the sheet's status and its note or punches disagree. */
+  doubt?: DayDoubt;
+}
+
+/** Notes that say the person was at work. Used on leave days only, where a plain note is the reason for the leave. */
+const WORKED_NOTE = /\b(wfh|work(ed|ing)?|home|office|client|visit|event|training|site|on duty|forgot|punch)\b/i;
+
+/**
+ * Whether HR should look at a day before it is imported. Apex never guesses the
+ * status from a note ("informed, sick" and "work from home" are both notes on an
+ * Absent day): it only asks.
+ */
+export function dayDoubt(meaning: CodeMeaning, note: string, hasTimes: boolean): DayDoubt | null {
+  const away = meaning === 'ABSENT' || meaning === 'LEAVE' || meaning === 'LWP';
+  if ((away || meaning === 'DAY_OFF') && hasTimes) return 'PUNCHES';
+  if (meaning === 'ABSENT' && note) return 'NOTE';
+  if ((meaning === 'LEAVE' || meaning === 'LWP') && WORKED_NOTE.test(note)) return 'NOTE';
+  return null;
 }
 
 const isMarked = (m: CodeMeaning) => m === 'PRESENT' || m === 'ABSENT' || m === 'HALF_DAY' || m === 'LEAVE' || m === 'LWP';
@@ -631,13 +660,17 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
     const punchInCell = toTimeCell(at(row, 'punchIn'));
     const punchOutCell = toTimeCell(at(row, 'punchOut'));
     const hasTimes = Boolean(cellText(punchInCell as Cell) || cellText(punchOutCell as Cell));
-    const meaning: CodeMeaning | null = statusText ? meaningOf(statusText) : hasTimes ? 'PRESENT' : null;
+    const sheetMeaning: CodeMeaning | null = statusText ? meaningOf(statusText) : hasTimes ? 'PRESENT' : null;
+    const doubt = (sheetMeaning && person && iso && dayDoubt(sheetMeaning, cellText(at(row, 'reason')), hasTimes)) || undefined;
+    const choice = doubt ? setup.days?.[String(line)] : undefined;
+    const [chosen, chosenLeave = ''] = (choice?.split(':') ?? []) as [CodeMeaning?, string?];
+    const meaning = chosen ?? sheetMeaning;
     if (!meaning) {
       out.push(keep(line, 'KEPT_NO_STATUS', { rawDate, dateCell: iso ?? dateCell }));
       continue;
     }
     if (!isMarked(meaning)) {
-      out.push(keep(line, meaning === 'DAY_OFF' ? 'KEPT_DAY_OFF' : 'KEPT_CODE_NOT_IN_APEX', { rawDate, dateCell: iso ?? dateCell, keptValue: statusText }));
+      out.push(keep(line, meaning === 'DAY_OFF' ? 'KEPT_DAY_OFF' : 'KEPT_CODE_NOT_IN_APEX', { rawDate, dateCell: iso ?? dateCell, keptValue: statusText, doubt }));
       continue;
     }
     const inText = cellText(punchInCell as Cell);
@@ -667,8 +700,11 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
       rawPunchOut: cellText(punchOutCell as Cell),
       punchInCell: punchInCell as Cell,
       punchOutCell: punchOutCell as Cell,
-      rawLeaveType: meaning === 'LEAVE' ? (base.rawLeaveType || leaveTypeOfCode(statusText)) : meaning === 'HALF_DAY' ? base.rawLeaveType : '',
-      source: { sheetRow: line, cells },
+      rawLeaveType: meaning === 'LEAVE' ? (chosenLeave || base.rawLeaveType || leaveTypeOfCode(statusText)) : meaning === 'HALF_DAY' ? base.rawLeaveType : '',
+      // A half named for the sheet's own status does not belong to another one.
+      rawHalfDay: chosen && chosen !== 'HALF_DAY' ? '' : base.rawHalfDay,
+      source: { sheetRow: line, cells, ...(choice ? { decision: { sheetStatus: statusText, choice } } : {}) },
+      doubt,
     });
   }
   // The same minute in and out is one punch, so the out time is missing.
@@ -679,6 +715,37 @@ export function sheetRows(grid: Cell[][], setup: SheetSetup, fileName: string, r
     }
   }
   return out;
+}
+
+/** A day HR is asked about before the import. */
+export interface DayToDecide {
+  /** The row number the choice is sent back under (SheetSetup.days). */
+  row: number;
+  person: string;
+  date: string;
+  sheetStatus: string;
+  note: string;
+  punches: string;
+  why: DayDoubt;
+}
+
+/** Every day whose status and note or punches disagree, worked out from the rows themselves, for any file. */
+export function daysToDecide(grid: Cell[][], setup: SheetSetup, fileName: string): DayToDecide[] {
+  if (setup.layout !== 'DAILY') return [];
+  const col = (field: SheetField) => Object.entries(setup.columns).find(([, f]) => f === field)?.[0];
+  const text = (line: number, field: SheetField) => (col(field) === undefined ? '' : cellText(grid[line - 1]?.[Number(col(field))]));
+  const time = (line: number, field: SheetField) => (col(field) === undefined ? '' : cellText(toTimeCell(grid[line - 1]?.[Number(col(field))]) as Cell));
+  return sheetRows(grid, { ...setup, days: undefined }, fileName, () => null)
+    .filter((r) => r.doubt)
+    .map((r) => ({
+      row: r.rowNumber,
+      person: r.rawEmployeeName || r.rawEmployeeId,
+      date: r.rawDate,
+      sheetStatus: text(r.source.sheetRow, 'status'),
+      note: text(r.source.sheetRow, 'reason'),
+      punches: [time(r.source.sheetRow, 'punchIn'), time(r.source.sheetRow, 'punchOut')].filter(Boolean).join(' to '),
+      why: r.doubt!,
+    }));
 }
 
 const CLOCK = /^\d{2}:\d{2}$/;
@@ -770,6 +837,15 @@ export function parseSetup(raw: unknown, partial: boolean): Partial<SheetSetup> 
       people[k] = (id as string | null) || null;
     }
     out.people = people;
+  }
+  if (v.days !== undefined) {
+    if (typeof v.days !== 'object' || v.days === null || Array.isArray(v.days)) throw new Error('The chosen days are not valid.');
+    const days: Record<string, DayChoice> = {};
+    for (const [k, c] of Object.entries(v.days)) {
+      if (!/^\d+$/.test(k) || !(DAY_CHOICES as readonly string[]).includes(c as string)) throw new Error('The chosen days are not valid.');
+      days[k] = c as DayChoice;
+    }
+    out.days = days;
   }
   if (!partial) {
     if (out.sheet === undefined || out.headerRow === undefined || !out.layout || !out.dateOrder || !out.columns || !out.codes) {

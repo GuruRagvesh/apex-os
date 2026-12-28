@@ -9,6 +9,19 @@ import type { ImportFormat } from '../../ui/import-formats';
 export type SheetField = 'employeeId' | 'employeeName' | 'date' | 'status' | 'punchIn' | 'punchOut' | 'halfDay' | 'leaveType' | 'reason' | 'extra';
 export type CodeMeaning = 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LEAVE' | 'LWP' | 'DAY_OFF' | 'KEEP';
 export type SheetLayout = 'DAILY' | 'GRID' | 'SUMMARY';
+/** What HR may choose for a day in doubt (the server's DAY_CHOICES). */
+export type DayChoice = 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LEAVE' | 'LEAVE:CASUAL' | 'LEAVE:SICK' | 'LEAVE:EMERGENCY' | 'LEAVE:COMP_OFF' | 'LWP';
+
+/** A day whose status says one thing and its note or punches another. */
+export interface DayToDecide {
+  row: number;
+  person: string;
+  date: string;
+  sheetStatus: string;
+  note: string;
+  punches: string;
+  why: 'NOTE' | 'PUNCHES';
+}
 
 export interface SheetSetup {
   sheet: string;
@@ -19,6 +32,8 @@ export interface SheetSetup {
   columns: Record<string, SheetField>;
   codes: Record<string, CodeMeaning>;
   people?: Record<string, string | null>;
+  /** Row number -> what HR chose. No entry = as the sheet says. */
+  days?: Record<string, DayChoice>;
 }
 
 export interface SheetPersonMatch {
@@ -44,6 +59,8 @@ export interface SheetReading {
   codes: Array<{ code: string; count: number; meaning: CodeMeaning }>;
   people: SheetPersonMatch[];
   directory: Array<{ id: string; name: string; employeeId: string | null }>;
+  /** Days to look at before the import. */
+  daysToDecide?: DayToDecide[];
   /** Rows the AI that filled the template was unsure about: shown, never imported. */
   issueCount?: number;
   issues?: Array<{ sheet: string; row: string; problem: string }>;
@@ -53,6 +70,8 @@ export interface SheetRowSource {
   sheetRow: number;
   column?: string;
   cells: Record<string, string>;
+  /** HR chose another status than the sheet's. */
+  decision?: { sheetStatus: string; choice: DayChoice; byName?: string };
 }
 
 const BASE = '/attendance/import';
@@ -91,7 +110,10 @@ export const sheetApi = {
 };
 
 /** The setup the server read, as the window sends it back. */
-export function setupOf(reading: SheetReading, people: Record<string, string | null>): SheetSetup {
+export function setupOf(reading: SheetReading, people: Record<string, string | null>, days: Record<string, DayChoice> = {}): SheetSetup {
+  // Only days still in doubt: a changed code or column can take a day off the list.
+  const asked = new Set((reading.daysToDecide ?? []).map((d) => String(d.row)));
+  const chosen = Object.fromEntries(Object.entries(days).filter(([row]) => asked.has(row)));
   return {
     sheet: reading.sheet,
     headerRow: reading.headerRow,
@@ -101,5 +123,6 @@ export function setupOf(reading: SheetReading, people: Record<string, string | n
     columns: Object.fromEntries(reading.columns.filter((c) => c.day === undefined).map((c) => [String(c.index), c.field])),
     codes: Object.fromEntries(reading.codes.map((c) => [c.code, c.meaning])),
     people,
+    ...(Object.keys(chosen).length ? { days: chosen } : {}),
   };
 }

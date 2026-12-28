@@ -98,6 +98,26 @@ describe('HR Attendance: Import sheet', () => {
     expect(onDone).toHaveBeenCalledWith('Imported 1 day');
   });
 
+  it('asks about days whose status and note disagree, and sends only what HR chose', async () => {
+    const day = (r: number, note: string) => ({ row: r, person: 'Test One', date: `2026-11-0${r}`, sheetStatus: 'Absent', note, punches: '', why: 'NOTE' });
+    post
+      .mockResolvedValueOnce({ ...READING, daysToDecide: [day(2, 'Work from home'), day(3, 'Informed, sick')] })
+      .mockResolvedValueOnce({ id: 'b3', reference: 'AI-3', status: 'READY_FOR_REVIEW' });
+    rowsAre([row({ sourceCells: { sheetRow: 2, cells: {}, decision: { sheetStatus: 'Absent', choice: 'PRESENT', byName: 'Test HR' } } })]);
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('Days to decide (2)');
+    expect(screen.getByText('Work from home')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: /^Tick Test One/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Set the ticked days to' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Present' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    await screen.findByText('To add (1)');
+    const sent = JSON.parse((post.mock.calls[1][1] as FormData).get('setup') as string);
+    expect(sent.days).toEqual({ 2: 'PRESENT' });
+    expect(screen.getByText('Sheet said Absent · Test HR chose Present')).toBeInTheDocument();
+  });
+
   it("shows the server's reason when the rows cannot be checked", async () => {
     // The shared API client rejects with its own Error, not an AxiosError with a response.
     post

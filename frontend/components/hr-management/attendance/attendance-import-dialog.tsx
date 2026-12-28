@@ -11,8 +11,9 @@ import { SearchableSelect, Select, useConfirmDialog } from '@apex/shared-ui';
 import { applyBatch, approveBatch, getBatch, getRows, listBatches, type ImportRow } from '../../attendance/import-api';
 import { BATCH_STATUS, displayStatus, displayTime, explainCode, type BatchStatus } from '../../attendance/import-presentation';
 import { attendanceKeys } from './attendance-api';
-import { sheetApi, setupOf, type CodeMeaning, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
+import { sheetApi, setupOf, type CodeMeaning, type DayChoice, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
 import { cx, dayMonth, fullDate } from './attendance-ui';
+import { CHOICE_LABEL, DaysToDecide } from './days-to-decide';
 import { ImportFormats } from '../../ui/import-formats';
 import { httpMessage } from '../http-error';
 
@@ -88,6 +89,7 @@ function RowLine({ row, extra }: { row: Row; extra: ReactNode }) {
   return (
     <li style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}>
       <b>Line {line}</b>{src?.column ? ` · column ${src.column}` : ''}{who ? ` · ${who}` : ''}{date ? ` · ${date}` : ''} · {extra}
+      {src?.decision && <small style={{ display: 'block' }}>Sheet said {src.decision.sheetStatus || 'nothing'} · {src.decision.byName ? `${src.decision.byName} chose` : 'chosen'} {CHOICE_LABEL[src.decision.choice]}</small>}
       {cells && <small style={{ display: 'block', color: 'var(--muted)' }}>{cells}</small>}
     </li>
   );
@@ -143,6 +145,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState<SheetReading | null>(null);
   const [people, setPeople] = useState<Record<string, string | null>>({});
+  const [days, setDays] = useState<Record<string, DayChoice>>({});
   const [busy, setBusy] = useState<'' | 'read' | 'check' | 'import' | 'cancel'>('');
   const [err, setErr] = useState('');
   const [done, setDone] = useState(0);
@@ -170,6 +173,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setFile(picked ?? null);
     setReading(null);
     setPeople({});
+    setDays({});
     setBatch(null);
     if (picked) void read(picked);
   };
@@ -177,6 +181,8 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   /** Change one thing and read again (columns change which codes there are). */
   const change = (over: Partial<SheetSetup>) => {
     if (!file || !reading) return;
+    // Row numbers belong to one sheet.
+    if (over.sheet) setDays({});
     void read(file, { ...setupOf(reading, people), ...over });
   };
 
@@ -185,7 +191,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setBusy('check');
     setErr('');
     try {
-      const setup = setupOf(reading, people);
+      const setup = setupOf(reading, people, days);
       const made = await sheetApi.upload(file, setup);
       const rows = (await getRows(made.id)) as Row[];
       setBatch({ id: made.id, rows, setup });
@@ -245,6 +251,16 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setPeople((now) => ({ ...now, [key]: userId || null }));
     setReading((now) => now && { ...now, people: now.people.map((p) => (p.key === key ? { ...p, userId: userId || null, how: userId ? 'picked' : 'none' } : p)) });
   };
+
+  const toDecide = reading?.daysToDecide ?? [];
+  const decide = (rows: number[], choice: DayChoice | null) => setDays((now) => {
+    const next = { ...now };
+    for (const row of rows) {
+      if (choice) next[String(row)] = choice;
+      else delete next[String(row)];
+    }
+    return next;
+  });
 
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="att-import-title">
@@ -340,6 +356,12 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                       ))}
                     </tbody>
                   </table>
+                </Section>
+              )}
+
+              {toDecide.length > 0 && (
+                <Section picks title="Days to decide" count={toDecide.length} open alert>
+                  <DaysToDecide days={toDecide} chosen={days} onChoose={decide} />
                 </Section>
               )}
 

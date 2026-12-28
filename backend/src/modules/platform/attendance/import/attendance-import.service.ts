@@ -45,6 +45,7 @@ import { ATTENDANCE_SPEC } from './attendance-import-formats';
 import {
   KEPT_MESSAGE,
   codesIn,
+  daysToDecide,
   headingSignature,
   leaveTypeOfCode,
   peopleIn,
@@ -340,6 +341,8 @@ export class AttendanceImportService {
     const columnMap = Object.fromEntries(columns.filter((c) => c.day === undefined).map((c) => [String(c.index), c.field])) as Record<string, SheetField>;
     const layout = setup.layout ?? (shape.layout === 'GRID' ? 'GRID' : columns.some((c) => c.field === 'date') ? 'DAILY' : 'SUMMARY');
     const codes = { ...(saved?.codes ?? {}), ...(setup.codes ?? {}) };
+    const readCodes = codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes });
+    const dateOrder = setup.dateOrder ?? shape.dateOrder;
     const directory = await this.directory();
     const people = this.matchPeople(peopleIn(grid, { columns: columnMap, headerRow: shape.headerRow }), directory, { ...(await this.rememberedPeople()), ...(setup.people ?? {}) });
 
@@ -351,11 +354,17 @@ export class AttendanceImportService {
       headerRow: shape.headerRow,
       layout,
       month: setup.month ?? shape.month ?? null,
-      dateOrder: setup.dateOrder ?? shape.dateOrder,
+      dateOrder,
       columns,
-      codes: codesIn(grid, { headerRow: shape.headerRow, layout, columns: columnMap, codes }),
+      codes: readCodes,
       people,
       directory: directory.map((u) => ({ id: u.id, name: u.name, employeeId: u.employeeId })),
+      /** Days HR is asked about before the import: the status says one thing, the note or punches another. */
+      daysToDecide: daysToDecide(
+        grid,
+        { sheet: chosen.name, headerRow: shape.headerRow, layout, dateOrder, columns: columnMap, codes: Object.fromEntries(readCodes.map((c) => [c.code, c.meaning])) },
+        input.fileName,
+      ),
       /** Rows the AI that filled the template was unsure about: shown, never imported. */
       issueCount: issues.length,
       issues: issues.slice(0, 100),
@@ -391,7 +400,9 @@ export class AttendanceImportService {
       directory = await this.directory();
       const matches = new Map(this.matchPeople(peopleIn(chosen.grid, sheet), directory, { ...(await this.rememberedPeople()), ...(sheet.people ?? {}) }).map((m) => [m.key, m.userId]));
       const rows = sheetRows(chosen.grid, sheet, input.fileName, (p) => (p ? matches.get(p.key) ?? null : null));
-      sources = new Map(rows.map((r) => [r.rowNumber, r.source]));
+      // A changed status keeps the sheet's own one and who changed it.
+      const by = { byId: actor?.id ?? actor?.sub, byName: actor?.name ?? undefined };
+      sources = new Map(rows.map((r) => [r.rowNumber, r.source.decision ? { ...r.source, decision: { ...r.source.decision, ...by } } : r.source]));
       kept = rows.filter((r) => r.kept);
       extracted = { rows: rows.filter((r) => !r.kept), problems: [] };
       const header = chosen.grid[sheet.headerRow] ?? [];
