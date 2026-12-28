@@ -19,9 +19,28 @@ import { readWorkbookSheets } from './read-workbook';
 export type ImportFormat = 'xlsx' | 'csv' | 'json';
 export const ISSUES_SHEET = 'ISSUES';
 export const ISSUE_COLUMNS = ['Source sheet', 'Source row', 'Problem'] as const;
+/** The instructions sheet of an Excel template: for people, never read as data. */
+export const HELP_SHEET = 'HOW TO FILL';
 export const SOURCE_COLUMNS = ['Source sheet', 'Source row'] as const;
 export interface UploadIssue { sheet: string; row: string; problem: string }
 export type UploadSheet = { name: string; grid: Cell[][] };
+
+/** How one column is filled, for the template's drop-downs, checks and instructions. */
+export interface TemplateColumn {
+  /** The format in words, such as "hh:mm AM/PM". */
+  format: string;
+  example: string;
+  fill: string;
+  help: string;
+  required?: boolean;
+  /** Offered as a drop-down in Excel and listed in the JSON template. */
+  choices?: readonly string[];
+  width?: number;
+  /** Excel number format; text ("@") for textHeadings. */
+  numFmt?: string;
+  /** Excel formula a typed value must meet; {cell} is the cell in row 2. */
+  check?: string;
+}
 
 /** One import's template: its sheet name, its headings (Source columns last) and the JSON "format" tag. */
 export interface TemplateSpec {
@@ -32,7 +51,17 @@ export interface TemplateSpec {
   numberHeadings?: readonly string[];
   /** Headings kept as text in Excel (IDs, dates, times). */
   textHeadings?: readonly string[];
+  /** How each heading is filled. Without it the template holds headings only. */
+  columns?: Readonly<Record<string, TemplateColumn>>;
+  /** Cells to mark in Excel while the sheet is filled. {Heading} in a formula is that column in row 2, {Heading:all} the whole column. */
+  marks?: ReadonlyArray<{ headings: readonly string[]; when: string; level: 'fix' | 'check' }>;
+  /** Extra lines under the column list of the instructions sheet. */
+  notes?: ReadonlyArray<readonly [string, string]>;
 }
+
+/** Rows of an Excel template that carry drop-downs and checks. */
+const TEMPLATE_ROWS = 6000;
+const solid = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb }, bgColor: { argb } });
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 const same = (a: unknown, b: string) => text(a).toUpperCase() === b.toUpperCase();
@@ -62,7 +91,73 @@ export function xlsxTemplate(spec: TemplateSpec): ExcelJS.Workbook {
   };
   add(spec.sheet, spec.headings, spec.textHeadings);
   add(ISSUES_SHEET, ISSUE_COLUMNS);
+  if (spec.columns) {
+    guideColumns(wb.worksheets[0], spec, spec.columns);
+    addHelpSheet(wb, spec, spec.columns);
+  }
   return wb;
+}
+
+/** Colours, drop-downs and checks on the data sheet, so mistakes show while it is filled. */
+function guideColumns(ws: ExcelJS.Worksheet, spec: TemplateSpec, columns: Readonly<Record<string, TemplateColumn>>) {
+  const letter = (heading: string) => ws.getColumn(spec.headings.indexOf(heading) + 1).letter;
+  const last = TEMPLATE_ROWS + 1;
+  spec.headings.forEach((heading, i) => {
+    const info = columns[heading];
+    if (!info) return;
+    const col = ws.getColumn(i + 1);
+    if (info.width) col.width = info.width;
+    if (info.numFmt) col.numFmt = info.numFmt;
+    const head = ws.getCell(1, i + 1);
+    head.numFmt = '@';
+    head.fill = solid(info.required ? 'FFFED7AA' : 'FFE2E8F0');
+    const rule = info.choices
+      ? { type: 'list', formulae: [`"${info.choices.join(',')}"`] }
+      : info.check
+        ? { type: 'custom', formulae: [info.check.split('{cell}').join(`${col.letter}2`)] }
+        : null;
+    if (!rule) return;
+    const message = info.choices ? `Choose: ${info.choices.join(', ')}.` : `Write it as ${info.format}, for example ${info.example}.`;
+    // exceljs has range validations at run time but not in its types.
+    (ws as any).dataValidations.add(`${col.letter}2:${col.letter}${last}`, {
+      ...rule, allowBlank: true, showErrorMessage: true, errorStyle: 'stop', errorTitle: heading, error: message,
+      showInputMessage: true, promptTitle: heading, prompt: message,
+    });
+  });
+  (spec.marks ?? []).forEach((mark, i) => {
+    const formula = mark.when
+      .replace(/\{([^{}:]+):all\}/g, (_, h) => `$${letter(h)}$2:$${letter(h)}$${last}`)
+      .replace(/\{([^{}:]+)\}/g, (_, h) => `$${letter(h)}2`);
+    for (const h of mark.headings) {
+      ws.addConditionalFormatting({
+        ref: `${letter(h)}2:${letter(h)}${last}`,
+        rules: [{ type: 'expression', priority: i + 1, formulae: [formula], style: { fill: solid(mark.level === 'fix' ? 'FFFECACA' : 'FFFDE68A') } }],
+      });
+    }
+  });
+}
+
+function addHelpSheet(wb: ExcelJS.Workbook, spec: TemplateSpec, columns: Readonly<Record<string, TemplateColumn>>) {
+  const ws = wb.addWorksheet(HELP_SHEET);
+  ws.addRow(['Column', 'Fill it?', 'Format', 'Example', 'Choices', 'What to write']);
+  for (const h of spec.headings) {
+    const c = columns[h];
+    if (c) ws.addRow([h, c.fill, c.format, c.example, c.choices?.join(', ') ?? '', c.help]);
+  }
+  ws.addRow([]);
+  for (const [name, note] of spec.notes ?? []) {
+    const r = ws.addRow([name, note]);
+    ws.mergeCells(r.number, 2, r.number, 6);
+    r.height = 32;
+  }
+  [20, 24, 26, 18, 30, 62].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.eachRow((r) => r.eachCell((c, i) => {
+    c.numFmt = '@';
+    c.alignment = { wrapText: true, vertical: 'top' };
+    if (r.number === 1 || i === 1) c.font = { bold: true };
+    if (r.number === 1) c.fill = solid('FFE2E8F0');
+  }));
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
 }
 
 /** CSV template: the headings row only, "Sheet" first, "Problem" last. BOM so Excel opens it as UTF-8. */
@@ -71,7 +166,11 @@ export function csvTemplate(spec: TemplateSpec): string {
 }
 
 export function jsonTemplate(spec: TemplateSpec): string {
-  return `${JSON.stringify({ format: spec.jsonFormat, version: 1, columns: [...spec.headings], rows: [], issues: [] }, null, 2)}\n`;
+  // How each column is written; for whoever fills the file, not read back.
+  const columnFormats = spec.columns && Object.fromEntries(Object.entries(spec.columns).map(([h, c]) => [h, {
+    required: Boolean(c.required), format: c.format, example: c.example, ...(c.choices ? { choices: c.choices } : {}),
+  }]));
+  return `${JSON.stringify({ format: spec.jsonFormat, version: 1, columns: [...spec.headings], ...(columnFormats ? { columnFormats } : {}), rows: [], issues: [] }, null, 2)}\n`;
 }
 
 /** An upload as sheets of cells, the AI's doubts taken out. */
@@ -88,6 +187,7 @@ export async function readTemplateUpload(buffer: Buffer, fileName: string, spec:
   const issues: UploadIssue[] = [];
   const kept: UploadSheet[] = [];
   for (const s of sheets) {
+    if (same(s.name, HELP_SHEET)) continue;
     if (same(s.name, ISSUES_SHEET)) { issues.push(...issuesFromGrid(s.grid)); continue; }
     kept.push(format === 'csv' ? withoutIssueRows(s, issues) : s);
   }
@@ -139,7 +239,9 @@ function jsonToSheets(buffer: Buffer, spec: TemplateSpec): { sheets: UploadSheet
     return item as Record<string, unknown>;
   });
   const extra = [...new Set(rows.flatMap((r: Record<string, unknown>) => Object.keys(r)))].filter((k) => !spec.headings.includes(k as string)) as string[];
-  const headings = [...spec.headings, ...extra];
+  // A file made from an earlier template has its old headings; an unused new one beside them would hide their values.
+  const used = spec.headings.filter((h) => !extra.length || rows.some((r: Record<string, unknown>) => h in r));
+  const headings = [...used, ...extra];
   const value = (v: unknown): Cell => (v === null || v === undefined ? '' : typeof v === 'number' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const grid: Cell[][] = [headings, ...rows.map((r: Record<string, unknown>) => headings.map((h) => value(r[h])))];
   const issues = (Array.isArray(body?.issues) ? body.issues : []).map((x: any) => ({
@@ -158,6 +260,7 @@ export function outputRules(format: ImportFormat, spec: TemplateSpec): string {
       `- Sheet ${spec.sheet}: the headings in row 1 exactly as in the template, in the same order; data from row 2.`,
       `- Sheet ${ISSUES_SHEET} with the headings ${ISSUE_COLUMNS.join(', ')}: every doubt, one per line.`,
       asText,
+      spec.columns ? `- Leave the sheet ${HELP_SHEET} as it is. It explains the columns and holds no data.` : '',
     ],
     csv: [
       'OUTPUT: one CSV file (UTF-8, comma separated) with exactly the headings row of the template I attached.',
