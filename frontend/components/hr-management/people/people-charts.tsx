@@ -234,8 +234,8 @@ function TenureAge({ data }: { data: PeopleTabData }) {
   const maxT = Math.max(0, ...rows.map((r) => r.averageTenureYears ?? 0));
   const maxA = Math.max(0, ...rows.map((r) => r.averageAgeYears ?? 0));
   const cols = [
-    { title: 'Average tenure (yrs)', name: 'Average tenure', key: 'averageTenureYears', mx: Math.max(5, Math.ceil(maxT)), avg: company.averageTenureYears, fmt: (v: number) => v.toFixed(1), unit: ' yrs' },
-    { title: 'Average age', name: 'Average age', key: 'averageAgeYears', mx: Math.max(50, Math.ceil(maxA / 10) * 10), avg: company.averageAgeYears, fmt: (v: number) => String(Math.round(v)), unit: '' },
+    { title: 'Average tenure (yrs)', short: 'Tenure (yrs)', name: 'Average tenure', key: 'averageTenureYears', mx: Math.max(5, Math.ceil(maxT)), avg: company.averageTenureYears, fmt: (v: number) => v.toFixed(1), unit: ' yrs' },
+    { title: 'Average age', short: 'Age', name: 'Average age', key: 'averageAgeYears', mx: Math.max(50, Math.ceil(maxA / 10) * 10), avg: company.averageAgeYears, fmt: (v: number) => String(Math.round(v)), unit: '' },
   ] as const;
   return (
     <Chart label="Average tenure and age by department, with the company average">
@@ -250,7 +250,7 @@ function TenureAge({ data }: { data: PeopleTabData }) {
               const w0 = col - 36;
               return (
                 <g key={c.key}>
-                  <text x={x0} y={12} style={{ fontSize: 11.5, fontWeight: 700, fill: 'var(--muted)' }}>{c.title}</text>
+                  <text x={x0} y={12} style={{ fontSize: 11.5, fontWeight: 700, fill: 'var(--muted)' }}>{col < 130 ? c.short : c.title}</text>
                   {rows.map((r, i) => {
                     const v = r[c.key];
                     const y = i * rh + 24;

@@ -165,7 +165,7 @@ function DepChart({ rows, target }: { rows: GroupRow[]; target: number }) {
       {G.length > 0 && <Chart label="Attendance and leave by department">
         {(W) => {
           const nar = W < 560;
-          const lw = nar ? 0 : lwf(W);
+          const lw = nar ? 0 : Math.max(lwf(W), rows.some((g) => g.includes) ? 186 : 0); // room for the merged row's name
           const aw = 72;
           const rh = nar ? 70 : 44;
           const x0 = lw + aw + 12;
@@ -419,7 +419,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         {data.byGender && (
           <ChartCard title="By gender" info={`Attendance % and leave days per person for each gender group. Groups under ${data.assumptions.smallGroupMin} people are hidden.`} right={<span className={cx('sub')}>HR and admins only</span>}>
             {ok && data.byGender.length ? (
-              <CmpTable rows={data.byGender} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden · HR and admins only`} />
+              <CmpTable rows={data.byGender} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden, with the next-smallest if needed so they can't be worked out · HR and admins only`} />
             ) : (
               empty()
             )}
@@ -427,7 +427,7 @@ export function AttendanceAnalytics({ data }: { data: AttendanceTabData }) {
         )}
         <ChartCard title="By employment type" info="Attendance, leave, no-shows and lateness per person for each employment type." right={<span className={cx('sub')}>Per person</span>}>
           {ok && data.byType.length ? (
-            <CmpTable rows={data.byType} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
+            <CmpTable rows={data.byType} note={`Red = lowest attendance or highest leave, absence or lateness · groups under ${data.assumptions.smallGroupMin} people hidden, with the next-smallest if needed so they can't be worked out${data.scope === 'COMPANY' ? ' · HR and admins only' : ''}`} />
           ) : (
             empty()
           )}
