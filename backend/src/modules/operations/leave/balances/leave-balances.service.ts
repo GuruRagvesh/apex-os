@@ -52,6 +52,8 @@ export interface LeaveBalanceLine {
     used: string;
     left: string;
     salary: string;
+    /** Set for someone without a salary: days leave could not cover, which cut nothing. */
+    overLeave: string | null;
     pools: Array<{ name: 'Casual' | 'Emergency' | 'Monthly'; left: string }>;
     recordedThrough: string | null;
     /** HR's own figure from a sheet or an edit, and how far Apex is from it on that day. "0" = they agree. */
@@ -217,7 +219,7 @@ export class LeaveBalancesService {
       const sheet = daysToUnits(Number(own.days));
       check = { sheet: `${unitsText(sheet)} for the year`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
     }
-    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units) } : null };
+    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), overLeave: y.noSalary ? unitsText(y.overLeave) : null, pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units) } : null };
   }
 
   /** The list as CSV, the columns the page shows. */
@@ -233,8 +235,8 @@ export class LeaveBalancesService {
     if (data.ruled) {
       // As decimals: a spreadsheet reads "1/3" as the first of March.
       const decimal = (text?: string) => (text === undefined ? '' : unitsNumber(text));
-      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
-      const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'HR sheet', 'Difference from sheet'];
+      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), decimal(l.rules?.overLeave ?? undefined), l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
+      const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'Over leave (no salary)', 'HR sheet', 'Difference from sheet'];
       return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [ruledHead.join(','), ...rows].join('\r\n') };
     }
     const from = (l: LeaveBalanceLine) => (l.source === 'POLICY' ? 'Leave policy' : l.source === 'SHEET' ? 'Sheet import' : 'Edited');

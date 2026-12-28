@@ -4,7 +4,7 @@ import { TVAService } from '../../../../common/services/tva.service';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { AttendanceRulesService } from './attendance-rules.service';
-import { DAY_UNITS, daysToUnits, isInternPerson, toUnits, unitsText, unitsToDays, type LeavePoolName } from './attendance-rules';
+import { DAY_UNITS, daysToUnits, isInternPerson, isUnpaidPerson, toUnits, unitsText, unitsToDays, type LeavePoolName } from './attendance-rules';
 import { projectLedger, type LedgerDay, type LedgerInput, type LedgerResult } from './leave-ledger';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -14,6 +14,7 @@ export interface PersonLeaveYear extends LedgerResult {
   yearStart: string;
   yearEnd: string;
   intern: boolean;
+  noSalary: boolean;
   joinedOn: string | null;
   /** The last day that has an attendance record. */
   recordedThrough: string | null;
@@ -113,6 +114,7 @@ export class LeaveLedgerService {
       };
     });
     const intern = isInternPerson({ role: user.role?.name, employmentType: user.employmentType });
+    const noSalary = isUnpaidPerson(user);
     const versions = await this.rules.versions();
     const input: LedgerInput = {
       rules: governing.rules,
@@ -124,6 +126,7 @@ export class LeaveLedgerService {
       joinedOn: iso(user.joiningDate),
       leftOn: iso(user.lastWorkingDate),
       intern,
+      noSalary,
       days,
       adjustments: adjustments.map((a: any) => ({ key: a.lineKey, date: iso(a.entryDate)!, pool: a.pool, units: a.units, reason: a.reason })),
       // "Left on a day" is a fact HR counted. "Days for the year" is not: the rules give those.
@@ -138,6 +141,7 @@ export class LeaveLedgerService {
       yearStart,
       yearEnd,
       intern,
+      noSalary,
       joinedOn: input.joinedOn,
       recordedThrough: days.length ? days[days.length - 1].date : null,
       dayDates: days.map((d) => d.date),
@@ -219,7 +223,7 @@ export class LeaveLedgerService {
     const [person, rows] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId }, select: { name: true, employeeId: true } }),
       this.prisma.dailyAttendance.findMany({
-        where: { id: { in: [...result.days].filter(([, d]) => d.leaveUnits > 0 || d.unpaidUnits > 0).map(([id]) => id) } },
+        where: { id: { in: [...result.days].filter(([, d]) => d.leaveUnits > 0 || d.unpaidUnits > 0 || d.overUnits > 0).map(([id]) => id) } },
         select: { id: true, date: true, status: true, punchInAt: true, punchOutAt: true, cutUnits: true, cutDetail: true, decidedBy: true, leaveType: true, evaluationState: true },
         orderBy: { date: 'desc' },
       }),
@@ -230,7 +234,7 @@ export class LeaveLedgerService {
       year,
       from: result.yearStart,
       to: result.yearEnd,
-      person: { id: userId, name: person?.name ?? '', employeeId: person?.employeeId ?? null, intern: result.intern, joinedOn: result.joinedOn },
+      person: { id: userId, name: person?.name ?? '', employeeId: person?.employeeId ?? null, intern: result.intern, noSalary: result.noSalary, joinedOn: result.joinedOn },
       totals: {
         given: unitsText(result.given),
         adjusted: unitsText(result.adjusted),
@@ -238,6 +242,7 @@ export class LeaveLedgerService {
         used: unitsText(result.used),
         left: unitsText(result.left),
         unpaid: unitsText(result.unpaid),
+        overLeave: unitsText(result.overLeave),
       },
       /** HR's balance sheet decides up to this day; earlier days are listed but already inside it. */
       startsFrom: result.startsFrom ? { date: result.startsFrom.date, left: unitsText(result.startsFrom.units) } : null,
@@ -257,9 +262,10 @@ export class LeaveLedgerService {
           needsReview: r.evaluationState === 'NEEDS_REVIEW',
           inHrBalance: result.startsFrom !== null && iso(r.date)! <= result.startsFrom.date,
           reasons: Array.isArray(r.cutDetail) ? (r.cutDetail as any[]).map((l) => ({ label: String(l.label), amount: unitsText(Number(l.units)) })) : [],
-          cut: unitsText(split.leaveUnits + split.unpaidUnits),
+          cut: unitsText(split.leaveUnits + split.unpaidUnits + split.overUnits),
           leave: unitsText(split.leaveUnits),
           salary: unitsText(split.unpaidUnits),
+          overLeave: unitsText(split.overUnits),
         };
       }),
     };

@@ -71,6 +71,8 @@ export interface LedgerInput {
   joinedOn: string | null;
   leftOn: string | null;
   intern: boolean;
+  /** Has no salary: what leave cannot cover is counted as over leave, never as a salary cut. */
+  noSalary?: boolean;
   days: LedgerDay[];
   adjustments: LedgerAdjustment[];
   /** What HR's balance sheet says was left at the end of a day. May be below 0. */
@@ -80,12 +82,14 @@ export interface LedgerInput {
 export interface LedgerResult {
   lines: LedgerLine[];
   /** How each day's cut was paid for. */
-  days: Map<string, { leaveUnits: number; unpaidUnits: number; writable: boolean }>;
+  days: Map<string, { leaveUnits: number; unpaidUnits: number; overUnits: number; writable: boolean }>;
   given: number;
   adjusted: number;
   lapsed: number;
   used: number;
   unpaid: number;
+  /** Cut that leave could not cover, for someone without a salary. */
+  overLeave: number;
   left: number;
   pools: Record<LeavePoolName, { given: number; used: number; left: number }>;
   /** Set when the balance starts from HR's sheet. The totals and lines above then cover only what came after it. */
@@ -150,6 +154,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
   let adjusted = 0;
   let lapsed = 0;
   let unpaid = 0;
+  let overLeave = 0;
   let startsFrom: LedgerResult['startsFrom'] = null;
 
   for (const e of events) {
@@ -158,7 +163,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
       // for (`days`), but they are already inside the figure, so they no longer count.
       const { date, units, reason } = e.balance;
       lines = [];
-      adjusted = lapsed = unpaid = 0;
+      adjusted = lapsed = unpaid = overLeave = 0;
       given = units;
       for (const p of Object.values(pools)) p.given = p.used = p.left = 0;
       const open = (pool: LeavePoolName, part: number) => {
@@ -212,11 +217,15 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     }
     // What leave cannot cover is unpaid. The balance never goes below 0.
     salary += fromLeave;
+    // A closed month stands as it was reported.
+    const over = input.noSalary && open ? salary : 0;
+    salary -= over;
+    overLeave += over;
     if (salary > 0) {
       unpaid += salary;
       lines.push({ key: `DAY:${day.id}:LWP`, date: day.date, kind: 'LWP', pool: null, units: -salary, dayId: day.id, leaveRequestId: day.leaveRequestId ?? null });
     }
-    days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, writable: open });
+    days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, overUnits: over, writable: open });
   }
 
   const all = Object.values(pools);
@@ -228,6 +237,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     lapsed,
     used: all.reduce((n, p) => n + p.used, 0),
     unpaid,
+    overLeave,
     left: all.reduce((n, p) => n + p.left, 0),
     pools,
     startsFrom,

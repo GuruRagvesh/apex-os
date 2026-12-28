@@ -206,7 +206,7 @@ function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: 
               <td className={cx('n')}>{l.rules.used}</td>
               <td className={cx('n')}>{l.waiting ? daysText(l.waiting) : '—'}</td>
               <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined}><b>{l.rules.left}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · ')}</small></td>
-              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.salary}</td>
+              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary<small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{l.rules.overLeave} over leave</small></> : l.rules.salary}</td>
               <td>
                 {l.rules.startsFrom ? <>{l.rules.startsFrom.left} left<small style={{ display: 'block', color: 'var(--muted)' }}>on {fullDate(l.rules.startsFrom.date)}, used since then counts</small></> : !l.rules.check ? '—' : l.rules.check.difference === '0' ? `${l.rules.check.sheet} · same` : (
                   <span style={{ color: '#B45309' }}>{l.rules.check.sheet}<small style={{ display: 'block' }}>Apex has {l.rules.check.apex} ({l.rules.check.difference.startsWith('-') ? '' : '+'}{l.rules.check.difference})</small></span>
