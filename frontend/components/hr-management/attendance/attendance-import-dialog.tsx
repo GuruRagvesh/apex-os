@@ -14,6 +14,7 @@ import { attendanceKeys } from './attendance-api';
 import { sheetApi, setupOf, type CodeMeaning, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
 import { cx, dayMonth, fullDate } from './attendance-ui';
 import { ImportFormats } from '../../ui/import-formats';
+import { httpMessage } from '../http-error';
 
 const FIELD_LABEL: Record<SheetField, string> = {
   employeeId: 'Employee ID',
@@ -55,14 +56,8 @@ const KEPT_TEXT: Record<string, string> = {
 
 type Row = ImportRow & { sourceCells?: SheetRowSource | null };
 
-/** The server's sentence for a refused call. */
-function failText(error: unknown, fallback: string): string {
-  const data = (error as { response?: { data?: { message?: unknown } } })?.response?.data;
-  const m = data?.message;
-  if (typeof m === 'string') return m;
-  if (m && typeof m === 'object' && typeof (m as { message?: unknown }).message === 'string') return (m as { message: string }).message;
-  return fallback;
-}
+/** The server's sentence for a refused call; the fallback only when no answer came back. */
+const failText = (error: unknown, fallback: string): string => httpMessage(error) ?? fallback;
 
 function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
   const colour = tone === 'bad' ? 'var(--alert)' : 'var(--accent)';

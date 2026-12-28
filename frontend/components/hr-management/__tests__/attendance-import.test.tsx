@@ -98,6 +98,19 @@ describe('HR Attendance: Import sheet', () => {
     expect(onDone).toHaveBeenCalledWith('Imported 1 day');
   });
 
+  it("shows the server's reason when the rows cannot be checked", async () => {
+    // The shared API client rejects with its own Error, not an AxiosError with a response.
+    post
+      .mockResolvedValueOnce(READING)
+      .mockRejectedValueOnce(Object.assign(new Error('The backup storage (R2) is not set up on this server.'), { status: 503 }));
+    withQuery(<AttendanceImportDialog onClose={() => undefined} onDone={() => undefined} />);
+    pick();
+    await screen.findByText('People to check (1)');
+    fireEvent.click(screen.getByRole('button', { name: 'Check rows' }));
+    expect(await screen.findByText('The backup storage (R2) is not set up on this server.')).toBeInTheDocument();
+    expect(screen.queryByText('The rows could not be checked. Try again.')).toBeNull();
+  });
+
   it('cancels a checked batch that was not imported', async () => {
     post
       .mockResolvedValueOnce(READING)
