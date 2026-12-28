@@ -8,7 +8,7 @@
  * as extra columns, so each row can be traced to HR's sheet.
  */
 import type { TemplateSpec, ImportFormat } from './template-upload';
-import { outputRules } from './template-upload';
+import { standaloneOutputRules } from './template-upload';
 
 export const ATTENDANCE_SHEET = 'ATTENDANCE';
 export const ATTENDANCE_HEADINGS = ['Employee ID', 'Employee Name', 'Date', 'Status', 'Punch In', 'Punch Out', 'Half Day', 'Total Work Time', 'Leave Type', 'Reason/Note', 'Source Sheet', 'Source Row'] as const;
@@ -58,10 +58,10 @@ export const ATTENDANCE_SPEC: TemplateSpec = {
   ],
 };
 
-/** The prompt HR copies into ChatGPT or Claude with the template and their own attendance sheet. No employee data. */
+/** The prompt HR copies into ChatGPT or Claude with their own attendance sheet; the template is optional. No employee data. */
 export function attendanceImportPrompt(format: ImportFormat): string {
   return [
-    'You are moving data from my attendance sheet into the Apex OS attendance template. I have attached two files: my original attendance sheet and the Apex template.',
+    'You are moving data from my attendance sheet into the Apex OS attendance template layout. I have attached my attendance sheet. The Apex template itself is optional: this message describes it completely, so work without it if it is not attached. If it is attached, it is a layout to fill, not attendance data.',
     '',
     'Accuracy matters more than anything else. A wrong or invented value is worse than an empty cell.',
     '',
@@ -69,7 +69,7 @@ export function attendanceImportPrompt(format: ImportFormat): string {
     'One output row = one person on one day.',
     '- Employee ID and Employee Name: the person, exactly as written.',
     '- Date: the day, as yyyy-mm-dd (for example 2026-11-03).',
-    '- Status: the attendance code or word for that day EXACTLY as written in my sheet (for example P, A, WO, CL, H, HD, ½, Present). Do not translate or change codes, even though the template offers a list for typing by hand: Apex asks me what each code means.',
+    '- Status: the attendance code or word for that day EXACTLY as written in my sheet (for example P, A, WO, CL, H, HD, ½, Present). Do not translate or change codes, even if the template offers a list for typing by hand: Apex asks me what each code means.',
     '- Punch In and Punch Out: the punch times as hh:mm AM/PM on the 12-hour clock (9:05 = 09:05 AM, 18:30 = 06:30 PM). A sheet uses the 24-hour clock if its times have no AM or PM and some are 13:00 or later. If my sheet does not make clear whether a time is AM or PM, leave it empty and list it in the issues with the time as written.',
     '- Half Day: which half (First half / Second half) only if my sheet says so.',
     '- Total Work Time: only if my sheet has it, as hh:mm:ss (9 hours 12 minutes = 09:12:00). Never calculate it.',
@@ -93,7 +93,7 @@ export function attendanceImportPrompt(format: ImportFormat): string {
     '14. A sheet of my file with no daily attendance at all (such as a staff list or a leave summary): leave it out and list it ONCE in the issues, with its Source row empty. Do not list its rows one by one.',
     '15. When you are unsure about anything else, do not decide: leave the cell empty and list it in the issues with the source sheet, source row and what the doubt is.',
     '',
-    outputRules(format, ATTENDANCE_SPEC),
+    standaloneOutputRules(format, ATTENDANCE_SPEC),
     '',
     'BEFORE YOU ANSWER, CHECK:',
     '- Filled day cells (or day rows, with the punch lines of one day counted once) in my file = rows in the output + rows that are only in the issues.',

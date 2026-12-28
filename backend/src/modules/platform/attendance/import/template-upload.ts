@@ -250,7 +250,43 @@ function jsonToSheets(buffer: Buffer, spec: TemplateSpec): { sheets: UploadSheet
   return { sheets: [{ name: spec.sheet, grid }], issues };
 }
 
-/** The OUTPUT part of an AI prompt: how to write the answer in this format. */
+/**
+ * The OUTPUT part of a prompt that works with or without the template attached:
+ * the whole layout is written out, so the AI can build the file itself.
+ */
+export function standaloneOutputRules(format: ImportFormat, spec: TemplateSpec): string {
+  const numbers = spec.numberHeadings?.length ? `, except that ${spec.numberHeadings.join(', ')} may be numbers` : '';
+  const optional = (own: string) => `${own} The full layout is written here, so you do not need the template file. Never stop, wait or ask for it.`;
+  const rules: Record<ImportFormat, string[]> = {
+    xlsx: [
+      optional('OUTPUT: one new Excel workbook (.xlsx) that you create in the Apex template layout.'),
+      `- If I did attach the Apex template, fill a copy of it instead and leave its ${HELP_SHEET} sheet as it is. If I did not, do not create a ${HELP_SHEET} sheet.`,
+      `- First sheet, named ${spec.sheet}: these ${spec.headings.length} headings in row 1, one per column starting at column A, spelled and ordered exactly like this, with nothing above them: ${spec.headings.join(' | ')}. Data starts in row 2.`,
+      `- Second sheet, named ${ISSUES_SHEET}: the headings ${ISSUE_COLUMNS.join(' | ')} in row 1, then every doubt, one per line. Create it even when there are no doubts.`,
+      '- No other sheets, columns, title rows or total rows.',
+      spec.textHeadings?.length ? `- Format ${spec.textHeadings.join(', ')} cells as text.` : '',
+      `- Look: row 1 bold with a light fill and frozen${spec.columns ? `; column widths ${spec.headings.map((h) => `${h} ${spec.columns![h]?.width ?? 14}`).join(', ')}` : ''}.`,
+    ],
+    csv: [
+      optional('OUTPUT: one CSV file (UTF-8, comma separated) in the Apex template layout.'),
+      `- The first line is exactly: ${['Sheet', ...spec.headings, 'Problem'].map(csvCell).join(',')}`,
+      `- Sheet: write ${spec.sheet} on every data row. Leave Problem empty on those rows.`,
+      `- For every doubt add a row with Sheet = ${ISSUES_SHEET} and fill only ${ISSUE_COLUMNS.join(', ')}.`,
+      '- Put any cell that contains a comma, a quote or a line break in double quotes; write a quote inside as two quotes.',
+    ],
+    json: [
+      optional('OUTPUT: one JSON file in the Apex template layout.'),
+      `- Start from exactly this: ${JSON.stringify({ format: spec.jsonFormat, version: 1, columns: [...spec.headings], rows: [], issues: [] })}`,
+      '- Fill "rows": one object per row, whose keys are exactly the headings in "columns".',
+      `- Write every value as a string ("" for an empty cell)${numbers}.`,
+      `- Put every doubt in "issues" as { ${ISSUE_COLUMNS.map((c) => `"${c}": "…"`).join(', ')} }.`,
+      '- The file must be valid JSON: no comments, no trailing commas.',
+    ],
+  };
+  return rules[format].filter(Boolean).join('\n');
+}
+
+/** The OUTPUT part of an AI prompt: how to write the answer in the attached template. */
 export function outputRules(format: ImportFormat, spec: TemplateSpec): string {
   const asText = spec.textHeadings?.length ? `- Format ${spec.textHeadings.join(', ')} cells as text.` : '';
   const numbers = spec.numberHeadings?.length ? `, except that ${spec.numberHeadings.join(', ')} may be numbers` : '';

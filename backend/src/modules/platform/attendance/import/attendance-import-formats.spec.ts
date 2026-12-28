@@ -124,7 +124,25 @@ describe('attendance import in three formats', () => {
       const rules = [...p.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
       expect(rules).toEqual(rules.map((_, i) => i + 1));
     }
+    expect(attendanceImportPrompt('csv')).toContain(csvTemplate(ATTENDANCE_SPEC).replace(/^\uFEFF/, '').trim());
     expect(attendanceImportPrompt('csv')).toMatch(/Sheet = ISSUES/);
     expect(attendanceImportPrompt('json')).toMatch(/valid JSON/);
+  });
+
+  it('each prompt works without the template attached', () => {
+    for (const f of ['xlsx', 'csv', 'json'] as const) {
+      const p = attendanceImportPrompt(f);
+      expect(p).toMatch(/template itself is optional/);
+      expect(p).toMatch(/Never stop, wait or ask for it/);
+      expect(p).not.toMatch(/two files|template I attached/);
+    }
+  });
+
+  it('the JSON skeleton in the prompt, once filled, is read by Apex', async () => {
+    const line = attendanceImportPrompt('json').split('\n').find((l) => l.startsWith('- Start from exactly this: '))!;
+    const file = JSON.parse(line.replace('- Start from exactly this: ', ''));
+    file.rows.push({ 'Employee ID': 'OWN0000', 'Employee Name': 'Asha Example', Date: '2026-04-01', Status: 'P', 'Punch In': '09:30 AM' });
+    const { sheets } = await readTemplateUpload(Buffer.from(JSON.stringify(file)), 'ai.json', ATTENDANCE_SPEC);
+    expect(sheets[0].grid).toHaveLength(2);
   });
 });
