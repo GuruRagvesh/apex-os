@@ -130,9 +130,8 @@ export class LeaveController {
   /**
    * Grants one comp off credit by hand. HR/Admin only.
    *
-   * There is no automatic earning path anywhere in the system: management has
-   * not defined how much work on a qualifying day earns a credit, so a human
-   * decides and the decision is audited. The authority check lives in the
+   * A punched-out weekly off or holiday earns its credit by itself; this is for
+   * the days that did not, and the decision is audited. The authority check lives in the
    * service, which uses the same isHR/Admin convention as the rest of the
    * attendance stack rather than a role list that would exclude isHR users.
    */

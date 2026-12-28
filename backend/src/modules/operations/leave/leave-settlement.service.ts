@@ -140,7 +140,7 @@ export class LeaveSettlementService {
       if (leave.isHalfDay) throw new ForbiddenException('Comp Off requests must cover whole working days');
       if (requestedDays < 1) throw new ForbiddenException('Comp Off requests must cover at least one working day');
       if (!this.compOff) throw new ForbiddenException('Comp Off settlement is unavailable');
-      const consumed = await this.compOff.consumeForDays(tx, leave.userId, leave.id, requestedDays);
+      const consumed = await this.compOff.consumeForDays(tx, leave.userId, leave.id, requestedDays, leave.startDate);
       if (!consumed) {
         throw new ForbiddenException(
           `This request needs ${requestedDays} unexpired Comp Off credit(s), ` +

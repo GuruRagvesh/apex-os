@@ -757,7 +757,7 @@ describe('LH-2 migration invents no history', () => {
       compOffCredit: { id: 'credit-1' },
     });
     const result = await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
-    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 1);
+    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 1, LEAVE.startDate);
     expect(result.settlement).toMatchObject({ fundingOutcome: 'PAID', paidDays: 1, unpaidDays: 0 });
     expect(updates[0].status).toBe('APPROVED');
   });
@@ -771,7 +771,7 @@ describe('LH-2 migration invents no history', () => {
 
     const result = await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
 
-    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 2);
+    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 2, LEAVE.startDate);
     // Comp off is its own entitlement: fully funded by credits, never drawn
     // from a paid-leave balance.
     expect(result.settlement).toMatchObject({ fundingOutcome: 'PAID', paidDays: 2, unpaidDays: 0 });

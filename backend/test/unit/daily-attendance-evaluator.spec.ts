@@ -258,6 +258,33 @@ describe('AE-1 working days', () => {
     expect(r.calculationReason).toBe('WEEKLY_OFF');
   });
 
+  const OFF = { weeklyOff: { isWeeklyOff: true, reasons: ['SUNDAY'], policyId: 'wo-1' }, expectedCompanyWorkingDay: false };
+  const HOL = { holiday: { isHoliday: true, holidayId: 'hol-1', calendarId: 'hc-1', name: 'Diwali', optional: false }, expectedCompanyWorkingDay: false };
+
+  it.each([
+    ['weekly off', OFF, 'WORKED_ON_WEEKLY_OFF'],
+    ['holiday', HOL, 'WORKED_ON_HOLIDAY'],
+  ])('3a. a worked %s is PRESENT with its punches and no deduction, even when late and short', async (_label, calendar, reason) => {
+    const { service } = rig({ ctx: context({ calendar }), evidence: [punch('PUNCH_IN', ist('14:30')), punch('PUNCH_OUT', ist('17:00'))] });
+    const r = await service.evaluate('emp-1', DATE);
+    expect(r).toMatchObject({ status: 'PRESENT', calculationReason: reason, evaluationState: 'CALCULATED', punchInAt: ist('14:30'), punchOutAt: ist('17:00'), presenceMinutes: 150, lateMinutes: 0, leaveDeducted: 0, lwpDeducted: 0 });
+  });
+
+  it('3b. a weekly off with only a punch in stays WEEKLY_OFF', async () => {
+    const { service } = rig({ ctx: context({ calendar: OFF }), evidence: [punch('PUNCH_IN', ist('10:00'))] });
+    expect((await service.evaluate('emp-1', DATE)).status).toBe('WEEKLY_OFF');
+  });
+
+  it.each([['PRESENT', 'PRESENT'], ['ABSENT', 'WEEKLY_OFF']])('3c. HR\'s sheet saying %s on a weekly off gives %s', async (proposedStatus, expected) => {
+    const { service } = rig({
+      ctx: context({ calendar: OFF }),
+      correction: { id: 'c-1', status: 'APPROVED', applicationStatus: 'APPLIED', decidedAt: ist('20:00'), hrDecisionAt: null, createdAt: ist('20:00'), requestedPunchIn: proposedStatus === 'PRESENT' ? ist('09:11') : null, requestedPunchOut: proposedStatus === 'PRESENT' ? ist('18:00') : null, proposedStatus, entrySource: 'BULK_IMPORT' },
+    });
+    const r = await service.evaluate('emp-1', DATE);
+    expect(r.status).toBe(expected);
+    expect(r.punchInAt).toEqual(proposedStatus === 'PRESENT' ? ist('09:11') : null);
+  });
+
   it('4. a SPECIAL_WORKING_DAY override is evaluated as a working day', async () => {
     const { service } = rig({
       ctx: context({
