@@ -357,7 +357,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'ambiguous' ? 'More than one match' : 'No match'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {(person.candidates.length ? person.candidates : reading.directory).map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>
@@ -377,7 +377,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'id' ? 'By Employee ID' : person.how === 'name' ? 'By name' : 'Picked'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {reading.directory.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>

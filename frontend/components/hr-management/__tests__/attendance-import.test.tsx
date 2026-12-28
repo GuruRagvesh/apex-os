@@ -59,6 +59,11 @@ describe('HR Attendance: Import sheet', () => {
     expect(screen.getByText('TRNG')).toBeInTheDocument();
     expect(screen.getByText('Other sheets in this file (not read) (1)')).toBeInTheDocument();
     expect(screen.getByText(/No match/)).toBeInTheDocument();
+    // A scroll box inside the section would cut off the open list of people.
+    const picker = screen.getByRole('button', { name: 'Who is Test Two' });
+    for (let el = picker.parentElement; el && el.tagName !== 'DETAILS'; el = el.parentElement) expect(el.style.overflowY).toBe('');
+    fireEvent.click(picker);
+    expect(screen.getByRole('option', { name: /Test Two Person/ })).toBeInTheDocument();
   });
 
   it('previews every row, including kept rows and problems, then imports the changing days', async () => {
