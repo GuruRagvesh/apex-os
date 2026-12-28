@@ -70,7 +70,7 @@ export function attendanceImportPrompt(format: ImportFormat): string {
     '- Employee ID and Employee Name: the person, exactly as written.',
     '- Date: the day, as yyyy-mm-dd (for example 2026-11-03).',
     '- Status: the attendance code or word for that day EXACTLY as written in my sheet (for example P, A, WO, CL, H, HD, ½, Present). Do not translate or change codes, even though the template offers a list for typing by hand: Apex asks me what each code means.',
-    '- Punch In and Punch Out: the punch times as hh:mm AM/PM on the 12-hour clock (9:05 = 09:05 AM, 18:30 = 06:30 PM). If my sheet does not make clear whether a time is AM or PM, leave it empty and list it in the issues with the time as written.',
+    '- Punch In and Punch Out: the punch times as hh:mm AM/PM on the 12-hour clock (9:05 = 09:05 AM, 18:30 = 06:30 PM). A sheet uses the 24-hour clock if its times have no AM or PM and some are 13:00 or later. If my sheet does not make clear whether a time is AM or PM, leave it empty and list it in the issues with the time as written.',
     '- Half Day: which half (First half / Second half) only if my sheet says so.',
     '- Total Work Time: only if my sheet has it, as hh:mm:ss (9 hours 12 minutes = 09:12:00). Never calculate it.',
     '- Leave Type and Reason/Note: only if my sheet has them for that day, exactly as written (remarks go in Reason/Note).',
