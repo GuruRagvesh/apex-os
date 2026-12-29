@@ -49,15 +49,23 @@ export interface LedgerDay {
   emergencyFirst: boolean;
   storedLeaveUnits: number;
   storedUnpaidUnits: number;
+  /** A weekly off or holiday. */
+  off?: boolean;
 }
 
 export interface LedgerAdjustment {
   key: string;
   date: string;
-  pool: LeavePoolName;
+  /** Null for a change of the salary cut. */
+  pool: LeavePoolName | null;
   units: number;
   reason: string | null;
 }
+
+/** HR corrected how much leave was used: the units come off (or go back to) what is left, and count as used. */
+export const USED_KEY = 'ADJUSTMENT:USED:';
+/** HR changed the days cut from salary. Above 0: more is cut. */
+export const SALARY_KEY = 'ADJUSTMENT:SALARY:';
 
 export interface LedgerInput {
   rules: AttendanceRuleSet;
@@ -89,6 +97,8 @@ export interface LedgerResult {
   adjusted: number;
   lapsed: number;
   used: number;
+  /** The part of `used` that HR added or took away, not counted from a day. */
+  usedByHr: number;
   unpaid: number;
   /** Cut that leave could not cover, for someone without a salary. */
   overLeave: number;
@@ -96,6 +106,20 @@ export interface LedgerResult {
   pools: Record<LeavePoolName, { given: number; used: number; left: number }>;
   /** Set when the balance starts from HR's sheet. The totals and lines above then cover only what came after it. */
   startsFrom: { date: string; units: number } | null;
+}
+
+/**
+ * Leave given and used for the whole year, as Leave balances shows them: HR's
+ * sheet says what was given and used up to its day, and what came after is
+ * added. `whole` is false when they count only from the sheet's day.
+ */
+export function yearTotals(y: LedgerResult, sheet: { given: number | null; used: number | null } | null) {
+  const whole = !!y.startsFrom && sheet?.given != null && sheet.used != null;
+  return {
+    given: whole ? sheet!.given! + (y.given - y.startsFrom!.units) + y.adjusted : y.given + y.adjusted,
+    used: whole ? sheet!.used! + y.used : y.used,
+    whole,
+  };
 }
 
 const monthEnd = (month: string) => {
@@ -162,6 +186,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     credit('CREDIT:EMERGENCY', from, 'EMERGENCY', share.emergency, 'Leave for the year');
   }
   for (const a of input.adjustments) {
+    if (a.key.startsWith(SALARY_KEY)) continue;
     events.push({ date: a.date, order: 0, line: { key: a.key, date: a.date, kind: 'ADJUSTMENT', pool: a.pool, units: a.units, reason: a.reason } });
   }
   for (const day of input.days) events.push({ date: day.date, order: 1, day });
@@ -173,6 +198,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
   let lapsed = 0;
   let unpaid = 0;
   let overLeave = 0;
+  let usedByHr = 0;
   let startsFrom: LedgerResult['startsFrom'] = null;
 
   for (const e of events) {
@@ -181,7 +207,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
       // for (`days`), but they are already inside the figure, so they no longer count.
       const { date, units, reason } = e.balance;
       lines = [];
-      adjusted = lapsed = unpaid = overLeave = 0;
+      adjusted = lapsed = unpaid = overLeave = usedByHr = 0;
       given = units;
       for (const p of Object.values(pools)) p.given = p.used = p.left = 0;
       const open = (pool: LeavePoolName, part: number) => {
@@ -201,7 +227,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     if (e.order === 0) {
       const pool = e.line.pool!;
       pools[pool].left += e.line.units;
-      if (e.line.kind === 'CREDIT') { given += e.line.units; pools[pool].given += e.line.units; } else adjusted += e.line.units;
+      if (e.line.kind === 'CREDIT') { given += e.line.units; pools[pool].given += e.line.units; } else if (e.line.key.startsWith(USED_KEY)) usedByHr -= e.line.units; else adjusted += e.line.units;
       lines.push(e.line);
       continue;
     }
@@ -246,6 +272,33 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     days.set(day.id, { leaveUnits: asked - fromLeave, unpaidUnits: salary, overUnits: over, writable: open });
   }
 
+  // HR's change of the salary cut lands on days, newest first, because salary is paid from the days' figures.
+  // Changes of one day are one change: less, then more again, is what they add up to.
+  const salaryOn = new Map<string, number>();
+  for (const a of input.adjustments) {
+    if (!a.key.startsWith(SALARY_KEY) || (startsFrom && a.date <= startsFrom.date)) continue;
+    lines.push({ key: a.key, date: a.date, kind: 'ADJUSTMENT', pool: null, units: a.units, reason: a.reason });
+    salaryOn.set(a.date, (salaryOn.get(a.date) ?? 0) + a.units);
+  }
+  const newestFirst = [...input.days].sort((x, y) => (x.date < y.date ? 1 : -1));
+  for (const a of [...salaryOn].map(([date, units]) => ({ date, units })).sort((x, y) => (x.date < y.date ? -1 : 1))) {
+    let rest = Math.abs(a.units);
+    for (const day of newestFirst) {
+      const split = days.get(day.id)!;
+      if (!rest) break;
+      if (input.noSalary || !split.writable || day.date > a.date || (startsFrom && day.date <= startsFrom.date)) continue;
+      const part = Math.min(rest, a.units < 0 ? split.unpaidUnits : day.off ? 0 : Math.max(0, toUnits(1)! - split.leaveUnits - split.unpaidUnits));
+      if (!part) continue;
+      rest -= part;
+      const moved = a.units < 0 ? -part : part;
+      split.unpaidUnits += moved;
+      unpaid += moved;
+      const key = `DAY:${day.id}:LWP`;
+      lines = lines.filter((l) => l.key !== key);
+      if (split.unpaidUnits) lines.push({ key, date: day.date, kind: 'LWP', pool: null, units: -split.unpaidUnits, dayId: day.id, leaveRequestId: day.leaveRequestId ?? null });
+    }
+  }
+
   const all = Object.values(pools);
   return {
     lines,
@@ -253,7 +306,8 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     given,
     adjusted,
     lapsed,
-    used: all.reduce((n, p) => n + p.used, 0),
+    used: all.reduce((n, p) => n + p.used, 0) + usedByHr,
+    usedByHr,
     unpaid,
     overLeave,
     left: all.reduce((n, p) => n + p.left, 0),

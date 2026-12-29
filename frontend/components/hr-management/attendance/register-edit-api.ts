@@ -30,6 +30,8 @@ export interface RegisterEditMonth {
   days: RegisterEditDay[];
 }
 
+export interface LeaveNumbers { given: string; used: string; left: string; salary: string }
+
 const path = (userId: string) => `/hr-analytics/register-edit/${encodeURIComponent(userId)}`;
 const LONG = { timeout: 120_000 };
 
@@ -41,6 +43,7 @@ export const registerEditApi = {
   month: (userId: string, month: string) => r<RegisterEditMonth>(api.get(path(userId), { params: { month } })),
   change: (userId: string, body: { dates: string[]; to: DayChoice; in?: string; out?: string; reason: string }) => r<{ changed: number }>(api.post(path(userId), body, LONG)),
   undo: (userId: string, dates: string[]) => r<{ undone: number }>(api.post(`${path(userId)}/undo`, { dates }, LONG)),
-  setLeaveLeft: (userId: string, body: { year: number; left: string; reason: string }) =>
-    r<{ ok: boolean; before: string; left: string }>(api.post(`/attendance/rules/ledger/${encodeURIComponent(userId)}/left`, body)),
+  /** Leave given, used or left, and the salary cut, each set to a number. Without a number it brings the stored leave up to date. */
+  setLeaveNumbers: (userId: string, body: { year: number; given?: string; used?: string; left?: string; salary?: string; reason?: string }) =>
+    r<{ ok: boolean; before: LeaveNumbers; after: LeaveNumbers }>(api.post(`/attendance/rules/ledger/${encodeURIComponent(userId)}/numbers`, body)),
 };

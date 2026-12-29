@@ -15,7 +15,7 @@ import {
   type UnifiedReviewItem,
 } from '../../attendance/review-queue-api';
 import type { EmploymentBucket } from '../people/people-types';
-import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './attendance-types';
+import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestRow, RequestsData } from './attendance-types';
 
 export interface AttendanceFilters {
   from: string;
@@ -83,6 +83,12 @@ export const attendanceApi = {
     decideUnifiedRequest({ requestType: 'ATTENDANCE_CORRECTION', id }, decision, reason || undefined, grantedStatus),
   /** Leave, as the Console decides it: routing to an eligible decider, the forward lock, no self-review. */
   decideLeave: (id: string, decision: 'APPROVE' | 'REJECT') => decideUnifiedRequest({ requestType: 'LEAVE_REQUEST', id }, decision),
+  /** A row of the requests list, leave or correction. */
+  decideRequest: async (row: Pick<RequestRow, 'id' | 'kind'>, action: 'ok' | 'no', reason: string, grantedStatus?: GrantedAttendanceStatus): Promise<void> => {
+    const decision = action === 'ok' ? 'APPROVE' : 'REJECT';
+    if (row.kind === 'cor') await attendanceApi.decideCorrection(row.id, decision, reason, grantedStatus);
+    else await attendanceApi.decideLeave(row.id, decision);
+  },
   /** Any other review-queue item (transfer, retention, legal hold, F&F, Sales CRM access). */
   decideOther: (item: Pick<UnifiedReviewItem, 'requestType' | 'id'>, decision: 'APPROVE' | 'REJECT', reason: string) =>
     decideUnifiedRequest(item, decision, reason || undefined),

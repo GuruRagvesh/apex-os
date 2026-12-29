@@ -115,25 +115,19 @@ describe('The pop-up behind a number', () => {
 
 describe('Leave left', () => {
   const RECORD = { active: true, year: 2026, from: '2026-04-01', to: '2027-03-31', person: { id: 'u1', name: 'Test One', employeeId: null, intern: false, joinedOn: null }, totals: { given: '14', adjusted: '0', lapsed: '0', used: '4', left: '10', unpaid: '0' }, pools: {}, credits: [], days: [] };
-  it('Edit saves a new number, Delete saves 0, and Given moves what is left by the same days', async () => {
+  it('Edit saves a new number, Delete saves 0', async () => {
     get.mockResolvedValue(RECORD);
-    post.mockResolvedValue({ ok: true, before: '10', left: '6.5' });
-    const { unmount } = withQuery(<LeaveNumberDialog userId="u1" name="Test One" year={2026} onClose={noop} />);
+    post.mockResolvedValue({ ok: true, before: { left: '10' }, after: { left: '6.5' } });
+    withQuery(<LeaveNumberDialog userId="u1" name="Test One" year={2026} onClose={noop} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Paid leave left, in days'), { target: { value: '6.5' } });
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Agreed with HR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent()).toEqual(['/attendance/rules/ledger/u1/left', { year: 2026, left: '6.5', reason: 'Agreed with HR' }]));
+    await waitFor(() => expect(sent()).toEqual(['/attendance/rules/ledger/u1/numbers', { year: 2026, left: '6.5', reason: 'Agreed with HR' }]));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Agreed with HR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Make it 0' }));
     await waitFor(() => expect(sent()[1]).toMatchObject({ left: '0' }));
-    unmount();
-    withQuery(<LeaveNumberDialog userId="u1" name="Test One" year={2026} what="given" given="14" start="edit" onClose={noop} />);
-    fireEvent.change(await screen.findByLabelText('Leave given, in days'), { target: { value: '16' } });
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Agreed with HR' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent()[1]).toMatchObject({ left: '12' }));
   });
 });
 

@@ -2,7 +2,7 @@
 jest.mock('react', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react')));
 jest.mock('react/jsx-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-runtime')));
 jest.mock('react/jsx-dev-runtime', () => jest.requireActual(require('path').join(__dirname, '..', '..', '..', '..', 'node_modules', 'react', 'jsx-dev-runtime')));
-jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), put: jest.fn() }, unwrap: (p: unknown) => p }));
+jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn() }, unwrap: (p: unknown) => p }));
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
@@ -15,6 +15,7 @@ import type { BalanceSheetReading, LeaveBalanceLine, LeaveBalancesData } from '.
 const get = api.get as jest.Mock;
 const post = api.post as jest.Mock;
 const put = api.put as jest.Mock;
+const patch = api.patch as jest.Mock;
 const withQuery = (ui: React.ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 // Synthetic people only.
@@ -105,6 +106,85 @@ describe('Leave balances worked out by the attendance rules', () => {
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Checked with HR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/attendance/rules/ledger/u1/adjustments', { year: 2026, pool: 'CASUAL', days: '0.5', reason: 'Checked with HR' }));
+  });
+});
+
+describe('Typing over the numbers of a row (HR and admins)', () => {
+  const REQ = (id: string, over = {}) => ({ id, kind: 'lv', personId: 'u1', name: 'Test One', employeeCode: 'E1', role: 'EMPLOYEE', department: 'Ops', raisedOn: '2026-12-20', forLabel: `${id} Dec`, what: 'Paid leave · 1 day', reason: 'Family', recorded: null, requested: null, state: 'p', waitingDays: 9, decidedBy: null, decidedAt: null, canDecide: true, ...over });
+  const show = async (requests: unknown[] = []) => {
+    const data = RULED();
+    data.can.edit = true;
+    get.mockImplementation((url: string) => Promise.resolve(url.includes('requests') ? { rows: requests } : url.includes('absent') ? { open: [] } : data));
+    post.mockResolvedValue({ ok: true });
+    patch.mockResolvedValue({});
+    const toast = jest.fn();
+    withQuery(<LeaveBalances onToast={toast} />);
+    return { toast, row: (await screen.findByText('Test One')).closest('tr')! };
+  };
+  const cell = (what: string) => screen.getByRole('button', { name: `Edit Test One: ${what}` });
+  const box = (what: string) => screen.getByLabelText(`Test One: ${what}`) as HTMLInputElement;
+  const save = () => screen.getByRole('button', { name: 'Save Test One' });
+
+  it('a double click opens the number, one click does not; Save appears in Action and saves it', async () => {
+    const { toast, row } = await show();
+    fireEvent.click(cell('Balance'), { detail: 1 });
+    expect(screen.queryByRole('button', { name: 'Save Test One' })).toBeNull();
+    fireEvent.doubleClick(cell('Balance'));
+    expect(within(row).queryByRole('button', { name: 'Actions for Test One' })).toBeNull();
+    expect(save()).toBeDisabled();
+    fireEvent.change(box('Balance, in days'), { target: { value: '10' } });
+    // Used follows: 14 given, 10 left.
+    expect(cell('Used')).toHaveTextContent('4');
+    fireEvent.click(save());
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/attendance/rules/ledger/u1/numbers', { year: 2026, left: '10' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Test One: Balance saved'));
+    expect(patch).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Actions for Test One' })).toBeInTheDocument();
+  });
+
+  it('Edit in the menu opens every column; Given and Used move the Balance; the joined date goes to the profile', async () => {
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Test One' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    fireEvent.change(box('Given, in days'), { target: { value: '16' } });
+    fireEvent.change(box('Used, in days'), { target: { value: '6.33' } });
+    expect(box('Balance, in days').value).toBe('9.67');
+    fireEvent.change(box('Salary Cut, in days'), { target: { value: '1.5' } });
+    fireEvent.change(box('Joined Date'), { target: { value: '2020-02-01' } });
+    fireEvent.keyDown(box('Used, in days'), { key: 'Enter' });
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/attendance/rules/ledger/u1/numbers', { year: 2026, given: '16', used: '6.33', salary: '1.5' }));
+    expect(patch).toHaveBeenCalledWith('/users/u1/profile', { joiningDate: '2020-02-01' });
+  });
+
+  it('a wrong number cannot be saved, a refusal is shown in the row, and Escape puts everything back', async () => {
+    await show();
+    fireEvent.doubleClick(cell('Used'));
+    fireEvent.change(box('Used, in days'), { target: { value: '-2' } });
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Write Used in days');
+    fireEvent.change(box('Used, in days'), { target: { value: '2' } });
+    post.mockRejectedValue({ response: { status: 403, data: { message: 'You cannot change your own leave. Ask another HR person or an Admin.' } } });
+    fireEvent.click(save());
+    expect(await screen.findByText(/You cannot change your own leave/)).toBeInTheDocument();
+    fireEvent.keyDown(box('Used, in days'), { key: 'Escape' });
+    expect(cell('Used')).toHaveTextContent('5.33');
+  });
+
+  it('Pending Approvals lists each request with Approve and Reject, and links to the request', async () => {
+    await show([REQ('r1'), REQ('r2', { kind: 'cor', what: 'Missing punch' }), REQ('r3', { personId: 'u2' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test One: pending approvals' }));
+    const box = screen.getByRole('dialog', { name: 'Pending approvals · Test One' });
+    expect(within(box).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(box).getAllByRole('link')[1]).toHaveAttribute('href', '/hrms?section=hr-approvals&view=attendance&request=r2');
+    fireEvent.click(within(box).getByRole('button', { name: 'Approve Leave, r1 Dec' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Approve request' })).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(patch.mock.calls[0])).toMatch(/r1.*APPROVE/);
+    expect(await within(box).findByRole('status')).toHaveTextContent('Approved');
+    fireEvent.click(within(box).getByRole('button', { name: 'Reject Attendance correction, r2 Dec' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Reason for rejecting/ }), { target: { value: 'Not worked' } });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Reject request' })).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(JSON.stringify(patch.mock.calls[1])).toMatch(/r2.*REJECT/));
   });
 });
 

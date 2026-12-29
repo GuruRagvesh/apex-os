@@ -5,7 +5,7 @@ import { AccessPolicyService } from '../../../../common/services/access-policy.s
 import { EventLoggerService } from '../../../../common/services/event-logger.service';
 import { AttendanceRulesService } from './attendance-rules.service';
 import { DAY_UNITS, daysToUnits, isInternPerson, isUnpaidPerson, toUnits, unitsText, unitsToDays, type LeavePoolName } from './attendance-rules';
-import { projectLedger, type LedgerDay, type LedgerInput, type LedgerResult } from './leave-ledger';
+import { projectLedger, SALARY_KEY, USED_KEY, yearTotals, type LedgerDay, type LedgerInput, type LedgerResult } from './leave-ledger';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -19,6 +19,8 @@ export interface PersonLeaveYear extends LedgerResult {
   /** The last day that has an attendance record. */
   recordedThrough: string | null;
   dayDates: string[];
+  /** Leave given and used for the whole year, as Leave balances shows them. */
+  totals: { given: number; used: number; whole: boolean };
 }
 
 /**
@@ -86,7 +88,7 @@ export class LeaveLedgerService {
       }),
       client.employeeLeaveBalance.findUnique({
         where: { userId_financialYear: { userId, financialYear: year } },
-        select: { kind: true, days: true, asOfDate: true },
+        select: { kind: true, days: true, asOfDate: true, givenDays: true, usedDays: true },
       }),
     ]);
     if (!user) throw new NotFoundException('That person is not in Apex.');
@@ -114,6 +116,7 @@ export class LeaveLedgerService {
         emergencyFirst: (o ? o.leaveType : r.leaveType) === 'EMERGENCY' || emergency.has(r.leaveRequestId),
         storedLeaveUnits: daysToUnits(r.leaveDeducted),
         storedUnpaidUnits: daysToUnits(r.lwpDeducted),
+        off: r.status === 'WEEKLY_OFF' || r.status === 'HOLIDAY',
       };
     });
     const intern = isInternPerson({ role: user.role?.name, employmentType: user.employmentType });
@@ -139,8 +142,11 @@ export class LeaveLedgerService {
           ? { date: iso(sheet.asOfDate)!, units: daysToUnits(Number(sheet.days)), reason: 'Leave left, from HR’s balance sheet' }
           : null,
     };
+    const result = projectLedger(input);
+    const units = (v: unknown) => (v === null || v === undefined ? null : daysToUnits(Number(v)));
     return {
-      ...projectLedger(input),
+      ...result,
+      totals: yearTotals(result, sheet ? { given: units(sheet.givenDays), used: units(sheet.usedDays) } : null),
       year,
       yearStart,
       yearEnd,
@@ -232,6 +238,8 @@ export class LeaveLedgerService {
         orderBy: { date: 'desc' },
       }),
     ]);
+    // Fewer days used than were counted here (the rest was in HR's sheet): shown as a change by HR, not as days used below 0.
+    const byHr = result.used < 0 ? result.usedByHr : 0;
     const pool = (p: { given: number; used: number; left: number }) => ({ given: unitsText(p.given), used: unitsText(p.used), left: unitsText(p.left) });
     return {
       active: true as const,
@@ -241,9 +249,9 @@ export class LeaveLedgerService {
       person: { id: userId, name: person?.name ?? '', employeeId: person?.employeeId ?? null, intern: result.intern, noSalary: result.noSalary, joinedOn: result.joinedOn },
       totals: {
         given: unitsText(result.given),
-        adjusted: unitsText(result.adjusted),
+        adjusted: unitsText(result.adjusted - byHr),
         lapsed: unitsText(result.lapsed),
-        used: unitsText(result.used),
+        used: unitsText(result.used - byHr),
         left: unitsText(result.left),
         unpaid: unitsText(result.unpaid),
         overLeave: unitsText(result.overLeave),
@@ -323,54 +331,94 @@ export class LeaveLedgerService {
     if (!this.access.isAdmin(actor) && (actor?.id ?? actor?.sub) === userId) throw new ForbiddenException('You cannot change your own leave. Ask another HR person or an Admin.');
   }
 
+  /** Adds or takes `units` of leave: casual first, then emergency (an intern's monthly leave). Casual takes what is left over. */
+  private split(now: PersonLeaveYear, units: number): Array<[LeavePoolName, number]> {
+    if (!units) return [];
+    if (now.intern) return [['MONTHLY', units]];
+    if (units > 0) return [['CASUAL', units]];
+    const emergency = Math.min(Math.max(0, -units - Math.max(0, now.pools.CASUAL.left)), Math.max(0, now.pools.EMERGENCY.left));
+    return ([['CASUAL', units + emergency], ['EMERGENCY', -emergency]] as Array<[LeavePoolName, number]>).filter(([, n]) => n);
+  }
+
   /**
-   * Sets the leave left to a number, as adjustments that add or take the
-   * difference: casual leave first, then emergency (an intern's monthly leave).
-   * Saved only when the balance then reads exactly that number.
+   * Sets the numbers of a person's row on Leave balances (owner, 29 Dec 2026):
+   * leave given, leave used or the balance, and the days cut from salary. Each
+   * is saved as HR's change on today's date, so the days stay as they are and
+   * later days still count. Given less used is the balance: a new given or used
+   * moves the balance, and a new balance moves used. All of it is saved, or
+   * nothing. Without a number it only brings the stored lines up to date.
    */
-  async setLeft(actor: any, userId: string, body: { year?: number | string; left?: string | number; reason?: string }) {
+  async setNumbers(actor: any, userId: string, body: { year?: number | string; given?: string | number; used?: string | number; left?: string | number; salary?: string | number; reason?: string }) {
     this.mayChange(actor, userId);
     const year = this.cleanYear(body?.year);
-    const text = String(body?.left ?? '').trim();
-    const target = text === '0' ? 0 : toUnits(text);
-    if (target === null || target === undefined || target < 0 || target > 366 * DAY_UNITS) throw new BadRequestException('Write the days left, such as 0, 5 or 6.5.');
-    const reason = String(body?.reason ?? '').trim();
-    if (reason.length < 5 || reason.length > 300) throw new BadRequestException('Write a short reason (5 to 300 characters).');
+    const read = (value: unknown, name: string, below = false): number | null => {
+      if (value === undefined || value === null) return null;
+      const text = String(value).trim();
+      const minus = below && text.startsWith('-');
+      const units = toUnits(minus ? text.slice(1) : text);
+      if (units === null || units > 366 * DAY_UNITS) throw new BadRequestException(`Write ${name} in days, such as 0, 5 or 6.5.`);
+      return minus ? -units : units;
+    };
+    const want = { given: read(body?.given, 'Given'), used: read(body?.used, 'Used'), left: read(body?.left, 'Balance', true), salary: read(body?.salary, 'Salary Cut') };
+    if (want.left !== null && want.used !== null) throw new BadRequestException('Change Used or Balance, not both: one follows from the other.');
+    const why = String(body?.reason ?? '').trim();
+    if (why.length > 300) throw new BadRequestException('The reason can be at most 300 characters.');
     const actorId = actor?.id ?? actor?.sub;
-    const before = await this.prisma.$transaction(async (tx: any) => {
+    const shown = (y: PersonLeaveYear) => ({ given: unitsText(y.totals.given), used: unitsText(y.totals.used), left: unitsText(y.left), salary: unitsText(y.unpaid) });
+    const out = await this.prisma.$transaction(async (tx: any) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-ledger:${userId}`}))`;
-      const now = await this.personYear(userId, year, tx);
-      if (!now) throw new BadRequestException('The attendance and leave rules do not cover this year.');
-      const delta = target - now.left;
-      if (!delta) return now.left;
+      const first = await this.personYear(userId, year, tx);
+      if (!first) throw new BadRequestException('The attendance and leave rules do not cover this year.');
+      if (want.salary !== null && first.noSalary) throw new BadRequestException('This person has no salary, so there is no salary cut to change.');
       const today = this.tva.companyToday();
-      const day = today > now.yearEnd ? now.yearEnd : today < now.yearStart ? now.yearStart : today;
-      if (now.startsFrom && day <= now.startsFrom.date) throw new BadRequestException(`HR’s balance sheet decides the leave up to ${now.startsFrom.date}. Change it after that day.`);
-      const parts: Array<[LeavePoolName, number]> = [];
-      if (now.intern) parts.push(['MONTHLY', delta]);
-      else if (delta > 0) parts.push(['CASUAL', delta]);
-      else {
-        const emergency = Math.min(-delta, Math.max(0, -delta - Math.max(0, now.pools.CASUAL.left)), Math.max(0, now.pools.EMERGENCY.left));
-        if (-delta - emergency) parts.push(['CASUAL', delta + emergency]);
-        if (emergency) parts.push(['EMERGENCY', -emergency]);
-      }
-      for (const [pool, units] of parts) {
-        await tx.leaveLedgerEntry.create({
-          data: {
-            userId, financialYear: year, entryDate: new Date(`${day}T00:00:00.000Z`), kind: 'ADJUSTMENT', pool, units,
-            lineKey: `ADJUSTMENT:${this.tva.now().getTime()}:${actorId}:${pool}`, reason, actorId, actorName: actor?.name ?? 'Unknown',
-          },
-        });
+      const day = today > first.yearEnd ? first.yearEnd : today < first.yearStart ? first.yearStart : today;
+      let now = first;
+      // Twice at most in practice: leave added today can also pay for a cut of today, which moves the numbers again.
+      for (let turn = 0; ; turn++) {
+        const given = want.given === null ? 0 : want.given - now.totals.given;
+        let used = want.used === null ? 0 : want.used - now.totals.used;
+        let extra = 0;
+        if (want.left !== null) {
+          used = now.left + given - want.left;
+          // More left than was given: the rest is leave given.
+          if (want.given === null && now.totals.used + used < 0) { extra = -(now.totals.used + used); used += extra; }
+        }
+        const salary = want.salary === null ? 0 : want.salary - now.unpaid;
+        if (!given && !used && !extra && !salary) break;
+        if (first.startsFrom && day <= first.startsFrom.date) throw new BadRequestException(`HR’s balance sheet decides the leave up to ${first.startsFrom.date}. Change it after that day.`);
+        if (turn === 4) {
+          throw new BadRequestException(want.salary !== null && salary
+            ? `Salary Cut cannot be set to ${unitsText(want.salary)}. Months already sent to Finance do not change, and a day is cut once at most.`
+            : 'These numbers cannot be saved together. Change one at a time, or use “Add or take leave” in the leave record.');
+        }
+        const from = shown(now);
+        const text = (name: string, a: string, b: number) => why || `${name} changed from ${a} to ${unitsText(b)} on Leave balances`;
+        const add = async (key: string, units: number, reason: string) => {
+          for (const [pool, part] of key === SALARY_KEY ? [[null, units] as const] : this.split(now, units)) {
+            if (!part) continue;
+            await tx.leaveLedgerEntry.create({
+              data: {
+                userId, financialYear: year, entryDate: new Date(`${day}T00:00:00.000Z`), kind: 'ADJUSTMENT', pool, units: part,
+                lineKey: `${key}${this.tva.now().getTime()}:${turn}:${actorId}:${pool ?? 'SALARY'}`, reason, actorId, actorName: actor?.name ?? 'Unknown',
+              },
+            });
+          }
+        };
+        if (given + extra) await add('ADJUSTMENT:', given + extra, want.given === null ? text('Balance', from.left, want.left!) : text('Given', from.given, want.given));
+        if (given + extra && used) now = (await this.personYear(userId, year, tx))!;
+        if (used) await add(USED_KEY, -used, want.used === null ? text('Balance', from.left, want.left!) : text('Used', from.used, want.used));
+        if (salary) await add(SALARY_KEY, salary, text('Salary Cut', from.salary, want.salary!));
+        now = (await this.personYear(userId, year, tx))!;
       }
       await this.syncIn(tx, userId, year);
-      const after = (await this.personYear(userId, year, tx))!;
-      if (after.left !== target) throw new BadRequestException(`The balance cannot be set to ${unitsText(target)}. Use “Add or take leave” in the leave record.`);
-      return now.left;
+      return { before: shown(first), after: shown(now) };
     }, { timeout: 30_000 });
-    this.events
-      .log({ actorId, entityType: 'LeaveLedgerEntry', entityId: userId, action: 'LEAVE_ADJUSTED' as any, metadata: { userId, year, from: unitsText(before), to: unitsText(target), reason } })
-      .catch(() => {});
-    return { ok: true, before: unitsText(before), left: unitsText(target) };
+    if (JSON.stringify(out.before) !== JSON.stringify(out.after)) {
+      this.events
+        .log({ actorId, entityType: 'LeaveLedgerEntry', entityId: userId, action: 'LEAVE_ADJUSTED' as any, metadata: { userId, year, from: out.before, to: out.after, reason: why || null } })
+        .catch(() => {});
+    }
+    return { ok: true, ...out };
   }
 
   cleanYear(year?: number | string): number {

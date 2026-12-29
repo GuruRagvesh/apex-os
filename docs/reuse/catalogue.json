@@ -2708,6 +2708,7 @@
       "frontend/components/hr-management/attendance/leave-balances-api.ts#fyLabel",
       "frontend/components/hr-management/attendance/leave-balances-api.ts#leaveBalanceKeys",
       "frontend/components/hr-management/attendance/leave-balances-api.ts#leaveBalancesApi",
+      "frontend/components/hr-management/attendance/register-edit-api.ts#registerEditApi",
       "frontend/components/hr-management/attendance/register-edit.tsx#LeaveNumberDialog",
       "frontend/components/hr-management/attendance/register-edit.tsx#RegisterEditDialog",
       "frontend/components/hr-management/attendance/row-menu.tsx#NumberButton",

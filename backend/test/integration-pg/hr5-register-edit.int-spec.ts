@@ -177,15 +177,70 @@ describe('Edit and Delete in the registers (PostgreSQL)', () => {
     expect((await day(WED)).status).toBe('ABSENT');
   });
 
-  it('HR sets the leave left to a number, and to zero; the change is written in the record', async () => {
-    const used = (await leave()).used;
-    await ledger.setLeft(seed.actors.hr, A, { year: 2026, left: 4.5, reason });
-    expect(await leave()).toMatchObject({ left: '4.5', used });
-    await ledger.setLeft(seed.actors.hr, A, { year: 2026, left: 0, reason });
-    expect(await leave()).toMatchObject({ left: '0', used });
-    await ledger.setLeft(seed.actors.hr, A, { year: 2026, left: 7, reason });
-    expect((await leave()).left).toBe('7');
-    await expect(ledger.setLeft(seed.actors.hr, seed.actors.hr.id, { left: 5, reason })).rejects.toThrow(/your own/);
-    await expect(ledger.setLeft({ id: A, role: { name: 'EMPLOYEE' } }, A, { left: 5, reason })).rejects.toThrow(/Only HR/);
+  describe('the numbers of Leave balances', () => {
+    const set = (body: any, who: any = seed.actors.hr, whom = A) => ledger.setNumbers(who, whom, { year: 2026, ...body });
+
+    it('given and used move the balance, the balance moves used, and each stays as typed', async () => {
+      const start = (await set({})).after;
+      expect(Number(start.given) - Number(start.used)).toBeCloseTo(Number(start.left), 1);
+      const given = (await set({ given: 16 })).after;
+      expect(given).toMatchObject({ given: '16', used: start.used, salary: start.salary });
+      expect(Number(given.left)).toBeCloseTo(Number(start.left) + 2, 1);
+      expect((await set({ used: 6 })).after).toEqual({ given: '16', used: '6', left: '10', salary: start.salary });
+      expect((await set({ left: 4.5 })).after).toEqual({ given: '16', used: '11.5', left: '4.5', salary: start.salary });
+      expect((await set({ left: 0 })).after).toMatchObject({ given: '16', left: '0' });
+      expect((await set({ left: -3 })).after).toMatchObject({ given: '16', used: '19', left: '-3' });
+      // More left than was given is leave given.
+      expect((await set({ left: 20 })).after).toMatchObject({ given: '20', used: '0', left: '20' });
+      expect(await leave()).toMatchObject({ used: '0', left: '20' });
+      // The day itself did not change.
+      expect(await day(FRI)).toMatchObject({ status: 'LEAVE', leaveDeducted: 1, lwpDeducted: 0 });
+    });
+
+    it('a later day still counts after a change', async () => {
+      await set({ used: 3, given: 14 });
+      const before = await leave();
+      await change([WED], 'PRESENT');
+      expect(Number((await leave()).left)).toBeCloseTo(Number(before.left) + 1, 1);
+    });
+
+    it('keeps the totals of HR\'s sheet, a balance below 0 included', async () => {
+      await h.prisma.employeeLeaveBalance.create({ data: { userId: A, financialYear: 2026, kind: 'LEFT_ON_DATE', days: -6, asOfDate: at('2026-08-01'), givenDays: 14, usedDays: 20, source: 'SHEET', actorId: seed.actors.admin.id, actorName: 'Admin' } as any });
+      const start = (await set({})).after;
+      expect(start).toMatchObject({ given: '14', left: '-6' });
+      expect((await set({ used: 18 })).after).toMatchObject({ given: '14', used: '18', left: '-4' });
+      expect((await set({ given: 20 })).after).toMatchObject({ given: '20', used: '18', left: '2' });
+    });
+
+    it('the salary cut is taken off, or put on, the days, so salary follows; undoing it puts them back', async () => {
+      await change([WED, THU, FRI], 'UNPAID');
+      expect((await set({})).after.salary).toBe('3');
+      const total = async () => (await h.prisma.dailyAttendance.findMany({ where: { userId: A } })).reduce((n: number, d: any) => n + d.lwpDeducted, 0);
+      expect(await total()).toBeCloseTo(3);
+      const left = (await leave()).left;
+      expect((await set({ salary: 1.5 })).after).toMatchObject({ salary: '1.5', left });
+      expect(await total()).toBeCloseTo(1.5);
+      // Newest day first, and its status stays.
+      expect(await day(FRI)).toMatchObject({ status: 'LWP', lwpDeducted: 0 });
+      expect(await day(THU)).toMatchObject({ lwpDeducted: 0.5 });
+      expect((await set({ salary: 0 })).after.salary).toBe('0');
+      expect(await total()).toBe(0);
+      expect((await set({ salary: 3.5 })).after.salary).toBe('3.5');
+      expect(await total()).toBeCloseTo(3.5);
+      await expect(set({ salary: 300 })).rejects.toThrow(/cannot be set to 300/);
+      expect((await set({})).after.salary).toBe('3.5');
+    });
+
+    it('all numbers of a save together; who may do it; what is refused', async () => {
+      expect((await set({ given: 15, used: 5, salary: 0 })).after).toEqual({ given: '15', used: '5', left: '10', salary: '0' });
+      await expect(set({ left: 5, used: 5 })).rejects.toThrow(/not both/);
+      await expect(set({ given: 'x' })).rejects.toThrow(/Write Given in days/);
+      await expect(set({ used: -1 })).rejects.toThrow(/Write Used in days/);
+      await expect(set({ left: 5 }, seed.actors.hr, seed.actors.hr.id)).rejects.toThrow(/your own/);
+      await expect(set({ left: 5 }, { id: A, role: { name: 'EMPLOYEE' } })).rejects.toThrow(/Only HR/);
+      const rows = await h.prisma.leaveLedgerEntry.findMany({ where: { userId: A, kind: 'ADJUSTMENT', reversedAt: null } });
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r: any) => r.actorId === seed.actors.hr.id && /changed from .* to .* on Leave balances/.test(r.reason))).toBe(true);
+    });
   });
 });

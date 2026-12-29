@@ -242,10 +242,7 @@ export class LeaveBalancesService {
       const sheet = daysToUnits(Number(own.days));
       check = { sheet: `${unitsText(sheet)} for the year`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
     }
-    // HR's sheet says what was given and used up to its day; what came after is added.
-    const totals = !!y.startsFrom && own?.givenDays != null && own?.usedDays != null;
-    const given = totals ? daysToUnits(Number(own.givenDays)) + (y.given - y.startsFrom!.units) + y.adjusted : y.given + y.adjusted;
-    const used = totals ? daysToUnits(Number(own.usedDays)) + y.used : y.used;
+    const { given, used, whole: totals } = y.totals;
     return { given: unitsText(given), used: unitsText(used), left: unitsText(y.left), salary: unitsText(y.unpaid), overLeave: y.noSalary ? unitsText(y.overLeave) : null, pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units), totals } : null };
   }
 

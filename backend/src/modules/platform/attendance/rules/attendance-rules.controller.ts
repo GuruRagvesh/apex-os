@@ -53,8 +53,8 @@ export class AttendanceRulesController {
     return this.ledger.adjust(user, userId, body);
   }
 
-  @Post('ledger/:userId/left')
-  setLeft(@CurrentUser() user: any, @Param('userId') userId: string, @Body() body: any) {
-    return this.ledger.setLeft(user, userId, body);
+  @Post('ledger/:userId/numbers')
+  setNumbers(@CurrentUser() user: any, @Param('userId') userId: string, @Body() body: any) {
+    return this.ledger.setNumbers(user, userId, body);
   }
 }

@@ -285,8 +285,8 @@ export function RegisterEditDialog({ target, onClose }: { target: EditTarget; on
 }
 
 /** Leave left (or given) for the year: Edit writes a new number, Delete makes it 0. */
-export function LeaveNumberDialog({ userId, name, year, what = 'left', given, start = 'view', onClose, onRecord }: {
-  userId: string; name: string; year: number; what?: 'left' | 'given'; given?: string; start?: EditStart; onClose: () => void; onRecord?: () => void;
+export function LeaveNumberDialog({ userId, name, year, start = 'view', onClose }: {
+  userId: string; name: string; year: number; start?: EditStart; onClose: () => void;
 }) {
   const client = useQueryClient();
   const [mode, setMode] = useState<EditStart>(start);
@@ -295,15 +295,14 @@ export function LeaveNumberDialog({ userId, name, year, what = 'left', given, st
   const [note, setNote] = useState('');
   const q = useQuery({ queryKey: attendanceRulesKeys.record(userId, year), queryFn: () => attendanceRulesApi.record(userId, year), retry: false, meta: { persist: false } });
   const d = q.data?.active ? q.data : null;
-  const label = what === 'left' ? 'Paid leave left' : 'Leave given';
-  const now = !d ? null : what === 'left' ? Number(d.totals.left) : Number(given ?? d.totals.given);
+  const label = 'Paid leave left';
+  const now = d ? Number(d.totals.left) : null;
   const next = mode === 'delete' ? 0 : value === null ? now : value.trim() === '' ? NaN : Number(value);
-  // Given and left move together: a day more given is a day more left.
-  const left = !d || now === null || next === null ? NaN : what === 'left' ? next : Math.round((Number(d.totals.left) + next - now) * 10000) / 10000;
+  const left = next ?? NaN;
   const save = useMutation({
-    mutationFn: () => registerEditApi.setLeaveLeft(userId, { year, left: String(left), reason: reason.trim() }),
+    mutationFn: () => registerEditApi.setLeaveNumbers(userId, { year, left: String(left), reason: reason.trim() }),
     onSuccess: async (r) => {
-      setNote(`Leave left changed from ${r.before} to ${r.left}.`);
+      setNote(`Leave left changed from ${r.before.left} to ${r.after.left}.`);
       setMode('view');
       setValue(null);
       setReason('');
@@ -318,7 +317,7 @@ export function LeaveNumberDialog({ userId, name, year, what = 'left', given, st
       busy={save.isPending}
       footer={
         <>
-          <span role="alert" style={{ color: 'var(--alert)', fontSize: 12.5, fontWeight: 600 }}>{save.isError ? failText(save.error, 'The change could not be saved. Try again.') : mode !== 'view' && left < 0 ? 'More than this is already used.' : ''}</span>
+          <span role="alert" style={{ color: 'var(--alert)', fontSize: 12.5, fontWeight: 600 }}>{save.isError ? failText(save.error, 'The change could not be saved. Try again.') : ''}</span>
           <span style={{ display: 'flex', gap: 8 }}>
             {mode === 'view' ? (
               <>
@@ -343,7 +342,6 @@ export function LeaveNumberDialog({ userId, name, year, what = 'left', given, st
         <>
           {note && <p role="status" className={cx('saved')}><span>{note}</span></p>}
           <p style={{ margin: '0 0 10px' }}><b style={{ fontSize: 22 }}>{now}</b> <span style={muted}>days · used {d.totals.used} · left {d.totals.left}</span></p>
-          {mode === 'view' && onRecord && <button type="button" className={cx('btn')} onClick={onRecord}>Open the leave record</button>}
           {mode !== 'view' && (
             <form className={cx('edF')} onSubmit={(e) => { e.preventDefault(); if (valid && !save.isPending) save.mutate(); }}>
               {mode === 'delete' ? <p style={{ margin: 0 }}>{label} becomes <b>0</b>. It is saved as a change by HR in the leave record, so it can be set back.</p> : (

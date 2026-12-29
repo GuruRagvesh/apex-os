@@ -1518,3 +1518,20 @@ thead .actC { background: var(--head, #f6f8f7); }
   .edL li { flex-wrap: wrap; }
   .edL li > span { flex: 0 1 auto; flex-wrap: wrap; }
 }
+/* Leave balances: a number typed over in its cell. */
+.dbl { cursor: text; user-select: none; }
+.dbl mark { background: #fff3cd; color: inherit; font-weight: 700; border-radius: 4px; padding: 0 3px; }
+.mTab tr.editing > td { background: #f6faf8; }
+.cellIn { box-sizing: border-box; margin-bottom: 3px; width: 82px; height: 32px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; color: #24302a; font: inherit; font-weight: 600; text-align: right; }
+.cellIn.date { width: 142px; text-align: left; }
+.cellIn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cellIn[aria-invalid='true'] { border-color: var(--alert); }
+.rowSave { display: inline-flex; align-items: center; gap: 4px; }
+.rowSave .btn { height: 32px; padding: 0 12px; }
+.mTab td.rowErr { color: var(--alert); font-size: 12.5px; font-weight: 600; text-align: right; white-space: normal; }
+.pend { min-width: 0; flex: 1; border-radius: 8px; padding: 4px 6px; color: inherit; text-decoration: none; }
+.pend:hover { background: #f1f7f4; }
+.pend:focus-visible { outline: 2px solid var(--accent); }
+.pend b { display: flex; align-items: center; gap: 4px; }
+.rTab tr.asked > td { background: #e7f4ee; }
+.edL li > .acts { flex-direction: row; min-width: 0; }

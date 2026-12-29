@@ -3,6 +3,7 @@
  * HR picks a side; the system side is kept and never saved. Synthetic people.
  */
 import { DAY_UNITS, unitsText } from '../../src/modules/platform/attendance/rules/attendance-rules';
+import { yearTotals } from '../../src/modules/platform/attendance/rules/leave-ledger';
 import { LeaveBalancesService } from '../../src/modules/operations/leave/balances/leave-balances.service';
 
 const ADMIN = { id: 'a1', name: 'Test Admin', role: 'SUPER_ADMIN' };
@@ -85,7 +86,10 @@ describe('leave balance import: system data or sheet data', () => {
   it('the year totals: what the sheet gave and used, plus what came after its day', () => {
     const { service } = rig();
     const year = { given: 60, adjusted: 0, used: 30, left: 30, unpaid: 0, overLeave: 0, noSalary: false, intern: false, recordedThrough: null, startsFrom: { date: '2026-11-30', units: 60 }, pools: { CASUAL: { left: 30 }, EMERGENCY: { left: 0 } } };
-    const line = (o: any) => (service as any).ruledLine(year, o);
+    const line = (o: any) => {
+      const units = (n?: number) => (n === undefined ? null : n * DAY_UNITS);
+      return (service as any).ruledLine({ ...year, totals: yearTotals(year as any, { given: units(o.givenDays), used: units(o.usedDays) }) }, o);
+    };
     const perDay = DAY_UNITS;
     expect(line({ days: 60 / perDay, givenDays: 14, usedDays: 4 })).toMatchObject({ given: '14', used: unitsText(4 * perDay + 30), startsFrom: { totals: true } });
     expect(line({ days: 60 / perDay })).toMatchObject({ given: unitsText(60), used: unitsText(30), startsFrom: { totals: false } });

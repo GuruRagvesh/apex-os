@@ -67,6 +67,7 @@ export function HrApprovals() {
     const next = new URLSearchParams(params?.toString() ?? '');
     next.set('view', v);
     next.delete('kind');
+    next.delete('request');
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
 
@@ -83,7 +84,7 @@ export function HrApprovals() {
             ))}
           </nav>
         )}
-        {view === 'attendance' && <AttendanceRequestsView corrections={params?.get('kind') === 'cor'} />}
+        {view === 'attendance' && <AttendanceRequestsView corrections={params?.get('kind') === 'cor'} focusId={params?.get('request') ?? undefined} />}
         {view === 'assets' && <AssetRequestsList />}
         {view === 'changes' && <div style={{ marginTop: 16 }}><ApprovalsScreen /></div>}
       </TipProvider>

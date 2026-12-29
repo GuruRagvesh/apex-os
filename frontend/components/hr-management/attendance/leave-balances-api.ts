@@ -199,6 +199,8 @@ export const leaveBalancesApi = {
   undo: (id: string) => r<{ restored: number; skipped: number }>(api.post(`${BASE}/imports/${encodeURIComponent(id)}/undo`)),
   history: (userId: string, year: number) => r<{ year: number; entries: BalanceHistoryEntry[] }>(api.get(`${BASE}/${encodeURIComponent(userId)}/history`, { params: { year } })),
   list: (f: BalanceFilters) => r<LeaveBalancesData>(api.get(BASE, { params: clean(f), ...LONG })),
+  /** The joining date on the person's profile. */
+  setJoined: (userId: string, joiningDate: string) => r<unknown>(api.patch(`/users/${encodeURIComponent(userId)}/profile`, { joiningDate })),
   setOne: (userId: string, body: { year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate?: string; note: string }) => r<{ ok: boolean }>(api.put(`${BASE}/${encodeURIComponent(userId)}`, body)),
   read: (file: File, setup?: BalanceSetup) => r<BalanceSheetReading>(api.post(`${BASE}/import/read`, form(file, setup), UPLOAD)),
   apply: (file: File, setup: BalanceSetup) => r<BalanceImportResult>(api.post(`${BASE}/import`, form(file, setup), UPLOAD)),
