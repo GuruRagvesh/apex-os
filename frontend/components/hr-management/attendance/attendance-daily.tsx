@@ -20,59 +20,47 @@ const DST: Record<DailyStatus, [string, string]> = {
 };
 /** Lines that filter the table to their people. */
 const FILTERS: AttentionKey[] = ['needsReview', 'missingOut', 'missingPunch', 'outsideGeofence'];
+/** Lines with a card of their own in the row above. */
+const CARDS: AttentionKey[] = ['missingOut', 'missingPunch', 'corrections'];
 
 /**
- * "Needs attention" (HR and admins) / "Your actions" (managers, team leads):
- * the Attendance Console's card, for this day and the people this page covers.
+ * What else to look at on this day ("Needs attention" for HR and admins, "Your
+ * actions" for managers and team leads): only lines with someone in them, so
+ * most days show nothing. "Setup incomplete" was removed by the owner.
  */
 export function AttentionPanel({
   attention,
+  cards,
   active,
   onFilter,
   onCorrections,
 }: {
   attention: DailyAttention;
+  /** The cards are on the page: leave out the lines they show. */
+  cards: boolean;
   active: AttentionKey | null;
   onFilter: (key: AttentionKey | null) => void;
   onCorrections?: () => void;
 }) {
   const [showNames, setShowNames] = useState(false);
-  const notRecorded = attention.lines.find((l) => l.key === 'notRecorded');
-  // Owner rule (7 Dec 2026): lines at 0 are hidden; nothing is red until an owner threshold exists.
-  const shown = attention.lines.filter((l) => l.count !== 0);
+  const shown = attention.lines.filter((l) => l.count && l.key !== 'setup' && !(cards && CARDS.includes(l.key)));
+  if (!shown.length) return null;
+  const notRecorded = shown.find((l) => l.key === 'notRecorded');
   return (
     <div className={cx('attn')} role="region" aria-label={attention.title}>
-      <b className={cx('attnT')}>{attention.title}</b>
-      {!shown.some((l) => l.count) && <p className={cx('attnN')}>Nothing needs attention for this day.</p>}
       <ul>
         {shown.map((l) => {
-          const body = (
-            <>
-              <span>{l.label}</span>
-              <b className={cx('num')}>{l.count == null ? 'Not worked out yet' : l.count}</b>
-            </>
+          const names = l.key === 'notRecorded';
+          const filter = FILTERS.includes(l.key);
+          const click = filter ? () => onFilter(active === l.key ? null : l.key) : names ? () => setShowNames(!showNames) : onCorrections;
+          const body = <><span>{l.label}</span><b className={cx('num')}>{l.count}</b></>;
+          return (
+            <li key={l.key}>
+              {click ? (
+                <button type="button" className={cx('attnL', (filter ? active === l.key : names && showNames) && 'on')} aria-pressed={filter ? active === l.key : undefined} aria-expanded={names ? showNames : undefined} onClick={click}>{body}</button>
+              ) : <span className={cx('attnL')}>{body}</span>}
+            </li>
           );
-          let el;
-          if (FILTERS.includes(l.key) && l.count)
-            el = (
-              <button type="button" className={cx('attnL', active === l.key && 'on')} aria-pressed={active === l.key} onClick={() => onFilter(active === l.key ? null : l.key)}>
-                {body}
-              </button>
-            );
-          else if (l.key === 'notRecorded' && l.count)
-            el = (
-              <button type="button" className={cx('attnL', showNames && 'on')} aria-expanded={showNames} onClick={() => setShowNames(!showNames)}>
-                {body}
-              </button>
-            );
-          else if (l.key === 'corrections' && l.count && onCorrections)
-            el = (
-              <button type="button" className={cx('attnL')} onClick={onCorrections}>
-                {body}
-              </button>
-            );
-          else el = <span className={cx('attnL', l.count == null && 'q')}>{body}</span>;
-          return <li key={l.key}>{el}</li>;
         })}
       </ul>
       {showNames && notRecorded && notRecorded.names.length > 0 && <p className={cx('attnN')}>No record yet: {notRecorded.names.join(', ')}</p>}
@@ -111,6 +99,13 @@ export function AttendanceDaily({
   const attIds = att ? new Set(data.attention?.lines.find((l) => l.key === att)?.personIds ?? []) : null;
   const rows = data.rows.filter((r) => (attIds ? attIds.has(r.personId) : k === 'all' ? true : k === 'in' ? inTile(r.status) : r.status === k));
   const shifts = data.shifts.length ? `Shifts ${data.shifts.join(' and ')}` : 'Shifts as set on each record';
+  const line = (key: AttentionKey) => data.attention?.lines.find((l) => l.key === key);
+  const out = data.tiles.find((t) => t.key === 'mp')?.count ?? 0;
+  const pick = (tile: string, key: AttentionKey | null = null) => {
+    setK(tile);
+    setAtt(key);
+  };
+  const others = (cards: boolean) => data.attention && <AttentionPanel attention={data.attention} cards={cards} active={att} onFilter={(key) => pick('all', key)} onCorrections={onCorrections} />;
   const none = left ? 'No one who has left worked on this day' : filtered ? NO_MATCH : NOT_PROCESSED;
 
   return (
@@ -126,37 +121,45 @@ export function AttendanceDaily({
         <span className={cx('sub')} style={{ fontSize: 12, color: 'var(--muted)' }}>{shifts}</span>
         <LeftButton count={data.leftCount} on={left} onChange={onLeft} />
       </div>
-      {data.attention && (
-        <AttentionPanel
-          attention={data.attention}
-          active={att}
-          onFilter={(key) => {
-            setAtt(key);
-            setK('all');
-          }}
-          onCorrections={onCorrections}
-        />
-      )}
       {!data.processed ? (
-        <Empty text={none} h={200} />
+        <>
+          {others(false)}
+          <Empty text={none} h={200} />
+        </>
       ) : (
         <>
-          <div className={cx('tiles', 'tiles6')}>
+          <div className={cx('tiles', 'tilesD')}>
             {data.offDay ? (
               <div className={cx('offday')}>{longWeekday(data.date)} is a weekly off or holiday. Nobody is expected.</div>
             ) : (
-              data.tiles.map((t) => (
-                <button key={t.key} type="button" className={cx('tile', k === t.key && 'on', (t.key === 'ab' || t.key === 'mp') && 'al')} aria-pressed={k === t.key} onClick={() => {
-                  setAtt(null);
-                  setK(k === t.key ? 'all' : t.key);
-                }}>
-                  <small {...term(t.label)}>{t.label}</small>
-                  <b className={cx('num')}>{t.count}</b>
-                  <em>{t.key === 'all' ? `${data.offCount} off today` : t.vsYesterday == null ? DASH : signed(t.vsYesterday)}</em>
+              <>
+                {data.tiles.filter((t) => t.key !== 'mp').map((t) => (
+                  <button key={t.key} type="button" className={cx('tile', !att && k === t.key && 'on', t.key === 'ab' && 'al')} aria-pressed={!att && k === t.key} onClick={() => pick(k === t.key ? 'all' : t.key)}>
+                    <small {...term(t.label)}>{t.label}</small>
+                    <b className={cx('num')}>{t.count}</b>
+                    <em>{t.key === 'all' ? `${data.offCount} off today` : t.vsYesterday == null ? DASH : signed(t.vsYesterday)}</em>
+                  </button>
+                ))}
+                <div className={cx('tile', 'two')} role="group" aria-label="Missing punch">
+                  <small>Missing punch</small>
+                  <span>
+                    <button type="button" className={cx(att === 'missingPunch' && 'on')} aria-pressed={att === 'missingPunch'} aria-label={`Missing punch-in: ${line('missingPunch')?.count ?? 0}`} onClick={() => pick('all', att === 'missingPunch' ? null : 'missingPunch')}>
+                      <b className={cx('num')}>{line('missingPunch')?.count ?? 0}</b><em>Punch in</em>
+                    </button>
+                    <button type="button" className={cx(!att && k === 'mp' && 'on')} aria-pressed={!att && k === 'mp'} aria-label={`Missing punch-out: ${out}`} onClick={() => pick(!att && k === 'mp' ? 'all' : 'mp')}>
+                      <b className={cx('num')}>{out}</b><em>Punch out</em>
+                    </button>
+                  </span>
+                </div>
+                <button type="button" className={cx('tile')} disabled={!onCorrections} onClick={onCorrections}>
+                  <small>Corrections waiting</small>
+                  <b className={cx('num')}>{line('corrections')?.count ?? 0}</b>
+                  <em>All dates</em>
                 </button>
-              ))
+              </>
             )}
           </div>
+          {others(!data.offDay)}
           <div className={cx('tw')}>
             <table className={cx('dTab')}>
               <thead>

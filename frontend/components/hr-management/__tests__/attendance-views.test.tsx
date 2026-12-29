@@ -30,7 +30,7 @@ describe('Attendance daily register', () => {
     expect(screen.queryByRole('columnheader', { name: 'Where' })).not.toBeInTheDocument();
   });
 
-  it('Needs attention: lines filter the table to their people; corrections open requests; setup unknown says so', () => {
+  it('one line of cards: missing punch-in and punch-out share one, corrections open requests; other lines only with someone in them', () => {
     const ids = FX.daily.rows.map((r) => r.personId);
     const names = FX.daily.rows.map((r) => r.name);
     const onCorrections = jest.fn();
@@ -40,7 +40,7 @@ describe('Attendance daily register', () => {
         { key: 'notRecorded' as const, label: 'No record yet', count: 2, personIds: ['x1', 'x2'], names: ['Example One', 'Example Two'] },
         { key: 'needsReview' as const, label: 'Needs review', count: 1, personIds: [ids[0]], names: [] },
         { key: 'missingOut' as const, label: 'Missing punch-out', count: 0, personIds: [], names: [] },
-        { key: 'missingPunch' as const, label: 'Missing punch', count: 0, personIds: [], names: [] },
+        { key: 'missingPunch' as const, label: 'Missing punch', count: 1, personIds: [ids[1]], names: [] },
         { key: 'outsideGeofence' as const, label: 'Outside geofence', count: 0, personIds: [], names: [] },
         { key: 'corrections' as const, label: 'Corrections waiting', count: 3, personIds: [], names: [] },
         { key: 'setup' as const, label: 'Setup incomplete', count: null, personIds: [], names: [] },
@@ -48,11 +48,15 @@ describe('Attendance daily register', () => {
     };
     render(<AttendanceDaily data={{ ...FX.daily, attention }} onPrev={noop} onNext={noop} filtered={false} onCorrections={onCorrections} />);
     const panel = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(panel).getByText('Not worked out yet')).toBeInTheDocument();
-    // Lines at 0 are hidden (owner rule); nothing is red.
-    expect(within(panel).queryByText('Missing punch-out')).not.toBeInTheDocument();
-    expect(within(panel).queryByText('Outside geofence')).not.toBeInTheDocument();
-    expect(panel.querySelector('[class*="al"]')).toBeNull();
+    // Setup incomplete is gone (owner); lines at 0, and lines with a card, are not repeated.
+    expect(screen.queryByText('Setup incomplete')).not.toBeInTheDocument();
+    expect(within(panel).getAllByRole('button')).toHaveLength(2);
+
+    const missing = screen.getByRole('group', { name: 'Missing punch' });
+    expect(within(missing).getByRole('button', { name: /^Missing punch-out: \d+$/ })).toBeInTheDocument();
+    fireEvent.click(within(missing).getByRole('button', { name: 'Missing punch-in: 1' }));
+    expect(within(screen.getAllByRole('rowgroup')[1]).getByText(names[1])).toBeInTheDocument();
+    expect(within(screen.getAllByRole('rowgroup')[1]).queryByText(names[0])).toBeNull();
 
     fireEvent.click(within(panel).getByRole('button', { name: /needs review/i }));
     const body = screen.getAllByRole('rowgroup')[1];
@@ -64,21 +68,20 @@ describe('Attendance daily register', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /no record yet/i }));
     expect(screen.getByText('No record yet: Example One, Example Two')).toBeInTheDocument();
 
-    fireEvent.click(within(panel).getByRole('button', { name: /corrections waiting/i }));
+    fireEvent.click(screen.getByRole('button', { name: /corrections waiting/i }));
     expect(onCorrections).toHaveBeenCalledTimes(1);
   });
 
-  it('every line at 0: the panel says nothing needs attention', () => {
+  it('nothing else to look at: only the cards', () => {
     daily();
-    const panel = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(panel).getByText('Nothing needs attention for this day.')).toBeInTheDocument();
-    expect(within(panel).getByText('Setup incomplete')).toBeInTheDocument(); // unknown is not 0
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
+    expect(screen.getByText('Corrections waiting')).toBeInTheDocument();
   });
 
-  it('team leads and managers see "Your actions"', () => {
-    daily({ attention: { title: 'Your actions', lines: FX.daily.attention.lines.filter((l) => l.key !== 'setup') } });
-    expect(screen.getByRole('region', { name: 'Your actions' })).toBeInTheDocument();
-    expect(screen.queryByText('Setup incomplete')).not.toBeInTheDocument();
+  it('a day without records still says who has none and what waits', () => {
+    const lines = FX.daily.attention.lines.map((l) => (l.key === 'corrections' ? { ...l, count: 4 } : l));
+    daily({ processed: false, attention: { title: 'Your actions', lines } });
+    expect(within(screen.getByRole('region', { name: 'Your actions' })).getByText('Corrections waiting')).toBeInTheDocument();
   });
 
   it('says "No processed days yet" instead of zeros when there are no records', () => {

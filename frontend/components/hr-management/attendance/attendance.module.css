@@ -313,9 +313,57 @@
   margin-bottom: 12px;
 }
 
-.tiles6 {
-  /* Daily register: six tiles once work from home is removed (owner rule). */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+/* Daily register: seven cards on one line; Missing punch holds two numbers. */
+.tilesD {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.4fr) minmax(0, 1.1fr);
+}
+
+.tile.two {
+  cursor: default;
+}
+
+.tile.two > span {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tile.two button {
+  all: unset;
+  box-sizing: border-box;
+  margin: 0 -6px -4px;
+  padding: 0 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tile.two button b {
+  color: var(--alert);
+}
+
+.tile.two button:hover {
+  background: var(--head);
+}
+
+.tile.two button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.tile.two button.on {
+  background: var(--s1);
+}
+
+.tile.two button.on b,
+.tile.two button.on em {
+  color: #fff;
+}
+
+.tile:disabled {
+  cursor: default;
+}
+
+.tile small {
+  white-space: nowrap;
 }
 
 .tile {
@@ -1376,17 +1424,7 @@ tr.tot td {
 
 /* ── Needs attention / Your actions (daily register) ─────────────────── */
 .attn {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
   margin-bottom: 12px;
-  background: #fff;
-}
-
-.attnT {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 6px;
 }
 
 .attn ul {
@@ -1421,10 +1459,6 @@ button.attnL {
 button.attnL:hover,
 .attnL.on {
   border-color: currentColor;
-}
-
-.attnL.q {
-  color: var(--muted);
 }
 
 .attnN {
