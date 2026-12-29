@@ -252,7 +252,7 @@ describe('Import leave balance sheet', () => {
     await screen.findByText('Will change (1)');
     fireEvent.click(screen.getByText("Columns (3 used of 3)"));
     fireEvent.click(screen.getByRole('button', { name: 'What "Balance" holds' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Days allowed for the year' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Leave given (days allowed for the year)' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1][0]).toBe('/leave-balances/import/read');
     expect(JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup'))).columns['2']).toBe('allowed');

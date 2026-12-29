@@ -31,7 +31,9 @@ export async function readWorkbookSheets(buffer: Buffer, fileName: string): Prom
       const cells: Cell[] = [];
       row.eachCell({ includeEmpty: true }, (cell, col) => {
         const v: any = cell.value;
-        cells[col - 1] = v && typeof v === 'object' && 'result' in v ? v.result : (v as Cell);
+        // exceljs leaves a formula's result out of cell.value when it is 0 or empty; cell.result keeps it.
+        const formula = v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v);
+        cells[col - 1] = formula ? ((cell.result ?? null) as Cell) : (v as Cell);
       });
       grid[row.number - 1] = cells;
     });

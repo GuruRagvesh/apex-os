@@ -6,7 +6,7 @@ import type { ImportFormat } from '../../ui/import-formats';
 // Admin / Super Admin; and HR's balance sheet, read first then saved at once.
 
 export type BalanceKind = 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
-export type BalanceField = 'employeeId' | 'employeeName' | 'month' | 'allowed' | 'left' | 'used' | 'ignore';
+export type BalanceField = 'employeeId' | 'employeeName' | 'month' | 'date' | 'allowed' | 'left' | 'used' | 'note' | 'ignore';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -65,7 +65,7 @@ export interface BalanceSetup {
   columns?: Record<string, BalanceField>;
   year?: number;
   asOfDate?: string;
-  /** A month-by-month sheet: the month to save (yyyy-MM). */
+  /** A sheet with a month or a balance date per row: the one to save (yyyy-MM or yyyy-MM-dd). */
   month?: string;
   picks?: Record<string, string | null>;
   /** Rows where HR chose the balance already in Apex: shown, not saved. */
@@ -115,6 +115,8 @@ export interface BalanceSheetReading {
   from: string;
   to: string;
   asOfDate: string;
+  /** False when the sheet does not say which day the balance was counted on: asOfDate is only today. */
+  dateFound?: boolean;
   saves: 'LEFT_ON_DATE' | 'ALLOWED';
   policyDays: number | null;
   missing: string[];
@@ -224,7 +226,8 @@ export function setupOf(reading: BalanceSheetReading, picks: Record<string, stri
     month: reading.ledger?.month,
     columns: Object.fromEntries(reading.columns.map((c) => [String(c.index), c.field])),
     year: reading.year,
-    asOfDate: reading.asOfDate,
+    // Today put in by Apex is not a day HR chose: not sent back as one, so the question stays.
+    asOfDate: reading.dateFound === false ? undefined : reading.asOfDate,
     picks,
     ...change,
   };

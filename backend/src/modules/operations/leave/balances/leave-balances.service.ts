@@ -20,7 +20,7 @@ import { DAY_UNITS, daysToUnits, unitsNumber, unitsText } from '../../../platfor
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
 import { csvTemplate, jsonTemplate, leaveImportPrompt, readLeaveUpload, xlsxTemplate } from './leave-balance-formats';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
-import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, sheetFit, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, dayIn, niceDay, nicePeriod, periodEnd, proRata, readBalanceShape, sheetCountedOn, sheetFit, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -345,7 +345,7 @@ export class LeaveBalancesService {
       out.asOfDate = v.asOfDate;
     }
     if (typeof v.month === 'string') {
-      if (!/^\d{4}-\d{2}$/.test(v.month)) throw new BadRequestException('month must be written yyyy-MM');
+      if (!/^\d{4}-\d{2}(-\d{2})?$/.test(v.month)) throw new BadRequestException('month must be written yyyy-MM or yyyy-MM-dd');
       out.month = v.month;
     }
     if (v.picks && typeof v.picks === 'object') {
@@ -390,7 +390,7 @@ export class LeaveBalancesService {
     const hasPerson = shape.columns.some((c) => c.field === 'employeeId' || c.field === 'employeeName');
     const allRows = hasPerson && (hasLeft || hasAllowed) ? balanceRows(sheet.grid, shape.headerRow, shape.columns) : [];
 
-    // A month-by-month sheet (one row per person per month): only one month's rows
+    // A sheet with a month or a balance date per row: only one month's (or day's) rows
     // are saved, the latest unless HR picks another; the balance is the one at that month's end.
     const monthRows = new Map<string, number>();
     for (const r of allRows) if (r.month) monthRows.set(r.month, (monthRows.get(r.month) ?? 0) + 1);
@@ -398,11 +398,13 @@ export class LeaveBalancesService {
     const month = months.length ? (setup.month && monthRows.has(setup.month) ? setup.month : months[months.length - 1]) : null;
     const rows = month ? allRows.filter((r) => r.month === month || !r.month) : allRows;
     const ledger = month
-      ? { month, label: niceMonth(month), months: [...months].reverse().map((m) => ({ month: m, label: niceMonth(m), rows: monthRows.get(m)! })), otherRows: allRows.length - rows.length }
+      ? { month, label: nicePeriod(month), months: [...months].reverse().map((m) => ({ month: m, label: nicePeriod(m), rows: monthRows.get(m)! })), otherRows: allRows.length - rows.length }
       : null;
 
     // "Leave balance as on 30 Nov 2026" above the headings (or the month's last day): that day, and its year, unless HR picked them.
-    const titleDay = month ? monthEnd(month) : sheetCountedOn(sheet.grid, shape.headerRow);
+    // The balance column's own heading may say it too: "Leave balance as on 30 Nov 2026".
+    const leftHeading = shape.columns.find((c) => c.field === 'left')?.heading;
+    const titleDay = month ? periodEnd(month) : dayIn(leftHeading) ?? sheetCountedOn(sheet.grid, shape.headerRow);
     const titleYear = titleDay ? (Number(titleDay.slice(5, 7)) >= 4 ? Number(titleDay.slice(0, 4)) : Number(titleDay.slice(0, 4)) - 1) : null;
     const year = setup.year ?? titleYear ?? this.tva.financialYear().startYear;
     const { start, end } = this.bounds(year);
@@ -479,7 +481,8 @@ export class LeaveBalancesService {
         employeeId: person?.employeeId ?? null,
         how,
         candidates,
-        note,
+        note: [note, r.remark].filter(Boolean).join(' ') || null,
+        remark: r.remark ?? null,
         before: beforeText,
         after: afterText,
         status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : twoAnswers && keep.has(r.row) ? ('KEPT' as const) : ('CHANGE' as const),
@@ -514,6 +517,8 @@ export class LeaveBalancesService {
       from: start,
       to: end,
       asOfDate,
+      /** False when neither the sheet nor HR says which day the balance was counted on: Apex shows today and asks. */
+      dateFound: !!(setup.asOfDate || titleDay),
       saves: hasLeft ? ('LEFT_ON_DATE' as const) : ('ALLOWED' as const),
       policyDays,
       missing,
@@ -545,7 +550,7 @@ export class LeaveBalancesService {
       let changed = 0;
       for (const l of plan.lines) {
         if (l.status !== 'CHANGE' || !l.save || !l.userId) continue;
-        const did = await this.save(actor, { userId: l.userId, year: plan.year, kind: l.save.kind, days: l.save.days, asOfDate: l.save.asOfDate, source: 'SHEET', note: `Sheet import: ${input.fileName}`.slice(0, 300), importId: batch.id }, tx);
+        const did = await this.save(actor, { userId: l.userId, year: plan.year, kind: l.save.kind, days: l.save.days, asOfDate: l.save.asOfDate, source: 'SHEET', note: `Sheet import: ${input.fileName}${l.remark ? `. ${l.remark}` : ''}`.slice(0, 300), importId: batch.id }, tx);
         if (did) changed += 1;
       }
       const summary = {

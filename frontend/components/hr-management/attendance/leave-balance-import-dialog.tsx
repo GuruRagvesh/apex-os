@@ -21,9 +21,11 @@ const FIELD_LABEL: Record<BalanceField, string> = {
   employeeId: 'Employee ID',
   employeeName: 'Employee name',
   month: 'Month (one row per month)',
-  allowed: 'Days allowed for the year',
-  left: 'Days left (balance)',
-  used: 'Days taken (shown only)',
+  date: 'Balance date',
+  allowed: 'Leave given (days allowed for the year)',
+  left: 'Leave left (balance)',
+  used: 'Leave used (shown only)',
+  note: 'Note',
   ignore: 'Not used',
 };
 const LEAVE_OUT = '__out__';
@@ -182,6 +184,8 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
+  /** Rows carry a balance date (2026-11-30), not only a month (2026-11). */
+  const byDay = reading?.ledger?.month.length === 10;
   const of = (s: BalanceSheetLine['status'], src = result?.lines ?? reading?.lines ?? []) => src.filter((l) => l.status === s);
 
   return (
@@ -243,8 +247,8 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                     </label>
                     {reading.ledger && reading.ledger.months.length > 1 && (
                       <label style={{ fontSize: 12.5 }}>
-                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Month</span>
-                        <Select aria-label="Month" value={reading.ledger.month} onChange={(e) => change({ month: e.target.value, year: undefined, asOfDate: undefined })}>
+                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>{byDay ? 'Balance date' : 'Month'}</span>
+                        <Select aria-label={byDay ? 'Balance date' : 'Month'} value={reading.ledger.month} onChange={(e) => change({ month: e.target.value, year: undefined, asOfDate: undefined })}>
                           {reading.ledger.months.map((m, i) => <option key={m.month} value={m.month}>{m.label}{i === 0 ? ' (latest)' : ''}</option>)}
                         </Select>
                       </label>
@@ -258,8 +262,11 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                   </div>
                   {reading.ledger && reading.ledger.months.length > 1 && (
                     <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                      One row per person per month: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} months are not used.
+                      {byDay ? 'The sheet has several balance dates' : 'One row per person per month'}: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} {byDay ? 'dates' : 'months'} are not used.
                     </p>
+                  )}
+                  {reading.saves === 'LEFT_ON_DATE' && reading.dateFound === false && (
+                    <Box tone="bad"><b>The sheet does not say which day the balance was counted on.</b> Apex put today. Change &quot;Balance counted on&quot; if it was another day.</Box>
                   )}
                   <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
                     {reading.saves === 'LEFT_ON_DATE'

@@ -6,7 +6,7 @@
 import { cellText } from '../../../platform/attendance/import/sheet-layout';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
 
-export const BALANCE_FIELDS = ['employeeId', 'employeeName', 'month', 'allowed', 'left', 'used', 'ignore'] as const;
+export const BALANCE_FIELDS = ['employeeId', 'employeeName', 'month', 'date', 'allowed', 'left', 'used', 'note', 'ignore'] as const;
 export type BalanceField = (typeof BALANCE_FIELDS)[number];
 
 /** What HR confirmed about the sheet. Column keys are 0-based column numbers as text. */
@@ -18,7 +18,7 @@ export interface BalanceSetup {
   year?: number;
   /** For a "left" column: the day the sheet was counted on (yyyy-MM-dd). */
   asOfDate?: string;
-  /** A month-by-month sheet (ledger): the month whose rows are saved (yyyy-MM). Default: the latest. */
+  /** A sheet with a month or a balance date per row: the month (yyyy-MM) or day (yyyy-MM-dd) whose rows are saved. Default: the latest. */
   month?: string;
   /** HR's choice of person for a row Apex could not match (row number -> user id, or null to leave it out). */
   picks?: Record<string, string | null>;
@@ -26,6 +26,7 @@ export interface BalanceSetup {
   keep?: number[];
 }
 
+const TOTAL_LEAVES = /^total(leaves?|leavedays)?(available)?$/;
 const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The field a heading most likely names. Order matters: "opening balance" is what was allowed, "balance" is what is left. */
@@ -36,7 +37,10 @@ export function guessBalanceField(heading: string): BalanceField {
   if (['name', 'employee', 'staff', 'staffname', 'empname', 'employeename', 'fullname', 'nameofemployee', 'person'].includes(h) || /employeename|empname|staffname|fullname/.test(h)) return 'employeeName';
   // "Month", "Payroll month", "Leave month": the row's month in a month-by-month sheet. Not "Previous payroll month".
   if (/^(month|period|monthyear|payrollmonth|salarymonth|leavemonth|formonth|forthemonth)$/.test(h)) return 'month';
-  if (/opening|entitle|allot|allocat|allowed|credit|granted|eligible|totalleave|annualleave|leavesperyear|peryear|quota/.test(h)) return 'allowed';
+  // "Balance Date" of the Apex template: the day the balance was counted.
+  if (/^((leave)?balance)?(ason|asof|counted)(on)?(date)?$|^(leave)?balancedate$/.test(h)) return 'date';
+  if (/^(note|remark|comment)s?$|^reasonnote$/.test(h)) return 'note';
+  if (/opening|entitle|allot|allocat|allowed|credit|given|granted|eligible|totalleave|annualleave|leavesperyear|peryear|quota/.test(h)) return 'allowed';
   if (/taken|used|availed|consumed|utili[sz]ed|applied/.test(h)) return 'used';
   if (/balance|remaining|left|available|closing/.test(h)) return 'left';
   if (h === 'total' || h === 'leaves' || h === 'leave') return 'allowed';
@@ -77,12 +81,15 @@ export function readBalanceShape(grid: Cell[][], setup: BalanceSetup = {}): { he
   const headerRow = headerFound ? found : Math.max(0, grid.findIndex((row) => row?.some((c) => cellText(c) !== '')));
   const header = grid[headerRow] ?? [];
   const width = Math.max(header.length, ...grid.slice(headerRow + 1, headerRow + 30).map((r) => r?.length ?? 0));
+  // "Total leaves" beside "Leave credited" is what was used, not what was given.
+  const givenElsewhere = header.some((c) => { const h = cellText(c); return !TOTAL_LEAVES.test(letters(h)) && guessBalanceField(h) === 'allowed'; });
+  const guess = (heading: string) => (givenElsewhere && TOTAL_LEAVES.test(letters(heading)) ? 'used' : guessBalanceField(heading));
   const columns: BalanceColumn[] = [];
   const seen = new Set<BalanceField>();
   for (let i = 0; i < width; i += 1) {
     const heading = cellText(header[i]);
     const picked = setup.columns?.[String(i)];
-    let field = picked ?? guessBalanceField(heading);
+    let field = picked ?? guess(heading);
     // One column per field from the guess; HR may still pick a second one by hand.
     if (!picked && field !== 'ignore' && seen.has(field)) field = 'ignore';
     if (field !== 'ignore') seen.add(field);
@@ -114,6 +121,16 @@ export function monthEnd(month: string): string {
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 }
 
+/** The day a balance date cell names. A month alone (Nov 2026) means its last day. */
+export function balanceDayOf(cell: unknown): string | null {
+  const month = dayIn(cell) ?? monthOf(cell);
+  return month && periodEnd(month);
+}
+
+/** The day a row's balance was counted: its balance date, or its month's last day. */
+export const periodEnd = (period: string) => (period.length === 10 ? period : monthEnd(period));
+export const nicePeriod = (period: string) => (period.length === 10 ? niceDay(period) : niceMonth(period));
+
 /** 2026-11 -> "Nov 2026". */
 export function niceMonth(month: string): string {
   const name = MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? '';
@@ -135,11 +152,11 @@ export function withoutTail(name: string): string {
   return name.replace(/_[a-z]{1,2}$/i, '').trim();
 }
 
-/** A number of days as written ("12", "6.5", "6,5", "7 days"); null when empty; NaN when not a number. */
+/** A number of days as written ("12", "6.5", "6,5", "7 days", "(2.5)" for -2.5); null when empty; NaN when not a number. */
 export function daysOf(cell: Cell): number | null {
   if (cell === null || cell === undefined) return null;
   if (typeof cell === 'number') return cell;
-  const text = cellText(cell).replace(',', '.').replace(/days?$/i, '').trim();
+  const text = cellText(cell).replace(',', '.').replace(/days?$/i, '').trim().replace(/^\((\d+(?:\.\d+)?)\)$/, '-$1');
   if (!text || text === '-' || text === '—') return null;
   return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
 }
@@ -152,8 +169,10 @@ export interface SheetBalanceRow {
   allowed: number | null;
   left: number | null;
   used: number | null;
-  /** The row's month (yyyy-MM) when the sheet has a month column. */
+  /** The row's month (yyyy-MM), or its balance date (yyyy-MM-dd), when the sheet has such a column. */
   month: string | null;
+  /** What the sheet's note column says about this person. */
+  remark?: string | null;
   /** Why this row cannot be saved as it is, in HR's words. */
   problem: string | null;
 }
@@ -167,6 +186,9 @@ export function balanceRows(grid: Cell[][], headerRow: number, columns: BalanceC
   const [leftCol] = col('left');
   const [usedCol] = col('used');
   const [monthCol] = col('month');
+  const [dateCol] = col('date');
+  const [noteCol] = col('note');
+  const dated = dateCol !== undefined;
   const out: SheetBalanceRow[] = [];
   for (let r = headerRow + 1; r < grid.length; r += 1) {
     const cells = grid[r] ?? [];
@@ -177,10 +199,12 @@ export function balanceRows(grid: Cell[][], headerRow: number, columns: BalanceC
     const allowed = read(allowedCol);
     const left = read(leftCol);
     const used = read(usedCol);
-    const month = monthCol === undefined ? null : monthOf(cells[monthCol]);
+    const month = dated ? balanceDayOf(cells[dateCol]) : monthCol === undefined ? null : monthOf(cells[monthCol]);
+    const remark = noteCol === undefined ? '' : cellText(cells[noteCol]).replace(/\s+/g, ' ').slice(0, 200);
     let problem: string | null = null;
     if (!sheetId && !sheetName) problem = 'No name or Employee ID on this row (a total or a note).';
-    else if (!sheetId && TOTAL_LINE.test(sheetName)) problem = 'A total line, not a person.';
+    else if (TOTAL_LINE.test(sheetId) || (!sheetId && TOTAL_LINE.test(sheetName))) problem = 'A total line, not a person.';
+    else if (dated && !month) problem = 'No balance date on this row.';
     else if (monthCol !== undefined && !month) problem = 'No month on this row.';
     else if ([allowed, left, used].some((v) => v !== null && Number.isNaN(v))) problem = 'A days cell is not a number.';
     else if ([allowed, used].some((v) => v !== null && (v < 0 || v > 366))) problem = 'Days must be between 0 and 366.';
@@ -188,7 +212,7 @@ export function balanceRows(grid: Cell[][], headerRow: number, columns: BalanceC
     else if (left !== null && (left < -366 || left > 366)) problem = 'Days left must be between -366 and 366.';
     else if ([allowed, left, used].some((v) => v !== null && Math.round(v * 2) !== v * 2)) problem = 'Days must be whole or half days.';
     else if (leftCol !== undefined ? left === null : allowedCol !== undefined ? allowed === null : true) problem = 'No days written for this person.';
-    out.push({ row: r + 1, sheetName, sheetId, allowed, left, used, month, problem });
+    out.push({ row: r + 1, sheetName, sheetId, allowed, left, used, month, ...(remark ? { remark } : {}), problem });
   }
   return out;
 }
