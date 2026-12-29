@@ -9,9 +9,12 @@ import { HrPeopleService } from './people/hr-people.service';
 import { HrAttendanceService } from './attendance/hr-attendance.service';
 import { HrAssetsService } from './assets/hr-assets.service';
 import { DailyAttendanceModule } from '../attendance/evaluation/daily-attendance.module';
+import { AttendanceRulesModule } from '../attendance/rules/attendance-rules.module';
 import { LeaveModule } from '../../operations/leave/leave.module';
 import { AbsentDaysService } from './absent-days/absent-days.service';
 import { AbsentDaysController } from './absent-days/absent-days.controller';
+import { RegisterEditService } from './register-edit/register-edit.service';
+import { RegisterEditController } from './register-edit/register-edit.controller';
 import { HrExportService } from './export/hr-export.service';
 import { HrExportController } from './export/hr-export.controller';
 
@@ -21,9 +24,9 @@ import { HrExportController } from './export/hr-export.controller';
  * global CommonModule.
  */
 @Module({
-  imports: [FeatureFlagsModule, AttendanceConsoleModule, AttendanceProcessingModule, DailyAttendanceModule, LeaveModule],
-  controllers: [HrAnalyticsController, AbsentDaysController, HrExportController],
-  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService, AbsentDaysService, HrExportService],
+  imports: [FeatureFlagsModule, AttendanceConsoleModule, AttendanceProcessingModule, DailyAttendanceModule, LeaveModule, AttendanceRulesModule],
+  controllers: [HrAnalyticsController, AbsentDaysController, HrExportController, RegisterEditController],
+  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService, AbsentDaysService, HrExportService, RegisterEditService],
   exports: [HrScopeService],
 })
 export class HrAnalyticsModule {}

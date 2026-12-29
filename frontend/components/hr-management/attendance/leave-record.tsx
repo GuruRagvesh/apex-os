@@ -6,6 +6,7 @@
 // Admin can add or take leave with a reason.
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil } from 'lucide-react';
 import { Select } from '@apex/shared-ui';
 import { displayStatus } from '../../attendance/import-presentation';
 import { attendanceRulesApi, attendanceRulesKeys, type LeaveRecord } from './attendance-rules-api';
@@ -16,16 +17,20 @@ const POOL: Record<string, string> = { CASUAL: 'Casual', EMERGENCY: 'Emergency',
 const CREDIT = { CREDIT: 'Leave given', LAPSED: 'Ended with the month', ADJUSTMENT: 'Changed by HR' } as const;
 const muted = { color: 'var(--muted)' } as const;
 
-export function LeaveRecordDialog({ userId, name, year, canAdjust = false, onClose, onToast }: {
+export function LeaveRecordDialog({ userId, name, year, canAdjust = false, onClose, onToast, onDay, covered = false }: {
   userId: string; name: string; year?: number; canAdjust?: boolean; onClose: () => void; onToast?: (msg: string) => void;
+  /** HR and admins: change one of the days. */
+  onDay?: (date: string) => void;
+  /** Another pop-up is open over this one: Escape is for that one. */
+  covered?: boolean;
 }) {
   const [adjusting, setAdjusting] = useState(false);
   const q = useQuery({ queryKey: attendanceRulesKeys.record(userId, year), queryFn: () => attendanceRulesApi.record(userId, year), retry: false, meta: { persist: false } });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !adjusting && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !adjusting && !covered && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, adjusting]);
+  }, [onClose, adjusting, covered]);
   const d = q.data;
 
   return (
@@ -40,7 +45,7 @@ export function LeaveRecordDialog({ userId, name, year, canAdjust = false, onClo
           {q.isError && <p role="alert" style={{ color: 'var(--alert)' }}>{failText(q.error, 'The leave record could not be loaded.')}</p>}
           {d && !d.active && <p style={muted}>The attendance and leave rules do not cover this year yet.</p>}
           {d?.active && adjusting && <AdjustForm d={d} onCancel={() => setAdjusting(false)} onSaved={() => { setAdjusting(false); onToast?.(`${name}'s leave was changed`); }} />}
-          {d?.active && <Record d={d} />}
+          {d?.active && <Record d={d} onDay={onDay} />}
         </div>
         <div className={cx('mfoot')}>
           <span />
@@ -54,7 +59,7 @@ export function LeaveRecordDialog({ userId, name, year, canAdjust = false, onClo
   );
 }
 
-function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
+function Record({ d, onDay }: { d: Extract<LeaveRecord, { active: true }>; onDay?: (date: string) => void }) {
   const pools = [['Casual', d.pools.casual], ['Emergency', d.pools.emergency], [d.person.intern ? 'This month' : 'As an intern', d.pools.monthly]] as const;
   const box = { border: '1px solid var(--line)', borderRadius: 10, padding: '8px 10px' } as const;
   return (
@@ -84,7 +89,7 @@ function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
       {d.days.length === 0 ? <p style={muted}>No leave or pay was cut this year.</p> : (
         <div className={cx('tw')}>
           <table className={cx('mTab')}>
-            <thead><tr><th>Day</th><th>Punches</th><th>Why</th><th className={cx('n')}>Cut</th><th className={cx('n')}>From leave</th><th className={cx('n')}>{d.person.noSalary ? 'Over leave' : 'From salary'}</th></tr></thead>
+            <thead><tr><th>Day</th><th>Punches</th><th>Why</th><th className={cx('n')}>Cut</th><th className={cx('n')}>From leave</th><th className={cx('n')}>{d.person.noSalary ? 'Over leave' : 'From salary'}</th>{onDay && <th className={cx('actC')}>Action</th>}</tr></thead>
             <tbody>
               {d.days.map((x) => (
                 <tr key={x.date}>
@@ -98,6 +103,7 @@ function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
                       <td className={cx('n')} style={x.salary !== '0' ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{d.person.noSalary && x.salary === '0' ? x.overLeave ?? '0' : x.salary}</td>
                     </>
                   )}
+                  {onDay && <td className={cx('actC')}><button type="button" className={cx('dots')} title="Edit this day" aria-label={`Edit ${fullDate(x.date)}`} onClick={() => onDay(x.date)}><Pencil size={15} aria-hidden="true" /></button></td>}
                 </tr>
               ))}
             </tbody>

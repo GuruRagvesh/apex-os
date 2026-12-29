@@ -10,7 +10,11 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
+import { History, Pencil, Trash2 } from 'lucide-react';
 import { cx, fullDate } from './attendance-ui';
+import { hrApprovalsHref } from '../approvals/hr-approvals-href';
+import { LeaveNumberDialog, RegisterEditDialog, type EditTarget } from './register-edit';
+import { NumberButton, RowMenu } from './row-menu';
 import { Info } from '../people/people-ui';
 import { PersonHistoryDialog } from './leave-balance-history';
 import { LeaveRecordDialog } from './leave-record';
@@ -42,6 +46,9 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const [editing, setEditing] = useState<LeaveBalanceLine | null>(null);
   const [historyOf, setHistoryOf] = useState<LeaveBalanceLine | null>(null);
   const [recordOf, setRecordOf] = useState<LeaveBalanceLine | null>(null);
+  /** Given or balance, opened to edit or make 0. */
+  const [numberOf, setNumberOf] = useState<{ line: LeaveBalanceLine; what: 'given' | 'left'; start: EditTarget['start'] } | null>(null);
+  const [day, setDay] = useState<EditTarget | null>(null);
   const [absentOpen, setAbsentOpen] = useState(false);
   // Same request the absent list makes first, so the count and the list load once.
   const absent = useQuery({ queryKey: absentDayKeys.list(''), queryFn: () => absentDaysApi.list(''), retry: false, staleTime: 30_000, meta: { persist: false } });
@@ -98,7 +105,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       {lines.length === 0 ? (
         <p className={cx('sub')} style={{ padding: '16px 0' }}>{show !== 'left' && former.length ? `No one matches. ${former.length === 1 ? '1 person who has left is' : `${former.length} people who have left are`} under Left.` : data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
       ) : data.ruled ? (
-        <RuledTable lines={lines} onOpen={setRecordOf} />
+        <RuledTable lines={lines} onOpen={setRecordOf} onNumber={data.can.edit ? (line, what, start) => setNumberOf({ line, what, start }) : undefined} />
       ) : (
         <div className={cx('tw')}>
           <table className={cx('mTab')}>
@@ -112,7 +119,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
                 <th className={cx('n')}>Left</th>
                 {SHOW_PRO_RATA && <th className={cx('n')} title="The leave policy's days for the part of the year the person is employed (joining and leaving dates)">Pro rata · year</th>}
                 {SHOW_PRO_RATA && <th className={cx('n')} title="The pro rata days earned up to today">Earned so far</th>}
-                {data.can.change && <th><span className="sr-only">Edit</span></th>}
+                {data.can.change && <th className={cx('actC')}>Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -139,7 +146,16 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
                   {SHOW_PRO_RATA && <td className={cx('n')} style={differs(l) ? { color: '#B45309', fontWeight: 700 } : undefined} title={differs(l) ? `Allowed ${daysText(l.days)}, pro rata ${daysText(l.proRataYear)}` : undefined}>{daysText(l.proRataYear)}</td>}
                   {SHOW_PRO_RATA && <td className={cx('n')}>{daysText(l.proRataToDate)}</td>}
                   {data.can.change && (
-                    <td><button type="button" className={cx('btn')} onClick={() => setEditing(l)} aria-label={`Change ${l.name}'s balance`}>Change</button></td>
+                    <td className={cx('actC')}>
+                      <RowMenu
+                        label={`Actions for ${l.name}`}
+                        actions={[
+                          { label: 'Edit', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => setEditing(l) },
+                          ...(l.source !== 'POLICY' ? [{ label: 'History', icon: <History size={15} aria-hidden="true" />, onClick: () => setHistoryOf(l) }] : []),
+                          { label: 'Delete', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => setEditing({ ...l, days: 0 }) },
+                        ]}
+                      />
+                    </td>
                   )}
                 </tr>
               ))}
@@ -150,7 +166,9 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       </>
       )}
 
-      {recordOf && <LeaveRecordDialog userId={recordOf.userId} name={recordOf.name} year={data.year} canAdjust={data.can.change} onClose={() => setRecordOf(null)} onToast={onToast} />}
+      {recordOf && <LeaveRecordDialog userId={recordOf.userId} name={recordOf.name} year={data.year} canAdjust={data.can.edit ?? data.can.change} onClose={() => setRecordOf(null)} onToast={onToast} onDay={data.can.edit ? (date) => setDay({ userId: recordOf.userId, name: recordOf.name, month: date.slice(0, 7), date, start: 'edit' }) : undefined} covered={!!day} />}
+      {numberOf && <LeaveNumberDialog userId={numberOf.line.userId} name={numberOf.line.name} year={data.year} what={numberOf.what} given={numberOf.what === 'given' ? numberOf.line.rules?.given : undefined} start={numberOf.start} onClose={() => setNumberOf(null)} onRecord={() => { setRecordOf(numberOf.line); setNumberOf(null); }} />}
+      {day && <RegisterEditDialog target={day} onClose={() => setDay(null)} />}
       {editing && <BalanceEditDialog line={editing} data={data} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); onToast(m); }} />}
       {historyOf && <PersonHistoryDialog userId={historyOf.userId} name={historyOf.name} year={data.year} label={data.label} onClose={() => setHistoryOf(null)} />}
     </section>
@@ -158,7 +176,12 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 }
 
 /** Balances under the attendance and leave rules: from HR's sheet and what came after it, or from the days of the whole year. */
-function RuledTable({ lines, onOpen }: { lines: LeaveBalanceLine[]; onOpen: (l: LeaveBalanceLine) => void }) {
+function RuledTable({ lines, onOpen, onNumber }: {
+  lines: LeaveBalanceLine[];
+  onOpen: (l: LeaveBalanceLine) => void;
+  /** HR and admins: change what was given or what is left. */
+  onNumber?: (l: LeaveBalanceLine, what: 'given' | 'left', start: EditTarget['start']) => void;
+}) {
   const small = (text: string) => <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{text}</small>;
   /** Given and Used on a balance from an older sheet, which did not say what was given and used before its day. */
   const since = (l: LeaveBalanceLine) => (l.rules?.startsFrom && !l.rules.startsFrom.totals ? small(`since ${fullDate(l.rules.startsFrom.date)}`) : null);
@@ -174,6 +197,7 @@ function RuledTable({ lines, onOpen }: { lines: LeaveBalanceLine[]; onOpen: (l: 
             <th className={cx('n')} title="Days of leave waiting for approval">Pending Approvals</th>
             <th className={cx('n')} title="Total leave balance, in days">Balance</th>
             <th className={cx('n')} title="Days cut from salary (days, not rupees): no leave was left, or the leave was unpaid">Salary Cut</th>
+            {onNumber && <th className={cx('actC')}>Action</th>}
           </tr>
         </thead>
         <tbody>
@@ -184,11 +208,24 @@ function RuledTable({ lines, onOpen }: { lines: LeaveBalanceLine[]; onOpen: (l: 
                 {small([l.employeeId, l.department, l.hasLeft ? (l.leftOn ? `left ${fullDate(l.leftOn)}` : 'left') : null].filter(Boolean).join(' · ') || '—')}
               </td>
               <td style={{ whiteSpace: 'nowrap' }}>{l.joinedOn ? fullDate(l.joinedOn) : '—'}{l.internFrom && small(`Intern from ${fullDate(l.internFrom)}`)}</td>
-              <td className={cx('n')}>{l.rules.given}{since(l)}</td>
-              <td className={cx('n')}>{l.rules.used}{since(l)}</td>
-              <td className={cx('n')}>{l.waiting ? daysText(l.waiting) : '—'}</td>
-              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined} title={l.rules.startsFrom ? `HR's sheet: ${l.rules.startsFrom.left} left on ${fullDate(l.rules.startsFrom.date)}. Leave after that day counts against it.` : undefined}><b>{l.rules.left}</b>{small(l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · '))}</td>
-              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary{small(`${l.rules.overLeave} over leave`)}</> : l.rules.salary}</td>
+              <td className={cx('n')}><NumberButton label={`${l.name}: Given`} onClick={onNumber && (() => onNumber(l, 'given', 'view'))}>{l.rules.given}</NumberButton>{since(l)}</td>
+              <td className={cx('n')}><NumberButton label={`${l.name}: Used`} onClick={onNumber && (() => onOpen(l))}>{l.rules.used}</NumberButton>{since(l)}</td>
+              <td className={cx('n')}>{l.waiting ? (onNumber ? <a className={cx('numB')} href={hrApprovalsHref('attendance')} title="Open the requests waiting for approval">{daysText(l.waiting)}</a> : daysText(l.waiting)) : '—'}</td>
+              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined} title={l.rules.startsFrom ? `HR's sheet: ${l.rules.startsFrom.left} left on ${fullDate(l.rules.startsFrom.date)}. Leave after that day counts against it.` : undefined}><NumberButton label={`${l.name}: Balance`} onClick={onNumber && (() => onNumber(l, 'left', 'view'))}><b>{l.rules.left}</b></NumberButton>{small(l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · '))}</td>
+              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary{small(`${l.rules.overLeave} over leave`)}</> : <NumberButton label={`${l.name}: Salary Cut`} onClick={onNumber && (() => onOpen(l))}>{l.rules.salary}</NumberButton>}</td>
+              {onNumber && (
+                <td className={cx('actC')}>
+                  <RowMenu
+                    label={`Actions for ${l.name}`}
+                    actions={[
+                      { label: 'Edit balance', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => onNumber(l, 'left', 'edit') },
+                      { label: 'Edit given', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => onNumber(l, 'given', 'edit') },
+                      { label: 'Days and history', icon: <History size={15} aria-hidden="true" />, onClick: () => onOpen(l) },
+                      { label: 'Delete balance', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => onNumber(l, 'left', 'delete') },
+                    ]}
+                  />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

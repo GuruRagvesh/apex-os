@@ -83,6 +83,7 @@ const FLAG_REMARK: Record<string, string> = {
   LOCATION_OUTSIDE_GEOFENCE: 'Punch outside the office geofence',
   LOCATION_LOW_ACCURACY: 'Low location accuracy on punch',
   LOCATION_UNAVAILABLE: 'Location unavailable on punch',
+  EXCUSED_BY_HR: 'Late arrival or short hours excused by HR',
   PHOTO_MISSING: 'Punch photo missing',
   WORKDAY_STILL_OPEN: 'Workday was not closed',
   PARTIALLY_FUNDED_LEAVE: 'Leave partially funded; settlement pending',
@@ -880,6 +881,8 @@ function resolveDay(input: DayInput): DayResolution {
         : 'Calculated (Not Finalized)';
   const verified = official.evaluationState !== 'NEEDS_REVIEW';
   const presence = span(official.punchInAt, official.punchOutAt);
+  // HR excused the short hours: the hours worked are enough.
+  const needed = flags.includes('EXCUSED_BY_HR') ? Math.min(required, presence ?? required) : required;
 
   if (official.status === 'HOLIDAY' || official.status === 'WEEKLY_OFF') {
     return nonWorking(
@@ -895,7 +898,7 @@ function resolveDay(input: DayInput): DayResolution {
     punchInAt: official.punchInAt,
     punchOutAt: official.punchOutAt,
     presenceMinutes: presence,
-    requiredMinutes: required,
+    requiredMinutes: needed,
     workMinutes: official.workedMinutes,
     breakMinutes: official.breakMinutes,
     lateMinutes: official.lateMinutes,
@@ -934,7 +937,7 @@ function resolveDay(input: DayInput): DayResolution {
       !WORKED_OFF_DAY_REASONS.has(official.calculationReason ?? '') &&
       (official.calculationReason === 'REFINED_SHORT_DAY' ||
         flags.includes('INSUFFICIENT_PRESENCE_SPAN') ||
-        (presence !== null && presence < required));
+        (presence !== null && presence < needed));
     const late = official.lateMinutes > 0;
     // Short presence and lateness are independent facts. Both are reported in
     // their own columns; a day that is both carries the Short Hours status.

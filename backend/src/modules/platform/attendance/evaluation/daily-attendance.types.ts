@@ -93,6 +93,8 @@ export type AttendanceExceptionFlag =
   // AR-1. Informational, NOT a reason to review: an approved correction is a
   // decision that has already been made, not an open question.
   | 'CORRECTED_BY_REGULARIZATION'
+  // HR set this day in the registers and excused the late arrival or short hours.
+  | 'EXCUSED_BY_HR'
   // Phase 3
   | 'EMERGENCY_LEAVE_PROVISIONAL'
   | 'UNREPORTED_ABSENCE_3_DAYS'
@@ -108,6 +110,7 @@ export type AttendanceExceptionFlag =
  */
 export const NON_REVIEW_FLAGS: AttendanceExceptionFlag[] = [
   'CORRECTED_BY_REGULARIZATION',
+  'EXCUSED_BY_HR',
   // No punch on a working day is a decided ABSENT (or the three-day LWP), not
   // an open question; a correction can still change it.
   'NO_ATTENDANCE_EVIDENCE',

@@ -33,6 +33,7 @@ import {
 } from './refined-attendance-policy';
 import { AttendanceRulesService } from '../rules/attendance-rules.service';
 import { LeaveLedgerService } from '../rules/leave-ledger.service';
+import { REGISTER_EDIT, REGISTER_EDIT_TIMES } from '../regularization/correction-proposal';
 import { applyDayRules, ATTENDED, type GoverningDecision } from '../rules/day-rules';
 import { ATTENDANCE_V2_SETTING_KEY } from '../punch/punch-evidence.types';
 
@@ -376,6 +377,11 @@ export class DailyAttendanceEvaluatorService {
     return { before, after, result };
   }
 
+  /** The person's leave follows their days, inside the caller's transaction. */
+  async syncLeave(tx: any, userId: string, year: number): Promise<void> {
+    await this.ledger?.sync(userId, year, tx);
+  }
+
   /**
    * Works out one stored day again under the rules in force on it, for an
    * Admin's recalculation. Unlike evaluateAndPersist() it also rewrites a day
@@ -675,6 +681,8 @@ export class DailyAttendanceEvaluatorService {
           requestedPunchOut: true,
           proposedStatus: true,
           entrySource: true,
+          actorRoleAtEntry: true,
+          requestType: true,
           ...(facts.ruled ? { proposedLeaveType: true, proposedHalfDay: true } : {}),
         },
       }),
@@ -725,19 +733,28 @@ export class DailyAttendanceEvaluatorService {
     const correctedOut = correction?.requestedPunchOut ?? null;
     const isCorrected = !!correction && (!!correctedIn || !!correctedOut || !!correction.proposedStatus);
     if (isCorrected) flags.push('CORRECTED_BY_REGULARIZATION');
+    // HR set the day in a register: what they chose is the day, whatever was punched.
+    const registerStatus: string | null = isCorrected && correction.actorRoleAtEntry === REGISTER_EDIT ? correction.proposedStatus ?? null : null;
+    const excused = registerStatus === 'LATE_EXEMPTED';
+    if (excused) flags.push('EXCUSED_BY_HR');
     if (isCorrected) {
       facts.decision = {
         status: correction.proposedStatus ?? null,
         fromSheet: correction.entrySource === 'BULK_IMPORT' || correction.entrySource === 'HISTORICAL_IMPORT',
         leaveType: correction.proposedLeaveType ?? null,
         halfDaySession: correction.proposedHalfDay ?? null,
+        // Both times and "present": the rules price the times HR gave.
+        fromRegister: registerStatus !== null,
+        byTimes: registerStatus === 'PRESENT' && correction.requestType === REGISTER_EDIT_TIMES && !!correctedIn && !!correctedOut,
       };
     }
 
     // HR's sheet says the person was away and states no times: punches Apex holds
     // for the day stay stored as evidence, but are not the day's official times.
-    const awayOnSheet = !!facts.decision?.fromSheet && !correctedIn && !correctedOut
-      && ['ABSENT', 'LEAVE', 'LWP'].includes(facts.decision.status ?? '');
+    // The same holds when HR sets the day to anything but present or a half day.
+    const awayOnSheet = (!!facts.decision?.fromSheet && !correctedIn && !correctedOut
+      && ['ABSENT', 'LEAVE', 'LWP'].includes(facts.decision.status ?? ''))
+      || (registerStatus !== null && registerStatus !== 'HALF_DAY' && !ATTENDED.has(registerStatus));
 
     // Resolved here, above the early returns, purely so every working-day
     // result can REPORT the bar it was judged against — including the open-day
@@ -842,11 +859,11 @@ export class DailyAttendanceEvaluatorService {
       workedMinutes = Math.max(0, span - breakMinutes);
     }
 
-    const lateMinutes = this.lateMinutes(context, punchInAt);
+    const lateMinutes = excused ? 0 : this.lateMinutes(context, punchInAt);
 
     // ── Still working ────────────────────────────────────────────────────
     // Provisional only: useful for today's UI, explicitly not finalized.
-    if (openSession && !awayOnSheet) {
+    if (openSession && !awayOnSheet && registerStatus === null) {
       flags.push('WORKDAY_STILL_OPEN');
       return this.build({
         userId,
@@ -1057,6 +1074,9 @@ export class DailyAttendanceEvaluatorService {
       forceReview = false;
     }
     if (isCorrected) reason = 'CORRECTED_WORKDAY';
+    // Leave HR gives in a register is approved leave: every page and report counts it so.
+    if (registerStatus === 'LEAVE') reason = 'APPROVED_PAID_LEAVE';
+    if (registerStatus === 'LWP') reason = 'APPROVED_UNPAID_LEAVE';
 
     return this.build({
       userId,

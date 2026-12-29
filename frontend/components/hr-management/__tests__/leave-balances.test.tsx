@@ -157,7 +157,8 @@ describe('Leave balances view', () => {
     put.mockResolvedValue({ ok: true });
     const toast = jest.fn();
     withQuery(<LeaveBalances onToast={toast} />);
-    fireEvent.click(await screen.findByRole('button', { name: "Change Test One's balance" }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Test One' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     fireEvent.change(screen.getByLabelText('Days allowed for the year'), { target: { value: '16' } });
     expect(save.disabled).toBe(true);

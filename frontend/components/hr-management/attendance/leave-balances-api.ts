@@ -58,7 +58,8 @@ export interface LeaveBalancesData {
   ruled?: boolean;
   years: number[];
   departments: Array<{ id: string; label: string }>;
-  can: { change: boolean };
+  /** change: a balance outside the rules (admins). edit: leave and days under the rules (HR and admins). */
+  can: { change: boolean; edit?: boolean };
   lines: LeaveBalanceLine[];
 }
 

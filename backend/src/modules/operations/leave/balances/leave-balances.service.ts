@@ -191,7 +191,7 @@ export class LeaveBalancesService {
       ruled: (await this.ledger?.governs(year)) ?? false,
       years: [thisYear + 1, thisYear, thisYear - 1, thisYear - 2],
       departments: departments.map((d) => ({ id: d.id, label: d.name })),
-      can: { change: this.access.isAdmin(actor) },
+      can: { change: this.access.isAdmin(actor), edit: this.access.isHrOrAdmin(actor) },
       lines,
     };
   }

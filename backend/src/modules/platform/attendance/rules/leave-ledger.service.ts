@@ -275,9 +275,9 @@ export class LeaveLedgerService {
     };
   }
 
-  /** HR adds or takes leave for one person, with a reason. Admin or Super Admin, as for leave balances. */
+  /** HR adds or takes leave for one person, with a reason (owner, 29 Dec 2026: HR and admins). */
   async adjust(actor: any, userId: string, body: { year?: number | string; pool?: string; days?: string | number; date?: string; reason?: string }) {
-    if (!this.access.isAdmin(actor)) throw new ForbiddenException('Only an Admin or Super Admin can change leave.');
+    this.mayChange(actor, userId);
     const year = this.cleanYear(body?.year);
     if (!(await this.governs(year))) throw new BadRequestException('The attendance and leave rules do not cover this year.');
     const pool = String(body?.pool ?? 'CASUAL') as LeavePoolName;
@@ -315,6 +315,62 @@ export class LeaveLedgerService {
       .log({ actorId, entityType: 'LeaveLedgerEntry', entityId: id, action: 'LEAVE_ADJUSTED' as any, metadata: { userId, year, pool, days: unitsText(sign * units), date, reason } })
       .catch(() => {});
     return { ok: true };
+  }
+
+  /** HR, Admin and Super Admin change leave; HR never their own. */
+  private mayChange(actor: any, userId: string) {
+    if (!this.access.isHrOrAdmin(actor)) throw new ForbiddenException('Only HR or an administrator can change leave.');
+    if (!this.access.isAdmin(actor) && (actor?.id ?? actor?.sub) === userId) throw new ForbiddenException('You cannot change your own leave. Ask another HR person or an Admin.');
+  }
+
+  /**
+   * Sets the leave left to a number, as adjustments that add or take the
+   * difference: casual leave first, then emergency (an intern's monthly leave).
+   * Saved only when the balance then reads exactly that number.
+   */
+  async setLeft(actor: any, userId: string, body: { year?: number | string; left?: string | number; reason?: string }) {
+    this.mayChange(actor, userId);
+    const year = this.cleanYear(body?.year);
+    const text = String(body?.left ?? '').trim();
+    const target = text === '0' ? 0 : toUnits(text);
+    if (target === null || target === undefined || target < 0 || target > 366 * DAY_UNITS) throw new BadRequestException('Write the days left, such as 0, 5 or 6.5.');
+    const reason = String(body?.reason ?? '').trim();
+    if (reason.length < 5 || reason.length > 300) throw new BadRequestException('Write a short reason (5 to 300 characters).');
+    const actorId = actor?.id ?? actor?.sub;
+    const before = await this.prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`leave-ledger:${userId}`}))`;
+      const now = await this.personYear(userId, year, tx);
+      if (!now) throw new BadRequestException('The attendance and leave rules do not cover this year.');
+      const delta = target - now.left;
+      if (!delta) return now.left;
+      const today = this.tva.companyToday();
+      const day = today > now.yearEnd ? now.yearEnd : today < now.yearStart ? now.yearStart : today;
+      if (now.startsFrom && day <= now.startsFrom.date) throw new BadRequestException(`HR’s balance sheet decides the leave up to ${now.startsFrom.date}. Change it after that day.`);
+      const parts: Array<[LeavePoolName, number]> = [];
+      if (now.intern) parts.push(['MONTHLY', delta]);
+      else if (delta > 0) parts.push(['CASUAL', delta]);
+      else {
+        const emergency = Math.min(-delta, Math.max(0, -delta - Math.max(0, now.pools.CASUAL.left)), Math.max(0, now.pools.EMERGENCY.left));
+        if (-delta - emergency) parts.push(['CASUAL', delta + emergency]);
+        if (emergency) parts.push(['EMERGENCY', -emergency]);
+      }
+      for (const [pool, units] of parts) {
+        await tx.leaveLedgerEntry.create({
+          data: {
+            userId, financialYear: year, entryDate: new Date(`${day}T00:00:00.000Z`), kind: 'ADJUSTMENT', pool, units,
+            lineKey: `ADJUSTMENT:${this.tva.now().getTime()}:${actorId}:${pool}`, reason, actorId, actorName: actor?.name ?? 'Unknown',
+          },
+        });
+      }
+      await this.syncIn(tx, userId, year);
+      const after = (await this.personYear(userId, year, tx))!;
+      if (after.left !== target) throw new BadRequestException(`The balance cannot be set to ${unitsText(target)}. Use “Add or take leave” in the leave record.`);
+      return now.left;
+    }, { timeout: 30_000 });
+    this.events
+      .log({ actorId, entityType: 'LeaveLedgerEntry', entityId: userId, action: 'LEAVE_ADJUSTED' as any, metadata: { userId, year, from: unitsText(before), to: unitsText(target), reason } })
+      .catch(() => {});
+    return { ok: true, before: unitsText(before), left: unitsText(target) };
   }
 
   cleanYear(year?: number | string): number {

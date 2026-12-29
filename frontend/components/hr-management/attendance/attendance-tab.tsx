@@ -39,6 +39,7 @@ import { ExportDialog } from './export-dialog';
 import { ImportChoice, type ImportKind } from './import-choice';
 import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { LeaveBalances } from './leave-balances';
+import { LeaveNumberDialog, RegisterEditDialog, type EditTarget } from './register-edit';
 
 const IMPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v3h16v-3" /></svg>;
 
@@ -150,6 +151,9 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
   const [importing, setImporting] = useState<'' | 'choose' | ImportKind>('');
+  /** A number, a day or a row of the registers, open to edit or delete. */
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [leaveOf, setLeaveOf] = useState<{ userId: string; name: string } | null>(null);
   const [toast, setToast] = useState('');
   const { user } = useAuthStore();
   const canImport = isAdminRole(user);
@@ -206,6 +210,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const filtered = !!(filters.departmentId || filters.type || filters.search);
   // HR and admins decide requests on HR approvals (owner, 14 Dec 2026); managers keep them here for their team.
   const onApprovals = data.scope === 'COMPANY' && !fixture;
+  // HR and admins change attendance from the registers; the server checks again.
+  const canEdit = data.scope === 'COMPANY' && !fixture;
   const openCorrections = () => {
     if (onApprovals) router.push(hrApprovalsHref('attendance', true));
     else {
@@ -289,6 +295,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 left={left}
                 onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setDayPerson(r.personId)}
+                onEdit={canEdit ? setEditing : undefined}
                 filtered={filtered}
                 onPrev={() => setDay(addDays(date, -1))}
                 onNext={() => date < today && setDay(addDays(date, 1))}
@@ -307,6 +314,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 left={left}
                 onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setMonthPerson({ userId: r.personId, name: r.name })}
+                onEdit={canEdit ? setEditing : undefined}
+                onLeave={canEdit ? (r) => setLeaveOf({ userId: r.personId, name: r.name }) : undefined}
                 filtered={filtered}
                 target={data.assumptions.targetPct.value}
                 canPrev={mon > addMonths(today.slice(0, 7), -MONTHS_BACK)}
@@ -319,6 +328,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
 
         </div>
       )}
+      {editing && <RegisterEditDialog target={editing} onClose={() => setEditing(null)} />}
+      {leaveOf && <LeaveNumberDialog userId={leaveOf.userId} name={leaveOf.name} year={Number(mon.slice(0, 4)) - (Number(mon.slice(5, 7)) < data.range.fyStartMonth ? 1 : 0)} onClose={() => setLeaveOf(null)} />}
       {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); openCorrections(); }} />}
       {exporting && (
         <ExportDialog

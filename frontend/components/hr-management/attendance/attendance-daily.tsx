@@ -4,9 +4,12 @@
 // every session. Files come in through Import sheet and go out through Export
 // sheet, above the page. Removed by the owner: the PDF button, the work-from-home tile and
 // the "Where" column.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
+import type { EditTarget } from './register-edit';
+import { NumberButton, RowMenu } from './row-menu';
 import { Info, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
@@ -76,6 +79,7 @@ export function AttendanceDaily({
   left,
   onLeft,
   onPick,
+  onEdit,
   onPrev,
   onNext,
   filtered,
@@ -87,6 +91,8 @@ export function AttendanceDaily({
   onLeft?: (on: boolean) => void;
   /** Open the person's day (the Attendance Console's day panel). */
   onPick?: (row: DailyRegisterData['rows'][number]) => void;
+  /** HR and admins: edit or delete the person's day. */
+  onEdit?: (target: EditTarget) => void;
   onPrev: () => void;
   onNext: () => void;
   filtered: boolean;
@@ -106,6 +112,9 @@ export function AttendanceDaily({
     setAtt(key);
   };
   const others = (cards: boolean) => data.attention && <AttentionPanel attention={data.attention} cards={cards} active={att} onFilter={(key) => pick('all', key)} onCorrections={onCorrections} />;
+  type Row = DailyRegisterData['rows'][number];
+  const target = (r: Row, start: EditTarget['start']): EditTarget => ({ userId: r.personId, name: r.name, month: data.date.slice(0, 7), date: data.date, start });
+  const cell = (r: Row, what: string, shown: ReactNode) => <NumberButton label={`${r.name}: ${what}`} onClick={onEdit && (() => onEdit(target(r, 'view')))}>{shown}</NumberButton>;
   const none = left ? 'No one who has left worked on this day' : filtered ? NO_MATCH : NOT_PROCESSED;
 
   return (
@@ -174,6 +183,7 @@ export function AttendanceDaily({
                   <th>Session times</th>
                   <th className={cx('n')}>Worked</th>
                   <th>Note</th>
+                  {onEdit && <th className={cx('actC')}>Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -188,18 +198,30 @@ export function AttendanceDaily({
                     <td>{r.department}</td>
                     <td className={cx('num')}>{r.shift ?? DASH}</td>
                     <td><span {...term(r.status === 'off' ? r.note : DST[r.status][0], cx('pill'))} style={{ ['--c' as string]: DST[r.status][1] }}>{r.status === 'off' ? r.note : DST[r.status][0]}</span></td>
-                    <td className={cx('n')}>{r.firstIn ?? DASH}</td>
-                    <td className={cx('n')}>{r.lastOut ?? (r.stillIn ? 'Still in' : DASH)}</td>
+                    <td className={cx('n')}>{cell(r, 'first in', r.firstIn ?? DASH)}</td>
+                    <td className={cx('n')}>{cell(r, 'last out', r.lastOut ?? (r.stillIn ? 'Still in' : DASH))}</td>
                     <td className={cx('n')}>{r.sessions.length || DASH}</td>
                     <td className={cx('num')} style={{ whiteSpace: 'nowrap' }}>
                       {r.sessions.length ? r.sessions.map((x, i) => <span key={i} className={cx('ss')}>{x.start}–{x.end ?? '…'}</span>) : DASH}
                     </td>
-                    <td className={cx('n')}>{r.workedMinutes ? hm(r.workedMinutes) : DASH}</td>
+                    <td className={cx('n')}>{cell(r, 'hours worked', r.workedMinutes ? hm(r.workedMinutes) : DASH)}</td>
                     <td>{r.status === 'off' ? '' : r.note}</td>
+                    {onEdit && (
+                      <td className={cx('actC')}>
+                        <RowMenu
+                          label={`Actions for ${r.name}`}
+                          actions={[
+                            { label: 'Edit', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => onEdit(target(r, 'edit')) },
+                            ...(onPick ? [{ label: 'Open the day', icon: <Eye size={15} aria-hidden="true" />, onClick: () => onPick(r) }] : []),
+                            { label: 'Delete', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => onEdit(target(r, 'delete')) },
+                          ]}
+                        />
+                      </td>
+                    )}
                   </tr>
                 ))}
                 <tr>
-                  <td colSpan={10} style={{ color: 'var(--faint)' }}>
+                  <td colSpan={onEdit ? 11 : 10} style={{ color: 'var(--faint)' }}>
                     {rows.length} of {data.rows.length} people · {data.live ? 'live, updates as people punch' : 'final for this day'} · sessions = each punch-in to punch-out
                     {data.notRecorded > 0 && ` · ${data.notRecorded} ${data.notRecorded === 1 ? 'person has' : 'people have'} no record for this day`}
                   </td>

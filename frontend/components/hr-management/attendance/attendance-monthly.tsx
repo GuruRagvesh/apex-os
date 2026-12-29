@@ -7,7 +7,10 @@
 // of an invented number. Paid leave left is the person's balance for the year
 // (HR's balance sheet or an edit, else the leave policy), as on their Leave page.
 import { useState, type ReactNode } from 'react';
+import { CalendarDays, Eye, Pencil, Trash2 } from 'lucide-react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
+import { NUMBER_LABEL, type EditTarget } from './register-edit';
+import { NumberButton, RowMenu } from './row-menu';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, initials, num, useTermProps } from './attendance-ui';
 import { Info, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
 
@@ -35,6 +38,8 @@ export function AttendanceMonthly({
   left,
   onLeft,
   onPick,
+  onEdit,
+  onLeave,
   onPrev,
   onNext,
   canPrev,
@@ -47,6 +52,10 @@ export function AttendanceMonthly({
   onLeft?: (on: boolean) => void;
   /** Open the person's month (the Attendance Console's employee-days drawer). */
   onPick?: (row: MonthlyRegisterData['rows'][number]) => void;
+  /** HR and admins: open a number, a day or the whole row to edit or delete it. */
+  onEdit?: (target: EditTarget) => void;
+  /** Paid leave left: the person's leave for the year. */
+  onLeave?: (row: MonthlyRegisterData['rows'][number]) => void;
   onPrev: () => void;
   onNext: () => void;
   canPrev: boolean;
@@ -61,6 +70,31 @@ export function AttendanceMonthly({
   const tot = (k: 'present' | 'halfDays' | 'paidLeave' | 'unpaidLeave' | 'noShow' | 'lateDays' | 'shortDays' | 'unresolved') => rows.reduce((s, r) => s + r[k], 0);
   const pcts = rows.map((r) => r.attendancePct).filter((v): v is number => v != null);
   const notInReport = tipText('Not in the monthly report', 'The monthly report has no rule for this yet, so it is not shown.');
+
+  type Row = MonthlyRegisterData['rows'][number];
+  const who = (r: Row) => ({ userId: r.personId, name: r.name, month: data.month });
+  /** A number that opens the days behind it, for those who may change them. */
+  const cell = (r: Row, key: NonNullable<EditTarget['number']> | 'leaveLeft', shown: ReactNode) => (
+    <NumberButton
+      label={`${r.name}: ${key === 'leaveLeft' ? 'Paid leave left' : NUMBER_LABEL[key]}`}
+      onClick={!onEdit ? undefined : key === 'leaveLeft' ? onLeave && (() => onLeave(r)) : () => onEdit({ ...who(r), number: key, start: 'view' })}
+    >
+      {shown}
+    </NumberButton>
+  );
+  const action = (r: Row) => onEdit && (
+    <td className={cx('actC')}>
+      <RowMenu
+        label={`Actions for ${r.name}`}
+        actions={[
+          { label: 'Edit', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => onEdit({ ...who(r), start: 'edit' }) },
+          ...(onLeave ? [{ label: 'Edit leave left', icon: <CalendarDays size={15} aria-hidden="true" />, onClick: () => onLeave(r) }] : []),
+          ...(onPick ? [{ label: 'Open the month', icon: <Eye size={15} aria-hidden="true" />, onClick: () => onPick(r) }] : []),
+          { label: 'Delete', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => onEdit({ ...who(r), start: 'delete' }) },
+        ]}
+      />
+    </td>
+  );
 
   return (
     <section className={cx('card', 'mt')}>
@@ -97,7 +131,7 @@ export function AttendanceMonthly({
                   <th {...term('Paid leave', cx('n'))}>Paid leave</th><th {...term('Unpaid leave', cx('n'))}>Unpaid leave</th><th {...term('No-show', cx('n'))}>No-show</th>
                   <th className={cx('n')}>Holidays</th><th className={cx('n')}>Weekly offs</th><th className={cx('n')}>Late days</th>
                   <th className={cx('n')}>Below 9 hours</th><th className={cx('n')}>Unresolved</th><th className={cx('n')}>Attendance %</th>
-                  <th className={cx('n')}>Payable days</th><th className={cx('n')}>Paid leave left</th>
+                  <th className={cx('n')}>Payable days</th><th className={cx('n')}>Paid leave left</th>{onEdit && <th className={cx('actC')}>Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -106,20 +140,21 @@ export function AttendanceMonthly({
                     <td className={cx('stk')}><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}{r.left ? ' · Left' : ''}</small></span></div></td>
                     <td>{r.department}</td>
                     <td className={cx('num')}>{r.shift ?? DASH}</td>
-                    <td className={cx('n')}>{r.workingDays}</td>
-                    <td className={cx('n')}>{r.present}</td>
-                    <td className={cx('n')}>{r.halfDays}</td>
-                    <td className={cx('n')}>{num(r.paidLeave)}</td>
-                    <td className={cx('n')}>{red(num(r.unpaidLeave), r.unpaidLeave > 0)}</td>
-                    <td className={cx('n')}>{red(r.noShow, r.noShow > 0)}</td>
-                    <td className={cx('n')}>{r.holidays}</td>
-                    <td className={cx('n')}>{r.weeklyOffs}</td>
-                    <td className={cx('n')}>{red(r.lateDays, r.lateDays >= 5)}</td>
-                    <td className={cx('n')}>{r.shortDays}</td>
-                    <td className={cx('n')}>{red(r.unresolved, r.unresolved > 0)}</td>
-                    <td className={cx('n')}>{r.attendancePct == null ? DASH : red(`${r.attendancePct.toFixed(1)}%`, r.attendancePct < target)}</td>
-                    <td className={cx('n')} tabIndex={0} {...tipProps(notInReport)}>{DASH}</td>
-                    <td className={cx('n')}>{r.leaveLeft == null ? DASH : red(num(r.leaveLeft), r.leaveLeft < 0)}</td>
+                    <td className={cx('n')}>{cell(r, 'workingDays', r.workingDays)}</td>
+                    <td className={cx('n')}>{cell(r, 'present', r.present)}</td>
+                    <td className={cx('n')}>{cell(r, 'halfDays', r.halfDays)}</td>
+                    <td className={cx('n')}>{cell(r, 'paidLeave', num(r.paidLeave))}</td>
+                    <td className={cx('n')}>{cell(r, 'unpaidLeave', red(num(r.unpaidLeave), r.unpaidLeave > 0))}</td>
+                    <td className={cx('n')}>{cell(r, 'noShow', red(r.noShow, r.noShow > 0))}</td>
+                    <td className={cx('n')}>{cell(r, 'holidays', r.holidays)}</td>
+                    <td className={cx('n')}>{cell(r, 'weeklyOffs', r.weeklyOffs)}</td>
+                    <td className={cx('n')}>{cell(r, 'lateDays', red(r.lateDays, r.lateDays >= 5))}</td>
+                    <td className={cx('n')}>{cell(r, 'shortDays', r.shortDays)}</td>
+                    <td className={cx('n')}>{cell(r, 'unresolved', red(r.unresolved, r.unresolved > 0))}</td>
+                    <td className={cx('n')}>{cell(r, 'attendancePct', r.attendancePct == null ? DASH : red(`${r.attendancePct.toFixed(1)}%`, r.attendancePct < target))}</td>
+                    <td className={cx('n')} {...(onEdit ? {} : { tabIndex: 0, ...tipProps(notInReport) })}>{cell(r, 'payable', DASH)}</td>
+                    <td className={cx('n')}>{cell(r, 'leaveLeft', r.leaveLeft == null ? DASH : red(num(r.leaveLeft), r.leaveLeft < 0))}</td>
+                    {action(r)}
                   </tr>
                 ))}
                 <tr className={cx('tot')}>
@@ -138,6 +173,7 @@ export function AttendanceMonthly({
                   <td className={cx('n')}>{pcts.length ? `${(pcts.reduce((s, v) => s + v, 0) / pcts.length).toFixed(1)}%` : DASH}</td>
                   <td className={cx('n')}>{DASH}</td>
                   <td className={cx('n')}>{DASH}</td>
+                  {onEdit && <td className={cx('actC')} />}
                 </tr>
               </tbody>
             </table>
@@ -147,19 +183,20 @@ export function AttendanceMonthly({
                 <tr>
                   <th className={cx('stk')}>Employee</th>
                   {data.days.map((d) => <th key={d.day} className={cx('dc', d.off && 'off')}>{d.day}<small>{DN[d.dow]}</small></th>)}
-                  <th className={cx('n')}>P</th><th className={cx('n')}>N</th><th className={cx('n')}>L</th><th className={cx('n')}>U</th><th className={cx('n')}>?</th>
+                  <th className={cx('n')}>P</th><th className={cx('n')}>N</th><th className={cx('n')}>L</th><th className={cx('n')}>U</th><th className={cx('n')}>?</th>{onEdit && <th className={cx('actC')}>Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
                     <td className={cx('stk')}>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}{r.left ? ' · Left' : ''}</td>
-                    {r.codes.map((c, i) => <td key={i} className={cx('dg')}><Code code={c} label={`${r.name} · ${i + 1} ${data.label}`} /></td>)}
-                    <td className={cx('n')}>{r.present}</td>
-                    <td className={cx('n')}>{red(r.noShow, r.noShow > 0)}</td>
-                    <td className={cx('n')}>{num(r.paidLeave)}</td>
-                    <td className={cx('n')}>{red(num(r.unpaidLeave), r.unpaidLeave > 0)}</td>
-                    <td className={cx('n')}>{red(r.unresolved, r.unresolved > 0)}</td>
+                    {r.codes.map((c, i) => <td key={i} className={cx('dg')}>{onEdit && c ? <button type="button" className={cx('numB')} aria-label={`Edit ${r.name}, ${i + 1} ${data.label}`} onClick={() => onEdit({ ...who(r), date: `${data.month}-${String(i + 1).padStart(2, '0')}`, start: 'view' })}><Code code={c} label={`${r.name} · ${i + 1} ${data.label}`} /></button> : <Code code={c} label={`${r.name} · ${i + 1} ${data.label}`} />}</td>)}
+                    <td className={cx('n')}>{cell(r, 'present', r.present)}</td>
+                    <td className={cx('n')}>{cell(r, 'noShow', red(r.noShow, r.noShow > 0))}</td>
+                    <td className={cx('n')}>{cell(r, 'paidLeave', num(r.paidLeave))}</td>
+                    <td className={cx('n')}>{cell(r, 'unpaidLeave', red(num(r.unpaidLeave), r.unpaidLeave > 0))}</td>
+                    <td className={cx('n')}>{cell(r, 'unresolved', red(r.unresolved, r.unresolved > 0))}</td>
+                    {action(r)}
                   </tr>
                 ))}
               </tbody>

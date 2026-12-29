@@ -1479,3 +1479,42 @@ button.attnL:hover,
     flex-basis: 100%;
   }
 }
+
+/* Action column: stays on the right while a wide table scrolls. */
+.actC { position: sticky; right: 0; z-index: 1; background: #fff; text-align: center; width: 1%; }
+thead .actC { background: var(--head, #f6f8f7); }
+.dots { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.dots:hover, .dots[aria-expanded='true'] { background: #eef3f0; color: var(--s1); }
+.dots:focus-visible, .numB:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dots:disabled { opacity: 0.45; cursor: not-allowed; }
+/* On the page body, outside the page's own colours. */
+.rowMenu { position: fixed; z-index: 70; padding: 6px; background: #fff; border: 1px solid #e3e8e5; border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / 18%); }
+.rowMenu button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 600; color: #24302a; cursor: pointer; }
+.rowMenu button:hover, .rowMenu button:focus-visible { background: #f1f7f4; }
+.rowMenu button.danger { color: #b4282d; }
+.rowMenu button.danger:hover, .rowMenu button.danger:focus-visible { background: #fdecec; }
+.rowMenu button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* A number that opens its days. */
+.numB { all: unset; cursor: pointer; border-radius: 5px; padding: 2px 5px; margin: -2px -5px; text-decoration: underline dotted #b9c4be; text-underline-offset: 4px; }
+.numB:hover { background: #e7f4ee; text-decoration-color: var(--accent); }
+.mTab td.dg .numB { padding: 0; margin: 0; }
+/* The pop-up: form above, days below. */
+.icoB { display: inline-flex; align-items: center; gap: 6px; }
+.icoB.del, .dots.del { color: var(--alert); }
+.mark { width: 132px; }
+.selB { text-align: left; }
+.saved { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: #e7f4ee; font-size: 13px; font-weight: 600; }
+.edF { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.edR { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.edL { list-style: none; margin: 0; padding: 0; }
+.edL li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 7px 6px; }
+.edL li:first-child { border-top: 0; }
+.edL li.in { background: #f6faf8; }
+.edL li > label { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.edL li > span { display: flex; align-items: center; gap: 6px; flex: none; }
+.edL b, .edL small { display: block; font-size: 13px; }
+.edL small { font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .edL li { flex-wrap: wrap; }
+  .edL li > span { flex: 0 1 auto; flex-wrap: wrap; }
+}

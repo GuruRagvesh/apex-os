@@ -425,6 +425,10 @@ describe('attendance and leave rules', () => {
     expect((await statement(D.id)).pools).toMatchObject({ emergency: { left: '0' }, casual: { left: '11' } });
     await ledger.adjust(seed.actors.admin, D.id, { year: 2026, pool: 'CASUAL', days: '-1/2', reason: 'Checked with the sheet' });
     expect((await statement(D.id)).totals).toMatchObject({ adjusted: '-0.5', left: '10.5' });
-    await expect(ledger.adjust(seed.actors.hr, D.id, { days: '1', reason: 'Not allowed' })).rejects.toThrow('Only an Admin');
+    // HR changes leave too (owner, 29 Dec 2026), never their own; nobody else does.
+    await ledger.adjust(seed.actors.hr, D.id, { year: 2026, days: '1', reason: 'Agreed with HR' });
+    expect((await statement(D.id)).totals).toMatchObject({ adjusted: '0.5', left: '11.5' });
+    await expect(ledger.adjust(seed.actors.hr, seed.actors.hr.id, { days: '1', reason: 'Not allowed' })).rejects.toThrow('your own leave');
+    await expect(ledger.adjust(seed.actors.operator, D.id, { days: '1', reason: 'Not allowed' })).rejects.toThrow('Only HR');
   });
 });
