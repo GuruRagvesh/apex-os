@@ -20,6 +20,8 @@ const RT: Record<RequestRow['kind'], [string, string, string]> = {
   cor: ['Attendance correction', '#E7F4EE', '#054A37'],
   lv: ['Leave', '#A9DCC6', '#054A37'],
 };
+/** What a request is, in words. */
+export const REQUEST_KIND: Record<RequestRow['kind'], string> = { cor: RT.cor[0], lv: RT.lv[0] };
 const RS: Record<RequestRow['state'], [string, string]> = {
   p: ['Pending', 'var(--alert)'],
   a: ['Approved', 'var(--s2)'],
@@ -51,7 +53,8 @@ function errorText(e: unknown, row: RequestRow): string {
   return httpMessage(e) ?? (status === 403 ? 'You cannot decide this request.' : 'Could not save the decision. Try again.');
 }
 
-function DecisionDialog({ row, action, onClose, onDone, decide }: { row: RequestRow; action: 'ok' | 'no'; onClose: () => void; onDone: (msg: string) => void; decide: Decide }) {
+/** Approve or reject one request, with the note or status it needs. */
+export function DecisionDialog({ row, action, onClose, onDone, decide }: { row: RequestRow; action: 'ok' | 'no'; onClose: () => void; onDone: (msg: string) => void; decide: Decide }) {
   const [note, setNote] = useState('');
   const [grant, setGrant] = useState<GrantedAttendanceStatus | ''>('');
   const [err, setErr] = useState('');
@@ -156,6 +159,7 @@ export function AttendanceRequests({
   other,
   readOnly,
   alertDays,
+  focusId,
 }: {
   data: RequestsData;
   q: RequestFilters;
@@ -167,7 +171,14 @@ export function AttendanceRequests({
   other?: ReactNode;
   readOnly?: boolean;
   alertDays: number;
+  /** Opened from a link to one request: its row is marked and scrolled to. */
+  focusId?: string;
 }) {
+  const focused = useRef<HTMLTableRowElement>(null);
+  const hasFocus = !!focusId && data.rows.some((r) => r.id === focusId);
+  useEffect(() => {
+    if (hasFocus) focused.current?.scrollIntoView?.({ block: 'center' });
+  }, [hasFocus]);
   const [act, setAct] = useState<{ row: RequestRow; action: 'ok' | 'no' } | null>(null);
   const [forDay, setForDay] = useState('');
   const [order, setOrder] = useState<'old' | 'new'>('old');
@@ -228,6 +239,7 @@ export function AttendanceRequests({
         <Toggle label="Status" value={q.state} onChange={(v) => setQ({ ...q, state: v })} options={[['p', 'Pending'], ['a', 'Approved'], ['r', 'Rejected'], ['all', 'All']]} />
         <Toggle label="Type" value={q.kind} onChange={(v) => setQ({ ...q, kind: v })} options={[['all', 'All types'], ['cor', 'Corrections'], ['lv', 'Leave'], ['other', 'Other approvals']]} />
       </div>
+      {focusId && !hasFocus && q.state === 'p' && q.kind === 'all' && <p role="status" className={cx('sub')} style={{ margin: '8px 0' }}>That request is not waiting any more. It was decided or withdrawn.</p>}
       {q.kind === 'other' ? (
         other ?? <Empty text="Nothing waiting" h={120} />
       ) : data.rows.length === 0 && data.total === 0 && s.waiting === 0 && q.state === 'p' ? (
@@ -242,7 +254,7 @@ export function AttendanceRequests({
             </thead>
             <tbody>
               {shownRequests(data.rows, forDay, order).map((r) => (
-                <tr key={`${r.kind}-${r.id}`}>
+                <tr key={`${r.kind}-${r.id}`} ref={r.id === focusId ? focused : undefined} className={cx(r.id === focusId && 'asked')} aria-current={r.id === focusId || undefined}>
                   <td>
                     <div className={cx('who')}>
                       <i>{initials(r.name)}</i>

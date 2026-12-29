@@ -6,7 +6,7 @@ import type { ImportFormat } from '../../ui/import-formats';
 // Admin / Super Admin; and HR's balance sheet, read first then saved at once.
 
 export type BalanceKind = 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
-export type BalanceField = 'employeeId' | 'employeeName' | 'month' | 'allowed' | 'left' | 'used' | 'ignore';
+export type BalanceField = 'employeeId' | 'employeeName' | 'month' | 'date' | 'allowed' | 'left' | 'used' | 'note' | 'ignore';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -14,7 +14,10 @@ export interface LeaveBalanceLine {
   employeeId: string | null;
   department: string | null;
   joinedOn: string | null;
+  internFrom?: string | null;
   leftOn: string | null;
+  /** No longer works here. */
+  hasLeft?: boolean;
   kind: BalanceKind;
   days: number | null;
   asOfDate: string | null;
@@ -40,8 +43,8 @@ export interface LeaveBalanceLine {
     recordedThrough: string | null;
     /** HR's own figure and how far Apex is from it; "0" = they agree. */
     check: { sheet: string; apex: string; difference: string } | null;
-    /** The balance starts from HR's sheet: this much was left on this day. Given and used count from then. */
-    startsFrom?: { date: string; left: string } | null;
+    /** The balance starts from HR's sheet: this much was left on this day. Given and used are the year's totals when the sheet gave them, else they count from then. */
+    startsFrom?: { date: string; left: string; totals?: boolean } | null;
   } | null;
 }
 
@@ -55,7 +58,8 @@ export interface LeaveBalancesData {
   ruled?: boolean;
   years: number[];
   departments: Array<{ id: string; label: string }>;
-  can: { change: boolean };
+  /** change: a balance outside the rules (admins). edit: leave and days under the rules (HR and admins). */
+  can: { change: boolean; edit?: boolean };
   lines: LeaveBalanceLine[];
 }
 
@@ -65,9 +69,11 @@ export interface BalanceSetup {
   columns?: Record<string, BalanceField>;
   year?: number;
   asOfDate?: string;
-  /** A month-by-month sheet: the month to save (yyyy-MM). */
+  /** A sheet with a month or a balance date per row: the one to save (yyyy-MM or yyyy-MM-dd). */
   month?: string;
   picks?: Record<string, string | null>;
+  /** Rows where HR chose the balance already in Apex: shown, not saved. */
+  keep?: number[];
 }
 
 export interface BalanceSheetLine {
@@ -86,7 +92,11 @@ export interface BalanceSheetLine {
   note?: string | null;
   before: string;
   after: string | null;
-  status: 'CHANGE' | 'SAME' | 'PROBLEM';
+  status: 'CHANGE' | 'SAME' | 'KEPT' | 'PROBLEM';
+  /** Apex has a balance of this person's own and the sheet says something else: HR picks one. */
+  twoAnswers?: boolean;
+  /** Where the balance already in Apex came from. */
+  beforeFrom?: { source: string; by: string | null; at: string | null } | null;
   problem: string | null;
 }
 
@@ -109,10 +119,12 @@ export interface BalanceSheetReading {
   from: string;
   to: string;
   asOfDate: string;
+  /** False when the sheet does not say which day the balance was counted on: asOfDate is only today. */
+  dateFound?: boolean;
   saves: 'LEFT_ON_DATE' | 'ALLOWED';
   policyDays: number | null;
   missing: string[];
-  counts: { rows: number; change: number; same: number; problems: number };
+  counts: { rows: number; change: number; same: number; kept?: number; problems: number };
   lines: BalanceSheetLine[];
   people: Array<{ id: string; name: string; employeeId: string | null }>;
 }
@@ -124,6 +136,7 @@ export interface BalanceImportResult {
   rows: number;
   change: number;
   same: number;
+  kept?: number;
   problems: number;
   changed: number;
   lines: BalanceSheetLine[];
@@ -132,12 +145,15 @@ export interface BalanceImportResult {
 export interface BalanceImportEntry {
   id: string;
   fileName: string;
+  /** The financial year's start (2026 = Apr 2026 to Mar 2027). */
+  year?: number;
   at: string;
   by: string;
   saves: 'LEFT_ON_DATE' | 'ALLOWED' | null;
   asOfDate: string | null;
   changed: number;
   same: number;
+  kept?: number;
   problems: number;
   undone: { at: string; by: string; restored: number; skipped: number } | null;
 }
@@ -171,46 +187,44 @@ const form = (file: File, setup?: BalanceSetup) => {
   return body;
 };
 
+/** Hands a file the server made to the browser's downloads. */
+export function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export const leaveBalanceKeys = {
   all: ['hr-leave-balances'] as const,
-  imports: (year: number) => [...leaveBalanceKeys.all, 'imports', year] as const,
+  imports: () => [...leaveBalanceKeys.all, 'imports'] as const,
   history: (userId: string, year: number) => [...leaveBalanceKeys.all, 'history', userId, year] as const,
   list: (f: BalanceFilters) => [...leaveBalanceKeys.all, f] as const,
 };
 
 export const leaveBalancesApi = {
-  imports: (year: number) => r<{ year: number; can: { undo: boolean }; imports: BalanceImportEntry[] }>(api.get(`${BASE}/imports`, { params: { year } })),
+  imports: () => r<{ can: { undo: boolean }; imports: BalanceImportEntry[] }>(api.get(`${BASE}/imports`)),
   undo: (id: string) => r<{ restored: number; skipped: number }>(api.post(`${BASE}/imports/${encodeURIComponent(id)}/undo`)),
   history: (userId: string, year: number) => r<{ year: number; entries: BalanceHistoryEntry[] }>(api.get(`${BASE}/${encodeURIComponent(userId)}/history`, { params: { year } })),
   list: (f: BalanceFilters) => r<LeaveBalancesData>(api.get(BASE, { params: clean(f), ...LONG })),
+  /** The joining date on the person's profile. */
+  setJoined: (userId: string, joiningDate: string) => r<unknown>(api.patch(`/users/${encodeURIComponent(userId)}/profile`, { joiningDate })),
   setOne: (userId: string, body: { year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate?: string; note: string }) => r<{ ok: boolean }>(api.put(`${BASE}/${encodeURIComponent(userId)}`, body)),
   read: (file: File, setup?: BalanceSetup) => r<BalanceSheetReading>(api.post(`${BASE}/import/read`, form(file, setup), UPLOAD)),
   apply: (file: File, setup: BalanceSetup) => r<BalanceImportResult>(api.post(`${BASE}/import`, form(file, setup), UPLOAD)),
   importPrompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/import/prompts`)),
-  downloadTemplate: async (format: ImportFormat) => {
-    const blob = await r<Blob>(api.get(`${BASE}/import/template.${format}`, { responseType: 'blob' }));
-    const url = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `apex-leave-balance-template.${format}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  },
-  downloadCsv: async (f: BalanceFilters) => {
-    const blob = await r<Blob>(api.get(`${BASE}/export.csv`, { params: clean(f), responseType: 'blob', ...LONG }));
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `leave-balances${f.year ? `-${f.year}` : ''}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  },
+  downloadTemplate: async (format: ImportFormat) => saveBlob(await r<Blob>(api.get(`${BASE}/import/template.${format}`, { responseType: 'blob' })), `apex-leave-balance-template.${format}`),
 };
+
+/** 2026 -> "FY 26–27". */
+export const fyLabel = (y: number) => `FY ${String(y % 100).padStart(2, '0')}–${String((y + 1) % 100).padStart(2, '0')}`;
 
 /** The setup the server read, with HR's picks, as the window sends it back. */
 export function setupOf(reading: BalanceSheetReading, picks: Record<string, string | null>, change: Partial<BalanceSetup> = {}): BalanceSetup {
@@ -220,7 +234,8 @@ export function setupOf(reading: BalanceSheetReading, picks: Record<string, stri
     month: reading.ledger?.month,
     columns: Object.fromEntries(reading.columns.map((c) => [String(c.index), c.field])),
     year: reading.year,
-    asOfDate: reading.asOfDate,
+    // No day found and none picked yet: the server's stand-in (today) is not sent back as HR's choice.
+    asOfDate: reading.dateFound === false ? undefined : reading.asOfDate,
     picks,
     ...change,
   };

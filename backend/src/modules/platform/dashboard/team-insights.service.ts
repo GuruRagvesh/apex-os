@@ -13,7 +13,8 @@ import type { MyAttendanceDayV2 } from '../attendance/v2/my-attendance-v2.contra
 import { HALF_DAY_REQUIRED_MINUTES } from '../attendance/evaluation/refined-attendance-policy';
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
-import { punchPhotoDelivery } from '../attendance/punch/punch-photo-mirror';
+import { dayPunchPhotos } from '../attendance/punch/day-punch-photos';
+import { employedFrom } from '../../../common/utils/employed-from';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 const PERSONAL_INSIGHT_ROLES = ['INTERN', 'EMPLOYEE', 'TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -323,28 +324,8 @@ export class TeamInsightsService {
     const scope = await this.allowedScope(viewer);
     if (!scope.userIds.includes(personId)) throw new ForbiddenException('That person is outside your team-insights scope.');
 
-    const rows = await this.prisma.attendancePunchEvidence.findMany({
-      where: { userId: personId, businessDate: this.tva.companyDateOnly(new Date(`${date}T00:00:00.000Z`)) },
-      orderBy: { serverOccurredAt: 'asc' },
-      select: { id: true, type: true, serverOccurredAt: true, photoObjectKey: true, photoAsset: { select: { capturedAsShown: true, displayObjectKey: true } } },
-    });
-    const punchIn = rows.find((row) => row.type === 'PUNCH_IN') ?? null;
-    const punchOut = [...rows].reverse().find((row) => row.type === 'PUNCH_OUT') ?? null;
-    const view = (row: typeof rows[number] | null) => {
-      if (!row) return null;
-      if (!row.photoObjectKey) return { at: row.serverOccurredAt, photo: 'NONE' as const, url: null };
-      try {
-        if (!this.punchPhotoStorage) throw new Error('storage unavailable');
-        // mirror: show it flipped, so it looks as it did in the camera (owner, 18 Dec 2026).
-        const delivery = punchPhotoDelivery(row.photoObjectKey, row.photoAsset);
-        return { at: row.serverOccurredAt, photo: 'AVAILABLE' as const, url: this.punchPhotoStorage.signedUrl(delivery.key, undefined, { flip: delivery.flipInUrl }), mirror: delivery.mirror };
-      } catch {
-        // Taken, but this server cannot reach the store it lives in (for example a
-        // local copy of production data without the production storage keys).
-        return { at: row.serverOccurredAt, photo: 'UNAVAILABLE' as const, url: null };
-      }
-    };
-    return { personId, date, punchIn: view(punchIn), punchOut: view(punchOut) };
+    const photos = await dayPunchPhotos(this.prisma, this.punchPhotoStorage, personId, this.tva.companyDateOnly(new Date(`${date}T00:00:00.000Z`)));
+    return { personId, date, ...photos };
   }
 
   private async allowedScope(viewer: any, departmentId?: string) {
@@ -412,7 +393,7 @@ export class TeamInsightsService {
     }
     const users = await this.prisma.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, joiningDate: true, lastWorkingDate: true },
+      select: { id: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true },
     });
     const timezone = this.tva.companyTimezone();
     const periodStart = this.tva.companyInstantAt(scheduledDates[0], '00:00') as Date;
@@ -434,7 +415,8 @@ export class TeamInsightsService {
     let employmentExcludedDays = 0;
     let unresolvedScheduleDays = 0;
     for (const user of users) {
-      const joined = user.joiningDate ? formatInTimeZone(user.joiningDate, timezone, 'yyyy-MM-dd') : null;
+      const start = employedFrom(user);
+      const joined = start ? formatInTimeZone(start, timezone, 'yyyy-MM-dd') : null;
       const left = user.lastWorkingDate ? formatInTimeZone(user.lastWorkingDate, timezone, 'yyyy-MM-dd') : null;
       for (const date of scheduledDates) {
         if ((joined && date < joined) || (left && date > left)) {

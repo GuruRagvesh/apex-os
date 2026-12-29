@@ -24,6 +24,7 @@ import { LeaveLedgerService } from '../rules/leave-ledger.service';
 import { buildCorrectionRecord } from '../regularization/correction-proposal';
 import { classifyRow } from './import-classify';
 import { assertCorrectionImportMode, correctionEntrySource } from './import-mode';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 /**
  * Approving an import, then applying it.
@@ -540,8 +541,9 @@ export class AttendanceImportApplyService {
         const first = await tx.employeeAttendanceProfile.findFirst({ where: { userId }, orderBy: { effectiveFrom: 'asc' } });
         if (!first) return;
         const begins = this.tva.companyBusinessDate(first.effectiveFrom);
-        const user = await tx.user.findUnique({ where: { id: userId }, select: { joiningDate: true } });
-        const joined = user?.joiningDate ? this.tva.companyBusinessDate(user.joiningDate) : null;
+        const user = await tx.user.findUnique({ where: { id: userId }, select: { joiningDate: true, internshipStartedOn: true } });
+        const start = user ? employedFrom(user) : null;
+        const joined = start ? this.tva.companyBusinessDate(start) : null;
         const wanted = this.tva.companyBusinessDate(day);
         const from = joined && joined > wanted ? joined : wanted;
         if (from >= begins) return;

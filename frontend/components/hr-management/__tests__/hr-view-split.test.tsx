@@ -32,7 +32,7 @@ const at = (hash: string, ui: ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 };
-const cards = (name: string) => within(screen.getByRole('navigation', { name })).getAllByRole('button').map((b) => b.querySelector('b')?.textContent);
+const cards = (name: string) => within(screen.getByRole('navigation', { name })).getAllByRole('button').map((b) => (b.querySelector('b') ?? b).textContent);
 
 describe('hr-view-mode', () => {
   it.each([['', 'intelligence'], ['#analytics', 'intelligence'], ['#daily', 'workforce'], ['#directory', 'workforce'], ['register', 'workforce']])('%s -> %s', (hash, section) => {
@@ -55,7 +55,7 @@ describe('Attendance', () => {
     at('#daily', <AttendanceTab fixture={ATTENDANCE_DESIGN_FIXTURE} />);
     const shown = cards('Attendance views');
     expect(shown).not.toContain('Attendance analytics');
-    expect(shown).toEqual(expect.arrayContaining(['Daily register', 'Requests', 'Monthly register', 'Import sheet']));
+    expect(shown).toEqual(expect.arrayContaining(['Daily register', 'Requests', 'Monthly register', 'Import sheet', 'Export sheet']));
   });
   it('#import shows the daily register and settles the address on #daily', async () => {
     at('#import', <AttendanceTab fixture={ATTENDANCE_DESIGN_FIXTURE} />);

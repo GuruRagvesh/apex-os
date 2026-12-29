@@ -44,11 +44,17 @@ export class BusinessCalendarController {
     // Phase 3: the version of this year's calendar that governs today (or the
     // year's last day, for a past year), by the shared continuity rule -- a
     // SCHEDULED version takes over on its own date without any job running.
-    const versions = await this.prisma.holidayCalendar.findMany({
+    const select = { id: true, name: true, financialYear: true, policyKey: true, version: true, effectiveFrom: true, effectiveTo: true } as const;
+    const ofYear = await this.prisma.holidayCalendar.findMany({
       where: { financialYear: fy, status: { in: [...GOVERNING_POLICY_STATUSES] } },
-      select: { id: true, name: true, financialYear: true, version: true, effectiveFrom: true, effectiveTo: true },
+      select,
     });
-    const fyEnd = this.tva.financialYearBounds(fy).end;
+    // A calendar stays in force after its first year, and imported lists are added to it. A year without
+    // a calendar of its own shows that one, when Apex has only one series.
+    const inForce = ofYear.length ? [] : await this.prisma.holidayCalendar.findMany({ where: { status: { in: [...GOVERNING_POLICY_STATUSES] } }, select });
+    const carried = inForce.length > 0 && new Set(inForce.map((v) => v.policyKey)).size === 1;
+    const versions = carried ? inForce : ofYear;
+    const { start: fyStart, end: fyEnd } = this.tva.financialYearBounds(fy);
     const todayDate = this.tva.companyBusinessDate(this.tva.now());
     const fyEndDate = this.tva.companyBusinessDate(fyEnd);
     const probe = todayDate < fyEndDate ? todayDate : fyEndDate;
@@ -71,10 +77,14 @@ export class BusinessCalendarController {
     }
 
     const rows = await this.prisma.holiday.findMany({
-      where: { calendarId: calendar.id },
+      // Holidays of later years are in the same calendar; they belong to their own year's list.
+      where: { calendarId: calendar.id, date: { lte: fyEnd, ...(carried ? { gte: fyStart } : {}) } },
       orderBy: { date: 'asc' },
       select: { id: true, date: true, name: true, isOptional: true },
     });
+
+    // The company's calendar has nothing for this year yet: its list was not imported.
+    if (carried && !rows.length) return { financialYear: fy, calendarName: null, total: 0, upcoming: 0, holidays: [] };
 
     const today = this.tva.companyDateOnly(this.tva.now());
     const holidays = rows.map((h) => ({
@@ -86,7 +96,7 @@ export class BusinessCalendarController {
     }));
 
     return {
-      financialYear: calendar.financialYear,
+      financialYear: fy,
       calendarName: calendar.name,
       total: holidays.length,
       upcoming: holidays.filter((h) => !h.past).length,

@@ -33,6 +33,7 @@ import { buildCorrectionRecord } from '../../attendance/regularization/correctio
 import { LeaveSettlementService } from '../../../operations/leave/leave-settlement.service';
 import { LeaveBalanceService } from '../../../operations/leave/leave-balance.service';
 import { absentDayText, laterDay, nextDay, type CutOffs } from './absent-days.rules';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** How far back the list looks at most. */
@@ -148,7 +149,7 @@ export class AbsentDaysService {
           ...(query.departmentId ? [{ departmentId: query.departmentId === 'none' ? null : query.departmentId }] : []),
         ],
       },
-      select: { id: true, name: true, employeeId: true, joiningDate: true, lastWorkingDate: true, department: { select: { name: true } } },
+      select: { id: true, name: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, isActive: true, department: { select: { name: true } } },
       orderBy: { name: 'asc' },
     });
     const ids = people.map((p) => p.id);
@@ -183,6 +184,11 @@ export class AbsentDaysService {
       this.prisma.attendanceMonthClose.findMany({ select: { month: true, status: true } }),
     ]);
     const byId = new Map(people.map((p) => [p.id, p]));
+    // Someone deactivated without a last working day: their last day with a punch stands for it.
+    const undated = people.filter((p) => p.isActive === false && !p.lastWorkingDate).map((p) => p.id);
+    const lastPunch = new Map((undated.length
+      ? await this.prisma.dailyAttendance.groupBy({ by: ['userId'], where: { userId: { in: undated }, punchInAt: { not: null } }, _max: { date: true } })
+      : []).map((g) => [g.userId, g._max.date]));
     const answeredAt = new Map<string, Date>(answers.map((a) => [`${a.userId}|${iso(a.businessDate)}`, a.decidedAt]));
     const sentMonths = new Set(closes.filter((c) => c.status === 'SENT').map((c) => c.month));
 
@@ -200,8 +206,10 @@ export class AbsentDaysService {
       const date = iso(d.date);
       const cutOff = cut.perUser.get(d.userId) ?? cut.company;
       if (!cutOff || date <= cutOff) continue;
-      if (p.joiningDate && date < iso(p.joiningDate)) continue;
-      if (p.lastWorkingDate && date > iso(p.lastWorkingDate)) continue;
+      const start = employedFrom(p);
+      if (start && date < iso(start)) continue;
+      const lastDay = p.lastWorkingDate ?? lastPunch.get(p.id);
+      if (lastDay ? date > iso(lastDay) : p.isActive === false) continue;
       if (answeredAt.has(`${d.userId}|${date}`)) continue;
       open.push({
         userId: p.id,

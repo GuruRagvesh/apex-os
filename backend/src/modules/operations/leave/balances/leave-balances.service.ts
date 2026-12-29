@@ -12,6 +12,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import { createHash } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
+import { toCsv } from '../../../../common/analytics/safe-csv';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { LeaveBalanceService } from '../leave-balance.service';
 import { LeaveLedgerService, type PersonLeaveYear } from '../../../platform/attendance/rules/leave-ledger.service';
@@ -19,7 +20,7 @@ import { DAY_UNITS, daysToUnits, unitsNumber, unitsText } from '../../../platfor
 import { pickAccount, sureMatches } from '../../assets/asset-holder-match';
 import { csvTemplate, jsonTemplate, leaveImportPrompt, readLeaveUpload, xlsxTemplate } from './leave-balance-formats';
 import type { Cell } from '../../../platform/attendance/import/import-rows';
-import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, monthEnd, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, sheetFit, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, BALANCE_FIELDS, dayIn, niceDay, nicePeriod, periodEnd, proRata, readBalanceShape, sheetCountedOn, sheetFit, topRows, withoutTail, type BalanceSetup, type SheetBalanceRow } from './leave-balance-sheet';
 
 export interface LeaveBalanceLine {
   userId: string;
@@ -27,7 +28,11 @@ export interface LeaveBalanceLine {
   employeeId: string | null;
   department: string | null;
   joinedOn: string | null;
+  /** Started as an intern on this day, when HR recorded one. */
+  internFrom: string | null;
   leftOn: string | null;
+  /** No longer works here: deactivated, or past the last working day. */
+  hasLeft: boolean;
   /** POLICY = no own balance (the policy's days); ALLOWED = days for the year; LEFT_ON_DATE = days left on asOfDate. */
   kind: 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
   /** The days the balance starts from (allowed for the year, or left on asOfDate). Null = no policy and no own balance. */
@@ -58,12 +63,18 @@ export interface LeaveBalanceLine {
     recordedThrough: string | null;
     /** HR's own figure from a sheet or an edit, and how far Apex is from it on that day. "0" = they agree. */
     check: { sheet: string; apex: string; difference: string } | null;
-    /** The balance starts from HR's sheet: this much was left on this day. Given and used then count from that day. */
-    startsFrom: { date: string; left: string } | null;
+    /**
+     * The balance starts from HR's sheet: this much was left on this day. Given and used are the year's totals when
+     * the sheet gave them (`totals`); else they count from that day.
+     */
+    startsFrom: { date: string; left: string; totals: boolean } | null;
   } | null;
 }
 
-type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; lastWorkingDate: Date | null; role: { name: string } | null; department: { name: string } | null };
+/** Which people and which year (its first calendar year; default: this one). */
+export interface BalanceListQuery { year?: string; departmentId?: string; search?: string; userIds?: string[] }
+
+type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; internshipStartedOn: Date | null; lastWorkingDate: Date | null; isActive?: boolean; role: { name: string } | null; department: { name: string } | null };
 
 /** Pro rata analysis: kept, left out of the download until the owner confirms the earning rules (9 Dec 2026). */
 const SHOW_PRO_RATA = false;
@@ -75,12 +86,21 @@ interface HistoryEntry {
   source: 'SHEET' | 'MANUAL';
   note: string | null;
   importId?: string | null;
+  givenDays?: number | null;
+  usedDays?: number | null;
   actorId: string;
   actorName?: string | null;
   at: string;
 }
 
 const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+const daysOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+/** The sheet's given and used are already saved, or the sheet has none to save. */
+const sameTotals = (before: any, v: { given?: number | null; used?: number | null }) =>
+  (v.given == null || daysOrNull(before.givenDays) === v.given) && (v.used == null || daysOrNull(before.usedDays) === v.used);
+/** Deactivated (someone whose account is not switched on yet has not left), or past the last working day. */
+const hasLeft = (p: Pick<Person, 'isActive' | 'lastWorkingDate' | 'joiningDate'>, today: string) =>
+  (!!p.lastWorkingDate && day(p.lastWorkingDate)! < today) || (p.isActive === false && !(p.joiningDate && day(p.joiningDate)! > today));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 @Injectable()
@@ -121,25 +141,26 @@ export class LeaveBalancesService {
   }
 
   /** Everyone employed for some part of the year (system accounts left out). */
-  private people(year: number, where: { departmentId?: string; search?: string } = {}): Promise<Person[]> {
+  private people(year: number, where: BalanceListQuery = {}): Promise<Person[]> {
     const { start, end } = this.bounds(year);
     const q = where.search?.trim();
     return this.prisma.user.findMany({
       where: {
         isSystemAccount: false,
+        ...(where.userIds ? { id: { in: where.userIds } } : {}),
         AND: [
           { OR: [{ lastWorkingDate: null }, { lastWorkingDate: { gte: new Date(`${start}T00:00:00.000Z`) } }] },
-          { OR: [{ joiningDate: null }, { joiningDate: { lte: new Date(`${end}T23:59:59.000Z`) } }] },
+          { OR: [{ joiningDate: null }, { joiningDate: { lte: new Date(`${end}T23:59:59.000Z`) } }, { internshipStartedOn: { lte: new Date(`${end}T23:59:59.000Z`) } }] },
           ...(q ? [{ OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { employeeId: { contains: q, mode: 'insensitive' as const } }] }] : []),
         ],
         ...(where.departmentId ? { departmentId: where.departmentId === 'none' ? null : where.departmentId } : {}),
       },
-      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } }, department: { select: { name: true } } },
+      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, isActive: true, role: { select: { name: true } }, department: { select: { name: true } } },
       orderBy: { name: 'asc' },
     }) as Promise<Person[]>;
   }
 
-  async list(actor: any, query: { year?: string; departmentId?: string; search?: string }) {
+  async list(actor: any, query: BalanceListQuery) {
     this.mayView(actor);
     const year = this.yearOf(query.year);
     const { start, end } = this.bounds(year);
@@ -170,7 +191,7 @@ export class LeaveBalancesService {
       ruled: (await this.ledger?.governs(year)) ?? false,
       years: [thisYear + 1, thisYear, thisYear - 1, thisYear - 2],
       departments: departments.map((d) => ({ id: d.id, label: d.name })),
-      can: { change: this.access.isAdmin(actor) },
+      can: { change: this.access.isAdmin(actor), edit: this.access.isHrOrAdmin(actor) },
       lines,
     };
   }
@@ -191,7 +212,9 @@ export class LeaveBalancesService {
       employeeId: p.employeeId,
       department: p.department?.name ?? null,
       joinedOn: day(p.joiningDate),
+      internFrom: day(p.internshipStartedOn),
       leftOn: day(p.lastWorkingDate),
+      hasLeft: hasLeft(p, range.today),
       kind: own ? own.kind : 'POLICY',
       days: days === null ? null : round(days),
       asOfDate: own?.asOfDate ? day(new Date(own.asOfDate)) : null,
@@ -219,29 +242,37 @@ export class LeaveBalancesService {
       const sheet = daysToUnits(Number(own.days));
       check = { sheet: `${unitsText(sheet)} for the year`, apex: unitsText(apex), difference: unitsText(apex - sheet) };
     }
-    return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), overLeave: y.noSalary ? unitsText(y.overLeave) : null, pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units) } : null };
+    const { given, used, whole: totals } = y.totals;
+    return { given: unitsText(given), used: unitsText(used), left: unitsText(y.left), salary: unitsText(y.unpaid), overLeave: y.noSalary ? unitsText(y.overLeave) : null, pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units), totals } : null };
   }
 
-  /** The list as CSV, the columns the page shows. */
-  async csv(actor: any, query: { year?: string; departmentId?: string; search?: string }) {
+  /** The list as a table, the columns the page shows. Amounts are numbers; the caller writes the file. */
+  async asTable(actor: any, query: BalanceListQuery): Promise<{ year: number; label: string; headings: string[]; rows: Array<Array<string | number | null>> }> {
     const data = await this.list(actor, query);
-    const safe = (v: unknown) => {
-      if (typeof v === 'number') return String(v);
-      const s = v === null || v === undefined ? '' : String(v);
-      const t = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-    };
-    const head = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Balance from', 'Days', 'Counted on', 'Used', 'Waiting', 'Left now', 'Policy days', ...(SHOW_PRO_RATA ? ['Pro rata (year)', 'Pro rata (to date)'] : []), 'Note'];
+    const who = (l: LeaveBalanceLine) => [l.name, l.employeeId, l.department, l.joinedOn, l.internFrom, l.leftOn ?? (l.hasLeft ? 'Left, no date saved' : null)];
     if (data.ruled) {
       // As decimals: a spreadsheet reads "1/3" as the first of March.
-      const decimal = (text?: string) => (text === undefined ? '' : unitsNumber(text));
-      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), decimal(l.rules?.overLeave ?? undefined), l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
-      const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'Over leave (no salary)', 'HR sheet', 'Difference from sheet'];
-      return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [ruledHead.join(','), ...rows].join('\r\n') };
+      const decimal = (text?: string | null) => (text === undefined || text === null ? null : Number(unitsNumber(text)));
+      return {
+        year: data.year,
+        label: data.label,
+        headings: ['Name', 'Employee ID', 'Department', 'Joined', 'Intern from', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'Over leave (no salary)', 'HR sheet', 'Difference from sheet'],
+        rows: data.lines.map((l) => [...who(l), decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), decimal(l.rules?.overLeave), (l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet) ?? null, decimal(l.rules?.check?.difference)]),
+      };
     }
     const from = (l: LeaveBalanceLine) => (l.source === 'POLICY' ? 'Leave policy' : l.source === 'SHEET' ? 'Sheet import' : 'Edited');
-    const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, from(l), l.days, l.asOfDate, l.used, l.waiting, l.left, l.policyDays, ...(SHOW_PRO_RATA ? [l.proRataYear, l.proRataToDate] : []), l.note].map(safe).join(','));
-    return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [head.join(','), ...rows].join('\r\n') };
+    return {
+      year: data.year,
+      label: data.label,
+      headings: ['Name', 'Employee ID', 'Department', 'Joined', 'Intern from', 'Left', 'Balance from', 'Days', 'Counted on', 'Used', 'Waiting', 'Left now', 'Policy days', ...(SHOW_PRO_RATA ? ['Pro rata (year)', 'Pro rata (to date)'] : []), 'Note'],
+      rows: data.lines.map((l) => [...who(l), from(l), l.days, l.asOfDate, l.used, l.waiting, l.left, l.policyDays, ...(SHOW_PRO_RATA ? [l.proRataYear, l.proRataToDate] : []), l.note]),
+    };
+  }
+
+  /** The list as CSV. */
+  async csv(actor: any, query: BalanceListQuery) {
+    const t = await this.asTable(actor, query);
+    return { filename: `leave-balances-${t.year}-${t.year + 1}.csv`, body: toCsv(t.headings, t.rows) };
   }
 
   /** One person's balance, set by an Admin or Super Admin. A note says why. */
@@ -272,10 +303,10 @@ export class LeaveBalancesService {
   }
 
   /** Writes one balance, keeping the earlier value in its history. Returns whether anything changed. */
-  private async save(actor: any, v: { userId: string; year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate: string | null; source: 'SHEET' | 'MANUAL'; note: string | null; importId: string | null }, db: any = this.prisma): Promise<boolean> {
+  private async save(actor: any, v: { userId: string; year: number; kind: 'ALLOWED' | 'LEFT_ON_DATE'; days: number; asOfDate: string | null; source: 'SHEET' | 'MANUAL'; note: string | null; importId: string | null; given?: number | null; used?: number | null }, db: any = this.prisma): Promise<boolean> {
     const table = db.employeeLeaveBalance;
     const before = await table.findUnique({ where: { userId_financialYear: { userId: v.userId, financialYear: v.year } } });
-    const sameAs = before && before.kind === v.kind && Number(before.days) === v.days && day(before.asOfDate) === v.asOfDate;
+    const sameAs = before && before.kind === v.kind && Number(before.days) === v.days && day(before.asOfDate) === v.asOfDate && sameTotals(before, v);
     if (sameAs) return false;
     const actorId = actor?.id ?? actor?.sub;
     const actorName = actor?.name ?? 'Unknown';
@@ -286,6 +317,8 @@ export class LeaveBalancesService {
       source: v.source,
       note: v.note,
       importId: v.importId,
+      givenDays: v.given ?? null,
+      usedDays: v.used ?? null,
       actorId,
       actorName,
     };
@@ -293,7 +326,7 @@ export class LeaveBalancesService {
       await table.create({ data: { userId: v.userId, financialYear: v.year, ...data } });
     } else {
       const history = Array.isArray(before.history) ? before.history : [];
-      const earlier: HistoryEntry = { kind: before.kind, days: Number(before.days), asOfDate: day(before.asOfDate), source: before.source, note: before.note, importId: before.importId ?? null, actorId: before.actorId, actorName: before.actorName ?? null, at: before.updatedAt.toISOString() };
+      const earlier: HistoryEntry = { kind: before.kind, days: Number(before.days), asOfDate: day(before.asOfDate), source: before.source, note: before.note, importId: before.importId ?? null, givenDays: daysOrNull(before.givenDays), usedDays: daysOrNull(before.usedDays), actorId: before.actorId, actorName: before.actorName ?? null, at: before.updatedAt.toISOString() };
       await table.update({ where: { id: before.id }, data: { ...data, history: [...history, earlier] } });
     }
     return true;
@@ -304,7 +337,7 @@ export class LeaveBalancesService {
   private async directory(): Promise<Person[]> {
     return this.prisma.user.findMany({
       where: { isSystemAccount: false },
-      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } }, department: { select: { name: true } } },
+      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, role: { select: { name: true } }, department: { select: { name: true } } },
       orderBy: { name: 'asc' },
     }) as Promise<Person[]>;
   }
@@ -333,13 +366,14 @@ export class LeaveBalancesService {
       out.asOfDate = v.asOfDate;
     }
     if (typeof v.month === 'string') {
-      if (!/^\d{4}-\d{2}$/.test(v.month)) throw new BadRequestException('month must be written yyyy-MM');
+      if (!/^\d{4}-\d{2}(-\d{2})?$/.test(v.month)) throw new BadRequestException('month must be written yyyy-MM or yyyy-MM-dd');
       out.month = v.month;
     }
     if (v.picks && typeof v.picks === 'object') {
       out.picks = {};
       for (const [k, id] of Object.entries(v.picks)) if (/^\d{1,6}$/.test(k) && (id === null || (typeof id === 'string' && id.length <= 64))) out.picks[k] = id as string | null;
     }
+    if (Array.isArray(v.keep)) out.keep = [...new Set<number>(v.keep.filter((n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) < 1_000_000))].sort((a, b) => a - b).slice(0, 5_000);
     return out;
   }
 
@@ -377,7 +411,7 @@ export class LeaveBalancesService {
     const hasPerson = shape.columns.some((c) => c.field === 'employeeId' || c.field === 'employeeName');
     const allRows = hasPerson && (hasLeft || hasAllowed) ? balanceRows(sheet.grid, shape.headerRow, shape.columns) : [];
 
-    // A month-by-month sheet (one row per person per month): only one month's rows
+    // A sheet with a month or a balance date per row: only one month's (or day's) rows
     // are saved, the latest unless HR picks another; the balance is the one at that month's end.
     const monthRows = new Map<string, number>();
     for (const r of allRows) if (r.month) monthRows.set(r.month, (monthRows.get(r.month) ?? 0) + 1);
@@ -385,16 +419,19 @@ export class LeaveBalancesService {
     const month = months.length ? (setup.month && monthRows.has(setup.month) ? setup.month : months[months.length - 1]) : null;
     const rows = month ? allRows.filter((r) => r.month === month || !r.month) : allRows;
     const ledger = month
-      ? { month, label: niceMonth(month), months: [...months].reverse().map((m) => ({ month: m, label: niceMonth(m), rows: monthRows.get(m)! })), otherRows: allRows.length - rows.length }
+      ? { month, label: nicePeriod(month), months: [...months].reverse().map((m) => ({ month: m, label: nicePeriod(m), rows: monthRows.get(m)! })), otherRows: allRows.length - rows.length }
       : null;
 
     // "Leave balance as on 30 Nov 2026" above the headings (or the month's last day): that day, and its year, unless HR picked them.
-    const titleDay = month ? monthEnd(month) : sheetCountedOn(sheet.grid, shape.headerRow);
+    // The balance column's own heading may say it too: "Leave balance as on 30 Nov 2026".
+    const leftHeading = shape.columns.find((c) => c.field === 'left')?.heading;
+    const titleDay = month ? periodEnd(month) : dayIn(leftHeading) ?? sheetCountedOn(sheet.grid, shape.headerRow);
     const titleYear = titleDay ? (Number(titleDay.slice(5, 7)) >= 4 ? Number(titleDay.slice(0, 4)) : Number(titleDay.slice(0, 4)) - 1) : null;
     const year = setup.year ?? titleYear ?? this.tva.financialYear().startYear;
     const { start, end } = this.bounds(year);
     const today = this.tva.companyToday();
-    const asOfDate = setup.asOfDate ?? (titleDay && titleDay >= start && titleDay <= end ? titleDay : today < start ? start : today > end ? end : today);
+    const dayInYear = !!titleDay && titleDay >= start && titleDay <= end;
+    const asOfDate = setup.asOfDate ?? (dayInYear ? titleDay! : today < start ? start : today > end ? end : today);
     if (asOfDate < start || asOfDate > end) throw new BadRequestException('The counted-on day is not in the financial year picked.');
 
     const people = await this.directory();
@@ -439,18 +476,24 @@ export class LeaveBalancesService {
     const count = new Map<string, number>();
     for (const m of matched) if (m.person) count.set(m.person.id, (count.get(m.person.id) ?? 0) + 1);
 
+    const keep = new Set(setup.keep ?? []);
     const lines = matched.map(({ r, person, how, candidates, note }) => {
       const twice = person && (count.get(person.id) ?? 0) > 1;
       const save = person && !twice ? balanceToSave(r, hasLeft, asOfDate) : null;
       const before = person ? ownBy.get(person.id) : null;
       const beforeText = !person ? '—' : before ? (before.kind === 'LEFT_ON_DATE' ? `${Number(before.days)} left on ${niceDay(day(before.asOfDate))}` : `${Number(before.days)} for the year`) : policyDays === null ? 'No balance' : `${policyDays} (leave policy)`;
       const afterText = save ? (save.kind === 'LEFT_ON_DATE' ? `${save.days} left on ${niceDay(save.asOfDate)}` : `${save.days} for the year`) : null;
-      const same = !!(save && before && before.kind === save.kind && Number(before.days) === save.days && day(before.asOfDate) === save.asOfDate);
+      // Given and used belong to a balance counted on a day.
+      const totals = save?.kind === 'LEFT_ON_DATE' ? { given: r.allowed, used: r.used } : {};
+      const sameBalance = !!(save && before && before.kind === save.kind && Number(before.days) === save.days && day(before.asOfDate) === save.asOfDate);
+      const same = sameBalance && sameTotals(before, totals);
       const problem: string | null = r.problem
         ?? (twice ? 'This person is on more than one row. Pick who each row is.' : null)
         ?? (how === 'ambiguous' ? 'This name matches more than one person. Pick who it is.' : null)
         ?? (!person ? (how === 'none' && setup.picks && String(r.row) in setup.picks ? 'Left out by HR.' : 'No one in Apex has this name or Employee ID. Pick who it is, or leave it out.') : null)
         ?? (!save ? 'No days written for this person.' : null);
+      // Apex has a balance of this person's own and the sheet says something else: HR picks one.
+      const twoAnswers = !problem && !!before && !sameBalance;
       return {
         row: r.row,
         sheetName: r.sheetName,
@@ -463,18 +506,22 @@ export class LeaveBalancesService {
         employeeId: person?.employeeId ?? null,
         how,
         candidates,
-        note,
+        note: [note, r.remark, sameBalance && !same ? 'Adds leave given and used.' : null].filter(Boolean).join(' ') || null,
+        remark: r.remark ?? null,
         before: beforeText,
         after: afterText,
-        status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : ('CHANGE' as const),
+        status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : twoAnswers && keep.has(r.row) ? ('KEPT' as const) : ('CHANGE' as const),
+        twoAnswers,
+        beforeFrom: before ? { source: before.source as string, by: (before.actorName ?? null) as string | null, at: before.updatedAt?.toISOString?.() ?? null } : null,
         problem,
-        save: problem ? null : save,
+        save: problem || !save ? null : { ...save, ...totals },
       };
     });
     const counts = {
       rows: lines.length,
       change: lines.filter((l) => l.status === 'CHANGE').length,
       same: lines.filter((l) => l.status === 'SAME').length,
+      kept: lines.filter((l) => l.status === 'KEPT').length,
       problems: lines.filter((l) => l.status === 'PROBLEM').length,
     };
     const missing: string[] = [];
@@ -495,6 +542,8 @@ export class LeaveBalancesService {
       from: start,
       to: end,
       asOfDate,
+      /** False when neither the sheet nor HR says which day the balance was counted on: HR picks it before the import. */
+      dateFound: !!setup.asOfDate || dayInYear,
       saves: hasLeft ? ('LEFT_ON_DATE' as const) : ('ALLOWED' as const),
       policyDays,
       missing,
@@ -513,6 +562,7 @@ export class LeaveBalancesService {
     const setup = this.cleanSetup(input.setup);
     const plan = await this.plan(input.buffer, input.fileName, setup);
     if (plan.missing.length) throw new BadRequestException(plan.missing.join(' '));
+    if (plan.saves === 'LEFT_ON_DATE' && !plan.dateFound) throw new BadRequestException('The sheet does not say which day the balance was counted on. Pick it before you import.');
     const sha = createHash('sha256').update(input.buffer).update(JSON.stringify({ ...setup, year: plan.year, asOfDate: plan.asOfDate })).digest('hex');
     const earlier = await (this.prisma as any).leaveBalanceImport.findFirst({ where: { fileSha256: sha, financialYear: plan.year }, orderBy: { createdAt: 'desc' } });
     if (earlier && plan.counts.change === 0) {
@@ -526,7 +576,7 @@ export class LeaveBalancesService {
       let changed = 0;
       for (const l of plan.lines) {
         if (l.status !== 'CHANGE' || !l.save || !l.userId) continue;
-        const did = await this.save(actor, { userId: l.userId, year: plan.year, kind: l.save.kind, days: l.save.days, asOfDate: l.save.asOfDate, source: 'SHEET', note: `Sheet import: ${input.fileName}`.slice(0, 300), importId: batch.id }, tx);
+        const did = await this.save(actor, { userId: l.userId, year: plan.year, kind: l.save.kind, days: l.save.days, asOfDate: l.save.asOfDate, given: l.save.given, used: l.save.used, source: 'SHEET', note: `Sheet import: ${input.fileName}${l.remark ? `. ${l.remark}` : ''}`.slice(0, 300), importId: batch.id }, tx);
         if (did) changed += 1;
       }
       const summary = {
@@ -552,11 +602,11 @@ export class LeaveBalancesService {
 
   // ─────────────────────────── history and undo ───────────────────────────
 
-  /** Earlier balance sheet imports for a year, newest first. HR and admins. */
+  /** Earlier balance sheet imports, newest first: of one year, or of every year when none is given. HR and admins. */
   async imports(actor: any, query: { year?: string }) {
     this.mayView(actor);
-    const year = this.yearOf(query.year);
-    const rows = await (this.prisma as any).leaveBalanceImport.findMany({ where: { financialYear: year }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const year = query.year === undefined ? null : this.yearOf(query.year);
+    const rows = await (this.prisma as any).leaveBalanceImport.findMany({ where: year === null ? {} : { financialYear: year }, orderBy: { createdAt: 'desc' }, take: 50 });
     return {
       year,
       can: { undo: this.access.isAdmin(actor) },
@@ -565,12 +615,14 @@ export class LeaveBalancesService {
         return {
           id: r.id,
           fileName: r.fileName,
+          year: r.financialYear,
           at: r.createdAt.toISOString(),
           by: r.importedByName,
           saves: sm.saves ?? null,
           asOfDate: sm.asOfDate ?? null,
           changed: Number(sm.changed ?? 0),
           same: Number(sm.same ?? 0),
+          kept: Number(sm.kept ?? 0),
           problems: Number(sm.problems ?? 0),
           undone: sm.undone ? { at: sm.undone.at, by: sm.undone.byName, restored: sm.undone.restored, skipped: sm.undone.skipped } : null,
         };
@@ -607,6 +659,8 @@ export class LeaveBalancesService {
             source: last.source,
             note: last.note,
             importId: last.importId ?? null,
+            givenDays: last.givenDays ?? null,
+            usedDays: last.usedDays ?? null,
             actorId: last.actorId,
             actorName: last.actorName ?? 'Unknown',
             history: history.slice(0, -1) as any,

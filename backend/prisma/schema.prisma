@@ -59,6 +59,8 @@ model User {
   probationEndsOn           DateTime?
   /// Contract or internship end date, entered by HR per person. Null = not recorded.
   contractEndsOn            DateTime?
+  /// The day the person started as an intern, entered by HR. Null = not recorded. Before joiningDate they have an intern's leave.
+  internshipStartedOn       DateTime?
   /// Tokens issued before this instant are rejected. Set on archive, rehire,
   /// permanent delete and admin password reset.
   sessionsRevokedAt         DateTime?
@@ -6116,6 +6118,9 @@ model EmployeeLeaveBalance {
   days          Decimal             @db.Decimal(6, 2)
   /// The day the balance was counted on, for LEFT_ON_DATE.
   asOfDate      DateTime?           @db.Date
+  /// Leave given and used up to asOfDate, as HR's sheet says. Shown as the year's totals; the balance is `days`.
+  givenDays     Decimal?            @db.Decimal(6, 2)
+  usedDays      Decimal?            @db.Decimal(6, 2)
   source        LeaveBalanceSource
   note          String?
   importId      String?

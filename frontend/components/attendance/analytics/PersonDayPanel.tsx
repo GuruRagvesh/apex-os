@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Clock, MapPin, Activity, ShieldCheck, RotateCcw, X } from 'lucide-react';
 import { getDayDetail, getRegisterEmployeeDays } from '../console-api';
+import type { PersonPunchPhoto } from '../punch-photo-api';
+import { TinyPunchPhoto } from '../../attendance-v2/home/TinyPunchPhoto';
 import { reasonText } from '../attendance-status';
 import { stageLabel, type RegularizationStatus } from '../regularization-api';
 import { monthRange } from '../register-month';
@@ -36,6 +38,8 @@ interface DayDetail {
     accuracyMeters: number | null;
   }>;
   workSessions: Array<{ id: string; startWorkAt: string | null; logoutAt: string | null; status: string; autoClosed: boolean }>;
+  /** Punch photos, when the reader sends them (the HR Daily register). Short-lived links, kept in memory only. */
+  photos?: { punchIn: PersonPunchPhoto | null; punchOut: PersonPunchPhoto | null };
   regularizations: Array<{ id: string; status: RegularizationStatus; applicationStatus?: string | null; reason: string; requestedPunchIn: string | null; requestedPunchOut: string | null }>;
 }
 
@@ -49,7 +53,7 @@ const LOCATION_TEXT: Record<string, string> = {
 const PENDING_CORRECTION: RegularizationStatus[] = ['PENDING', 'STALE_REVIEW_REQUIRED', 'MANAGER_APPROVED'] as RegularizationStatus[];
 
 export function PersonDayPanel({
-  person, date, isHr, onClose, onPrev, onNext, onOpenReviews,
+  person, date, isHr, onClose, onPrev, onNext, onOpenReviews, loadDay = getDayDetail,
 }: {
   person: { id: string; name: string; department: string | null; employeeId: string | null };
   date: string;
@@ -58,11 +62,15 @@ export function PersonDayPanel({
   onPrev?: () => void;
   onNext?: () => void;
   onOpenReviews: () => void;
+  /** Reads the day. The HR Daily register passes its own read, which adds the punch photos. */
+  loadDay?: (userId: string, businessDate: string) => Promise<unknown>;
 }) {
   const [tab, setTab] = useState<'day' | 'history'>('day');
   const detail = useQuery({
     queryKey: ['attendance-analytics-day', person.id, date],
-    queryFn: () => getDayDetail(person.id, date) as Promise<DayDetail>,
+    queryFn: () => loadDay(person.id, date) as Promise<DayDetail>,
+    // Photo links last a few minutes: read them again each time the day is opened.
+    gcTime: 0,
     retry: false,
   });
   const month = date.slice(0, 7);
@@ -78,6 +86,7 @@ export function PersonDayPanel({
   const p = presentConsoleStatus(official?.status ?? null, official?.evaluationState);
   const settled = official?.evaluationState === 'FINALIZED' && official.locked;
   const pending = detail.data?.regularizations.find(r => PENDING_CORRECTION.includes(r.status));
+  const photos = detail.data?.photos;
   const punchIn = detail.data?.punchEvidence.find(e => e.type === 'PUNCH_IN' || e.type === 'IN');
   const punchOut = [...(detail.data?.punchEvidence ?? [])].reverse().find(e => e.type === 'PUNCH_OUT' || e.type === 'OUT');
 
@@ -146,18 +155,26 @@ export function PersonDayPanel({
                 <section className={s.section}>
                   <header><MapPin aria-hidden="true" />Evidence</header>
                   <div>
-                    {punchIn || punchOut ? (
+                    {punchIn || punchOut || (photos && (official?.punchInAt || official?.punchOutAt)) ? (
                       <div className={s.punches}>
-                        {[{ label: 'Punch in', e: punchIn }, { label: 'Punch out', e: punchOut }].map(({ label, e }) => (
+                        {[
+                          { label: 'Punch in', e: punchIn, at: official?.punchInAt, photo: photos?.punchIn },
+                          { label: 'Punch out', e: punchOut, at: official?.punchOutAt, photo: photos?.punchOut },
+                        ].map(({ label, e, at, photo }) => (
                           <div key={label} className={s.punch}>
-                            <b>{label}<span>{formatTimeOfDay(e?.serverOccurredAt)}</span></b>
+                            <b>{label}<span>{formatTimeOfDay(e?.serverOccurredAt ?? (photos ? at : null))}</span></b>
+                            {photos && (
+                              <div className={s.punchPhoto}>
+                                <TinyPunchPhoto person={{ loading: false, failed: false, punch: photo }} hasPunch={!!e} label={`${label} ${formatTimeOfDay(e?.serverOccurredAt)}`} />
+                              </div>
+                            )}
                             {e ? (
                               <>
                                 {LOCATION_TEXT[e.locationVerification ?? ''] ?? 'Location not recorded'}
                                 {e.accuracyMeters !== null && <><br />GPS accuracy ±{Math.round(e.accuracyMeters)} m</>}
-                                <br />{e.photoCaptured ? 'Photo captured' : 'No photo'}
+                                <br />{photo?.photo === 'UNAVAILABLE' ? 'Photo taken, but it cannot be loaded here' : e.photoCaptured ? 'Photo captured' : 'No photo'}
                               </>
-                            ) : 'Not recorded'}
+                            ) : photos && at ? 'No photo was recorded with this time' : 'Not recorded'}
                           </div>
                         ))}
                       </div>

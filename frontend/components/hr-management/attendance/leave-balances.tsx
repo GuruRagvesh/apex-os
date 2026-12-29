@@ -5,27 +5,37 @@
 // edit), else the leave policy's days. Used and Waiting come from leave in
 // Apex. Pro rata is the check: the policy's days for the part of the year the
 // person is employed, and what they have earned so far. Admin and Super Admin
-// import the balance sheet and change a person's balance (with a note).
+// change a person's balance (with a note); the balance sheet comes in through
+// Import sheet and goes out through Export sheet, above the page.
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
+import { History, Pencil, Trash2 } from 'lucide-react';
 import { cx, fullDate } from './attendance-ui';
-import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
-import { ImportHistoryDialog, PersonHistoryDialog } from './leave-balance-history';
+import { NO_ATTENDANCE_FILTERS } from './attendance-requests-view';
+import { attendanceApi, attendanceKeys } from './attendance-api';
+import type { RequestRow } from './attendance-types';
+import { LeaveBalanceRow } from './leave-balance-row';
+import { PendingApprovalsDialog } from './pending-approvals';
+import { LeaveNumberDialog, RegisterEditDialog, type EditTarget } from './register-edit';
+import { RowMenu } from './row-menu';
+import { Info } from '../people/people-ui';
+import { PersonHistoryDialog } from './leave-balance-history';
 import { LeaveRecordDialog } from './leave-record';
 import { AbsentDays } from './absent-days';
 import { absentDayKeys, absentDaysApi } from './absent-days-api';
 import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, type BalanceFilters, type LeaveBalanceLine, type LeaveBalancesData } from './leave-balances-api';
 
-type Show = 'all' | 'differs' | 'over' | 'own' | 'check' | 'salary';
+type Show = 'left' | 'all' | 'differs' | 'over' | 'own' | 'salary';
+
+const PENDING = { state: 'p', kind: 'all', within: 'all', people: 'all' } as const;
 
 /** Pro rata analysis: kept, hidden until the owner confirms the company's earning rules (9 Dec 2026). */
 export const SHOW_PRO_RATA = false;
 
 /** Allowed for the year and pro rata disagree (the check). Only when the balance is a whole-year number. */
 export const differs = (l: LeaveBalanceLine) => SHOW_PRO_RATA && l.kind !== 'LEFT_ON_DATE' && l.days !== null && l.proRataYear !== null && l.days !== l.proRataYear;
-/** Under the rules: HR's sheet says something else than the days do; some days were cut from salary. */
-const sheetDiffers = (l: LeaveBalanceLine) => !!l.rules?.check && l.rules.check.difference !== '0';
+/** Under the rules: some days were cut from salary. */
 const paidBySalary = (l: LeaveBalanceLine) => !!l.rules && l.rules.salary !== '0';
 const over = (l: LeaveBalanceLine) => l.left !== null && l.left < 0;
 
@@ -40,12 +50,12 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const [searchText, setSearchText] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [editing, setEditing] = useState<LeaveBalanceLine | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [imports, setImports] = useState(false);
   const [historyOf, setHistoryOf] = useState<LeaveBalanceLine | null>(null);
   const [recordOf, setRecordOf] = useState<LeaveBalanceLine | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [note, setNote] = useState('');
+  /** A balance to make 0. */
+  const [zeroOf, setZeroOf] = useState<LeaveBalanceLine | null>(null);
+  const [pendingOf, setPendingOf] = useState<LeaveBalanceLine | null>(null);
+  const [day, setDay] = useState<EditTarget | null>(null);
   const [absentOpen, setAbsentOpen] = useState(false);
   // Same request the absent list makes first, so the count and the list load once.
   const absent = useQuery({ queryKey: absentDayKeys.list(''), queryFn: () => absentDaysApi.list(''), retry: false, staleTime: 30_000, meta: { persist: false } });
@@ -56,68 +66,57 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 
   const q = useQuery({ queryKey: leaveBalanceKeys.list(filters), queryFn: () => leaveBalancesApi.list(filters), placeholderData: keepPreviousData, retry: false, staleTime: 30_000, meta: { persist: false } });
   const data = q.data;
+  // The same list HR approvals shows, so the number, the pop-up and that page agree.
+  const requests = useQuery({ queryKey: attendanceKeys.requests(NO_ATTENDANCE_FILTERS, PENDING), queryFn: () => attendanceApi.requests(NO_ATTENDANCE_FILTERS, PENDING), enabled: !!data?.ruled, retry: false, staleTime: 30_000, meta: { persist: false } });
+  const pending = new Map<string, RequestRow[]>();
+  for (const row of requests.data?.rows ?? []) pending.set(row.personId, [...(pending.get(row.personId) ?? []), row]);
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, padding: '16px 0' }}>{text}</p></section>;
   if (!data) return q.isError ? box(failText(q.error, 'Leave balances could not be loaded.')) : box('Loading leave balances…');
 
-  const lines = data.lines.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'check' ? sheetDiffers(l) : show === 'salary' ? paidBySalary(l) : true));
-  const count = { differs: data.lines.filter(differs).length, over: data.lines.filter(over).length, own: data.lines.filter((l) => l.source !== 'POLICY').length };
-  const download = async () => {
-    setDownloading(true);
-    setNote('');
-    try {
-      await leaveBalancesApi.downloadCsv({ ...filters, year: String(data.year) });
-    } catch {
-      setNote('The download did not work. Try again.');
-    } finally {
-      setDownloading(false);
-    }
-  };
-  const onlyAdmins = data.can.change ? undefined : 'Admin or Super Admin only';
+  // People who left are only under Left: their year's balance stays, out of the way.
+  const staff = data.lines.filter((l) => !l.hasLeft);
+  const former = data.lines.filter((l) => l.hasLeft);
+  const lines = show === 'left' ? former : staff.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'salary' ? paidBySalary(l) : true));
+  const count = { differs: staff.filter(differs).length, over: staff.filter(over).length, own: staff.filter((l) => l.source !== 'POLICY').length };
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
-      <div className={cx('ch')}>
-        <h3>Leave balances · {data.label}</h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
-            Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
-          </button>
-          <button type="button" className={cx('btn')} onClick={() => setImports(true)}>Import history</button>
-          <button type="button" className={cx('btn')} disabled={downloading} onClick={() => void download()}>{downloading ? 'Downloading…' : 'Download CSV'}</button>
-          <button type="button" className={cx('btn', 'p')} disabled={!data.can.change} title={onlyAdmins} onClick={() => setImporting(true)}>Import balance sheet</button>
-        </div>
-      </div>
-
-      {absentOpen ? (
-        <AbsentDays onToast={onToast} embedded />
-      ) : (
-      <>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' }}>
-        <div style={{ width: 130 }}>
+      <div className={cx('top', 'one')}>
+        <h3 className={cx('ttl')}>Leave balances <Info tip="Each person's leave for the financial year: allowed, used, waiting and left." /></h3>
+        {!absentOpen && <>
+        <div className={cx('fy')}>
           <Select aria-label="Financial year" value={String(data.year)} onChange={(e) => setFilters({ ...filters, year: e.target.value })}>
             {data.years.map((y) => <option key={y} value={y}>FY {String(y % 100).padStart(2, '0')}–{String((y + 1) % 100).padStart(2, '0')}</option>)}
           </Select>
         </div>
-        <div style={{ width: 210 }}>
+        <div className={cx('dep')}>
           <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
             <option value="">All departments</option>
             {data.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
             <option value="none">No department</option>
           </SearchableSelect>
         </div>
-        <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, minWidth: 200, textAlign: 'left' }} />
+        <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} />
+        </>}
         <div className={cx('tg')} role="group" aria-label="Show">
-          {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Cut from salary · ${data.lines.filter(paidBySalary).length}`], ['check', `Differs from sheet · ${data.lines.filter(sheetDiffers).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
-            <button key={k} type="button" className={cx(show === k && 'on')} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>
+          {([['all', `Active · ${staff.length}`], ...(data.ruled ? [['salary', `Salary cut · ${staff.filter(paidBySalary).length}`]] : [ ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]]), ['left', `Left · ${former.length}`]] as Array<[Show, string]>).map(([k, label]) => (
+            <button key={k} type="button" className={cx(!absentOpen && show === k && 'on')} aria-pressed={!absentOpen && show === k} onClick={() => { setShow(k); setAbsentOpen(false); }}>{label}</button>
           ))}
         </div>
+        <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
+          Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
+        </button>
       </div>
-      {note && <p role="alert" style={{ color: 'var(--alert)', fontSize: 13 }}>{note}</p>}
+
+      {absentOpen ? (
+        <AbsentDays onToast={onToast} embedded />
+      ) : (
+      <>
 
       {lines.length === 0 ? (
-        <p className={cx('sub')} style={{ padding: '16px 0' }}>{data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
+        <p className={cx('sub')} style={{ padding: '16px 0' }}>{show !== 'left' && former.length ? `No one matches. ${former.length === 1 ? '1 person who has left is' : `${former.length} people who have left are`} under Left.` : data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
       ) : data.ruled ? (
-        <RuledTable lines={lines} from={data.from} onOpen={setRecordOf} />
+        <RuledTable lines={lines} year={data.year} edit={!!data.can.edit} pending={requests.data ? pending : null} onOpen={setRecordOf} onDelete={setZeroOf} onPending={setPendingOf} onSaved={onToast} />
       ) : (
         <div className={cx('tw')}>
           <table className={cx('mTab')}>
@@ -131,12 +130,12 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
                 <th className={cx('n')}>Left</th>
                 {SHOW_PRO_RATA && <th className={cx('n')} title="The leave policy's days for the part of the year the person is employed (joining and leaving dates)">Pro rata · year</th>}
                 {SHOW_PRO_RATA && <th className={cx('n')} title="The pro rata days earned up to today">Earned so far</th>}
-                {data.can.change && <th><span className="sr-only">Edit</span></th>}
+                {data.can.change && <th className={cx('actC')}>Action</th>}
               </tr>
             </thead>
             <tbody>
               {lines.map((l) => (
-                <tr key={l.userId}>
+                <tr key={l.userId} onDoubleClick={data.can.change ? () => setEditing(l) : undefined} title={data.can.change ? 'Double-click to change the balance' : undefined}>
                   <td>
                     <b>{l.name}</b>
                     <small style={{ display: 'block', color: 'var(--muted)' }}>{[l.employeeId, l.department, l.joinedOn && l.joinedOn >= data.from ? `joined ${fullDate(l.joinedOn)}` : null, l.leftOn && l.leftOn <= data.to ? `left ${fullDate(l.leftOn)}` : null].filter(Boolean).join(' · ') || '—'}</small>
@@ -158,7 +157,16 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
                   {SHOW_PRO_RATA && <td className={cx('n')} style={differs(l) ? { color: '#B45309', fontWeight: 700 } : undefined} title={differs(l) ? `Allowed ${daysText(l.days)}, pro rata ${daysText(l.proRataYear)}` : undefined}>{daysText(l.proRataYear)}</td>}
                   {SHOW_PRO_RATA && <td className={cx('n')}>{daysText(l.proRataToDate)}</td>}
                   {data.can.change && (
-                    <td><button type="button" className={cx('btn')} onClick={() => setEditing(l)} aria-label={`Change ${l.name}'s balance`}>Change</button></td>
+                    <td className={cx('actC')}>
+                      <RowMenu
+                        label={`Actions for ${l.name}`}
+                        actions={[
+                          { label: 'Edit', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => setEditing(l) },
+                          ...(l.source !== 'POLICY' ? [{ label: 'History', icon: <History size={15} aria-hidden="true" />, onClick: () => setHistoryOf(l) }] : []),
+                          { label: 'Delete', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => setEditing({ ...l, days: 0 }) },
+                        ]}
+                      />
+                    </td>
                   )}
                 </tr>
               ))}
@@ -169,51 +177,58 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       </>
       )}
 
-      {recordOf && <LeaveRecordDialog userId={recordOf.userId} name={recordOf.name} year={data.year} canAdjust={data.can.change} onClose={() => setRecordOf(null)} onToast={onToast} />}
+      {recordOf && <LeaveRecordDialog userId={recordOf.userId} name={recordOf.name} year={data.year} canAdjust={data.can.edit ?? data.can.change} onClose={() => setRecordOf(null)} onToast={onToast} onDay={data.can.edit ? (date) => setDay({ userId: recordOf.userId, name: recordOf.name, month: date.slice(0, 7), date, start: 'edit' }) : undefined} covered={!!day} />}
+      {zeroOf && <LeaveNumberDialog userId={zeroOf.userId} name={zeroOf.name} year={data.year} start="delete" onClose={() => setZeroOf(null)} />}
+      {pendingOf && <PendingApprovalsDialog name={pendingOf.name} rows={pending.get(pendingOf.userId) ?? []} onClose={() => setPendingOf(null)} />}
+      {day && <RegisterEditDialog target={day} onClose={() => setDay(null)} />}
       {editing && <BalanceEditDialog line={editing} data={data} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); onToast(m); }} />}
-      {imports && <ImportHistoryDialog year={data.year} label={data.label} onClose={() => setImports(false)} onToast={onToast} />}
       {historyOf && <PersonHistoryDialog userId={historyOf.userId} name={historyOf.name} year={data.year} label={data.label} onClose={() => setHistoryOf(null)} />}
-      {importing && <LeaveBalanceImportDialog years={data.years} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); onToast(m); }} />}
     </section>
   );
 }
 
 /** Balances under the attendance and leave rules: from HR's sheet and what came after it, or from the days of the whole year. */
-function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: string; onOpen: (l: LeaveBalanceLine) => void }) {
+function RuledTable({ lines, year, edit, pending, onOpen, onDelete, onPending, onSaved }: {
+  lines: LeaveBalanceLine[];
+  year: number;
+  /** HR and admins: change the numbers in the table. */
+  edit: boolean;
+  /** Requests waiting for a decision, by person. Null while they are not loaded. */
+  pending: Map<string, RequestRow[]> | null;
+  onOpen: (l: LeaveBalanceLine) => void;
+  onDelete: (l: LeaveBalanceLine) => void;
+  onPending: (l: LeaveBalanceLine) => void;
+  onSaved: (msg: string) => void;
+}) {
+  const how = edit ? '. Double-click a number to change it' : '';
   return (
     <div className={cx('tw')}>
       <table className={cx('mTab')}>
         <thead>
           <tr>
-            <th>Name</th>
-            <th className={cx('n')} title="From HR's sheet, or the leave the rules give for the year">Leave given</th>
-            <th className={cx('n')}>Used</th>
-            <th className={cx('n')} title="Leave waiting for approval">Waiting</th>
-            <th className={cx('n')}>Left</th>
-            <th className={cx('n')} title="Days with no leave left, or unpaid leave">Cut from salary</th>
-            <th title="What HR's own balance sheet says">HR sheet</th>
-            <th><span className="sr-only">Leave record</span></th>
+            <th title="Click a name to open the person's leave record">Employee</th>
+            <th title={`Payroll joining date. It decides how much leave a new joiner gets${edit ? '. Double-click it to change it' : ''}`}>Joined Date</th>
+            <th className={cx('n')} title={`Total leave given this year, in days${how}`}>Given</th>
+            <th className={cx('n')} title={`Total leave used this year, in days${how}`}>Used</th>
+            <th className={cx('n')} title="Leave and attendance requests waiting for a decision. Click the number to decide them">Pending Approvals</th>
+            <th className={cx('n')} title={`Total leave balance, in days${how}`}>Balance</th>
+            <th className={cx('n')} title={`Days cut from salary (days, not rupees): no leave was left, or the leave was unpaid${how}`}>Salary Cut</th>
+            {edit && <th className={cx('actC')}>Action</th>}
           </tr>
         </thead>
         <tbody>
           {lines.map((l) => l.rules && (
-            <tr key={l.userId}>
-              <td>
-                <b>{l.name}</b>
-                <small style={{ display: 'block', color: 'var(--muted)' }}>{[l.employeeId, l.department, l.joinedOn && l.joinedOn >= from ? `joined ${fullDate(l.joinedOn)}` : null].filter(Boolean).join(' · ') || '—'}</small>
-              </td>
-              <td className={cx('n')}>{l.rules.given}</td>
-              <td className={cx('n')}>{l.rules.used}</td>
-              <td className={cx('n')}>{l.waiting ? daysText(l.waiting) : '—'}</td>
-              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined}><b>{l.rules.left}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · ')}</small></td>
-              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary<small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{l.rules.overLeave} over leave</small></> : l.rules.salary}</td>
-              <td>
-                {l.rules.startsFrom ? <>{l.rules.startsFrom.left} left<small style={{ display: 'block', color: 'var(--muted)' }}>on {fullDate(l.rules.startsFrom.date)}, used since then counts</small></> : !l.rules.check ? '—' : l.rules.check.difference === '0' ? `${l.rules.check.sheet} · same` : (
-                  <span style={{ color: '#B45309' }}>{l.rules.check.sheet}<small style={{ display: 'block' }}>Apex has {l.rules.check.apex} ({l.rules.check.difference.startsWith('-') ? '' : '+'}{l.rules.check.difference})</small></span>
-                )}
-              </td>
-              <td><button type="button" className={cx('btn')} onClick={() => onOpen(l)} aria-label={`${l.name}'s leave record`}>Leave record</button></td>
-            </tr>
+            <LeaveBalanceRow
+              key={`${year}-${l.userId}`}
+              line={l}
+              year={year}
+              edit={edit}
+              waiting={{ count: pending?.get(l.userId)?.length ?? 0, days: l.waiting }}
+              onOpen={() => onOpen(l)}
+              onDelete={() => onDelete(l)}
+              onPending={pending ? () => onPending(l) : undefined}
+              onSaved={onSaved}
+            />
           ))}
         </tbody>
       </table>

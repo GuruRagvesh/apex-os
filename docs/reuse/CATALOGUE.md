@@ -101,6 +101,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [tva-service](#tva-service) — The single source of company time: today, business date, day start/end, instant at a wall-clock time, financial year. `IMPORT`, used by 94
 - [company-cron-timezone](#company-cron-timezone) — Timezone for @Cron jobs, from config with an Asia/Kolkata default. `IMPORT`, used by 18
 - [company-date-service](#company-date-service) — Older day start helper. `DO NOT USE`, used by 1
+- [employed-from](#employed-from) — The first day a person worked here, internship included. `IMPORT`, used by 9
 - [timezone-util](#timezone-util) — Older static company-today / isLate helper. `DO NOT USE`, used by 2
 - [period-helpers](#period-helpers) — Business-date maths on YYYY-MM-DD strings and week, month and financial-year periods. `IMPORT`, used by 15
 - [analytics-period-dashboard-copy](#analytics-period-dashboard-copy) — Byte-identical copy of the retired analytics-period.ts, kept for the home dashboard. `DO NOT USE`, used by 2
@@ -527,11 +528,11 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### person-day-panel: PersonDayPanel
 
 - **What:** Drawer showing one person-day of attendance.
-- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:51`; exports `PersonDayPanel`
-- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`.
+- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:55`; exports `PersonDayPanel`
+- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`. Pass `loadDay={attendanceApi.personDay}` to show the punch photos in the HR Daily register's scope.
 - **Used by:** 2 files, e.g. `frontend/components/attendance/analytics/DailyAnalytics.tsx`, `frontend/components/hr-management/attendance/attendance-tab.tsx`
 - **Reuse level:** IMPORT
-- **Tests:** No tests
+- **Tests:** `frontend/components/hr-management/__tests__/day-evidence.test.tsx`
 - **Limits and duplicates:** Sits in the retired attendance/analytics folder but is used by the live HR attendance tab. Keep it when that folder is removed.
 
 <a id="kpi-card"></a>
@@ -825,6 +826,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** DO NOT USE — use [tva-service](#tva-service) instead
 - **Tests:** `backend/test/unit/analytics.spec.ts`, `backend/test/unit/p1.leave-balance.spec.ts`, `backend/test/unit/scheduler.service.spec.ts`, … and 3 more
 - **Limits and duplicates:** Provided in common.module.ts but injected nowhere.
+
+<a id="employed-from"></a>
+#### employed-from: employedFrom
+
+- **What:** The first day a person worked here: the internship start if they were an intern first, else the joining date.
+- **Where:** `backend/src/common/utils/employed-from.ts:6`; exports `employedFrom`
+- **How to use:** `const start = employedFrom(user)`; select both `joiningDate` and `internshipStartedOn`.
+- **Used by:** 9 files, e.g. `backend/src/modules/platform/attendance/timeline/employee-timeline.service.ts`, `backend/src/modules/platform/attendance/import/attendance-import.service.ts`, `backend/src/modules/platform/attendance/console/export/monthly-attendance-report.service.ts`
+- **Reuse level:** IMPORT
+- **Tests:** backend/test/unit/employed-from.spec.ts
+- **Limits and duplicates:** `joiningDate` alone is the day they became an employee: use it only for the leave of an employee and to show it.
 
 <a id="timezone-util"></a>
 #### timezone-util: TimezoneUtil

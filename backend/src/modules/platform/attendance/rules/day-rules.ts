@@ -24,6 +24,10 @@ export interface GoverningDecision {
   fromSheet: boolean;
   leaveType: LeaveType | null;
   halfDaySession: HalfDaySession | null;
+  /** Set in a register with both times: priced by them. */
+  byTimes?: boolean;
+  /** Set in a register: the decision, not a leave request, says what the day is. */
+  fromRegister?: boolean;
 }
 
 export interface DayRulesInput {
@@ -73,7 +77,8 @@ export function applyDayRules(result: DailyAttendanceResult, input: DayRulesInpu
     charge([{ rule: type === 'UNPAID' ? 'UNPAID' : 'LEAVE', label: half ? `${label}, half day` : label, units: half ? units(rules.cuts.halfDay) : DAY_UNITS }]);
   };
 
-  switch (result.calculationReason) {
+  const setLeave = decision?.fromRegister && (decision.status === 'LEAVE' || decision.status === 'LWP');
+  switch (setLeave ? 'CORRECTED_WORKDAY' : result.calculationReason) {
     case 'HOLIDAY':
     case 'COMPANY_CLOSURE':
     case 'WEEKLY_OFF':
@@ -127,7 +132,7 @@ export function applyDayRules(result: DailyAttendanceResult, input: DayRulesInpu
       const timed = input.arrivalSeconds !== null && result.presenceMinutes !== null;
       // A sheet that says "present" and gives both times is priced by the times.
       // A status HR chose for one person's day is HR's decision and stands.
-      const byTimes = timed && (stated === null || (decision!.fromSheet && ATTENDED.has(stated)));
+      const byTimes = timed && (stated === null || ((decision!.fromSheet || decision!.byTimes) && ATTENDED.has(stated)));
       if (byTimes) {
         const worked = workedDayCut(rules, { arrivalSeconds: input.arrivalSeconds!, presenceMinutes: result.presenceMinutes! });
         lines = worked.lines;

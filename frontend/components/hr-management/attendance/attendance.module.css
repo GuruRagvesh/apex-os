@@ -93,6 +93,204 @@
   color: #fff;
 }
 
+/* Attendance views: one row of small buttons, so the table starts higher. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.views + section {
+  margin-top: 10px;
+}
+
+.views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--s1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.views svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.views button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.views button.on {
+  background: var(--s1);
+  border-color: var(--s1);
+  color: #fff;
+}
+
+.views button.act {
+  border-style: dashed;
+}
+
+.views button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Import sheet: the two kinds of sheet, side by side */
+.pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.pick button {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 16px;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick svg {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 4px;
+  color: var(--accent);
+}
+
+.pick small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pick button:hover,
+.pick button:focus-visible {
+  border-color: var(--accent);
+}
+
+/* Export sheet: filters, data, file types */
+.mbox.exp,
+.mbox.exp .bd {
+  overflow: visible;
+  max-height: none;
+}
+
+.exp .mfoot button {
+  white-space: nowrap;
+}
+
+/* The two lists look like the date button beside them. */
+.expF > div:not(:first-child) button[aria-haspopup] {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.mbox.exp .ch {
+  border-radius: 14px 14px 0 0;
+}
+
+.exp .mfoot {
+  border-radius: 0 0 14px 14px;
+}
+
+.exp fieldset {
+  border: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  min-width: 0;
+}
+
+.exp fieldset:last-of-type {
+  margin-bottom: 0;
+}
+
+.exp legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.expF {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.expD {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.expD label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  cursor: pointer;
+}
+
+.expD label.on {
+  border-color: var(--accent);
+}
+
+.expD b,
+.expD small {
+  display: block;
+}
+
+.expD small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.exp input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.expK {
+  display: flex;
+  gap: 16px;
+}
+
+.expK label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.expK input[type='checkbox'] {
+  margin: 0;
+}
+
 /* "To confirm" mark */
 .tc {
   display: inline-flex;
@@ -115,9 +313,57 @@
   margin-bottom: 12px;
 }
 
-.tiles6 {
-  /* Daily register: six tiles once work from home is removed (owner rule). */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+/* Daily register: seven cards on one line; Missing punch holds two numbers. */
+.tilesD {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.4fr) minmax(0, 1.1fr);
+}
+
+.tile.two {
+  cursor: default;
+}
+
+.tile.two > span {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tile.two button {
+  all: unset;
+  box-sizing: border-box;
+  margin: 0 -6px -4px;
+  padding: 0 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tile.two button b {
+  color: var(--alert);
+}
+
+.tile.two button:hover {
+  background: var(--head);
+}
+
+.tile.two button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.tile.two button.on {
+  background: var(--s1);
+}
+
+.tile.two button.on b,
+.tile.two button.on em {
+  color: #fff;
+}
+
+.tile:disabled {
+  cursor: default;
+}
+
+.tile small {
+  white-space: nowrap;
 }
 
 .tile {
@@ -208,6 +454,111 @@
   font-size: 16px;
   min-width: 150px;
   text-align: center;
+}
+
+/* The first line of a page's card, now that it has no title bar above it. */
+.top {
+  margin: 0 -18px 10px;
+  padding: 9px 18px;
+  background: #f1f7f4;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--r) var(--r) 0 0;
+}
+
+/* The blue theme: the same bar in the app's blue. */
+:global(html:not([data-palette='green'])) .top {
+  --s1: #18468b;
+  --brand: #18468b;
+  --accent: #2e7fc4;
+  --line: #cfdeef;
+  --head: #e3edf8;
+
+  background: #edf4fc;
+}
+
+:global(html:not([data-palette='green'])) .top .btn.p:hover {
+  background: #123870;
+}
+
+/* Leave balances: title, filters, views and Absent days to check on one line. */
+.one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.one .ttl {
+  margin-right: 0;
+}
+
+.one > .fy {
+  width: 116px;
+}
+
+.one > .dep {
+  width: 150px;
+}
+
+.one > input {
+  flex: 1 1 110px;
+  min-width: 110px;
+  max-width: 190px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.one .tg button {
+  padding-inline: 9px;
+}
+
+@media (min-width: 641px) {
+  .one .btn,
+  .one .tg button {
+    white-space: nowrap;
+  }
+}
+
+.one > input,
+.one > .btn {
+  padding-inline: 10px;
+}
+
+.one > div button[aria-haspopup] {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.top .stp {
+  flex-wrap: wrap;
+}
+
+.top .meta {
+  align-items: center;
+}
+
+/* A page's name on the same line as its date, month or year. */
+.ttl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px 0 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--s1);
+  white-space: nowrap;
+}
+
+/* The same green mark as every card title. */
+.ttl::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--brand);
 }
 
 .live {
@@ -1073,17 +1424,7 @@ tr.tot td {
 
 /* ── Needs attention / Your actions (daily register) ─────────────────── */
 .attn {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
   margin-bottom: 12px;
-  background: #fff;
-}
-
-.attnT {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 6px;
 }
 
 .attn ul {
@@ -1120,49 +1461,81 @@ button.attnL:hover,
   border-color: currentColor;
 }
 
-.attnL.q {
-  color: var(--muted);
-}
-
 .attnN {
   margin: 8px 0 0;
   font-size: 12.5px;
   color: var(--muted);
 }
 
-/* ── Company scope: Leave balances + Import sheet make six cards (three a row, six on wide screens) ── */
-.vsw.imp {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (min-width: 1440px) {
-  .vsw.imp {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
-.vsw button.act {
-  border-style: dashed;
-  background: #fafcfb;
-}
-
-.vsw button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.vsw button:disabled:hover {
-  border-color: var(--line);
-}
-
-@media (max-width: 1024px) {
-  .vsw.imp {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 720px) {
+  .top {
+    margin: 0 -12px 10px;
+    padding: 9px 12px;
   }
 }
 
 @media (max-width: 480px) {
-  .vsw.imp {
-    grid-template-columns: 1fr;
+  .top .ttl {
+    flex-basis: 100%;
   }
 }
+
+/* Action column: stays on the right while a wide table scrolls. */
+.actC { position: sticky; right: 0; z-index: 1; background: #fff; text-align: center; width: 1%; }
+thead .actC { background: var(--head, #f6f8f7); }
+.dots { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.dots:hover, .dots[aria-expanded='true'] { background: #eef3f0; color: var(--s1); }
+.dots:focus-visible, .numB:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dots:disabled { opacity: 0.45; cursor: not-allowed; }
+/* On the page body, outside the page's own colours. */
+.rowMenu { position: fixed; z-index: 70; padding: 6px; background: #fff; border: 1px solid #e3e8e5; border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / 18%); }
+.rowMenu button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 600; color: #24302a; cursor: pointer; }
+.rowMenu button:hover, .rowMenu button:focus-visible { background: #f1f7f4; }
+.rowMenu button.danger { color: #b4282d; }
+.rowMenu button.danger:hover, .rowMenu button.danger:focus-visible { background: #fdecec; }
+.rowMenu button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* A number that opens its days. */
+.numB { all: unset; cursor: pointer; border-radius: 5px; padding: 2px 5px; margin: -2px -5px; text-decoration: underline dotted #b9c4be; text-underline-offset: 4px; }
+.numB:hover { background: #e7f4ee; text-decoration-color: var(--accent); }
+.mTab td.dg .numB { padding: 0; margin: 0; }
+/* The pop-up: form above, days below. */
+.icoB { display: inline-flex; align-items: center; gap: 6px; }
+.icoB.del, .dots.del { color: var(--alert); }
+.mark { width: 132px; }
+.selB { text-align: left; }
+.saved { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: #e7f4ee; font-size: 13px; font-weight: 600; }
+.edF { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.edR { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.edL { list-style: none; margin: 0; padding: 0; }
+.edL li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 7px 6px; }
+.edL li:first-child { border-top: 0; }
+.edL li.in { background: #f6faf8; }
+.edL li > label { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.edL li > span { display: flex; align-items: center; gap: 6px; flex: none; }
+.edL b, .edL small { display: block; font-size: 13px; }
+.edL small { font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .edL li { flex-wrap: wrap; }
+  .edL li > span { flex: 0 1 auto; flex-wrap: wrap; }
+}
+/* Leave balances: a number typed over in its cell. */
+.dbl { cursor: text; user-select: none; }
+.dbl mark { background: #fff3cd; color: inherit; font-weight: 700; border-radius: 4px; padding: 0 3px; }
+.dblN { user-select: none; }
+.mTab tr.editing > td, .dTab tr.editing > td { background: #f6faf8; }
+.cellIn { box-sizing: border-box; margin-bottom: 3px; width: 82px; height: 32px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; color: #24302a; font: inherit; font-weight: 600; text-align: right; }
+.cellIn.time { width: 112px; padding: 0 6px; }
+.cellSel { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 150px; height: 32px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; color: #24302a; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cellSel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cellIn.date { width: 142px; text-align: left; }
+.cellIn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cellIn[aria-invalid='true'] { border-color: var(--alert); }
+.rowSave { display: inline-flex; align-items: center; gap: 4px; }
+.rowSave .btn { height: 32px; padding: 0 12px; }
+.mTab td.rowErr, .dTab td.rowErr { color: var(--alert); font-size: 12.5px; font-weight: 600; text-align: right; white-space: normal; }
+.pend { min-width: 0; flex: 1; border-radius: 8px; padding: 4px 6px; color: inherit; text-decoration: none; }
+.pend:hover { background: #f1f7f4; }
+.pend:focus-visible { outline: 2px solid var(--accent); }
+.pend b { display: flex; align-items: center; gap: 4px; }
+.rTab tr.asked > td { background: #e7f4ee; }
+.edL li > .acts { flex-direction: row; min-width: 0; }

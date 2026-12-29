@@ -156,6 +156,14 @@ export class TicketsController {
     return this.ticketsService.getTaskCreationAssignees(user);
   }
 
+  // The people the ticket page's Change assignee list offers this caller.
+  // Static route: must stay above @Get(':id').
+  @Get('assignable-people')
+  @Header('Cache-Control', 'no-store')
+  getAssignablePeople(@CurrentUser() user: any) {
+    return this.ticketsService.getAssignablePeople(user);
+  }
+
   // The caller's own running clock (employee work or review) and its ticket.
   // Static route: must stay above @Get(':id').
   @Get('active-timer')

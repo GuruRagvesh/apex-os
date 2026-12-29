@@ -21,9 +21,13 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import { HrAttendanceService } from '../../src/modules/platform/hr-analytics/attendance/hr-attendance.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
+import { HrExportService } from '../../src/modules/platform/hr-analytics/export/hr-export.service';
+import { LeaveBalancesService } from '../../src/modules/operations/leave/balances/leave-balances.service';
+import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 import { TVAService } from '../../src/common/services/tva.service';
 import { BusinessCalendarService } from '../../src/modules/platform/attendance/calendar/business-calendar.service';
+import { AttendanceConsoleService } from '../../src/modules/platform/attendance/console/attendance-console.service';
 import { MonthlyAttendanceReportService } from '../../src/modules/platform/attendance/console/export/monthly-attendance-report.service';
 
 const TODAY = '2026-12-04';
@@ -53,6 +57,7 @@ const DAYS: Record<string, Day[]> = {
 describe('HR Management Attendance tab (real PostgreSQL)', () => {
   let prisma: PrismaService;
   let att: HrAttendanceService;
+  let files: HrExportService;
   const viewer = (id: string) => ({ id, role: { name: PEOPLE[id].role }, isHR: PEOPLE[id].isHR === true, departmentId: PEOPLE[id].dept });
   const rowCounts = async () => ({
     days: await prisma.dailyAttendance.count(),
@@ -142,7 +147,15 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     // November is a past month either way). Its viewer checks are HR's own, so the console is not needed.
     const realTva = new TVAService({ get: () => undefined } as any);
     const reports = new MonthlyAttendanceReportService(prisma, realTva, {} as any, new BusinessCalendarService(prisma, realTva), {} as any, {} as any);
-    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports);
+    // Reads one day only; the scope is HR's own, so none of the console's other services are needed.
+    const none0 = {} as any;
+    const consoleService = new AttendanceConsoleService(prisma, Object.assign(Object.create(realTva), tva) as any, none0, none0, none0, none0, none0, none0, none0);
+    const storage = { signedUrl: (key: string) => `https://signed.example/${key}` };
+    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports, undefined, consoleService, storage as any);
+    // Leave figures themselves have their own tests; here: who is in the file.
+    const none = { getLeaveBalance: async () => null, policyAllocation: async () => null };
+    const leave = new LeaveBalancesService(prisma, realTva, new AccessPolicyService(prisma), none as any);
+    files = new HrExportService(Object.assign(Object.create(realTva), tva, { financialYear: (at: Date) => realTva.financialYear(at) }) as any, att, leave, { log: async () => undefined } as any);
   });
 
   afterAll(async () => {
@@ -194,6 +207,35 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     }
   });
 
+  it('a day opened from the daily register has both punch photos, for exactly the people the register lists', async () => {
+    for (const [type, at, key] of [['PUNCH_IN', '09:30', 'in1'], ['PUNCH_OUT', '13:00', 'out1'], ['PUNCH_IN', '14:00', 'in2'], ['PUNCH_OUT', '18:40', 'out2']] as const) {
+      await prisma.attendancePunchEvidence.create({
+        data: {
+          userId: P('e1'), type, businessDate: d(WEEK[0]), serverOccurredAt: ist(WEEK[0], at), photoVerification: 'CAPTURED', photoObjectKey: `local-private:${key}`,
+          locationVerification: 'NOT_ENFORCED', source: 'WEB', idempotencyKey: `idem-hr3-${key}`,
+        } as any,
+      });
+    }
+    const before = await rowCounts();
+    for (const id of [P('hr'), P('adm'), P('mgr')]) {
+      const day: any = await att.personDay(viewer(id), P('e1'), WEEK[0]);
+      expect(day.photos.punchIn).toMatchObject({ at: ist(WEEK[0], '09:30'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:in1' });
+      expect(day.photos.punchOut).toMatchObject({ at: ist(WEEK[0], '18:40'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:out2' });
+      expect(day.official.status).toBe('PRESENT');
+      expect(day.punchEvidence).toHaveLength(4);
+      // The device label stays with HR and admins.
+      expect('device' in day.punchEvidence[0]).toBe(id !== P('mgr'));
+    }
+    // The manager's register does not list E2, so E2's evidence is refused; employees have no register at all.
+    expect((await att.daily(viewer(P('mgr')), { date: WEEK[0] })).rows.map((r) => r.personId)).not.toContain(P('e2'));
+    await expect(att.personDay(viewer(P('mgr')), P('e2'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(att.personDay(viewer(P('e2')), P('e1'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(att.personDay(viewer(P('e2')), P('e2'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    // A day with times but no punch in Apex: no photos, and no error.
+    expect((await att.personDay(viewer(P('hr')), P('e2'), WEEK[0]) as any).photos).toEqual({ punchIn: null, punchOut: null });
+    expect(await rowCounts()).toEqual(before);
+  });
+
   it('monthly register: E1 reads P P A L LWP for 2–6 Nov', async () => {
     const data = await att.monthly(viewer(P('hr')), { month: '2026-11' });
     const e1 = data.rows.find((r) => r.personId === P('e1'))!;
@@ -235,6 +277,48 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     await expect(att.dailyXlsx(viewer(P('mgr')), { date: '2026-11-04' })).rejects.toBeInstanceOf(ForbiddenException);
     const rq = await att.requests(viewer(P('mgr')), { state: 'p' });
     expect(rq.rows.map((r) => r.id)).toEqual(['rg-hr3-e1']);
+  });
+
+  it('Export sheet: every session of the day is in the file', async () => {
+    const at = (from: string, to: string | null) => ({ userId: P('e1'), date: d('2026-11-02'), loginAt: ist('2026-11-02', from), startWorkAt: ist('2026-11-02', from), logoutAt: to ? ist('2026-11-02', to) : null });
+    await prisma.workSession.createMany({ data: [at('14:00', '18:40'), at('09:30', '13:00')] as any });
+    try {
+      const out = await files.export(viewer(P('hr')), { dateRanges: '2026-11-02', data: 'attendance', format: 'json', people: P('e1') } as any);
+      expect(JSON.parse(out.buffer.toString('utf8')).rows).toEqual([expect.objectContaining({ Sessions: 2, 'Session times': '09:30 AM–01:00 PM, 02:00 PM–06:40 PM' })]);
+    } finally {
+      await prisma.workSession.deleteMany({ where: { userId: P('e1') } });
+    }
+  });
+
+  it('Export sheet: the days and people asked for, equal to the stored rows; a manager gets their team and no leave balances; nothing is written', async () => {
+    const before = await rowCounts();
+    const week = { dateRanges: '2026-11-02..2026-11-06', format: 'json' };
+    const read = async (id: string, q: object) => JSON.parse((await files.export(viewer(P(id)), { ...week, ...q } as any)).buffer.toString('utf8')).rows as Array<Record<string, any>>;
+
+    const all = await read('hr', { data: 'attendance' });
+    expect(all).toHaveLength(await sqlCount(`date BETWEEN DATE '2026-11-02' AND DATE '2026-11-06'`));
+    const one = await read('hr', { data: 'attendance', people: P('e1') });
+    expect(one.map((r) => r.Shift)).toEqual(WEEK.map(() => '09:30–18:30'));
+    expect(one.map((r) => [r.Date, r.Status, r['Punch In'], r['Punch Out']])).toEqual([
+      ['2026-11-02', 'Present', '09:30 AM', '06:40 PM'],
+      ['2026-11-03', 'Late', '09:50 AM', '06:50 PM'],
+      ['2026-11-04', 'Absent', null, null],
+      ['2026-11-05', 'Approved Leave', null, null],
+      ['2026-11-06', 'LWP / Unpaid Leave', null, null],
+    ]);
+    expect(new Set((await read('hr', { data: 'attendance', departmentId: DB })).map((r) => r.Department))).toEqual(new Set(['HR3 Beta']));
+    expect(await read('hr', { data: 'attendance', dateRanges: '2026-11-02;2026-11-05..2026-11-06', people: P('e1') })).toHaveLength(3);
+
+    expect(await read('hr', { data: 'leave' })).toHaveLength(Object.keys(PEOPLE).length);
+    expect(await read('hr', { data: 'leave', departmentId: DB })).toHaveLength(1);
+
+    // Asking for someone outside the team never widens it.
+    const team = await read('mgr', { data: 'attendance', people: `${P('e1')},${P('e2')}` });
+    expect(new Set(team.map((r) => r['Employee Name']))).toEqual(new Set(['Person One']));
+    expect((await files.people(viewer(P('mgr')))).people.map((x) => x.id)).toEqual([P('e1')]);
+    await expect(read('mgr', { data: 'leave' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(read('e2', { data: 'attendance' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowCounts()).toEqual(before);
   });
 
   it('analytics refuses a range longer than 12 months (owner cap, 7 Dec 2026); 12 months is fine', async () => {

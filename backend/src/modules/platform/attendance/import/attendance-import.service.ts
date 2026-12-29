@@ -64,6 +64,7 @@ import {
   type SheetSetup,
 } from './sheet-layout';
 import { pickAccount, sureMatches } from '../../../operations/assets/asset-holder-match';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 
 /** One person of HR's sheet and who they are in Apex. */
@@ -75,7 +76,7 @@ export interface SheetPersonMatch extends SheetPerson {
   candidates: Array<{ id: string; name: string; employeeId: string | null }>;
 }
 
-type Directory = Array<{ id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; lastWorkingDate: Date | null; role: { name: string } | null }>;
+type Directory = Array<{ id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; internshipStartedOn: Date | null; lastWorkingDate: Date | null; role: { name: string } | null }>;
 
 /**
  * Reading an attendance file and saying what it would do. Nothing else.
@@ -237,7 +238,7 @@ export class AttendanceImportService {
   private directory(where?: { employeeId: { in: string[] } }): Promise<Directory> {
     return this.prisma.user.findMany({
       where,
-      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, lastWorkingDate: true, role: { select: { name: true } } },
+      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, role: { select: { name: true } } },
       orderBy: { name: 'asc' },
     }) as Promise<Directory>;
   }
@@ -452,7 +453,7 @@ export class AttendanceImportService {
         .map((e) => [e.employeeId.toUpperCase(), e as EmployeeRef]),
     );
     const employeesByUserId = directory
-      ? new Map<string, EmployeeRef>(directory.map((u) => [u.id, { id: u.id, employeeId: u.employeeId ?? '', name: u.name, joiningDate: u.joiningDate, lastWorkingDate: u.lastWorkingDate }]))
+      ? new Map<string, EmployeeRef>(directory.map((u) => [u.id, { id: u.id, employeeId: u.employeeId ?? '', name: u.name, joiningDate: employedFrom(u), lastWorkingDate: u.lastWorkingDate }]))
       : undefined;
 
     const companyToday = this.tva.companyToday();

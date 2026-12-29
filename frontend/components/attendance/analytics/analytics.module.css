@@ -168,6 +168,9 @@
 .punches { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .punch { border: 1px solid var(--border-primary); border-radius: 12px; padding: 12px; font-size: 12px; line-height: 16px; color: var(--text-secondary); min-width: 0; }
 .punch b { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-primary); margin-bottom: 4px; }
+.punchPhoto { margin: 8px 0; }
+/* The Home page's round photo, shown large enough here to recognise the person. A click opens it full size. */
+.punchPhoto > button, .punchPhoto > span { width: 100%; height: 150px; border-radius: 10px; }
 .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .timeline li { display: grid; grid-template-columns: 12px 56px 1fr; gap: 8px; font-size: 13px; color: var(--text-primary); }
 .timeline i { margin-top: 6px; width: 8px; height: 8px; border-radius: 50%; display: block; background: var(--accent); }

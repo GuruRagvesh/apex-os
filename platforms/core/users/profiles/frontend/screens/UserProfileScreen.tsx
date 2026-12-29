@@ -700,6 +700,7 @@ export default function UserProfileScreen({ transitionsSlot, crmSlot }: { transi
                 <SelectField label="Employment type *" field="employmentType" options={['Full-time', 'Part-time', 'Contract', 'Intern', 'Unpaid intern', 'Consultant']} readOnly={!canEditAll} />
                 <SelectField label="Work mode *" field="workMode" options={['Office', 'Remote', 'Hybrid']} readOnly={!canEditAll} />
                 <Field label="Joining date *" field="joiningDate" type="date" readOnly={!canEditAll} />
+                <Field label={<>Internship joining date<Tip text="Only for someone who started as an intern. Enter the day they became an employee in Joining date. Before that day they have an intern's leave, and after it an employee's." /></>} field="internshipStartedOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
                 <Field label="Probation period" field="probationPeriod" readOnly={!canEditAll} />
                 <Field label={<>Probation ends<Tip text="Entered by HR. There is no automatic default; until entered it is Not recorded." /></>} field="probationEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />
                 <Field label={<>Contract or internship ends<Tip text="Entered by HR for interns and contract staff. Until entered it is Not recorded." /></>} field="contractEndsOn" type="date" readOnly={!canEditAll} empty={NOT_RECORDED} />

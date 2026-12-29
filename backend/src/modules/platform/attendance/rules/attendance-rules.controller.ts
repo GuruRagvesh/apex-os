@@ -52,4 +52,9 @@ export class AttendanceRulesController {
   adjust(@CurrentUser() user: any, @Param('userId') userId: string, @Body() body: any) {
     return this.ledger.adjust(user, userId, body);
   }
+
+  @Post('ledger/:userId/numbers')
+  setNumbers(@CurrentUser() user: any, @Param('userId') userId: string, @Body() body: any) {
+    return this.ledger.setNumbers(user, userId, body);
+  }
 }

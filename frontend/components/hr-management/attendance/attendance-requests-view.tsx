@@ -22,6 +22,7 @@ export function AttendanceRequestsView({
   filters = NO_ATTENDANCE_FILTERS,
   alertDays,
   corrections = false,
+  focusId,
   fixture,
 }: {
   filters?: AttendanceFilters;
@@ -29,6 +30,8 @@ export function AttendanceRequestsView({
   alertDays?: number;
   /** Open on waiting corrections (the daily register's shortcut). */
   corrections?: boolean;
+  /** Show this request first: marked, and scrolled to. */
+  focusId?: string;
   /** Dev design fixture: show this data, decide nothing. */
   fixture?: RequestsData;
 }) {
@@ -43,9 +46,7 @@ export function AttendanceRequestsView({
   const refresh = () => client.invalidateQueries({ queryKey: attendanceKeys.all });
   const decide: Decide = async (row: RequestRow, action, reason, grantedStatus) => {
     if (fixture) return;
-    const decision = action === 'ok' ? 'APPROVE' : 'REJECT';
-    if (row.kind === 'cor') await attendanceApi.decideCorrection(row.id, decision, reason, grantedStatus);
-    else await attendanceApi.decideLeave(row.id, decision);
+    await attendanceApi.decideRequest(row, action, reason, grantedStatus);
     await refresh();
   };
   const transfer: TransferApi = {
@@ -81,6 +82,7 @@ export function AttendanceRequestsView({
       data={data}
       q={rq}
       setQ={setRq}
+      focusId={focusId}
       decide={decide}
       transfer={transfer}
       other={<OtherApprovals items={others.data} loading={others.isLoading} error={others.error} api={otherApi} transfer={transfer} />}

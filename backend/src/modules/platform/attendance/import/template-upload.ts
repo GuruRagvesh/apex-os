@@ -260,7 +260,9 @@ export function standaloneOutputRules(format: ImportFormat, spec: TemplateSpec):
   const rules: Record<ImportFormat, string[]> = {
     xlsx: [
       optional('OUTPUT: one new Excel workbook (.xlsx) that you create in the Apex template layout.'),
-      `- If I did attach the Apex template, fill a copy of it instead and leave its ${HELP_SHEET} sheet as it is. If I did not, do not create a ${HELP_SHEET} sheet.`,
+      spec.columns
+        ? `- If I did attach the Apex template, fill a copy of it instead and leave its ${HELP_SHEET} sheet as it is. If I did not, do not create a ${HELP_SHEET} sheet.`
+        : '- If I did attach the Apex template, fill a copy of it instead.',
       `- First sheet, named ${spec.sheet}: these ${spec.headings.length} headings in row 1, one per column starting at column A, spelled and ordered exactly like this, with nothing above them: ${spec.headings.join(' | ')}. Data starts in row 2.`,
       `- Second sheet, named ${ISSUES_SHEET}: the headings ${ISSUE_COLUMNS.join(' | ')} in row 1, then every doubt, one per line. Create it even when there are no doubts.`,
       '- No other sheets, columns, title rows or total rows.',

@@ -372,6 +372,8 @@ export class ChangeRequestsService {
         nextStatus = 'PENDING_TL_APPROVAL';
         const tl = await this.prisma.user.findUnique({ where: { employeeId: targetUser.teamLeadName } });
         if (tl) currentApproverId = tl.id;
+        // The named lead is not in Apex: an Admin decides, as for a missing manager.
+        else nextStatus = 'PENDING_ADMIN_APPROVAL';
       } else if (targetUser.reportingManager) {
         nextStatus = 'PENDING_MANAGER_APPROVAL';
         const mgr = await this.prisma.user.findUnique({ where: { employeeId: targetUser.reportingManager } });
@@ -464,6 +466,8 @@ export class ChangeRequestsService {
 
     if (['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
       conditions.push({ status: 'PENDING_ADMIN_APPROVAL' });
+      // A request left at an earlier step with nobody to decide it.
+      conditions.push({ status: { in: ['PENDING_TL_APPROVAL', 'PENDING_MANAGER_APPROVAL'] }, currentApproverId: null });
     }
 
     if (hasHrAuthority || ['ADMIN', 'SUPER_ADMIN'].includes(effectiveRoleName)) {
@@ -510,7 +514,7 @@ export class ChangeRequestsService {
 
     const roleName = this.accessPolicy.roleName(requester);
     
-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
       throw new ForbiddenException('Not authorized to approve this request');
     }
 
@@ -594,7 +598,7 @@ export class ChangeRequestsService {
     }
 
     const roleName = this.accessPolicy.roleName(requester);
-    if (req.currentApproverId && req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+    if (req.currentApproverId !== requester.id && !['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
       throw new ForbiddenException('Not authorized to reject this request');
     }
 

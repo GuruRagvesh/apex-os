@@ -31,6 +31,7 @@ import type {
   InsightsEnvelope,
   SeriesBucket,
 } from './attendance-insights.types';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 /** Query of GET /insights/attendance/dashboard. Every field only narrows or picks a period. */
 export interface DashboardQuery {
@@ -433,6 +434,7 @@ export class AttendanceInsightsService {
       select: {
         id: true,
         joiningDate: true,
+        internshipStartedOn: true,
         lastWorkingDate: true,
         attendanceProfiles: {
           where: { effectiveFrom: { lt: end }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: start } }] },
@@ -443,13 +445,15 @@ export class AttendanceInsightsService {
     return users as Array<{
       id: string;
       joiningDate: Date | null;
+      internshipStartedOn: Date | null;
       lastWorkingDate: Date | null;
       attendanceProfiles: Array<{ attendanceRequired: boolean; effectiveFrom: Date; effectiveTo: Date | null }>;
     }>;
   }
 
   private applies(person: Awaited<ReturnType<AttendanceInsightsService['requiredPeople']>>[number], date: string): boolean {
-    if (person.joiningDate && this.tva.companyBusinessDate(person.joiningDate) > date) return false;
+    const start = employedFrom(person);
+    if (start && this.tva.companyBusinessDate(start) > date) return false;
     if (person.lastWorkingDate && this.tva.companyBusinessDate(person.lastWorkingDate) < date) return false;
     const noon = this.tva.companyInstantAt(date, '12:00') as Date;
     const profile = person.attendanceProfiles

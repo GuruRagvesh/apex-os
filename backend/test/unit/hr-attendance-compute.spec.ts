@@ -15,6 +15,8 @@ import {
   computeRequests,
   dailyExportRows,
   dailyStatus,
+  listedOnDay,
+  monthlyPopulation,
   emptyAgg,
   hm,
   leaveSplit,
@@ -328,6 +330,62 @@ describe('HR Attendance: requests', () => {
   it('cancelled leave and people out of scope never show', () => {
     const r = computeRequests({ ...base, state: 'all', corrections: [cor({ userId: 'ZZ' })], leaves });
     expect(r.rows.map((x) => x.id)).toEqual(['l1']);
+  });
+});
+
+describe('HR Attendance: who the daily register lists', () => {
+  const date = '2026-06-10';
+  const none = { punchInAt: null, punchOutAt: null, workedMinutes: 0 };
+  const punched = { ...none, punchInAt: at('2026-06-10T09:30') };
+  const leaver = (last: string | null) => ({ ...person('L'), isActive: false, joiningDate: new Date('2026-01-01T00:00:00Z'), internshipStartedOn: null, lastWorkingDate: last ? new Date(`${last}T00:00:00Z`) : null }) as AttPerson;
+
+  it('a deactivated person on a day they worked, with or without a last working day', () => {
+    expect(listedOnDay(leaver('2026-10-31'), date, punched, false)).toBe(true);
+    expect(listedOnDay(leaver(null), date, punched, false)).toBe(true);
+    expect(listedOnDay(leaver(null), date, none, true)).toBe(true);
+    // Their absences count too while they were still employed.
+    expect(listedOnDay(leaver('2026-10-31'), date, none, false)).toBe(true);
+  });
+
+  it('never after the last working day, and no stored absence when that day is not known', () => {
+    expect(listedOnDay(leaver('2026-06-09'), date, punched, false)).toBe(false);
+    expect(listedOnDay(leaver(null), date, none, false)).toBe(false);
+    expect(listedOnDay(leaver('2026-10-31'), date, undefined, false)).toBe(false);
+  });
+
+  it('active people are listed without a record, from the day they started', () => {
+    const active = { ...leaver(null), isActive: true };
+    expect(listedOnDay(active, date, undefined, false)).toBe(true);
+    expect(listedOnDay(active, '2025-12-31', undefined, false)).toBe(false);
+  });
+
+  it('the row and the Excel file say Left', () => {
+    const reg = computeDailyRegister({
+      scope: 'COMPANY', date: '2026-11-03', today: TODAY, filters: { departmentId: null, type: null, search: null },
+      people: PEOPLE.map((p) => (p.id === 'A' ? { ...p, isActive: false } : p)), exits: [], days: NOV.filter((x) => x.date === '2026-11-03'), previous: [],
+      sessions: [], shifts: SHIFTS, clock, canExport: true, generatedAt: 'x', pendingCorrections: 0, blockedIds: null,
+    });
+    expect(reg.rows.filter((r) => r.left).map((r) => r.name)).toEqual(['Person A']);
+    expect(dailyExportRows(reg).map((r) => r[0])).toContain('Person A (Left)');
+  });
+
+  it('the page shows the people who work here, or only those who have left, with their count', () => {
+    const show = (which: 'active' | 'left') => computeDailyRegister({
+      scope: 'COMPANY', date: '2026-11-03', today: TODAY, filters: { departmentId: null, type: null, search: null }, show: which,
+      people: PEOPLE.map((p) => (p.id === 'A' ? { ...p, isActive: false } : p)), exits: [], days: NOV.filter((x) => x.date === '2026-11-03'), previous: [],
+      sessions: [], shifts: SHIFTS, clock, canExport: true, generatedAt: 'x', pendingCorrections: 0, blockedIds: null,
+    });
+    expect(show('active').rows.map((r) => r.name)).toEqual(['Person B', 'Person C']);
+    expect(show('left').rows.map((r) => r.name)).toEqual(['Person A']);
+    expect([show('active').leftCount, show('left').leftCount]).toEqual([1, 1]);
+  });
+
+  it('the month lists a deactivated person only if they worked in it', () => {
+    const month = (m: string, days: unknown[]) => monthlyPopulation({ month: m, today: TODAY, filters: { departmentId: null, type: null, search: null }, exits: [], people: [leaver(null)], days: days as never });
+    const stored = { userId: 'L', ...none };
+    expect(month('2026-06', [{ ...stored, ...punched, date }])).toEqual(['L']);
+    expect(month('2026-06', [{ ...stored, date }])).toEqual([]);
+    expect(month('2026-07', [{ ...stored, ...punched, date }])).toEqual([]);
   });
 });
 

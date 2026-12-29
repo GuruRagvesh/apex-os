@@ -42,6 +42,6 @@ import { LeaveBalancesController } from './balances/leave-balances.controller';
   ],
   providers: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, LeaveDayUpdateService, CompOffService, LeaveRoutingService, LeaveEvidenceStorage, LeaveSchedulerService, LeaveBalancesService],
   controllers: [LeaveController, CompOffController, LeaveBalancesController],
-  exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService],
+  exports: [LeaveService, LeaveBalanceService, LeaveWorkingDayService, LeaveSettlementService, CompOffService, LeaveRoutingService, LeaveBalancesService],
 })
 export class LeaveModule {}

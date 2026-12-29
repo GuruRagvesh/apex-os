@@ -101,29 +101,13 @@ export const isInternPerson = (p: { role?: string | null; employmentType?: strin
 /** Works without a salary ("Unpaid intern"): leave is counted, but there is no salary to cut. */
 export const isUnpaidPerson = (p: { employmentType?: string | null }) => /unpaid/i.test(p.employmentType ?? '');
 
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-
-/** 3000 -> "5/6", 5400 -> "1 1/2", -1800 -> "-1/2", 0 -> "0". */
+/** Days as people write them, to two decimals: 5400 -> "1.5", 7200 -> "2", 1200 -> "0.33", -1800 -> "-0.5". Never added up: sums stay in units. */
 export function unitsText(units: number): string {
-  if (units === 0) return '0';
-  const sign = units < 0 ? '-' : '';
-  const n = Math.abs(units);
-  const whole = Math.floor(n / DAY_UNITS);
-  const rest = n % DAY_UNITS;
-  if (rest === 0) return `${sign}${whole}`;
-  const g = gcd(rest, DAY_UNITS);
-  return `${sign}${whole ? `${whole} ` : ''}${rest / g}/${DAY_UNITS / g}`;
+  return String(Math.round((units / DAY_UNITS) * 100) / 100 || 0);
 }
 
-/** unitsText() as a number to two decimals, for a spreadsheet: "8 2/3" -> 8.67. */
-export function unitsNumber(text: string): number {
-  const sign = text.startsWith('-') ? -1 : 1;
-  const sum = text.replace('-', '').split(' ').reduce((n, part) => {
-    const [top, bottom] = part.split('/').map(Number);
-    return n + top / (bottom || 1);
-  }, 0);
-  return sign * Math.round(sum * 100) / 100;
-}
+/** unitsText() as a number, for a spreadsheet: "8.67" -> 8.67. */
+export const unitsNumber = (text: string): number => Number(text);
 
 /** A stored day figure (Float) back to exact units. */
 export const daysToUnits = (days: number | null | undefined): number => Math.round((days ?? 0) * DAY_UNITS);
