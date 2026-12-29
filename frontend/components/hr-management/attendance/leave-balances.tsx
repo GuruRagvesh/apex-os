@@ -61,22 +61,22 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
-      <div className={cx('top')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+      <div className={cx('top', 'one')}>
         <h3 className={cx('ttl')}>Leave balances <Info tip="Each person's leave for the financial year: allowed, used, waiting and left." /></h3>
         {!absentOpen && <>
-        <div style={{ width: 130 }}>
+        <div className={cx('fy')}>
           <Select aria-label="Financial year" value={String(data.year)} onChange={(e) => setFilters({ ...filters, year: e.target.value })}>
             {data.years.map((y) => <option key={y} value={y}>FY {String(y % 100).padStart(2, '0')}–{String((y + 1) % 100).padStart(2, '0')}</option>)}
           </Select>
         </div>
-        <div style={{ width: 210 }}>
+        <div className={cx('dep')}>
           <SearchableSelect aria-label="Department" searchPlaceholder="Type a department…" value={filters.departmentId} onChange={(e) => setFilters({ ...filters, departmentId: e.target.value })}>
             <option value="">All departments</option>
             {data.departments.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
             <option value="none">No department</option>
           </SearchableSelect>
         </div>
-        <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, minWidth: 200, textAlign: 'left' }} />
+        <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} />
         </>}
         <div className={cx('tg')} role="group" aria-label="Show">
           {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Cut from salary · ${data.lines.filter(paidBySalary).length}`], ['check', `Differs from sheet · ${data.lines.filter(sheetDiffers).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
