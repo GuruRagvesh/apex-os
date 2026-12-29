@@ -14,6 +14,7 @@ import { HALF_DAY_REQUIRED_MINUTES } from '../attendance/evaluation/refined-atte
 import { viewDepartmentOf } from '../../../common/services/view-scope';
 import { PunchPhotoStorage } from '../attendance/punch/punch-photo.storage';
 import { punchPhotoDelivery } from '../attendance/punch/punch-photo-mirror';
+import { employedFrom } from '../../../common/utils/employed-from';
 
 const LEADER_ROLES = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
 const PERSONAL_INSIGHT_ROLES = ['INTERN', 'EMPLOYEE', 'TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'];
@@ -412,7 +413,7 @@ export class TeamInsightsService {
     }
     const users = await this.prisma.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, joiningDate: true, lastWorkingDate: true },
+      select: { id: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true },
     });
     const timezone = this.tva.companyTimezone();
     const periodStart = this.tva.companyInstantAt(scheduledDates[0], '00:00') as Date;
@@ -434,7 +435,8 @@ export class TeamInsightsService {
     let employmentExcludedDays = 0;
     let unresolvedScheduleDays = 0;
     for (const user of users) {
-      const joined = user.joiningDate ? formatInTimeZone(user.joiningDate, timezone, 'yyyy-MM-dd') : null;
+      const start = employedFrom(user);
+      const joined = start ? formatInTimeZone(start, timezone, 'yyyy-MM-dd') : null;
       const left = user.lastWorkingDate ? formatInTimeZone(user.lastWorkingDate, timezone, 'yyyy-MM-dd') : null;
       for (const date of scheduledDates) {
         if ((joined && date < joined) || (left && date > left)) {

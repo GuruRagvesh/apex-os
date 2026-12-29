@@ -245,6 +245,19 @@ describe('attendance and leave rules', () => {
     expect((await statement(C.id)).totals).toMatchObject({ given: '14', left: '13' });
   });
 
+  it('an intern who became an employee keeps the internship days, with an intern’s leave for them', async () => {
+    await start();
+    const { B } = seed.employees;
+    await h.prisma.user.update({ where: { id: B.id }, data: { joiningDate: at('2026-11-02'), internshipStartedOn: at('2026-04-13') } });
+    const { out } = await importSheet(['2026-06-01', '2026-06-02', '2026-11-03'].map((d) => `TE-011,Employee B,${d},A,,,,`));
+    expect(out).toMatchObject({ applied: 3, failed: 0 });
+    // June: one day from the month's leave, one from salary. November: casual leave.
+    expect(await day(B.id, '2026-06-01')).toMatchObject({ leaveDeducted: 1, lwpDeducted: 0 });
+    expect(await day(B.id, '2026-06-02')).toMatchObject({ leaveDeducted: 0, lwpDeducted: 1 });
+    expect(await day(B.id, '2026-11-03')).toMatchObject({ leaveDeducted: 1, lwpDeducted: 0 });
+    expect((await statement(B.id)).pools).toMatchObject({ casual: { given: '5', left: '4' }, emergency: { given: '2', left: '2' } });
+  });
+
   it('imports April although the company setup starts in August, and prices a day already marked final', async () => {
     await start();
     const { A } = seed.employees;

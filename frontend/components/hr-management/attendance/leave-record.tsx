@@ -55,7 +55,7 @@ export function LeaveRecordDialog({ userId, name, year, canAdjust = false, onClo
 }
 
 function Record({ d }: { d: Extract<LeaveRecord, { active: true }> }) {
-  const pools = [['Casual', d.pools.casual], ['Emergency', d.pools.emergency], ['This month', d.pools.monthly]] as const;
+  const pools = [['Casual', d.pools.casual], ['Emergency', d.pools.emergency], [d.person.intern ? 'This month' : 'As an intern', d.pools.monthly]] as const;
   const box = { border: '1px solid var(--line)', borderRadius: 10, padding: '8px 10px' } as const;
   return (
     <>

@@ -35,6 +35,7 @@ import type { AttendanceFilterDto, AttendanceQueryDto, DailyQueryDto, MonthlyExp
 import { EMPLOYMENT_BUCKETS } from '../people/hr-people.dto';
 import type { EmploymentBucket } from '../people/hr-people.types';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './hr-attendance.types';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 type Scope = Exclude<HrScope, { kind: 'NONE' }>;
 
@@ -47,6 +48,7 @@ const PERSON_SELECT = {
   gender: true,
   dateOfBirth: true,
   joiningDate: true,
+  internshipStartedOn: true,
   lastWorkingDate: true,
   employmentState: true,
   scheduledActivationOn: true,
@@ -452,7 +454,7 @@ export class HrAttendanceService {
       today,
       filters: this.filters(query),
       // Who could have a record that day: people still here (no last day before it).
-      people: people.filter((p) => p.isActive && (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(p.joiningDate) <= date)),
+      people: people.filter((p) => p.isActive && (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(employedFrom(p)!) <= date)),
       exits,
       days: days.filter((d) => d.date === date),
       previous: days.filter((d) => d.date === previous),

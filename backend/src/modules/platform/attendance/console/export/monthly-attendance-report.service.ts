@@ -12,6 +12,7 @@ import { csvPackage, packageName, workbookName } from './report-csv';
 import { monthlyAttendanceWorkbookBuffer } from './report-workbook';
 import type { MonthlyAttendanceReport, ReportSourceFacts } from './report-model';
 import { viewDepartmentOf } from '../../../../../common/services/view-scope';
+import { employedFrom } from '../../../../../common/utils/employed-from';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -73,6 +74,7 @@ export function reportUserSelect(photos: boolean) {
     designation: true,
     employmentType: true,
     joiningDate: true,
+    internshipStartedOn: true,
     lastWorkingDate: true,
     isActive: true,
     avatar: true,
@@ -194,7 +196,7 @@ export class MonthlyAttendanceReportService {
           {
             isActive: true,
             AND: [
-              { OR: [{ joiningDate: null }, { joiningDate: { lte: monthEndInstant } }] },
+              { OR: [{ joiningDate: null }, { joiningDate: { lte: monthEndInstant } }, { internshipStartedOn: { lte: monthEndInstant } }] },
               { OR: [{ lastWorkingDate: null }, { lastWorkingDate: { gte: monthStartInstant } }] },
             ],
           },
@@ -370,7 +372,7 @@ export class MonthlyAttendanceReportService {
         department: u.department?.name ?? null,
         designation: u.designation ?? null,
         employmentType: u.employmentType ?? null,
-        joiningDate: u.joiningDate ? businessDate(u.joiningDate) : null,
+        joiningDate: u.joiningDate ? businessDate(employedFrom(u)!) : null,
         lastWorkingDate: u.lastWorkingDate ? businessDate(u.lastWorkingDate) : null,
       })),
       profiles: facts.profiles.map((p: any) => ({

@@ -69,7 +69,7 @@ export class LeaveLedgerService {
     const [user, rows, closes, adjustments, sheet] = await Promise.all([
       client.user.findUnique({
         where: { id: userId },
-        select: { joiningDate: true, lastWorkingDate: true, employmentType: true, role: { select: { name: true } } },
+        select: { joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, employmentType: true, role: { select: { name: true } } },
       }),
       client.dailyAttendance.findMany({
         where: { userId, date: range },
@@ -126,6 +126,7 @@ export class LeaveLedgerService {
       joinedOn: iso(user.joiningDate),
       leftOn: iso(user.lastWorkingDate),
       intern,
+      internFrom: iso(user.internshipStartedOn),
       noSalary,
       days,
       adjustments: adjustments.map((a: any) => ({ key: a.lineKey, date: iso(a.entryDate)!, pool: a.pool, units: a.units, reason: a.reason })),
@@ -246,7 +247,7 @@ export class LeaveLedgerService {
       },
       /** HR's balance sheet decides up to this day; earlier days are listed but already inside it. */
       startsFrom: result.startsFrom ? { date: result.startsFrom.date, left: unitsText(result.startsFrom.units) } : null,
-      pools: result.intern ? { monthly: pool(result.pools.MONTHLY) } : { casual: pool(result.pools.CASUAL), emergency: pool(result.pools.EMERGENCY) },
+      pools: result.intern ? { monthly: pool(result.pools.MONTHLY) } : { ...(result.pools.MONTHLY.given ? { monthly: pool(result.pools.MONTHLY) } : {}), casual: pool(result.pools.CASUAL), emergency: pool(result.pools.EMERGENCY) },
       credits: result.lines
         .filter((l) => l.kind === 'CREDIT' || l.kind === 'LAPSED' || l.kind === 'ADJUSTMENT')
         .map((l) => ({ date: l.date, kind: l.kind, pool: l.pool, amount: unitsText(l.units), reason: l.reason ?? null })),

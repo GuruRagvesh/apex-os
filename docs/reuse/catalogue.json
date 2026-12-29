@@ -2237,6 +2237,33 @@
       "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
     },
     {
+      "id": "employed-from",
+      "name": "employedFrom",
+      "area": "backend-common",
+      "kind": "helper",
+      "path": "backend/src/common/utils/employed-from.ts",
+      "line": 6,
+      "exports": [
+        "employedFrom"
+      ],
+      "reuseLevel": "IMPORT",
+      "usedByCount": 9,
+      "testImporters": 1,
+      "usedByExamples": [
+        "backend/src/modules/platform/attendance/timeline/employee-timeline.service.ts",
+        "backend/src/modules/platform/attendance/import/attendance-import.service.ts",
+        "backend/src/modules/platform/attendance/console/export/monthly-attendance-report.service.ts"
+      ],
+      "tests": [
+        "backend/test/unit/employed-from.spec.ts"
+      ],
+      "need": "time",
+      "summary": "The first day a person worked here: the internship start if they were an intern first, else the joining date.",
+      "howToUse": "`const start = employedFrom(user)`; select both `joiningDate` and `internshipStartedOn`.",
+      "limits": "`joiningDate` alone is the day they became an employee: use it only for the leave of an employee and to show it.",
+      "lastVerifiedCommit": "21032cfa9f3beedbc3ae9f935e3b72257b20c35e"
+    },
+    {
       "id": "attendance-day",
       "name": "classifyDay",
       "area": "backend-modules",

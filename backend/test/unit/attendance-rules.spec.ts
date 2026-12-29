@@ -180,6 +180,40 @@ describe('the ledger', () => {
     expect([r.given, r.lapsed, r.used, r.unpaid, r.left].map((u) => u / 3600)).toEqual([3, 1, 1, 0.5, 1]);
   });
 
+  describe('an intern who became an employee in the year', () => {
+    const became = { joinedOn: '2026-11-01', internFrom: '2026-04-13', today: '2026-12-29' };
+    const inDays = (...units: number[]) => units.map((u) => u / 3600);
+    it('has interns’ leave before that day and an employee’s from it', () => {
+      const r = run({ ...became, days: [day('2026-05-04', 3600), day('2026-05-05', 1800), day('2026-11-10', 5400), day('2026-12-02', 3600)] });
+      expect(r.days.get('2026-05-04')).toMatchObject({ leaveUnits: 3600, unpaidUnits: 0 });
+      expect(r.days.get('2026-05-05')).toMatchObject({ leaveUnits: 0, unpaidUnits: 1800 });
+      // April to October a day each, six of them not used; then 5 casual and 2 emergency.
+      expect(inDays(r.pools.MONTHLY.given, r.lapsed, r.pools.CASUAL.given, r.pools.EMERGENCY.given)).toEqual([7, 6, 5, 2]);
+      expect(inDays(r.left, r.pools.MONTHLY.left, r.unpaid)).toEqual([4.5, 0, 0.5]);
+    });
+    it('does not give an intern’s day in a month that already gives casual leave', () => {
+      const month = (joinedOn: string) => {
+        const r = run({ ...became, joinedOn });
+        return inDays(r.pools.MONTHLY.given, r.pools.CASUAL.given, r.pools.MONTHLY.left);
+      };
+      expect(month('2026-11-15')).toEqual([7, 5, 0]);
+      expect(month('2026-11-16')).toEqual([8, 4, 0]);
+    });
+    it('starts from HR’s figure when there is one', () => {
+      const r = run({ ...became, hrBalance: { date: '2026-11-30', units: 5.5 * 3600, reason: 'sheet' }, days: [day('2026-05-04', 3600), day('2026-12-02', 3600)] });
+      expect(inDays(r.left, r.used)).toEqual([4.5, 1]);
+      expect(r.days.get('2026-05-04')).toMatchObject({ leaveUnits: 3600, unpaidUnits: 0 });
+    });
+    it('had only interns’ leave in a year that ended before it', () => {
+      const r = run({ ...became, joinedOn: '2027-05-01' });
+      expect(inDays(r.pools.MONTHLY.given, r.pools.CASUAL.given, r.pools.EMERGENCY.given)).toEqual([9, 0, 0]);
+    });
+    it('has only an employee’s leave in a later year', () => {
+      const r = run({ ...became, internFrom: '2025-06-01', joinedOn: '2026-04-01' });
+      expect(inDays(r.pools.MONTHLY.given, r.left)).toEqual([0, 14]);
+    });
+  });
+
   it('leaves a closed month as it was reported', () => {
     const r = run({ days: [day('2026-05-04', 0, { cutUnits: null, storedLeaveUnits: 1800, storedUnpaidUnits: 1800 })] });
     expect(r.days.get('2026-05-04')).toEqual({ leaveUnits: 1800, unpaidUnits: 1800, overUnits: 0, writable: false });

@@ -11,6 +11,7 @@ import {
   EmploymentFacts,
   OverlappingProfileError,
 } from './employee-timeline.types';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 /**
  * Employee Attendance Timeline (Attendance Base Layer, BL-3).
@@ -80,7 +81,7 @@ export class EmployeeTimelineService {
    * from the day after.
    */
   private employmentOn(
-    user: { joiningDate: Date | null; lastWorkingDate: Date | null } | null,
+    user: { joiningDate: Date | null; internshipStartedOn?: Date | null; lastWorkingDate: Date | null } | null,
     businessDate: string,
   ): EmploymentFacts {
     if (!user) {
@@ -92,7 +93,7 @@ export class EmployeeTimelineService {
       };
     }
 
-    const joining = this.formatOrNull(user.joiningDate);
+    const joining = this.formatOrNull(employedFrom(user));
     const lastWorking = this.formatOrNull(user.lastWorkingDate);
 
     if (!joining) {
@@ -205,7 +206,7 @@ export class EmployeeTimelineService {
     const [user, profileRow] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, joiningDate: true, lastWorkingDate: true },
+        select: { id: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true },
       }),
       this.prisma.employeeAttendanceProfile.findFirst({
         where: { userId, ...inForce },

@@ -71,6 +71,8 @@ export interface LedgerInput {
   joinedOn: string | null;
   leftOn: string | null;
   intern: boolean;
+  /** The day an employee started as an intern. They have interns' leave from then until the day before `joinedOn`. */
+  internFrom?: string | null;
   /** Has no salary: what leave cannot cover is counted as over leave, never as a salary cut. */
   noSalary?: boolean;
   days: LedgerDay[];
@@ -100,6 +102,7 @@ const monthEnd = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
+const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
 const nextMonth = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
@@ -127,16 +130,31 @@ export function projectLedger(input: LedgerInput): LedgerResult {
 
   const from = input.joinedOn && input.joinedOn > yearStart ? input.joinedOn : yearStart;
   const employed = from <= yearEnd && (!input.leftOn || input.leftOn >= yearStart);
-  if (employed && input.intern) {
+  /** An intern's leave, a month at a time, from `start` up to `end`. */
+  const monthly = (start: string, end: string, skipMonth?: string) => {
     const units = toUnits(rules.leave.internMonthlyDays)!;
-    const lastDay = [yearEnd, input.today, input.leftOn ?? yearEnd].sort()[0];
-    for (let month = from.slice(0, 7); `${month}-01` <= lastDay; month = nextMonth(month)) {
-      const start = month === from.slice(0, 7) ? from : `${month}-01`;
-      if (start !== `${month}-01` && Number(start.slice(8, 10)) > rules.leave.joinMonthCountsUntilDay) continue;
-      credit(`CREDIT:MONTHLY:${month}`, start, 'MONTHLY', units, 'Leave for the month');
-      // Lapses only once the month is over.
-      if (monthEnd(month) < input.today) events.push({ date: monthEnd(month), order: 2, lapse: month });
+    const lastDay = [end, input.today, input.leftOn ?? end].sort()[0];
+    for (let month = start.slice(0, 7); `${month}-01` <= lastDay; month = nextMonth(month)) {
+      const first = month === start.slice(0, 7) ? start : `${month}-01`;
+      if (first > lastDay || month === skipMonth) continue;
+      if (first !== `${month}-01` && Number(first.slice(8, 10)) > rules.leave.joinMonthCountsUntilDay) continue;
+      credit(`CREDIT:MONTHLY:${month}`, first, 'MONTHLY', units, 'Leave for the month');
+      // Lapses once the month, or the internship, is over.
+      const over = [monthEnd(month), end].sort()[0];
+      if (over < input.today) events.push({ date: over, order: 2, lapse: month });
     }
+  };
+  // Became an employee: interns' leave before that day, an employee's from it.
+  const employeeFrom = !input.intern && input.internFrom && input.joinedOn && input.internFrom < input.joinedOn ? input.joinedOn : null;
+  if (employeeFrom && employeeFrom > yearStart) {
+    const start = input.internFrom! > yearStart ? input.internFrom! : yearStart;
+    const end = [dayBefore(employeeFrom), yearEnd].sort()[0];
+    // A month that already gives casual leave does not give an intern's day as well.
+    const counts = Number(employeeFrom.slice(8, 10)) <= rules.leave.joinMonthCountsUntilDay;
+    if (start <= end) monthly(start, end, counts ? employeeFrom.slice(0, 7) : undefined);
+  }
+  if (employed && input.intern) {
+    monthly(from, yearEnd);
   } else if (employed) {
     const share = yearlyEntitlement(rules, { yearStart, yearEnd, joinedOn: input.joinedOn });
     const why = from === yearStart ? 'Leave for the year' : `Joined in the year: casual leave for ${share.months} month${share.months === 1 ? '' : 's'}`;
@@ -203,7 +221,7 @@ export function projectLedger(input: LedgerInput): LedgerResult {
     let salary = open ? day.cutUnits! - fromLeave : day.storedUnpaidUnits;
     const asked = fromLeave;
     // Interns have one pool; for everyone else the rules say which comes first.
-    let order: LeavePoolName[] = input.intern
+    let order: LeavePoolName[] = input.intern || (employeeFrom && day.date < employeeFrom)
       ? ['MONTHLY', 'CASUAL', 'EMERGENCY']
       : ((input.fundingOrderOn?.(day.date) ?? rules.fundingOrder).filter((s) => s !== 'SALARY') as LeavePoolName[]);
     if (day.emergencyFirst && order.includes('EMERGENCY')) order = ['EMERGENCY', ...order.filter((p) => p !== 'EMERGENCY')];

@@ -59,7 +59,7 @@ model User {
   probationEndsOn           DateTime?
   /// Contract or internship end date, entered by HR per person. Null = not recorded.
   contractEndsOn            DateTime?
-  /// The day the person started as an intern, entered by HR. Null = not recorded. Shown only; leave follows joiningDate.
+  /// The day the person started as an intern, entered by HR. Null = not recorded. Before joiningDate they have an intern's leave.
   internshipStartedOn       DateTime?
   /// Tokens issued before this instant are rejected. Set on archive, rehire,
   /// permanent delete and admin password reset.

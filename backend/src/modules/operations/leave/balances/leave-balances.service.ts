@@ -145,7 +145,7 @@ export class LeaveBalancesService {
         ...(where.userIds ? { id: { in: where.userIds } } : {}),
         AND: [
           { OR: [{ lastWorkingDate: null }, { lastWorkingDate: { gte: new Date(`${start}T00:00:00.000Z`) } }] },
-          { OR: [{ joiningDate: null }, { joiningDate: { lte: new Date(`${end}T23:59:59.000Z`) } }] },
+          { OR: [{ joiningDate: null }, { joiningDate: { lte: new Date(`${end}T23:59:59.000Z`) } }, { internshipStartedOn: { lte: new Date(`${end}T23:59:59.000Z`) } }] },
           ...(q ? [{ OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { employeeId: { contains: q, mode: 'insensitive' as const } }] }] : []),
         ],
         ...(where.departmentId ? { departmentId: where.departmentId === 'none' ? null : where.departmentId } : {}),
