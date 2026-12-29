@@ -4,6 +4,7 @@
  * stored day together, undo puts all of them back, and the guards hold.
  * Synthetic people only. August 2026: Mon 3 to Fri 7 are working days, Sun 9 is off.
  */
+import { Prisma } from '@prisma/client';
 import { buildHarness, givenApprovedLeave, givenAttendance, Harness, Seed, seedCompany } from './harness';
 import { TVAService } from '../../src/common/services/tva.service';
 import { EventLoggerService } from '../../src/common/services/event-logger.service';
@@ -156,6 +157,34 @@ describe('Edit and Delete in the registers (PostgreSQL)', () => {
     expect(await h.prisma.operationalEvent.count({ where: { action: 'ATTENDANCE_OFFICIAL_REVISED' } })).toBe(10);
   });
 
+  it('undo puts a day from before the rules back exactly: final, straight from salary, with its leave', async () => {
+    const old = { status: 'ABSENT' as const, evaluationState: 'FINALIZED' as const, cutUnits: null, cutLeaveEligible: null, cutDetail: Prisma.DbNull, ruleVersionId: null, decidedBy: null, leaveDeducted: 0, lwpDeducted: 1 };
+    await h.prisma.dailyAttendance.update({ where: { userId_date: { userId: A, date: at(WED) } }, data: old });
+    await ledger.sync(A, 2026);
+    const plain = async (d: string) => { const { updatedAt: _u, revision: _r, ...rest } = await day(d); return rest; };
+    const [before, left, stored] = [await row(), await leave(), await plain(WED)];
+    for (const to of ['PRESENT', 'HALF_DAY', 'LEAVE', 'UNPAID', 'HOLIDAY', 'CLEAR']) {
+      await change([WED], to);
+      await edit.undo(seed.actors.hr, A, { dates: [WED] });
+      expect([to, await plain(WED), await leave()]).toEqual([to, stored, left]);
+    }
+    // Two edits are taken back one at a time.
+    await change([WED, TUE], 'PRESENT');
+    const first = await plain(WED);
+    await change([WED], 'LEAVE');
+    await edit.undo(seed.actors.hr, A, { dates: [WED] });
+    expect(await plain(WED)).toEqual(first);
+    await edit.undo(seed.actors.hr, A, { dates: [WED, TUE] });
+    expect([await plain(WED), await leave(), await row()]).toEqual([stored, left, before]);
+  });
+
+  it('a day worked out again since the edit is not put back to what was stored', async () => {
+    await change([WED], 'PRESENT');
+    await h.prisma.dailyAttendance.update({ where: { userId_date: { userId: A, date: at(WED) } }, data: { sourceFingerprint: 'worked-out-again' } });
+    await edit.undo(seed.actors.hr, A, { dates: [WED] });
+    expect(await day(WED)).toMatchObject({ status: 'ABSENT', decidedBy: 'AUTO' });
+  });
+
   it('a company day off can only be set to Present, and one refused day saves none', async () => {
     await change([SUN], 'PRESENT');
     expect((await day(SUN)).calculationReason).toBe('WORKED_ON_WEEKLY_OFF');
@@ -229,6 +258,22 @@ describe('Edit and Delete in the registers (PostgreSQL)', () => {
       expect(await total()).toBeCloseTo(3.5);
       await expect(set({ salary: 300 })).rejects.toThrow(/cannot be set to 300/);
       expect((await set({})).after.salary).toBe('3.5');
+    });
+
+    it('the salary cut of days from before the rules can change too; a closed month cannot', async () => {
+      const where = { userId: A, date: { in: [WED, FRI].map(at) } };
+      await h.prisma.dailyAttendance.updateMany({ where, data: { status: 'ABSENT', evaluationState: 'FINALIZED', cutUnits: null, cutLeaveEligible: null, leaveDeducted: 0, lwpDeducted: 1 } });
+      const start = (await set({})).after;
+      expect(start.salary).toBe('2');
+      expect((await set({ salary: 0.5 })).after).toEqual({ ...start, salary: '0.5' });
+      expect([(await day(FRI)).lwpDeducted, (await day(WED)).lwpDeducted]).toEqual([0, 0.5]);
+      // Read again and saved again, it stays.
+      await set({});
+      expect((await set({})).after).toEqual({ ...start, salary: '0.5' });
+      expect((await set({ salary: 2 })).after).toEqual(start);
+      await h.prisma.attendanceMonthClose.create({ data: { month: MONTH, status: 'SENT' } as any });
+      await expect(set({ salary: 0 })).rejects.toThrow(/sent to Finance/);
+      await h.prisma.attendanceMonthClose.deleteMany();
     });
 
     it('all numbers of a save together; who may do it; what is refused', async () => {

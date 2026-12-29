@@ -11,6 +11,7 @@
  * Finance is refused. All the days of one call are saved together or not at all.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { OperationalAction } from '../../../../common/services/event-logger.service';
@@ -221,7 +222,7 @@ export class RegisterEditService {
     const actorId = await this.mayEdit(actor, userId);
     const dates = this.dates(body?.dates);
     await this.prisma.$transaction(async (tx: any) => {
-      for (const [i, date] of dates.entries()) {
+      for (const date of dates) {
         const where = { userId_date: { userId, date: asDate(date) } };
         const day = await tx.dailyAttendance.findUnique({ where });
         const edit = day?.lastRegularizationId
@@ -235,16 +236,38 @@ export class RegisterEditService {
           select: { id: true },
         });
         // The same gate and evaluator as the edit; a day that did not exist before goes away after it.
-        const revision = await this.evaluator.reviseForApprovedCorrection(tx, userId, date, earlier?.id ?? null, { authority: 'INDIVIDUAL_REVIEW', skipLedger: edit.basedOnFingerprint !== NO_DAY && !this.lastOfYear(dates, i) });
+        const revision = await this.evaluator.reviseForApprovedCorrection(tx, userId, date, earlier?.id ?? null, { authority: 'INDIVIDUAL_REVIEW', skipLedger: true });
         const removed = edit.basedOnFingerprint === NO_DAY && !earlier;
-        await this.audit(tx, actorId, date, day, removed ? null : revision.after, { undone: edit.id, reason: edit.reason, source: REGISTER_EDIT }, revision.after.id);
+        const kept = removed || date === this.tva.companyToday() ? null : await this.dayBefore(tx, edit.id, day);
+        const after = kept
+          // Exactly the day it was, with the leave, salary cut and final mark it had: working it out again can give
+          // another answer, because a day from before the rules was never decided by them.
+          ? await tx.dailyAttendance.update({ where, data: { ...kept, revision: revision.after.revision } })
+          : revision.after;
+        await this.audit(tx, actorId, date, day, removed ? null : after, { undone: edit.id, reason: edit.reason, source: REGISTER_EDIT }, after.id);
         if (removed) await tx.dailyAttendance.delete({ where });
       }
-      // Days taken away are no longer in the ledger's year either.
+      // Leave follows the days as they are now.
       const years = new Map(dates.map((d) => [this.yearOf(d), d]));
       for (const year of years.keys()) await this.evaluator.syncLeave(tx, userId, year);
     }, TRANSACTION);
     return { undone: dates.length };
+  }
+
+  /**
+   * The stored day as it was before an edit, from the edit's own history entry.
+   * Null when the day was worked out again since the edit (a punch, a leave
+   * decision, a recalculation): what was stored is then out of date.
+   */
+  private async dayBefore(tx: any, editId: string, now: any): Promise<Record<string, any> | null> {
+    const event = await tx.operationalEvent.findFirst({
+      where: { entityType: 'DailyAttendance', entityId: now.id, action: OperationalAction.ATTENDANCE_OFFICIAL_REVISED, metadata: { path: ['regularizationId'], equals: editId } },
+      select: { beforeValue: true, afterValue: true },
+    });
+    const stored = event?.beforeValue?.day;
+    if (!stored || event.afterValue?.sourceFingerprint !== now.sourceFingerprint) return null;
+    const { id: _id, userId: _userId, date: _date, createdAt: _createdAt, updatedAt: _updatedAt, revision: _revision, ...rest } = stored;
+    return { ...rest, cutDetail: rest.cutDetail ?? Prisma.DbNull };
   }
 
   // ── checks ─────────────────────────────────────────────────────────────────
@@ -295,11 +318,12 @@ export class RegisterEditService {
   }
 
   private audit(tx: any, actorId: string, businessDate: string, before: any, after: any, metadata: Record<string, any>, entityId = after?.id) {
-    const snap = (d: any) => (d ? { status: d.status, punchInAt: d.punchInAt, punchOutAt: d.punchOutAt, workedMinutes: d.workedMinutes, lateMinutes: d.lateMinutes, leaveDeducted: d.leaveDeducted, lwpDeducted: d.lwpDeducted, evaluationState: d.evaluationState, revision: d.revision } : undefined);
+    const snap = (d: any) => (d ? { status: d.status, punchInAt: d.punchInAt, punchOutAt: d.punchOutAt, workedMinutes: d.workedMinutes, lateMinutes: d.lateMinutes, leaveDeducted: d.leaveDeducted, lwpDeducted: d.lwpDeducted, evaluationState: d.evaluationState, revision: d.revision, sourceFingerprint: d.sourceFingerprint } : undefined);
     return tx.operationalEvent.create({
       data: {
         actorId, entityType: 'DailyAttendance', entityId, action: OperationalAction.ATTENDANCE_OFFICIAL_REVISED,
-        fromState: before?.status ?? 'NONE', toState: after?.status ?? 'NONE', metadata: { businessDate, ...metadata }, beforeValue: snap(before), afterValue: snap(after),
+        fromState: before?.status ?? 'NONE', toState: after?.status ?? 'NONE', metadata: { businessDate, ...metadata }, // The whole day before an edit: undo puts exactly this back.
+        beforeValue: before && metadata.regularizationId ? { ...snap(before), day: JSON.parse(JSON.stringify(before)) } : snap(before), afterValue: snap(after),
       },
     });
   }

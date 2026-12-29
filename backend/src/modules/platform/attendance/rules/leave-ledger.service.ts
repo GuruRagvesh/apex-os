@@ -407,6 +407,7 @@ export class LeaveLedgerService {
         if (given + extra) await add('ADJUSTMENT:', given + extra, want.given === null ? text('Balance', from.left, want.left!) : text('Given', from.given, want.given));
         if (given + extra && used) now = (await this.personYear(userId, year, tx))!;
         if (used) await add(USED_KEY, -used, want.used === null ? text('Balance', from.left, want.left!) : text('Used', from.used, want.used));
+        if (salary) await this.openDaysForSalary(tx, userId, now, day, salary);
         if (salary) await add(SALARY_KEY, salary, text('Salary Cut', from.salary, want.salary!));
         now = (await this.personYear(userId, year, tx))!;
       }
@@ -419,6 +420,39 @@ export class LeaveLedgerService {
         .catch(() => {});
     }
     return { ok: true, ...out };
+  }
+
+  /**
+   * A day from before the rules keeps the salary cut it was stored with, so a
+   * change of the cut could not reach it. The newest of them that the change
+   * needs get that same cut as their rule amount, straight from salary: the
+   * numbers stay what they are, and the ledger may now change them. Days with
+   * leave on them, and days of closed months, are left alone.
+   */
+  private async openDaysForSalary(tx: any, userId: string, now: PersonLeaveYear, until: string, salary: number) {
+    const after = now.startsFrom && now.startsFrom.date > now.yearStart ? now.startsFrom.date : null;
+    const [rows, closes] = await Promise.all([
+      tx.dailyAttendance.findMany({
+        where: { userId, date: { ...(after ? { gt: new Date(`${after}T00:00:00.000Z`) } : { gte: new Date(`${now.yearStart}T00:00:00.000Z`) }), lte: new Date(`${until}T00:00:00.000Z`) } },
+        select: { id: true, date: true, status: true, cutUnits: true, leaveDeducted: true, lwpDeducted: true },
+        orderBy: { date: 'desc' },
+      }),
+      tx.attendanceMonthClose.findMany({ where: { status: { in: ['FINALIZED', 'SENT'] } }, select: { month: true } }),
+    ]);
+    const closed = new Set(closes.map((c: any) => c.month));
+    let rest = Math.abs(salary);
+    for (const row of rows) {
+      if (rest <= 0) break;
+      if (closed.has(iso(row.date)!.slice(0, 7))) continue;
+      const split = now.days.get(row.id)!;
+      const room = salary < 0 ? split.unpaidUnits : row.status === 'WEEKLY_OFF' || row.status === 'HOLIDAY' ? 0 : Math.max(0, DAY_UNITS - split.leaveUnits - split.unpaidUnits);
+      if (!room) continue;
+      if (row.cutUnits === null) {
+        if (daysToUnits(row.leaveDeducted)) continue;
+        await tx.dailyAttendance.update({ where: { id: row.id }, data: { cutUnits: daysToUnits(row.lwpDeducted), cutLeaveEligible: false } });
+      }
+      rest -= room;
+    }
   }
 
   cleanYear(year?: number | string): number {
