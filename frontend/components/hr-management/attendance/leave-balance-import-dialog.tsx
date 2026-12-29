@@ -40,12 +40,12 @@ const fromText = (l: BalanceSheetLine) => {
 /** The sheet rows that keep the balance already in Apex. */
 const keepOf = (sides: Record<string, DataChoice>) => Object.keys(sides).filter((row) => sides[row] === 'SYSTEM').map(Number);
 
-function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
+export function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
   const colour = tone === 'bad' ? 'var(--alert)' : 'var(--accent)';
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
-function Tiles({ tiles }: { tiles: Array<{ label: string; n: number; alert?: boolean }> }) {
+export function Tiles({ tiles }: { tiles: Array<{ label: string; n: number; alert?: boolean }> }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 8, marginTop: 12 }}>
       {tiles.map((t) => (
@@ -77,7 +77,7 @@ function ChangeRow({ l }: { l: BalanceSheetLine }) {
 }
 
 /** What the AI that filled the template was unsure about: listed, never imported. */
-function Doubts({ issues, count }: { issues: Array<{ sheet: string; row: string; problem: string }>; count: number }) {
+export function Doubts({ issues, count }: { issues: Array<{ sheet: string; row: string; problem: string }>; count: number }) {
   if (!count) return null;
   return (
     <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>

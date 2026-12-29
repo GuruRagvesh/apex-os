@@ -187,6 +187,21 @@ const form = (file: File, setup?: BalanceSetup) => {
   return body;
 };
 
+/** Hands a file the server made to the browser's downloads. */
+export function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export const leaveBalanceKeys = {
   all: ['hr-leave-balances'] as const,
   imports: () => [...leaveBalanceKeys.all, 'imports'] as const,
@@ -205,20 +220,7 @@ export const leaveBalancesApi = {
   read: (file: File, setup?: BalanceSetup) => r<BalanceSheetReading>(api.post(`${BASE}/import/read`, form(file, setup), UPLOAD)),
   apply: (file: File, setup: BalanceSetup) => r<BalanceImportResult>(api.post(`${BASE}/import`, form(file, setup), UPLOAD)),
   importPrompts: () => r<Record<ImportFormat, string>>(api.get(`${BASE}/import/prompts`)),
-  downloadTemplate: async (format: ImportFormat) => {
-    const blob = await r<Blob>(api.get(`${BASE}/import/template.${format}`, { responseType: 'blob' }));
-    const url = URL.createObjectURL(blob);
-    try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `apex-leave-balance-template.${format}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  },
+  downloadTemplate: async (format: ImportFormat) => saveBlob(await r<Blob>(api.get(`${BASE}/import/template.${format}`, { responseType: 'blob' })), `apex-leave-balance-template.${format}`),
 };
 
 /** 2026 -> "FY 26–27". */

@@ -72,6 +72,10 @@ export enum OperationalAction {
   ATTENDANCE_UNREPORTED_ABSENCE_LWP = 'ATTENDANCE_UNREPORTED_ABSENCE_LWP',
   ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED = 'ATTENDANCE_UNREPORTED_ABSENCE_CORRECTED',
 
+  // ── Company holidays ──────────────────────────────────────────────────────
+  HOLIDAYS_IMPORTED = 'HOLIDAYS_IMPORTED',
+  HOLIDAYS_IMPORT_UNDONE = 'HOLIDAYS_IMPORT_UNDONE',
+
   // ── Comp off ──────────────────────────────────────────────────────────────
   COMP_OFF_GRANTED = 'COMP_OFF_GRANTED',
   COMP_OFF_CONSUMED = 'COMP_OFF_CONSUMED',

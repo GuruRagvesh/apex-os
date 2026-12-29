@@ -3548,6 +3548,7 @@
       "backend/src/modules/platform/attendance/absence/unreported-absence.service.ts#UnreportedAbsenceService",
       "backend/src/modules/platform/attendance/activity/attendance-activity.service.ts#AttendanceActivityService",
       "backend/src/modules/platform/attendance/calendar/business-calendar.service.ts#BusinessCalendarService",
+      "backend/src/modules/platform/attendance/calendar/holidays/holiday-import.service.ts#HolidayImportService",
       "backend/src/modules/platform/attendance/calendar/official-holidays-2026.ts#OFFICIAL_HOLIDAYS_2026",
       "backend/src/modules/platform/attendance/calendar/official-holidays-2026.ts#OFFICIAL_HOLIDAY_CALENDAR_NAME",
       "backend/src/modules/platform/attendance/calendar/official-holidays-2026.ts#OFFICIAL_HOLIDAY_FINANCIAL_YEAR",

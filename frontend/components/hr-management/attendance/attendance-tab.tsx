@@ -37,6 +37,7 @@ import { addDays, cx } from './attendance-ui';
 import { AttendanceImportDialog } from './attendance-import-dialog';
 import { ExportDialog } from './export-dialog';
 import { ImportChoice, type ImportKind } from './import-choice';
+import { HolidayImportDialog } from './holiday-import-dialog';
 import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { LeaveBalances } from './leave-balances';
 import { registerEditApi } from './register-edit-api';
@@ -359,6 +360,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
       {importing === 'choose' && <ImportChoice onPick={setImporting} onClose={() => setImporting('')} />}
       {importing === 'attendance' && <AttendanceImportDialog onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); }} />}
       {importing === 'balances' && <LeaveBalanceImportDialog years={[1, 0, -1, -2].map((n) => fyNow + n)} onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); show('balances'); }} />}
+      {importing === 'holidays' && <HolidayImportDialog onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); }} />}
       {toast && <div className={cx('toast')} role="status">{toast}</div>}
       <RegisterEmployeeDaysDrawer employee={monthPerson} from={`${mon}-01`} to={monthEndOf(mon)} onClose={() => setMonthPerson(null)} />
     </TipProvider>
