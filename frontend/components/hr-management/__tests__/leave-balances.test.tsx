@@ -54,21 +54,26 @@ const RECORD = {
 describe('Leave balances worked out by the attendance rules', () => {
   it('shows HR\'s figure, the day it was counted, and a balance below 0 as it is', async () => {
     const data = RULED();
-    data.lines = [line({ left: -6.5, rules: { given: '-6 1/2', used: '0', left: '-6 1/2', salary: '1/2', pools: [], recordedThrough: '2026-12-24', check: null, startsFrom: { date: '2026-11-30', left: '-6 1/2' } } })];
+    data.lines = [line({ left: -6.5, rules: { given: '-6 1/2', used: '0', left: '-6 1/2', salary: '1/2', pools: [], recordedThrough: '2026-12-24', check: null, startsFrom: { date: '2026-11-30', left: '-6 1/2' } }, internFrom: '2019-04-13' })];
     get.mockResolvedValue(data);
     withQuery(<LeaveBalances onToast={() => undefined} />);
-    expect(await screen.findByText(/-6 1\/2 left/)).toBeTruthy();
-    expect(screen.getByText(/on 30 Nov 2026, used since then counts/)).toBeTruthy();
+    const row = (await screen.findByText('Test One')).closest('tr')!;
+    expect(within(row).getByTitle("HR's sheet: -6 1/2 left on 30 Nov 2026. Leave after that day counts against it.")).toHaveTextContent('-6 1/2');
+    // This sheet gave no totals: Given and Used say from when they count.
+    expect(within(row).getAllByText('since 30 Nov 2026')).toHaveLength(2);
+    expect(within(row).getByText('Intern from 13 Apr 2019')).toBeInTheDocument();
   });
 
-  it('shows exact amounts, the salary cut and where HR\'s sheet differs; no balance can be typed over', async () => {
+  it('shows exact amounts and the salary cut under the agreed column names; no balance can be typed over', async () => {
     get.mockResolvedValue(RULED());
     withQuery(<LeaveBalances onToast={() => undefined} />);
     const one = (await screen.findByText('Test One')).closest('tr')!;
     expect(within(one).getByText('8 2/3')).toBeInTheDocument();
-    expect(within(one).getByText('Apex has 8 2/3 (-1/3)')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Employee', 'Joined Date', 'Given', 'Used', 'Pending Approvals', 'Balance', 'Salary Cut']);
+    expect(within(one).getByText('01 Jan 2020')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Differs from sheet/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Change Test One/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Cut from salary · 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Salary cut · 1/ }));
     expect(screen.queryByText('Test One')).toBeNull();
     expect(screen.getByText('6 5/6')).toBeInTheDocument();
   });
@@ -264,7 +269,7 @@ describe('Import leave balance sheet', () => {
     await screen.findByText('Will change (1)');
     fireEvent.click(screen.getByText("Columns (3 used of 3)"));
     fireEvent.click(screen.getByRole('button', { name: 'What "Balance" holds' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Leave given (days allowed for the year)' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Leave given for the year' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1][0]).toBe('/leave-balances/import/read');
     expect(JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup'))).columns['2']).toBe('allowed');

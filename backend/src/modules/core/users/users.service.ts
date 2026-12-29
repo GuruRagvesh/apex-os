@@ -1009,7 +1009,7 @@ export class UsersService {
     'workLocation', 'userLocation', 'reportingManager', 'teamLeadName',
     'joiningDate', 'probationPeriod', 'lastWorkingDate',
     // HR enters these per person (owner, 9 Dec 2026). Null = not recorded; no automatic default.
-    'probationEndsOn', 'contractEndsOn',
+    'probationEndsOn', 'contractEndsOn', 'internshipStartedOn',
     // Payroll and statutory. Already logged as sensitive access below.
     'ctcAnnual', 'basicSalary', 'salaryStructure', 'bankName', 'accountNumber',
     'ifscCode', 'accountHolderName', 'paymentMode', 'panNumber', 'aadhaarNumber',
@@ -1457,7 +1457,7 @@ export class UsersService {
       }
 
       // These dates may be cleared: an empty value stores "not recorded".
-      for (const field of ['probationEndsOn', 'contractEndsOn', 'lastWorkingDate']) {
+      for (const field of ['probationEndsOn', 'contractEndsOn', 'internshipStartedOn', 'lastWorkingDate']) {
         if (field in data && (data[field] === '' || data[field] === undefined)) data[field] = null;
       }
 
@@ -1470,7 +1470,7 @@ export class UsersService {
       // clear of the 18:30 UTC boundary where a stored instant would start
       // reporting the NEXT business date -- the hazard that makes joiningDate
       // worth being careful with, since attendance coverage keys off it.
-      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate', 'probationEndsOn', 'contractEndsOn']) {
+      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate', 'probationEndsOn', 'contractEndsOn', 'internshipStartedOn']) {
         const value = data[field];
         if (typeof value !== 'string' || value === '') continue;
         const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
@@ -1487,6 +1487,9 @@ export class UsersService {
         if (joinedOn && data[field] instanceof Date && data[field].getTime() <= new Date(joinedOn).getTime()) {
           throw new BadRequestException(`${field === 'probationEndsOn' ? 'Probation' : 'Contract'} end date must be after the joining date.`);
         }
+      }
+      if (joinedOn && data.internshipStartedOn instanceof Date && data.internshipStartedOn.getTime() > new Date(joinedOn).getTime()) {
+        throw new BadRequestException('Internship start date cannot be after the joining date.');
       }
       if (joinedOn && data.lastWorkingDate instanceof Date && data.lastWorkingDate.getTime() < new Date(joinedOn).getTime()) {
         throw new BadRequestException('Last working day cannot be before the joining date.');

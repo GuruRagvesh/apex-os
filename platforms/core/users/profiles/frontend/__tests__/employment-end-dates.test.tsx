@@ -26,6 +26,8 @@ describe('endDateProblem', () => {
 
   it('says nothing when there is no joining date to compare with', () => {
     expect(endDateProblem({ probationEndsOn: '2020-01-01' })).toBeNull();
+    expect(endDateProblem({ joiningDate: '2026-11-01', internshipStartedOn: '2026-04-13' })).toBeNull();
+    expect(endDateProblem({ joiningDate: '2026-11-01', internshipStartedOn: '2026-11-02' })).toMatch(/Internship start date/);
   });
 });
 

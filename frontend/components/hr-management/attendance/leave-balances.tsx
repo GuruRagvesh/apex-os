@@ -18,15 +18,14 @@ import { AbsentDays } from './absent-days';
 import { absentDayKeys, absentDaysApi } from './absent-days-api';
 import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, type BalanceFilters, type LeaveBalanceLine, type LeaveBalancesData } from './leave-balances-api';
 
-type Show = 'all' | 'differs' | 'over' | 'own' | 'check' | 'salary';
+type Show = 'all' | 'differs' | 'over' | 'own' | 'salary';
 
 /** Pro rata analysis: kept, hidden until the owner confirms the company's earning rules (9 Dec 2026). */
 export const SHOW_PRO_RATA = false;
 
 /** Allowed for the year and pro rata disagree (the check). Only when the balance is a whole-year number. */
 export const differs = (l: LeaveBalanceLine) => SHOW_PRO_RATA && l.kind !== 'LEFT_ON_DATE' && l.days !== null && l.proRataYear !== null && l.days !== l.proRataYear;
-/** Under the rules: HR's sheet says something else than the days do; some days were cut from salary. */
-const sheetDiffers = (l: LeaveBalanceLine) => !!l.rules?.check && l.rules.check.difference !== '0';
+/** Under the rules: some days were cut from salary. */
 const paidBySalary = (l: LeaveBalanceLine) => !!l.rules && l.rules.salary !== '0';
 const over = (l: LeaveBalanceLine) => l.left !== null && l.left < 0;
 
@@ -56,7 +55,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, padding: '16px 0' }}>{text}</p></section>;
   if (!data) return q.isError ? box(failText(q.error, 'Leave balances could not be loaded.')) : box('Loading leave balances…');
 
-  const lines = data.lines.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'check' ? sheetDiffers(l) : show === 'salary' ? paidBySalary(l) : true));
+  const lines = data.lines.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'salary' ? paidBySalary(l) : true));
   const count = { differs: data.lines.filter(differs).length, over: data.lines.filter(over).length, own: data.lines.filter((l) => l.source !== 'POLICY').length };
 
   return (
@@ -79,7 +78,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
         <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} />
         </>}
         <div className={cx('tg')} role="group" aria-label="Show">
-          {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Cut from salary · ${data.lines.filter(paidBySalary).length}`], ['check', `Differs from sheet · ${data.lines.filter(sheetDiffers).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
+          {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Salary cut · ${data.lines.filter(paidBySalary).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
             <button key={k} type="button" className={cx(!absentOpen && show === k && 'on')} aria-pressed={!absentOpen && show === k} onClick={() => { setShow(k); setAbsentOpen(false); }}>{label}</button>
           ))}
         </div>
@@ -96,7 +95,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       {lines.length === 0 ? (
         <p className={cx('sub')} style={{ padding: '16px 0' }}>{data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
       ) : data.ruled ? (
-        <RuledTable lines={lines} from={data.from} onOpen={setRecordOf} />
+        <RuledTable lines={lines} onOpen={setRecordOf} />
       ) : (
         <div className={cx('tw')}>
           <table className={cx('mTab')}>
@@ -156,40 +155,37 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 }
 
 /** Balances under the attendance and leave rules: from HR's sheet and what came after it, or from the days of the whole year. */
-function RuledTable({ lines, from, onOpen }: { lines: LeaveBalanceLine[]; from: string; onOpen: (l: LeaveBalanceLine) => void }) {
+function RuledTable({ lines, onOpen }: { lines: LeaveBalanceLine[]; onOpen: (l: LeaveBalanceLine) => void }) {
+  const small = (text: string) => <small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{text}</small>;
+  /** Given and Used on a balance from an older sheet, which did not say what was given and used before its day. */
+  const since = (l: LeaveBalanceLine) => (l.rules?.startsFrom && !l.rules.startsFrom.totals ? small(`since ${fullDate(l.rules.startsFrom.date)}`) : null);
   return (
     <div className={cx('tw')}>
       <table className={cx('mTab')}>
         <thead>
           <tr>
-            <th>Name</th>
-            <th className={cx('n')} title="From HR's sheet, or the leave the rules give for the year">Leave given</th>
-            <th className={cx('n')}>Used</th>
-            <th className={cx('n')} title="Leave waiting for approval">Waiting</th>
-            <th className={cx('n')}>Left</th>
-            <th className={cx('n')} title="Days with no leave left, or unpaid leave">Cut from salary</th>
-            <th title="What HR's own balance sheet says">HR sheet</th>
-            <th><span className="sr-only">Leave record</span></th>
+            <th title="Click a name to open the person's leave record">Employee</th>
+            <th title="Payroll joining date. It decides how much leave a new joiner gets">Joined Date</th>
+            <th className={cx('n')} title="Total leave given this year, in days">Given</th>
+            <th className={cx('n')} title="Total leave used this year, in days">Used</th>
+            <th className={cx('n')} title="Days of leave waiting for approval">Pending Approvals</th>
+            <th className={cx('n')} title="Total leave balance, in days">Balance</th>
+            <th className={cx('n')} title="Days cut from salary (days, not rupees): no leave was left, or the leave was unpaid">Salary Cut</th>
           </tr>
         </thead>
         <tbody>
           {lines.map((l) => l.rules && (
             <tr key={l.userId}>
               <td>
-                <b>{l.name}</b>
-                <small style={{ display: 'block', color: 'var(--muted)' }}>{[l.employeeId, l.department, l.joinedOn && l.joinedOn >= from ? `joined ${fullDate(l.joinedOn)}` : null].filter(Boolean).join(' · ') || '—'}</small>
+                <button type="button" className={cx('lnk')} onClick={() => onOpen(l)} aria-label={`${l.name}'s leave record`}><b>{l.name}</b></button>
+                {small([l.employeeId, l.department].filter(Boolean).join(' · ') || '—')}
               </td>
-              <td className={cx('n')}>{l.rules.given}</td>
-              <td className={cx('n')}>{l.rules.used}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{l.joinedOn ? fullDate(l.joinedOn) : '—'}{l.internFrom && small(`Intern from ${fullDate(l.internFrom)}`)}</td>
+              <td className={cx('n')}>{l.rules.given}{since(l)}</td>
+              <td className={cx('n')}>{l.rules.used}{since(l)}</td>
               <td className={cx('n')}>{l.waiting ? daysText(l.waiting) : '—'}</td>
-              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined}><b>{l.rules.left}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · ')}</small></td>
-              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary<small style={{ display: 'block', color: 'var(--muted)', fontWeight: 400 }}>{l.rules.overLeave} over leave</small></> : l.rules.salary}</td>
-              <td>
-                {l.rules.startsFrom ? <>{l.rules.startsFrom.left} left<small style={{ display: 'block', color: 'var(--muted)' }}>on {fullDate(l.rules.startsFrom.date)}, used since then counts</small></> : !l.rules.check ? '—' : l.rules.check.difference === '0' ? `${l.rules.check.sheet} · same` : (
-                  <span style={{ color: '#B45309' }}>{l.rules.check.sheet}<small style={{ display: 'block' }}>Apex has {l.rules.check.apex} ({l.rules.check.difference.startsWith('-') ? '' : '+'}{l.rules.check.difference})</small></span>
-                )}
-              </td>
-              <td><button type="button" className={cx('btn')} onClick={() => onOpen(l)} aria-label={`${l.name}'s leave record`}>Leave record</button></td>
+              <td className={cx('n')} style={over(l) ? { color: 'var(--alert)' } : undefined} title={l.rules.startsFrom ? `HR's sheet: ${l.rules.startsFrom.left} left on ${fullDate(l.rules.startsFrom.date)}. Leave after that day counts against it.` : undefined}><b>{l.rules.left}</b>{small(l.rules.pools.map((p) => `${p.name} ${p.left}`).join(' · '))}</td>
+              <td className={cx('n')} style={paidBySalary(l) ? { color: 'var(--alert)', fontWeight: 700 } : undefined}>{l.rules.overLeave ? <>No salary{small(`${l.rules.overLeave} over leave`)}</> : l.rules.salary}</td>
             </tr>
           ))}
         </tbody>

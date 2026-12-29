@@ -22,9 +22,9 @@ const FIELD_LABEL: Record<BalanceField, string> = {
   employeeName: 'Employee name',
   month: 'Month (one row per month)',
   date: 'Balance date',
-  allowed: 'Leave given (days allowed for the year)',
+  allowed: 'Leave given for the year',
   left: 'Leave left (balance)',
-  used: 'Leave used (shown only)',
+  used: 'Leave used',
   note: 'Note',
   ignore: 'Not used',
 };

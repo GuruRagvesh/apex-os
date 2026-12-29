@@ -11,6 +11,7 @@ import { EventLoggerService } from '../../src/common/services/event-logger.servi
 import { AttendanceRulesService } from '../../src/modules/platform/attendance/rules/attendance-rules.service';
 import { LeaveLedgerService } from '../../src/modules/platform/attendance/rules/leave-ledger.service';
 import { RulesRecalculationService } from '../../src/modules/platform/attendance/rules/rules-recalculation.service';
+import { LeaveBalancesService } from '../../src/modules/operations/leave/balances/leave-balances.service';
 import { DEFAULT_RULES } from '../../src/modules/platform/attendance/rules/attendance-rules';
 
 const HEADER = 'Employee ID,Employee Name,Date,Status,Punch In,Punch Out,Leave Type,Reason';
@@ -299,6 +300,24 @@ describe('attendance and leave rules', () => {
     await h.prisma.employeeLeaveBalance.deleteMany();
     await ledger.sync(A.id, 2026);
     expect((await statement(A.id)).totals).toMatchObject({ given: '14', used: '5 5/6', left: '8 1/6', unpaid: '1' });
+  });
+
+  it('HR’s sheet gives the year’s totals; an undo takes them away again', async () => {
+    await start();
+    const { A } = seed.employees;
+    const get = (t: any) => h.moduleRef.get(t, { strict: false });
+    const balances = new LeaveBalancesService(h.prisma, get(TVAService), get(AccessPolicyService), { getLeaveBalance: async () => null, policyAllocation: async () => 14 } as any, ledger);
+    const admin = { ...seed.actors.admin, name: 'HR' };
+    const line = async () => (await balances.list(admin, { year: '2026', userIds: [A.id] })).lines[0].rules!;
+    const file = (left: string, totals: string) => ({ fileName: 'leave.csv', buffer: Buffer.from(`Employee ID,Employee Name,Balance Date,Leave Given,Leave Used,Leave Left\nTE-010,Employee A,2026-11-30,${totals},${left}\n`) });
+    await balances.apply(admin, file('2.5', ','));
+    expect(await line()).toMatchObject({ given: '2 1/2', used: '0', left: '2 1/2', startsFrom: { totals: false } });
+    await importSheet([...APRIL, 'TE-010,Employee A,2026-12-01,P,10:45,19:45,,']);
+    const filled = await balances.apply(admin, file('2.5', '14,11.5'));
+    expect(filled).toMatchObject({ change: 1, changed: 1 });
+    expect(await line()).toMatchObject({ given: '14', used: '12', left: '2', startsFrom: { totals: true } });
+    await balances.undoImport(admin, (filled as any).importId);
+    expect(await line()).toMatchObject({ given: '2 1/2', used: '1/2', left: '2', startsFrom: { totals: false } });
   });
 
   it('runs one import at a time, and the second can be started again afterwards', async () => {

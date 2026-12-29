@@ -2,6 +2,7 @@
  * Leave balance import: a person whose balance in Apex differs from the sheet.
  * HR picks a side; the system side is kept and never saved. Synthetic people.
  */
+import { DAY_UNITS, unitsText } from '../../src/modules/platform/attendance/rules/attendance-rules';
 import { LeaveBalancesService } from '../../src/modules/operations/leave/balances/leave-balances.service';
 
 const ADMIN = { id: 'a1', name: 'Test Admin', role: 'SUPER_ADMIN' };
@@ -70,6 +71,24 @@ describe('leave balance import: system data or sheet data', () => {
     expect((await service.read(ADMIN, { ...file, setup: { month: '2026-11-15' } })).asOfDate).toBe('2026-11-15');
     await service.apply(ADMIN, file);
     expect(saved.mock.calls.map((c: any[]) => [c[1].days, c[1].asOfDate, c[1].note])).toEqual([[4, '2026-11-30', 'Sheet import: filled.csv. Shutdown day']]);
+  });
+
+  it('given and used are saved with the balance; an earlier import without them is filled in without asking', async () => {
+    const file = { fileName: 'filled.csv', buffer: Buffer.from('Employee ID,Employee Name,Balance Date,Leave Given,Leave Used,Leave Left\nE1,Test Person1,2026-11-30,14,7,7\nE2,Test Person2,2026-11-30,14,6,8\n') };
+    const { service, saved } = rig([own('u1', 7), { ...own('u2', 8), givenDays: 14, usedDays: 6 }]);
+    const plan = await service.read(ADMIN, file);
+    expect(plan.lines.map((l) => [l.status, l.twoAnswers, l.note])).toEqual([['CHANGE', false, 'Adds leave given and used.'], ['SAME', false, null]]);
+    await service.apply(ADMIN, file);
+    expect(saved.mock.calls.map((c: any[]) => [c[1].userId, c[1].given, c[1].used])).toEqual([['u1', 14, 7]]);
+  });
+
+  it('the year totals: what the sheet gave and used, plus what came after its day', () => {
+    const { service } = rig();
+    const year = { given: 60, adjusted: 0, used: 30, left: 30, unpaid: 0, overLeave: 0, noSalary: false, intern: false, recordedThrough: null, startsFrom: { date: '2026-11-30', units: 60 }, pools: { CASUAL: { left: 30 }, EMERGENCY: { left: 0 } } };
+    const line = (o: any) => (service as any).ruledLine(year, o);
+    const perDay = DAY_UNITS;
+    expect(line({ days: 60 / perDay, givenDays: 14, usedDays: 4 })).toMatchObject({ given: '14', used: unitsText(4 * perDay + 30), startsFrom: { totals: true } });
+    expect(line({ days: 60 / perDay })).toMatchObject({ given: unitsText(60), used: unitsText(30), startsFrom: { totals: false } });
   });
 
   it('earlier imports: every year, or the year asked for', async () => {
