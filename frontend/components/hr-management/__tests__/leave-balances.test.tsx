@@ -126,12 +126,11 @@ describe('Leave balances view', () => {
     expect(screen.queryByRole('button', { name: /Change Test One/ })).toBeNull();
   });
 
-  it('imports are not on this page: they are under Import sheet', async () => {
+  it('no import or download on this page: they are under Import sheet and Export sheet', async () => {
     get.mockResolvedValue(DATA(true));
     withQuery(<LeaveBalances onToast={() => undefined} />);
     await screen.findByText('Test One');
-    expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /import|download/i })).toBeNull();
   });
 
   it('Admin changes one balance; Save needs a reason', async () => {

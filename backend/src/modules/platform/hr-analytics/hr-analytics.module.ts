@@ -12,6 +12,8 @@ import { DailyAttendanceModule } from '../attendance/evaluation/daily-attendance
 import { LeaveModule } from '../../operations/leave/leave.module';
 import { AbsentDaysService } from './absent-days/absent-days.service';
 import { AbsentDaysController } from './absent-days/absent-days.controller';
+import { HrExportService } from './export/hr-export.service';
+import { HrExportController } from './export/hr-export.controller';
 
 /**
  * Analytics → HR Management (People, Attendance, Assets). PR 1: access and
@@ -20,8 +22,8 @@ import { AbsentDaysController } from './absent-days/absent-days.controller';
  */
 @Module({
   imports: [FeatureFlagsModule, AttendanceConsoleModule, AttendanceProcessingModule, DailyAttendanceModule, LeaveModule],
-  controllers: [HrAnalyticsController, AbsentDaysController],
-  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService, AbsentDaysService],
+  controllers: [HrAnalyticsController, AbsentDaysController, HrExportController],
+  providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService, AbsentDaysService, HrExportService],
   exports: [HrScopeService],
 })
 export class HrAnalyticsModule {}

@@ -51,7 +51,7 @@ export class LeaveBalancesController {
     const { filename, body } = await this.balances.csv(user, { year, departmentId: departmentId || undefined, search: search?.slice(0, 100) });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.send(`﻿${body}`);
+    res.send(body);
   }
 
   @Get('imports')

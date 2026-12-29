@@ -57,6 +57,40 @@ export class MonthlyExportQueryDto extends MonthlyQueryDto {
   format?: 'xlsx' | 'zip';
 }
 
+const RANGES = /^\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?(;\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?){0,39}$/;
+
+/** GET /hr-analytics/export: attendance and / or leave balances as files. Missing filters = this month, everyone in scope. */
+export class ExportQueryDto {
+  /** 'from..to;from..to', as the shared date filter writes it. */
+  @IsOptional()
+  @Matches(RANGES, { message: 'dateRanges must be written yyyy-MM-dd..yyyy-MM-dd' })
+  dateRanges?: string;
+
+  @IsOptional()
+  @Matches(ID, { message: 'departmentId is not an id' })
+  departmentId?: string;
+
+  @IsOptional()
+  @IsIn(EMPLOYMENT_BUCKETS)
+  type?: EmploymentBucket;
+
+  /** Comma separated ids; missing = everyone. */
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,99}$/, { message: 'people must be up to 100 ids' })
+  people?: string;
+
+  @Matches(/^(attendance|leave)(,(attendance|leave))?$/, { message: 'data must be attendance, leave or both' })
+  data!: string;
+
+  @Matches(/^(xlsx|csv|json)(,(xlsx|csv|json)){0,2}$/, { message: 'format must be xlsx, csv or json' })
+  format!: string;
+
+  /** One .zip with every file. Needed when more than one file is asked for. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  zip?: string;
+}
+
 /** GET /hr-analytics/attendance/requests. */
 export class RequestsQueryDto extends AttendanceFilterDto {
   @IsOptional()

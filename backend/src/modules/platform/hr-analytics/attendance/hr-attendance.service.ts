@@ -31,6 +31,8 @@ import {
   type LeaveInput,
 } from './hr-attendance.compute';
 import type { AttendanceFilterDto, AttendanceQueryDto, DailyQueryDto, MonthlyExportQueryDto, MonthlyQueryDto, RequestsQueryDto } from './hr-attendance.dto';
+import { EMPLOYMENT_BUCKETS } from '../people/hr-people.dto';
+import type { EmploymentBucket } from '../people/hr-people.types';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './hr-attendance.types';
 
 type Scope = Exclude<HrScope, { kind: 'NONE' }>;
@@ -281,6 +283,40 @@ export class HrAttendanceService {
     const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
     const population = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) });
     return this.monthlyReport.exportForPopulation(viewer, month, population, scope.kind, query.format ?? 'xlsx');
+  }
+
+  /** Everyone the viewer may export, for the Person filter: with department and today's employment type. */
+  async exportPeople(viewer: any) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const where = this.scopes.userWhere(scope);
+    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
+    const typeOf = new Map<string, EmploymentBucket>();
+    for (const type of EMPLOYMENT_BUCKETS) {
+      for (const id of monthlyPopulation({ month: today.slice(0, 7), today, people, exits, filters: { departmentId: null, type, search: null } })) typeOf.set(id, type);
+    }
+    return {
+      scope: scope.kind,
+      people: people
+        .map((p) => ({ id: p.id, name: p.name, employeeId: p.employeeCode, departmentId: p.department?.id ?? 'none', type: typeOf.get(p.id) ?? null, left: !p.isActive }))
+        .sort((a, b) => Number(a.left) - Number(b.left) || a.name.localeCompare(b.name)),
+    };
+  }
+
+  /** The monthly report's day rows for the months given and exactly the people in scope who pass the filters. */
+  async exportDays(viewer: any, months: string[], query: { departmentId?: string; type?: EmploymentBucket; people?: string[] }) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const where = this.scopes.userWhere(scope);
+    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
+    const only = query.people ? new Set(query.people) : null;
+    const rows: Awaited<ReturnType<typeof this.reportDays>> = [];
+    for (const month of months) {
+      this.monthOf({ month }, today);
+      const ids = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) }).filter((id) => !only || only.has(id));
+      rows.push(...(await this.reportDays([month], ids, scope.kind)));
+    }
+    return rows;
   }
 
   async monthly(viewer: any, query: MonthlyQueryDto = {}): Promise<MonthlyRegisterData> {

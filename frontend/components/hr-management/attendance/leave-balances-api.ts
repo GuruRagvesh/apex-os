@@ -211,15 +211,6 @@ export const leaveBalancesApi = {
       URL.revokeObjectURL(url);
     }
   },
-  downloadCsv: async (f: BalanceFilters) => {
-    const blob = await r<Blob>(api.get(`${BASE}/export.csv`, { params: clean(f), responseType: 'blob', ...LONG }));
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `leave-balances${f.year ? `-${f.year}` : ''}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  },
 };
 
 /** 2026 -> "FY 26–27". */

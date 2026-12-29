@@ -1,15 +1,14 @@
 'use client';
 
 // Monthly register: the month for every person, counted with the monthly
-// report's day rules. "Download for people shown" is the monthly report file for
-// exactly these people (owner decision 7 Dec 2026). Removed by the owner: the "W" code and the "of which WFH" column.
+// report's day rules. Files come from Export sheet, above the page. Removed by the owner: the "W" code and the "of which WFH" column.
 // The monthly report has no payable-days rule, so that column shows "—" instead
 // of an invented number. Paid leave left is the person's balance for the year
 // (HR's balance sheet or an edit, else the leave policy), as on their Leave page.
 import { useState, type ReactNode } from 'react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, initials, num, useTermProps } from './attendance-ui';
-import { Info, IconDownload, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
+import { Info, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
 
 const CODE: Record<Exclude<DayCode, ''>, [string, string, string, string]> = {
   P: ['P', '#E7F4EE', '#054A37', 'Present'],
@@ -36,8 +35,6 @@ export function AttendanceMonthly({
   onPrev,
   onNext,
   canPrev,
-  onDownload,
-  downloading,
   filtered,
   target,
 }: {
@@ -47,8 +44,6 @@ export function AttendanceMonthly({
   onPrev: () => void;
   onNext: () => void;
   canPrev: boolean;
-  onDownload: (format: 'xlsx' | 'zip') => void;
-  downloading: boolean;
   filtered: boolean;
   target: number;
 }) {
@@ -65,24 +60,13 @@ export function AttendanceMonthly({
     <section className={cx('card', 'mt')}>
       <div className={cx('ch')}>
         <h3>
-          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules. The download is the monthly report for exactly the people shown here (your scope and filters): the workbook, or the same tables as a CSV package." />
+          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules." />
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div className={cx('tg')} role="group" aria-label="Register layout">
             <button type="button" className={cx(mode === 'sum' && 'on')} aria-pressed={mode === 'sum'} onClick={() => setMode('sum')}>Summary</button>
             <button type="button" className={cx(mode === 'day' && 'on')} aria-pressed={mode === 'day'} onClick={() => setMode('day')}>Day by day</button>
           </div>
-          {data.canDownloadReport && (
-            <>
-              <button type="button" className={cx('dl')} onClick={() => onDownload('xlsx')} disabled={downloading}>
-                <IconDownload />
-                {downloading ? 'Preparing…' : 'Download for people shown'}
-              </button>
-              <button type="button" className={cx('btn')} onClick={() => onDownload('zip')} disabled={downloading}>
-                CSV package (.zip)
-              </button>
-            </>
-          )}
         </div>
       </div>
       <div className={cx('bar2')}>

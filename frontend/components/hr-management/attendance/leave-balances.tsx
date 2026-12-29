@@ -6,7 +6,7 @@
 // Apex. Pro rata is the check: the policy's days for the part of the year the
 // person is employed, and what they have earned so far. Admin and Super Admin
 // change a person's balance (with a note); the balance sheet comes in through
-// Import sheet, above the page.
+// Import sheet and goes out through Export sheet, above the page.
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
@@ -42,8 +42,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const [editing, setEditing] = useState<LeaveBalanceLine | null>(null);
   const [historyOf, setHistoryOf] = useState<LeaveBalanceLine | null>(null);
   const [recordOf, setRecordOf] = useState<LeaveBalanceLine | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [note, setNote] = useState('');
   const [absentOpen, setAbsentOpen] = useState(false);
   // Same request the absent list makes first, so the count and the list load once.
   const absent = useQuery({ queryKey: absentDayKeys.list(''), queryFn: () => absentDaysApi.list(''), retry: false, staleTime: 30_000, meta: { persist: false } });
@@ -59,17 +57,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 
   const lines = data.lines.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'check' ? sheetDiffers(l) : show === 'salary' ? paidBySalary(l) : true));
   const count = { differs: data.lines.filter(differs).length, over: data.lines.filter(over).length, own: data.lines.filter((l) => l.source !== 'POLICY').length };
-  const download = async () => {
-    setDownloading(true);
-    setNote('');
-    try {
-      await leaveBalancesApi.downloadCsv({ ...filters, year: String(data.year) });
-    } catch {
-      setNote('The download did not work. Try again.');
-    } finally {
-      setDownloading(false);
-    }
-  };
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
@@ -79,7 +66,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
           <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
             Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
           </button>
-          <button type="button" className={cx('btn')} disabled={downloading} onClick={() => void download()}>{downloading ? 'Downloading…' : 'Download CSV'}</button>
         </div>
       </div>
 
@@ -107,7 +93,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
           ))}
         </div>
       </div>
-      {note && <p role="alert" style={{ color: 'var(--alert)', fontSize: 13 }}>{note}</p>}
 
       {lines.length === 0 ? (
         <p className={cx('sub')} style={{ padding: '16px 0' }}>{data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>

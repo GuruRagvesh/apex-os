@@ -16,15 +16,12 @@ import type { UnifiedReviewItem } from '../../attendance/review-queue-api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const noop = () => undefined;
-const daily = (over = {}) => render(<AttendanceDaily data={{ ...FX.daily, ...over }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+const daily = (over = {}) => render(<AttendanceDaily data={{ ...FX.daily, ...over }} onPrev={noop} onNext={noop} filtered={false} />);
 
 describe('Attendance daily register', () => {
-  it('shows the Excel download to HR and admins only, and never a PDF button', () => {
+  it('never shows a PDF button', () => {
     daily();
-    expect(screen.getByRole('button', { name: /download excel/i })).toBeInTheDocument();
     expect(screen.queryByText(/pdf/i)).not.toBeInTheDocument();
-    daily({ canExport: false, scope: 'TEAM' });
-    expect(screen.getAllByRole('button', { name: /download excel/i })).toHaveLength(1);
   });
 
   it('has no work-from-home tile and no "Where" column', () => {
@@ -49,7 +46,7 @@ describe('Attendance daily register', () => {
         { key: 'setup' as const, label: 'Setup incomplete', count: null, personIds: [], names: [] },
       ],
     };
-    render(<AttendanceDaily data={{ ...FX.daily, attention }} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} onCorrections={onCorrections} />);
+    render(<AttendanceDaily data={{ ...FX.daily, attention }} onPrev={noop} onNext={noop} filtered={false} onCorrections={onCorrections} />);
     const panel = screen.getByRole('region', { name: 'Needs attention' });
     expect(within(panel).getByText('Not worked out yet')).toBeInTheDocument();
     // Lines at 0 are hidden (owner rule); nothing is red.
@@ -93,7 +90,7 @@ describe('Attendance daily register', () => {
 
 describe('Attendance monthly register', () => {
   it('has no "of which WFH" column, and payable days show "—", not a number', () => {
-    render(<AttendanceMonthly data={FX.monthly} onPrev={noop} onNext={noop} canPrev onDownload={noop} downloading={false} filtered={false} target={90} />);
+    render(<AttendanceMonthly data={FX.monthly} onPrev={noop} onNext={noop} canPrev filtered={false} target={90} />);
     expect(screen.queryByRole('columnheader', { name: /wfh/i })).not.toBeInTheDocument();
     const firstRow = screen.getAllByRole('row')[1];
     const cells = within(firstRow).getAllByRole('cell');
@@ -246,27 +243,24 @@ describe('Other approvals', () => {
   });
 });
 
-describe('Register clicks and the Imports button', () => {
-  it('clicking a name in the daily register opens that person; HR sees the Imports button', () => {
+describe('Register clicks, and no files on the registers themselves', () => {
+  it('clicking a name in the daily register opens that person', () => {
     const onPick = jest.fn();
-    render(<AttendanceDaily data={FX.daily} onPick={onPick} onPrev={noop} onNext={noop} onDownload={noop} downloading={false} filtered={false} />);
+    render(<AttendanceDaily data={FX.daily} onPick={onPick} onPrev={noop} onNext={noop} filtered={false} />);
     const first = FX.daily.rows[0];
     fireEvent.click(screen.getByRole('button', { name: `Open ${first.name}'s day` }));
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ personId: first.personId }));
-    expect(screen.getByRole('link', { name: 'Imports' })).toHaveAttribute('href', '/attendance/import');
   });
 
-  it('managers do not see the Imports button', () => {
-    daily({ canExport: false, scope: 'TEAM' });
-    expect(screen.queryByRole('link', { name: 'Imports' })).not.toBeInTheDocument();
+  it('the daily register has no import or download: they are Import sheet and Export sheet', () => {
+    daily({ canExport: true });
+    expect(screen.queryByRole('link', { name: /import/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /import|download/i })).toBeNull();
   });
 
-  it('the monthly register offers the workbook ("Download for people shown") and the CSV package', () => {
-    const onDownload = jest.fn();
-    render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev onDownload={onDownload} downloading={false} filtered={false} target={90} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Download for people shown' }));
-    fireEvent.click(screen.getByRole('button', { name: 'CSV package (.zip)' }));
-    expect(onDownload.mock.calls).toEqual([['xlsx'], ['zip']]);
+  it('the monthly register has no downloads of its own: they are under Export sheet', () => {
+    render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev filtered={false} target={90} />);
+    expect(screen.queryByRole('button', { name: /download|csv|zip/i })).toBeNull();
   });
 });
 

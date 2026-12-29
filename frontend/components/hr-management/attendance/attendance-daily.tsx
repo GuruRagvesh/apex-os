@@ -1,14 +1,13 @@
 'use client';
 
-// Daily register: one row per person with a stored record for the day, every
-// session, and an Excel download for HR and admins (formula-safe, built on the
-// server). Removed by the owner: the PDF button, the work-from-home tile and
+// Daily register: one row per person with a stored record for the day, and
+// every session. Files come in through Import sheet and go out through Export
+// sheet, above the page. Removed by the owner: the PDF button, the work-from-home tile and
 // the "Where" column.
 import { useState } from 'react';
 import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
-import Link from 'next/link';
-import { Info, IconDownload, IconNext, IconPrev } from '../people/people-ui';
+import { Info, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
   in: ['In', 'var(--s2)'],
@@ -89,8 +88,6 @@ export function AttendanceDaily({
   onPick,
   onPrev,
   onNext,
-  onDownload,
-  downloading,
   filtered,
   onCorrections,
 }: {
@@ -99,8 +96,6 @@ export function AttendanceDaily({
   onPick?: (row: DailyRegisterData['rows'][number]) => void;
   onPrev: () => void;
   onNext: () => void;
-  onDownload: () => void;
-  downloading: boolean;
   filtered: boolean;
   /** "Corrections waiting": open the requests view on corrections waiting. */
   onCorrections?: () => void;
@@ -119,17 +114,6 @@ export function AttendanceDaily({
         <h3>
           Daily register <Info tip="One row per person for the chosen day: status, every session (punch-in to punch-out) and hours worked." />
         </h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {data.canExport && (
-            <Link href="/attendance/import" className={cx('btn')}>Imports</Link>
-          )}
-          {data.canExport && (
-            <button type="button" className={cx('dl')} onClick={onDownload} disabled={downloading || !data.processed} title={!data.processed ? 'This day has not been processed yet, so there is nothing to download' : undefined}>
-              <IconDownload />
-              {downloading ? 'Preparing…' : 'Download Excel'}
-            </button>
-          )}
-        </div>
       </div>
       <div className={cx('bar2')}>
         <div className={cx('stp')}>

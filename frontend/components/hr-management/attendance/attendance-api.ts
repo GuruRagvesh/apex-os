@@ -1,9 +1,9 @@
-// Attendance tab client: the four HR reads and the daily and monthly downloads.
+// Attendance tab client: the four HR reads.
+// Attendance and leave files come from Export sheet (export-api.ts).
 // Every decision, transfer and "other approval" goes through the
 // Attendance Console's OWN client functions (imported, not copied), so the
 // endpoint, the body and the server's rules are the Console's exactly.
 import { api, unwrap as r } from '@apex/shared-auth';
-import { reportFileName } from '../../attendance/register-month';
 import {
   decideUnifiedRequest,
   forwardUnifiedRequest,
@@ -40,7 +40,8 @@ export function params(f: Record<string, string | undefined>): Record<string, st
 
 const person = (f: AttendanceFilters) => ({ departmentId: f.departmentId, type: f.type, search: f.search });
 
-async function save(blob: Blob, filename: string) {
+/** Hands a downloaded file to the browser under this name. */
+export async function save(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement('a');
@@ -72,19 +73,6 @@ export const attendanceApi = {
       counts.canViewCompany ? getUnifiedReviewQueue('company', 'system') : Promise.resolve({ items: [] as UnifiedReviewItem[] }),
     ]);
     return [...list.items.filter((i) => i.requestType !== 'ATTENDANCE_CORRECTION' && i.requestType !== 'LEAVE_REQUEST'), ...system.items];
-  },
-  /** HR and admins only; the server refuses everyone else. Authenticated, so not a plain link. */
-  downloadDaily: async (f: AttendanceFilters, date: string) => {
-    const blob = await r<Blob>(api.get('/hr-analytics/attendance/daily/export.xlsx', { params: params({ date, ...person(f) }), responseType: 'blob' }));
-    await save(blob, `daily-register-${date}.xlsx`);
-  },
-  /**
-   * The monthly report file (the Console's workbook or CSV package, same name) for exactly the
-   * people the monthly register lists: HR scope and these filters (owner decision 7 Dec 2026).
-   */
-  downloadMonthlyReport: async (f: AttendanceFilters, month: string, format: 'xlsx' | 'zip' = 'xlsx') => {
-    const blob = await r<Blob>(api.get('/hr-analytics/attendance/monthly/export', { params: params({ month, format, ...person(f) }), responseType: 'blob' }));
-    await save(blob, reportFileName(month, format));
   },
   // ── decisions: the Console's review-queue endpoint for everything ──
   /**

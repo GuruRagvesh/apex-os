@@ -183,6 +183,114 @@
   border-color: var(--accent);
 }
 
+/* Export sheet: filters, data, file types */
+.mbox.exp,
+.mbox.exp .bd {
+  overflow: visible;
+  max-height: none;
+}
+
+.exp .mfoot button {
+  white-space: nowrap;
+}
+
+/* The two lists look like the date button beside them. */
+.expF > div:not(:first-child) button[aria-haspopup] {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.mbox.exp .ch {
+  border-radius: 14px 14px 0 0;
+}
+
+.exp .mfoot {
+  border-radius: 0 0 14px 14px;
+}
+
+.exp fieldset {
+  border: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  min-width: 0;
+}
+
+.exp fieldset:last-of-type {
+  margin-bottom: 0;
+}
+
+.exp legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.expF {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.expD {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.expD label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  cursor: pointer;
+}
+
+.expD label.on {
+  border-color: var(--accent);
+}
+
+.expD b,
+.expD small {
+  display: block;
+}
+
+.expD small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.exp input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.expK {
+  display: flex;
+  gap: 16px;
+}
+
+.expK label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.expK input[type='checkbox'] {
+  margin: 0;
+}
+
 /* "To confirm" mark */
 .tc {
   display: inline-flex;

@@ -12,6 +12,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import { createHash } from 'crypto';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
+import { toCsv } from '../../../../common/analytics/safe-csv';
 import { AccessPolicyService } from '../../../../common/services/access-policy.service';
 import { LeaveBalanceService } from '../leave-balance.service';
 import { LeaveLedgerService, type PersonLeaveYear } from '../../../platform/attendance/rules/leave-ledger.service';
@@ -62,6 +63,9 @@ export interface LeaveBalanceLine {
     startsFrom: { date: string; left: string } | null;
   } | null;
 }
+
+/** Which people and which year (its first calendar year; default: this one). */
+export interface BalanceListQuery { year?: string; departmentId?: string; search?: string; userIds?: string[] }
 
 type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; lastWorkingDate: Date | null; role: { name: string } | null; department: { name: string } | null };
 
@@ -121,12 +125,13 @@ export class LeaveBalancesService {
   }
 
   /** Everyone employed for some part of the year (system accounts left out). */
-  private people(year: number, where: { departmentId?: string; search?: string } = {}): Promise<Person[]> {
+  private people(year: number, where: BalanceListQuery = {}): Promise<Person[]> {
     const { start, end } = this.bounds(year);
     const q = where.search?.trim();
     return this.prisma.user.findMany({
       where: {
         isSystemAccount: false,
+        ...(where.userIds ? { id: { in: where.userIds } } : {}),
         AND: [
           { OR: [{ lastWorkingDate: null }, { lastWorkingDate: { gte: new Date(`${start}T00:00:00.000Z`) } }] },
           { OR: [{ joiningDate: null }, { joiningDate: { lte: new Date(`${end}T23:59:59.000Z`) } }] },
@@ -139,7 +144,7 @@ export class LeaveBalancesService {
     }) as Promise<Person[]>;
   }
 
-  async list(actor: any, query: { year?: string; departmentId?: string; search?: string }) {
+  async list(actor: any, query: BalanceListQuery) {
     this.mayView(actor);
     const year = this.yearOf(query.year);
     const { start, end } = this.bounds(year);
@@ -222,26 +227,33 @@ export class LeaveBalancesService {
     return { given: unitsText(y.given + y.adjusted), used: unitsText(y.used), left: unitsText(y.left), salary: unitsText(y.unpaid), overLeave: y.noSalary ? unitsText(y.overLeave) : null, pools, recordedThrough: y.recordedThrough, check, startsFrom: y.startsFrom ? { date: y.startsFrom.date, left: unitsText(y.startsFrom.units) } : null };
   }
 
-  /** The list as CSV, the columns the page shows. */
-  async csv(actor: any, query: { year?: string; departmentId?: string; search?: string }) {
+  /** The list as a table, the columns the page shows. Amounts are numbers; the caller writes the file. */
+  async asTable(actor: any, query: BalanceListQuery): Promise<{ year: number; label: string; headings: string[]; rows: Array<Array<string | number | null>> }> {
     const data = await this.list(actor, query);
-    const safe = (v: unknown) => {
-      if (typeof v === 'number') return String(v);
-      const s = v === null || v === undefined ? '' : String(v);
-      const t = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-    };
-    const head = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Balance from', 'Days', 'Counted on', 'Used', 'Waiting', 'Left now', 'Policy days', ...(SHOW_PRO_RATA ? ['Pro rata (year)', 'Pro rata (to date)'] : []), 'Note'];
+    const who = (l: LeaveBalanceLine) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn];
     if (data.ruled) {
       // As decimals: a spreadsheet reads "1/3" as the first of March.
-      const decimal = (text?: string) => (text === undefined ? '' : unitsNumber(text));
-      const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), decimal(l.rules?.overLeave ?? undefined), l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet, decimal(l.rules?.check?.difference)].map(safe).join(','));
-      const ruledHead = ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'Over leave (no salary)', 'HR sheet', 'Difference from sheet'];
-      return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [ruledHead.join(','), ...rows].join('\r\n') };
+      const decimal = (text?: string | null) => (text === undefined || text === null ? null : Number(unitsNumber(text)));
+      return {
+        year: data.year,
+        label: data.label,
+        headings: ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Leave given', 'Used', 'Waiting', 'Left now', 'Casual left', 'Emergency left', 'Intern month left', 'Cut from salary', 'Over leave (no salary)', 'HR sheet', 'Difference from sheet'],
+        rows: data.lines.map((l) => [...who(l), decimal(l.rules?.given), decimal(l.rules?.used), l.waiting, decimal(l.rules?.left), ...['Casual', 'Emergency', 'Monthly'].map((n) => decimal(l.rules?.pools.find((p) => p.name === n)?.left)), decimal(l.rules?.salary), decimal(l.rules?.overLeave), (l.rules?.startsFrom ? `${l.rules.startsFrom.left} left on ${niceDay(l.rules.startsFrom.date)}` : l.rules?.check?.sheet) ?? null, decimal(l.rules?.check?.difference)]),
+      };
     }
     const from = (l: LeaveBalanceLine) => (l.source === 'POLICY' ? 'Leave policy' : l.source === 'SHEET' ? 'Sheet import' : 'Edited');
-    const rows = data.lines.map((l) => [l.name, l.employeeId, l.department, l.joinedOn, l.leftOn, from(l), l.days, l.asOfDate, l.used, l.waiting, l.left, l.policyDays, ...(SHOW_PRO_RATA ? [l.proRataYear, l.proRataToDate] : []), l.note].map(safe).join(','));
-    return { filename: `leave-balances-${data.year}-${data.year + 1}.csv`, body: [head.join(','), ...rows].join('\r\n') };
+    return {
+      year: data.year,
+      label: data.label,
+      headings: ['Name', 'Employee ID', 'Department', 'Joined', 'Left', 'Balance from', 'Days', 'Counted on', 'Used', 'Waiting', 'Left now', 'Policy days', ...(SHOW_PRO_RATA ? ['Pro rata (year)', 'Pro rata (to date)'] : []), 'Note'],
+      rows: data.lines.map((l) => [...who(l), from(l), l.days, l.asOfDate, l.used, l.waiting, l.left, l.policyDays, ...(SHOW_PRO_RATA ? [l.proRataYear, l.proRataToDate] : []), l.note]),
+    };
+  }
+
+  /** The list as CSV. */
+  async csv(actor: any, query: BalanceListQuery) {
+    const t = await this.asTable(actor, query);
+    return { filename: `leave-balances-${t.year}-${t.year + 1}.csv`, body: toCsv(t.headings, t.rows) };
   }
 
   /** One person's balance, set by an Admin or Super Admin. A note says why. */

@@ -21,6 +21,9 @@ import { HrScopeService } from '../../src/modules/platform/hr-analytics/hr-scope
 import { HrAccessService } from '../../src/modules/platform/hr-analytics/hr-access.service';
 import { HrAttendanceService } from '../../src/modules/platform/hr-analytics/attendance/hr-attendance.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
+import { HrExportService } from '../../src/modules/platform/hr-analytics/export/hr-export.service';
+import { LeaveBalancesService } from '../../src/modules/operations/leave/balances/leave-balances.service';
+import { AccessPolicyService } from '../../src/common/services/access-policy.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 import { TVAService } from '../../src/common/services/tva.service';
 import { BusinessCalendarService } from '../../src/modules/platform/attendance/calendar/business-calendar.service';
@@ -53,6 +56,7 @@ const DAYS: Record<string, Day[]> = {
 describe('HR Management Attendance tab (real PostgreSQL)', () => {
   let prisma: PrismaService;
   let att: HrAttendanceService;
+  let files: HrExportService;
   const viewer = (id: string) => ({ id, role: { name: PEOPLE[id].role }, isHR: PEOPLE[id].isHR === true, departmentId: PEOPLE[id].dept });
   const rowCounts = async () => ({
     days: await prisma.dailyAttendance.count(),
@@ -143,6 +147,10 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     const realTva = new TVAService({ get: () => undefined } as any);
     const reports = new MonthlyAttendanceReportService(prisma, realTva, {} as any, new BusinessCalendarService(prisma, realTva), {} as any, {} as any);
     att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports);
+    // Leave figures themselves have their own tests; here: who is in the file.
+    const none = { getLeaveBalance: async () => null, policyAllocation: async () => null };
+    const leave = new LeaveBalancesService(prisma, realTva, new AccessPolicyService(prisma), none as any);
+    files = new HrExportService(Object.assign(Object.create(realTva), tva, { financialYear: (at: Date) => realTva.financialYear(at) }) as any, att, leave, { log: async () => undefined } as any);
   });
 
   afterAll(async () => {
@@ -235,6 +243,36 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     await expect(att.dailyXlsx(viewer(P('mgr')), { date: '2026-11-04' })).rejects.toBeInstanceOf(ForbiddenException);
     const rq = await att.requests(viewer(P('mgr')), { state: 'p' });
     expect(rq.rows.map((r) => r.id)).toEqual(['rg-hr3-e1']);
+  });
+
+  it('Export sheet: the days and people asked for, equal to the stored rows; a manager gets their team and no leave balances; nothing is written', async () => {
+    const before = await rowCounts();
+    const week = { dateRanges: '2026-11-02..2026-11-06', format: 'json' };
+    const read = async (id: string, q: object) => JSON.parse((await files.export(viewer(P(id)), { ...week, ...q } as any)).buffer.toString('utf8')).rows as Array<Record<string, any>>;
+
+    const all = await read('hr', { data: 'attendance' });
+    expect(all).toHaveLength(await sqlCount(`date BETWEEN DATE '2026-11-02' AND DATE '2026-11-06'`));
+    const one = await read('hr', { data: 'attendance', people: P('e1') });
+    expect(one.map((r) => [r.Date, r.Status, r['Punch In'], r['Punch Out']])).toEqual([
+      ['2026-11-02', 'Present', '09:30 AM', '06:40 PM'],
+      ['2026-11-03', 'Late', '09:50 AM', '06:50 PM'],
+      ['2026-11-04', 'Absent', null, null],
+      ['2026-11-05', 'Approved Leave', null, null],
+      ['2026-11-06', 'LWP / Unpaid Leave', null, null],
+    ]);
+    expect(new Set((await read('hr', { data: 'attendance', departmentId: DB })).map((r) => r.Department))).toEqual(new Set(['HR3 Beta']));
+    expect(await read('hr', { data: 'attendance', dateRanges: '2026-11-02;2026-11-05..2026-11-06', people: P('e1') })).toHaveLength(3);
+
+    expect(await read('hr', { data: 'leave' })).toHaveLength(Object.keys(PEOPLE).length);
+    expect(await read('hr', { data: 'leave', departmentId: DB })).toHaveLength(1);
+
+    // Asking for someone outside the team never widens it.
+    const team = await read('mgr', { data: 'attendance', people: `${P('e1')},${P('e2')}` });
+    expect(new Set(team.map((r) => r['Employee Name']))).toEqual(new Set(['Person One']));
+    expect((await files.people(viewer(P('mgr')))).people.map((x) => x.id)).toEqual([P('e1')]);
+    await expect(read('mgr', { data: 'leave' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(read('e2', { data: 'attendance' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowCounts()).toEqual(before);
   });
 
   it('analytics refuses a range longer than 12 months (owner cap, 7 Dec 2026); 12 months is fine', async () => {
