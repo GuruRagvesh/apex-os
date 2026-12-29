@@ -37,7 +37,8 @@ export interface HolidaySetup { calendar?: string; sides: Record<string, DataCho
 export interface HolidayImportEntry { id: string; fileName: string; at: string; by: string; added: number; changed: number; undone: { at: string; by: string; kept: number } | null }
 
 const BASE = '/attendance/calendar/holidays';
-const UPLOAD = { timeout: 60_000 };
+/** The shared client sends JSON by default, which turns a FormData body into empty JSON (the file is lost). Uploads say multipart; the browser adds the boundary. */
+const UPLOAD = { timeout: 60_000, headers: { 'Content-Type': 'multipart/form-data' } };
 const form = (file: File, setup: HolidaySetup) => {
   const body = new FormData();
   body.append('file', file);
