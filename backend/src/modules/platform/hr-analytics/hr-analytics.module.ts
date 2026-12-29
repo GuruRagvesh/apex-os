@@ -10,6 +10,7 @@ import { HrAttendanceService } from './attendance/hr-attendance.service';
 import { HrAssetsService } from './assets/hr-assets.service';
 import { DailyAttendanceModule } from '../attendance/evaluation/daily-attendance.module';
 import { AttendanceRulesModule } from '../attendance/rules/attendance-rules.module';
+import { PunchPhotoStorageModule } from '../attendance/punch/punch-photo-storage.module';
 import { LeaveModule } from '../../operations/leave/leave.module';
 import { AbsentDaysService } from './absent-days/absent-days.service';
 import { AbsentDaysController } from './absent-days/absent-days.controller';
@@ -24,7 +25,7 @@ import { HrExportController } from './export/hr-export.controller';
  * global CommonModule.
  */
 @Module({
-  imports: [FeatureFlagsModule, AttendanceConsoleModule, AttendanceProcessingModule, DailyAttendanceModule, LeaveModule, AttendanceRulesModule],
+  imports: [FeatureFlagsModule, AttendanceConsoleModule, AttendanceProcessingModule, DailyAttendanceModule, LeaveModule, AttendanceRulesModule, PunchPhotoStorageModule],
   controllers: [HrAnalyticsController, AbsentDaysController, HrExportController, RegisterEditController],
   providers: [HrScopeService, HrAccessService, HrPeopleService, HrAttendanceService, HrAssetsService, AbsentDaysService, HrExportService, RegisterEditService],
   exports: [HrScopeService],

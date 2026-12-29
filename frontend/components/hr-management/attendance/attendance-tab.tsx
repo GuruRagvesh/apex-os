@@ -128,6 +128,7 @@ function DayPanel({ rows, id, date, isHr, onPick, onReviews }: { rows: DailyRegi
         onPrev={at > 0 ? () => onPick(rows[at - 1].personId) : undefined}
         onNext={at < rows.length - 1 ? () => onPick(rows[at + 1].personId) : undefined}
         onOpenReviews={onReviews}
+        loadDay={attendanceApi.personDay}
       />
     </div>
   );

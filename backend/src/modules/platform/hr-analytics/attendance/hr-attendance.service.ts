@@ -7,6 +7,8 @@ import { OperationalHierarchyScopeService } from '../../../../common/services/op
 import { OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly } from '../../insights/insights-period';
 import { MonthlyAttendanceReportService } from '../../attendance/console/export/monthly-attendance-report.service';
+import { dayPunchPhotos } from '../../attendance/punch/day-punch-photos';
+import { PunchPhotoStorage } from '../../attendance/punch/punch-photo.storage';
 import { AttendanceConsoleService } from '../../attendance/console/attendance-console.service';
 import { AttendanceProcessingService } from '../../attendance/processing/attendance-processing.service';
 import { HrAccessService } from '../hr-access.service';
@@ -148,6 +150,7 @@ export class HrAttendanceService {
     @Optional() private readonly processing?: AttendanceProcessingService,
     // Paid leave left per person (the same balance the employee's Leave page shows). Optional for tests.
     @Optional() private readonly consoleService?: AttendanceConsoleService,
+    @Optional() private readonly punchPhotoStorage?: PunchPhotoStorage,
   ) {}
 
   async analytics(viewer: any, query: AttendanceQueryDto = {}): Promise<AttendanceTabData> {
@@ -246,6 +249,24 @@ export class HrAttendanceService {
   async daily(viewer: any, query: DailyQueryDto = {}): Promise<DailyRegisterData> {
     const scope = await this.access.assertTab(viewer, 'attendance');
     return this.dailyFor(scope, query, query.left === 'true' ? 'left' : 'active');
+  }
+
+  /**
+   * One person's day, opened from the daily register: the Attendance Console's day
+   * detail with the punch-in and punch-out photos. Exactly the people this viewer's
+   * register covers, so whoever sees the row can open the evidence and nobody else.
+   */
+  async personDay(viewer: any, userId: string, businessDate: string) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const date = assertBusinessDate(businessDate);
+    const person = await this.prisma.user.findFirst({ where: { AND: [this.scopes.userWhere(scope), { id: userId }] }, select: { id: true } });
+    if (!person) throw new ForbiddenException('You do not have permission to view this employee.');
+    if (!this.consoleService) throw new Error('AttendanceConsoleService is not available');
+    const [day, photos] = await Promise.all([
+      this.consoleService.dayDetailOf(person.id, date, scope.kind === 'COMPANY'),
+      dayPunchPhotos(this.prisma, this.punchPhotoStorage, person.id, dateOnly(date)),
+    ]);
+    return { ...day, photos };
   }
 
   /** The day's register as Excel. HR and admins only, like the People CSV. */

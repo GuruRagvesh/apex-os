@@ -976,21 +976,21 @@
       "area": "frontend-components",
       "kind": "component",
       "path": "frontend/components/attendance/analytics/PersonDayPanel.tsx",
-      "line": 51,
+      "line": 55,
       "exports": [
         "PersonDayPanel"
       ],
       "reuseLevel": "IMPORT",
       "usedByCount": 2,
-      "testImporters": 0,
+      "testImporters": 1,
       "usedByExamples": [
         "frontend/components/attendance/analytics/DailyAnalytics.tsx",
         "frontend/components/hr-management/attendance/attendance-tab.tsx"
       ],
-      "tests": "No tests",
+      "tests": "frontend/components/hr-management/__tests__/day-evidence.test.tsx",
       "need": "table",
       "summary": "Drawer showing one person-day of attendance.",
-      "howToUse": "`<PersonDayPanel person={{ id, name, department, employeeId }} date=\"2026-12-01\" isHr onClose={close} onOpenReviews={open} />`.",
+      "howToUse": "`<PersonDayPanel person={{ id, name, department, employeeId }} date=\"2026-12-01\" isHr onClose={close} onOpenReviews={open} />`. Pass `loadDay={attendanceApi.personDay}` to show the punch photos in the HR Daily register's scope.",
       "limits": "Sits in the retired attendance/analytics folder but is used by the live HR attendance tab. Keep it when that folder is removed.",
       "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
     },
@@ -2562,6 +2562,7 @@
       "frontend/components/attendance-v2/CorrectionDialog.tsx#CorrectionDialog",
       "frontend/components/attendance-v2/day-look.ts#dayLook",
       "frontend/components/attendance-v2/financial-year.ts#usableFinancialYear",
+      "frontend/components/attendance-v2/home/TinyPunchPhoto.tsx#TinyPunchPhoto",
       "frontend/components/attendance-v2/home/timeline-v2/ProductivityTimelineV2Panel.tsx#ProductivityTimelineV2Panel",
       "frontend/components/attendance-v2/home/timeline-v2/crm-model.ts#CRM_KINDS",
       "frontend/components/attendance-v2/home/timeline-v2/crm-model.ts#CRM_WINDOW",
@@ -3594,6 +3595,7 @@
       "backend/src/modules/platform/attendance/policy/policy-version.service.ts#PolicyVersionService",
       "backend/src/modules/platform/attendance/processing/attendance-processing.service.ts#AttendanceProcessingService",
       "backend/src/modules/platform/attendance/processing/attendance-regularization-reminder.service.ts#AttendanceRegularizationReminderService",
+      "backend/src/modules/platform/attendance/punch/day-punch-photos.ts#dayPunchPhotos",
       "backend/src/modules/platform/attendance/punch/device-evidence.ts#deviceView",
       "backend/src/modules/platform/attendance/punch/punch-evidence.service.ts#PunchEvidenceService",
       "backend/src/modules/platform/attendance/punch/punch-evidence.types.ts#ATTENDANCE_V2_DEFAULTS",

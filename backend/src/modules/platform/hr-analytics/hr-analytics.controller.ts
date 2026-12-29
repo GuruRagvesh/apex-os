@@ -24,6 +24,8 @@ import type { AssetsRegisterData, AssetsRequestsData, AssetStory, AssetsTabData 
  *   GET /api/hr-analytics/attendance          Attendance analytics: cards and charts, filters applied here
  *   GET /api/hr-analytics/attendance/daily    the daily register for one day
  *   GET /api/hr-analytics/attendance/daily/export.xlsx   that register as Excel (HR and admins only)
+ *   GET /api/hr-analytics/attendance/daily/:userId/:date   one row of it opened: the day, with the
+ *                                     punch-in and punch-out photos (the register's own scope)
  *   GET /api/hr-analytics/attendance/monthly  the monthly register (monthly report day rules)
  *   GET /api/hr-analytics/attendance/monthly/export   the monthly report file (xlsx or zip) for
  *                                     exactly the register's people (any HR Attendance viewer)
@@ -91,6 +93,12 @@ export class HrAnalyticsController {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);
+  }
+
+  @Get('attendance/daily/:userId/:date')
+  @Header('Cache-Control', 'no-store')
+  attendancePersonDay(@CurrentUser() user: any, @Param('userId') userId: string, @Param('date') date: string) {
+    return this.attendanceTab.personDay(user, userId, date);
   }
 
   @Get('attendance/monthly')

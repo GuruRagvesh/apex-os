@@ -528,11 +528,11 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### person-day-panel: PersonDayPanel
 
 - **What:** Drawer showing one person-day of attendance.
-- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:51`; exports `PersonDayPanel`
-- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`.
+- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:55`; exports `PersonDayPanel`
+- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`. Pass `loadDay={attendanceApi.personDay}` to show the punch photos in the HR Daily register's scope.
 - **Used by:** 2 files, e.g. `frontend/components/attendance/analytics/DailyAnalytics.tsx`, `frontend/components/hr-management/attendance/attendance-tab.tsx`
 - **Reuse level:** IMPORT
-- **Tests:** No tests
+- **Tests:** `frontend/components/hr-management/__tests__/day-evidence.test.tsx`
 - **Limits and duplicates:** Sits in the retired attendance/analytics folder but is used by the live HR attendance tab. Keep it when that folder is removed.
 
 <a id="kpi-card"></a>

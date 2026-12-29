@@ -27,6 +27,7 @@ import { AccessPolicyService } from '../../src/common/services/access-policy.ser
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 import { TVAService } from '../../src/common/services/tva.service';
 import { BusinessCalendarService } from '../../src/modules/platform/attendance/calendar/business-calendar.service';
+import { AttendanceConsoleService } from '../../src/modules/platform/attendance/console/attendance-console.service';
 import { MonthlyAttendanceReportService } from '../../src/modules/platform/attendance/console/export/monthly-attendance-report.service';
 
 const TODAY = '2026-12-04';
@@ -146,7 +147,11 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     // November is a past month either way). Its viewer checks are HR's own, so the console is not needed.
     const realTva = new TVAService({ get: () => undefined } as any);
     const reports = new MonthlyAttendanceReportService(prisma, realTva, {} as any, new BusinessCalendarService(prisma, realTva), {} as any, {} as any);
-    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports);
+    // Reads one day only; the scope is HR's own, so none of the console's other services are needed.
+    const none0 = {} as any;
+    const consoleService = new AttendanceConsoleService(prisma, Object.assign(Object.create(realTva), tva) as any, none0, none0, none0, none0, none0, none0, none0);
+    const storage = { signedUrl: (key: string) => `https://signed.example/${key}` };
+    att = new HrAttendanceService(prisma, tva as any, access, scope, hierarchy, reports, undefined, consoleService, storage as any);
     // Leave figures themselves have their own tests; here: who is in the file.
     const none = { getLeaveBalance: async () => null, policyAllocation: async () => null };
     const leave = new LeaveBalancesService(prisma, realTva, new AccessPolicyService(prisma), none as any);
@@ -200,6 +205,35 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
       expect(l.personIds.every((id) => rowIds.has(id))).toBe(true);
       expect(l.count).toBe(l.personIds.length);
     }
+  });
+
+  it('a day opened from the daily register has both punch photos, for exactly the people the register lists', async () => {
+    for (const [type, at, key] of [['PUNCH_IN', '09:30', 'in1'], ['PUNCH_OUT', '13:00', 'out1'], ['PUNCH_IN', '14:00', 'in2'], ['PUNCH_OUT', '18:40', 'out2']] as const) {
+      await prisma.attendancePunchEvidence.create({
+        data: {
+          userId: P('e1'), type, businessDate: d(WEEK[0]), serverOccurredAt: ist(WEEK[0], at), photoVerification: 'CAPTURED', photoObjectKey: `local-private:${key}`,
+          locationVerification: 'NOT_ENFORCED', source: 'WEB', idempotencyKey: `idem-hr3-${key}`,
+        } as any,
+      });
+    }
+    const before = await rowCounts();
+    for (const id of [P('hr'), P('adm'), P('mgr')]) {
+      const day: any = await att.personDay(viewer(id), P('e1'), WEEK[0]);
+      expect(day.photos.punchIn).toMatchObject({ at: ist(WEEK[0], '09:30'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:in1' });
+      expect(day.photos.punchOut).toMatchObject({ at: ist(WEEK[0], '18:40'), photo: 'AVAILABLE', url: 'https://signed.example/local-private:out2' });
+      expect(day.official.status).toBe('PRESENT');
+      expect(day.punchEvidence).toHaveLength(4);
+      // The device label stays with HR and admins.
+      expect('device' in day.punchEvidence[0]).toBe(id !== P('mgr'));
+    }
+    // The manager's register does not list E2, so E2's evidence is refused; employees have no register at all.
+    expect((await att.daily(viewer(P('mgr')), { date: WEEK[0] })).rows.map((r) => r.personId)).not.toContain(P('e2'));
+    await expect(att.personDay(viewer(P('mgr')), P('e2'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(att.personDay(viewer(P('e2')), P('e1'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(att.personDay(viewer(P('e2')), P('e2'), WEEK[0])).rejects.toBeInstanceOf(ForbiddenException);
+    // A day with times but no punch in Apex: no photos, and no error.
+    expect((await att.personDay(viewer(P('hr')), P('e2'), WEEK[0]) as any).photos).toEqual({ punchIn: null, punchOut: null });
+    expect(await rowCounts()).toEqual(before);
   });
 
   it('monthly register: E1 reads P P A L LWP for 2–6 Nov', async () => {

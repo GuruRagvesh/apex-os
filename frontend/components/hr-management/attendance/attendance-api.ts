@@ -58,6 +58,8 @@ export async function save(blob: Blob, filename: string) {
 export const attendanceApi = {
   analytics: (f: AttendanceFilters) => r<AttendanceTabData>(api.get('/hr-analytics/attendance', { params: params({ from: f.from, to: f.to, ...person(f) }) })),
   daily: (f: AttendanceFilters, date: string, left = false) => r<DailyRegisterData>(api.get('/hr-analytics/attendance/daily', { params: params({ date, left: left ? 'true' : '', ...person(f) }) })),
+  /** One row of the daily register opened: the day with its punch-in and punch-out photos, in the register's own scope. */
+  personDay: (userId: string, date: string) => r<unknown>(api.get(`/hr-analytics/attendance/daily/${encodeURIComponent(userId)}/${encodeURIComponent(date)}`)),
   monthly: (f: AttendanceFilters, month: string, left = false) => r<MonthlyRegisterData>(api.get('/hr-analytics/attendance/monthly', { params: params({ month, left: left ? 'true' : '', ...person(f) }) })),
   requests: (f: AttendanceFilters, q: RequestFilters) => r<RequestsData>(api.get('/hr-analytics/attendance/requests', { params: params({ ...q, ...person(f) }) })),
   /**

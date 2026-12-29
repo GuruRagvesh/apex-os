@@ -445,7 +445,15 @@ export class AttendanceConsoleService {
     if (scope.userIds !== null && !scope.userIds.includes(userId) && actor?.id !== userId) {
       throw new ForbiddenException('You do not have permission to view this employee');
     }
+    return this.dayDetailOf(userId, businessDate, scope.isHr);
+  }
 
+  /**
+   * The same day, for a caller that has ALREADY checked the viewer may see this
+   * person by its own scope (the HR Management Daily register). No access check here.
+   */
+  async dayDetailOf(userId: string, businessDate: string, isHr: boolean) {
+    this.assertDate(businessDate);
     const dateOnly = this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`));
 
     const [official, evidence, sessions, leaves, regularizations] = await Promise.all([
@@ -531,7 +539,7 @@ export class AttendanceConsoleService {
         accuracyMeters: e.accuracyMeters,
         // Device evidence is for HR and Admin only, and only as a label and a
         // short code -- never the stored id or the browser metadata.
-        ...(scope.isHr ? { device: deviceView(e) } : {}),
+        ...(isHr ? { device: deviceView(e) } : {}),
       })),
       workSessions: sessions.map((s) => ({
         id: s.id,
