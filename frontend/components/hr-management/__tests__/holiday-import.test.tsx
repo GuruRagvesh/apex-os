@@ -48,6 +48,8 @@ it('shows the new holidays, then saves them', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Import 1 holiday' }));
   await waitFor(() => expect(onDone).toHaveBeenCalledWith('1 holiday saved'));
   expect(post.mock.calls.map((c) => c[0])).toEqual(['/attendance/calendar/holidays/import/read', '/attendance/calendar/holidays/import']);
+    // Without this the shared client turns the form into JSON and the server says "No file was uploaded."
+    for (const call of post.mock.calls) expect(call[2]).toMatchObject({ headers: { 'Content-Type': 'multipart/form-data' } });
 });
 
 it('a holiday that differs in Apex has to be chosen first', async () => {
