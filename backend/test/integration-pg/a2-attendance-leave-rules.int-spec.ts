@@ -93,17 +93,17 @@ describe('attendance and leave rules', () => {
 
     const s = await statement(seed.employees.A.id);
     expect(s.days.map((d: any) => [d.date, d.cut, d.leave, d.salary]).reverse()).toEqual([
-      ['2026-04-01', '1/2', '1/2', '0'],
-      ['2026-04-02', '1/3', '1/3', '0'],
+      ['2026-04-01', '0.5', '0.5', '0'],
+      ['2026-04-02', '0.33', '0.33', '0'],
       ['2026-04-03', '1', '1', '0'],
       ['2026-04-06', '1', '1', '0'],
       ['2026-04-07', '1', '1', '0'],
       ['2026-04-08', '1', '0', '1'],
-      ['2026-04-09', '1/2', '1/2', '0'],
+      ['2026-04-09', '0.5', '0.5', '0'],
       ['2026-04-13', '1', '1', '0'],
     ]);
-    expect(s.totals).toMatchObject({ given: '14', used: '5 1/3', left: '8 2/3', unpaid: '1' });
-    expect(s.pools).toMatchObject({ casual: { left: '7 2/3' }, emergency: { left: '1' } });
+    expect(s.totals).toMatchObject({ given: '14', used: '5.33', left: '8.67', unpaid: '1' });
+    expect(s.pools).toMatchObject({ casual: { left: '7.67' }, emergency: { left: '1' } });
     // The registers read these two figures.
     expect((await day(seed.employees.A.id, '2026-04-08'))!.lwpDeducted).toBe(1);
     expect((await day(seed.employees.A.id, '2026-04-02'))!.leaveDeducted).toBeCloseTo(1 / 3, 10);
@@ -289,7 +289,7 @@ describe('attendance and leave rules', () => {
     await h.prisma.employeeAttendanceProfile.updateMany({ data: late });
     const { out } = await importSheet(APRIL);
     expect(out).toMatchObject({ status: 'APPLIED', applied: 9, failed: 0 });
-    expect((await statement(A.id)).totals).toMatchObject({ used: '5 1/3', left: '8 2/3', unpaid: '1' });
+    expect((await statement(A.id)).totals).toMatchObject({ used: '5.33', left: '8.67', unpaid: '1' });
 
     // A day finalized on its own, in a month that is not closed.
     await givenAttendance(h.prisma, A.id, '2026-11-03', { punchInAt: new Date('2026-11-03T05:15:00.000Z'), punchOutAt: new Date('2026-11-03T14:30:00.000Z'), evaluationState: 'FINALIZED' });
@@ -314,7 +314,7 @@ describe('attendance and leave rules', () => {
     await expect(h.apply.undo(seed.actors.admin, batch.id)).rejects.toThrow('Only an import that was applied');
     // The same sheet can be imported again.
     expect((await importSheet(APRIL)).out).toMatchObject({ applied: 9 });
-    expect((await statement(A.id)).totals.left).toBe('8 2/3');
+    expect((await statement(A.id)).totals.left).toBe('8.67');
   });
 
   it('starts from HR’s balance sheet, whatever days are imported before it', async () => {
@@ -324,14 +324,14 @@ describe('attendance and leave rules', () => {
     await h.prisma.employeeLeaveBalance.create({ data: balance });
     await importSheet([...APRIL, 'TE-010,Employee A,2026-12-01,P,10:45,19:45,,']); // April is inside the figure; 1 December costs 1/2
     const s = await statement(A.id);
-    expect(s.totals).toMatchObject({ given: '2 1/2', used: '1/2', left: '2', unpaid: '0' });
-    expect(s.startsFrom).toEqual({ date: '2026-11-30', left: '2 1/2' });
+    expect(s.totals).toMatchObject({ given: '2.5', used: '0.5', left: '2', unpaid: '0' });
+    expect(s.startsFrom).toEqual({ date: '2026-11-30', left: '2.5' });
     expect(s.days.filter((d: any) => !d.inHrBalance).map((d: any) => d.date)).toEqual(['2026-12-01']);
 
     await expect(ledger.adjust(seed.actors.admin, A.id, { year: 2026, days: '1', date: '2026-06-01', reason: 'Worked a Sunday' })).rejects.toThrow('Pick a later day');
     await h.prisma.employeeLeaveBalance.deleteMany();
     await ledger.sync(A.id, 2026);
-    expect((await statement(A.id)).totals).toMatchObject({ given: '14', used: '5 5/6', left: '8 1/6', unpaid: '1' });
+    expect((await statement(A.id)).totals).toMatchObject({ given: '14', used: '5.83', left: '8.17', unpaid: '1' });
   });
 
   it('HR’s sheet gives the year’s totals; an undo takes them away again', async () => {
@@ -343,13 +343,13 @@ describe('attendance and leave rules', () => {
     const line = async () => (await balances.list(admin, { year: '2026', userIds: [A.id] })).lines[0].rules!;
     const file = (left: string, totals: string) => ({ fileName: 'leave.csv', buffer: Buffer.from(`Employee ID,Employee Name,Balance Date,Leave Given,Leave Used,Leave Left\nTE-010,Employee A,2026-11-30,${totals},${left}\n`) });
     await balances.apply(admin, file('2.5', ','));
-    expect(await line()).toMatchObject({ given: '2 1/2', used: '0', left: '2 1/2', startsFrom: { totals: false } });
+    expect(await line()).toMatchObject({ given: '2.5', used: '0', left: '2.5', startsFrom: { totals: false } });
     await importSheet([...APRIL, 'TE-010,Employee A,2026-12-01,P,10:45,19:45,,']);
     const filled = await balances.apply(admin, file('2.5', '14,11.5'));
     expect(filled).toMatchObject({ change: 1, changed: 1 });
     expect(await line()).toMatchObject({ given: '14', used: '12', left: '2', startsFrom: { totals: true } });
     await balances.undoImport(admin, (filled as any).importId);
-    expect(await line()).toMatchObject({ given: '2 1/2', used: '1/2', left: '2', startsFrom: { totals: false } });
+    expect(await line()).toMatchObject({ given: '2.5', used: '0.5', left: '2', startsFrom: { totals: false } });
   });
 
   it('runs one import at a time, and the second can be started again afterwards', async () => {
@@ -397,7 +397,7 @@ describe('attendance and leave rules', () => {
     expect((await day(A.id, '2026-04-15'))!.cutUnits).toBeNull();
 
     const preview = await recalc.preview(seed.actors.admin, A.id, '2026');
-    expect(preview).toMatchObject({ changedDays: 1, closedDays: 1, after: { leave: '1/2', salary: '0', left: '13 1/2' } });
+    expect(preview).toMatchObject({ changedDays: 1, closedDays: 1, after: { leave: '0.5', salary: '0', left: '13.5' } });
     expect((await day(A.id, '2026-04-15'))!.cutUnits).toBeNull(); // the preview wrote nothing
 
     expect(await recalc.apply(seed.actors.admin, A.id, '2026')).toMatchObject({ changedDays: 1 });
@@ -424,7 +424,7 @@ describe('attendance and leave rules', () => {
     for (const d of ['2026-06-01', '2026-06-02', '2026-06-03']) await h.evaluator.evaluateAndPersist(D.id, d);
     expect((await statement(D.id)).pools).toMatchObject({ emergency: { left: '0' }, casual: { left: '11' } });
     await ledger.adjust(seed.actors.admin, D.id, { year: 2026, pool: 'CASUAL', days: '-1/2', reason: 'Checked with the sheet' });
-    expect((await statement(D.id)).totals).toMatchObject({ adjusted: '-1/2', left: '10 1/2' });
+    expect((await statement(D.id)).totals).toMatchObject({ adjusted: '-0.5', left: '10.5' });
     await expect(ledger.adjust(seed.actors.hr, D.id, { days: '1', reason: 'Not allowed' })).rejects.toThrow('Only an Admin');
   });
 });

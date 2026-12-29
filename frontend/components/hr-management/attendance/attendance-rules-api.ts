@@ -2,7 +2,7 @@ import { api, unwrap as r } from '@apex/shared-auth';
 
 // The attendance and leave rules (Settings › Attendance & leave rules), the
 // recalculation of stored days, and one person's leave record. Every amount is
-// exact text from the server ("1/3", "8 2/3"); nothing is added up here.
+// exact text from the server ("0.33", "8.67"); nothing is added up here.
 
 export type Funding = 'CASUAL' | 'EMERGENCY' | 'SALARY';
 

@@ -13,7 +13,7 @@ import {
 import { projectLedger, type LedgerDay, type LedgerInput } from '../../src/modules/platform/attendance/rules/leave-ledger';
 
 const cut = (arrival: string, minutes: number, seconds = 0) =>
-  unitsText(workedDayCut(DEFAULT_RULES, { arrivalSeconds: secondsOf(arrival) + seconds, presenceMinutes: minutes }).units);
+  workedDayCut(DEFAULT_RULES, { arrivalSeconds: secondsOf(arrival) + seconds, presenceMinutes: minutes }).units;
 
 describe('the day rules', () => {
   // The rulebook's own scenarios, as HR confirmed them on 26 Dec 2026.
@@ -27,7 +27,7 @@ describe('the day rules', () => {
     ['2:00 PM, short of 5 hours', '14:00', 270, '5/6'],
     ['2:30 PM, 5 hours', '14:30', 300, '1'],
     ['2:30 PM, short of 5 hours', '14:30', 270, '1'],
-  ])('%s', (_name, arrival, minutes, expected) => expect(cut(arrival, minutes)).toBe(expected));
+  ])('%s', (_name, arrival, minutes, expected) => expect(cut(arrival, minutes)).toBe(toUnits(expected)));
 
   it.each([
     ['one minute short of 9 hours', 539, '1/3'],
@@ -35,13 +35,13 @@ describe('the day rules', () => {
     ['5 hours', 300, '1/2'],
     ['4 hours', 240, '1/2'],
     ['under 4 hours', 239, '1'],
-  ])('on time, %s', (_name, minutes, expected) => expect(cut('09:30', minutes)).toBe(expected));
+  ])('on time, %s', (_name, minutes, expected) => expect(cut('09:30', minutes)).toBe(toUnits(expected)));
 
   it('counts a limit up to its last exact second', () => {
-    expect(cut('10:30', 540, 1)).toBe('1/2');
-    expect(cut('11:00', 540)).toBe('1/2');
-    expect(cut('11:00', 540, 1)).toBe('1/2');
-    expect(cut('14:00', 540, 1)).toBe('1');
+    expect(cut('10:30', 540, 1)).toBe(toUnits('1/2'));
+    expect(cut('11:00', 540)).toBe(toUnits('1/2'));
+    expect(cut('11:00', 540, 1)).toBe(toUnits('1/2'));
+    expect(cut('14:00', 540, 1)).toBe(toUnits('1'));
   });
 
   it('never cuts more than a day, and still says every reason', () => {
@@ -54,10 +54,11 @@ describe('the day rules', () => {
 describe('amounts', () => {
   it('keeps thirds and sixths exact', () => {
     expect(toUnits('1/3')! * 3).toBe(3600);
-    expect(unitsText(toUnits('1/2')! + toUnits('1/3')!)).toBe('5/6');
-    expect(unitsText(5400)).toBe('1 1/2');
-    expect(unitsText(-1800)).toBe('-1/2');
-    expect(['8 2/3', '-1/2', '0', '14'].map(unitsNumber)).toEqual([8.67, -0.5, 0, 14]);
+    expect(unitsText(toUnits('1/2')! + toUnits('1/3')!)).toBe('0.83');
+  });
+  it('writes days as decimals, never as "1 1/2"', () => {
+    expect([5400, 7200, 23400, 1200, -1800, 0, -1].map(unitsText)).toEqual(['1.5', '2', '6.5', '0.33', '-0.5', '0', '0']);
+    expect(['8.67', '-0.5', '0', '14'].map(unitsNumber)).toEqual([8.67, -0.5, 0, 14]);
   });
   it('refuses what it cannot hold exactly', () => {
     for (const bad of ['1/7', 'half', '', '1/0', '-1/2', '0.3333']) expect(toUnits(bad)).toBeNull();
@@ -113,8 +114,8 @@ describe('the ledger', () => {
         days: [day('2026-06-01', 3600), day('2026-11-30', 3600), day('2026-12-01', 1800), day('2026-12-02', 1200)],
         adjustments: [{ key: 'a', date: '2026-05-01', pool: 'CASUAL', units: 3600, reason: null }],
       });
-      expect(unitsText(r.left)).toBe('1 2/3');
-      expect([unitsText(r.given), unitsText(r.used), unitsText(r.unpaid), r.adjusted]).toEqual(['2 1/2', '5/6', '0', 0]);
+      expect(unitsText(r.left)).toBe('1.67');
+      expect([unitsText(r.given), unitsText(r.used), unitsText(r.unpaid), r.adjusted]).toEqual(['2.5', '0.83', '0', 0]);
       expect(r.pools.EMERGENCY.left / 3600 + r.pools.CASUAL.left / 3600).toBeCloseTo(1 + 2 / 3);
       expect(r.lines.every((l) => l.date >= '2026-11-30')).toBe(true);
       // How the earlier days were paid for stays known, for the register and payroll.

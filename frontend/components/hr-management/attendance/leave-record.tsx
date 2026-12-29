@@ -145,7 +145,7 @@ function AdjustForm({ d, onCancel, onSaved }: { d: Extract<LeaveRecord, { active
       <b>Add or take leave</b>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
         <div style={{ width: 110 }}><Select aria-label="Add or take" value={take} onChange={(e) => setTake(e.target.value)}><option value="">Add</option><option value="-">Take away</option></Select></div>
-        <input aria-label="Days" placeholder="Days, such as 1 or 1/2" maxLength={10} value={days} onChange={(e) => setDays(e.target.value)} className={cx('btn')} style={{ ...field, width: 190 }} />
+        <input aria-label="Days" placeholder="Days, such as 1 or 0.5" maxLength={10} value={days} onChange={(e) => setDays(e.target.value)} className={cx('btn')} style={{ ...field, width: 190 }} />
         <div style={{ width: 150 }}>
           <Select aria-label="Kind of leave" value={pool} onChange={(e) => setPool(e.target.value)}>
             {d.person.intern ? <option value="MONTHLY">Monthly</option> : <><option value="CASUAL">Casual</option><option value="EMERGENCY">Emergency</option></>}

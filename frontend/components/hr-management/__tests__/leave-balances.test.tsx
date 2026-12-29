@@ -39,26 +39,26 @@ const RULED = (): LeaveBalancesData => ({
   ...DATA(true),
   ruled: true,
   lines: [
-    line({ rules: { given: '14', used: '5 1/3', left: '8 2/3', salary: '0', pools: [{ name: 'Casual', left: '6 2/3' }, { name: 'Emergency', left: '2' }], recordedThrough: '2026-12-24', check: { sheet: '9 left on 30 Nov 2026', apex: '8 2/3', difference: '-1/3' } } }),
-    line({ userId: 'u2', name: 'Test Two', rules: { given: '14', used: '14', left: '0', salary: '6 5/6', pools: [], recordedThrough: null, check: null } }),
+    line({ rules: { given: '14', used: '5.33', left: '8.67', salary: '0', pools: [{ name: 'Casual', left: '6.67' }, { name: 'Emergency', left: '2' }], recordedThrough: '2026-12-24', check: { sheet: '9 left on 30 Nov 2026', apex: '8.67', difference: '-0.33' } } }),
+    line({ userId: 'u2', name: 'Test Two', rules: { given: '14', used: '14', left: '0', salary: '6.83', pools: [], recordedThrough: null, check: null } }),
   ],
 });
 const RECORD = {
   active: true, year: 2026, from: '2026-04-01', to: '2027-03-31', person: { id: 'u1', name: 'Test One', employeeId: 'E1', intern: false, joinedOn: null },
-  totals: { given: '14', adjusted: '0', lapsed: '0', used: '1/2', left: '13 1/2', unpaid: '0' },
-  pools: { casual: { given: '12', used: '1/2', left: '11 1/2' }, emergency: { given: '2', used: '0', left: '2' } },
+  totals: { given: '14', adjusted: '0', lapsed: '0', used: '0.5', left: '13.5', unpaid: '0' },
+  pools: { casual: { given: '12', used: '0.5', left: '11.5' }, emergency: { given: '2', used: '0', left: '2' } },
   credits: [{ date: '2026-04-01', kind: 'CREDIT', pool: 'CASUAL', amount: '12', reason: null }],
-  days: [{ date: '2026-04-03', status: 'PRESENT', punchInAt: '2026-04-03T05:15:00.000Z', punchOutAt: '2026-04-03T14:20:00.000Z', decidedBy: 'RULES', leaveType: null, needsReview: false, reasons: [{ label: 'Arrived after 10:30 AM', amount: '1/2' }], cut: '1/2', leave: '1/2', salary: '0' }],
+  days: [{ date: '2026-04-03', status: 'PRESENT', punchInAt: '2026-04-03T05:15:00.000Z', punchOutAt: '2026-04-03T14:20:00.000Z', decidedBy: 'RULES', leaveType: null, needsReview: false, reasons: [{ label: 'Arrived after 10:30 AM', amount: '0.5' }], cut: '0.5', leave: '0.5', salary: '0' }],
 };
 
 describe('Leave balances worked out by the attendance rules', () => {
   it('shows HR\'s figure, the day it was counted, and a balance below 0 as it is', async () => {
     const data = RULED();
-    data.lines = [line({ left: -6.5, rules: { given: '-6 1/2', used: '0', left: '-6 1/2', salary: '1/2', pools: [], recordedThrough: '2026-12-24', check: null, startsFrom: { date: '2026-11-30', left: '-6 1/2' } }, internFrom: '2019-04-13' })];
+    data.lines = [line({ left: -6.5, rules: { given: '-6.5', used: '0', left: '-6.5', salary: '0.5', pools: [], recordedThrough: '2026-12-24', check: null, startsFrom: { date: '2026-11-30', left: '-6.5' } }, internFrom: '2019-04-13' })];
     get.mockResolvedValue(data);
     withQuery(<LeaveBalances onToast={() => undefined} />);
     const row = (await screen.findByText('Test One')).closest('tr')!;
-    expect(within(row).getByTitle("HR's sheet: -6 1/2 left on 30 Nov 2026. Leave after that day counts against it.")).toHaveTextContent('-6 1/2');
+    expect(within(row).getByTitle("HR's sheet: -6.5 left on 30 Nov 2026. Leave after that day counts against it.")).toHaveTextContent('-6.5');
     // This sheet gave no totals: Given and Used say from when they count.
     expect(within(row).getAllByText('since 30 Nov 2026')).toHaveLength(2);
     expect(within(row).getByText('Intern from 13 Apr 2019')).toBeInTheDocument();
@@ -68,14 +68,14 @@ describe('Leave balances worked out by the attendance rules', () => {
     get.mockResolvedValue(RULED());
     withQuery(<LeaveBalances onToast={() => undefined} />);
     const one = (await screen.findByText('Test One')).closest('tr')!;
-    expect(within(one).getByText('8 2/3')).toBeInTheDocument();
+    expect(within(one).getByText('8.67')).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Employee', 'Joined Date', 'Given', 'Used', 'Pending Approvals', 'Balance', 'Salary Cut']);
     expect(within(one).getByText('01 Jan 2020')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Differs from sheet/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Change Test One/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Salary cut · 1/ }));
     expect(screen.queryByText('Test One')).toBeNull();
-    expect(screen.getByText('6 5/6')).toBeInTheDocument();
+    expect(screen.getByText('6.83')).toBeInTheDocument();
   });
 
   it('the leave record names the rule and the India time of each cut, and takes a change with a reason', async () => {
@@ -83,14 +83,14 @@ describe('Leave balances worked out by the attendance rules', () => {
     post.mockResolvedValue({ ok: true });
     withQuery(<LeaveBalances onToast={() => undefined} />);
     fireEvent.click(await screen.findByRole('button', { name: "Test One's leave record" }));
-    expect(await screen.findByText('Arrived after 10:30 AM (1/2)')).toBeInTheDocument();
+    expect(await screen.findByText('Arrived after 10:30 AM (0.5)')).toBeInTheDocument();
     expect(screen.getByText('10:45 to 19:50')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add or take leave' }));
-    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '1/2' } });
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '0.5' } });
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Checked with HR' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/attendance/rules/ledger/u1/adjustments', { year: 2026, pool: 'CASUAL', days: '1/2', reason: 'Checked with HR' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/attendance/rules/ledger/u1/adjustments', { year: 2026, pool: 'CASUAL', days: '0.5', reason: 'Checked with HR' }));
   });
 });
 
