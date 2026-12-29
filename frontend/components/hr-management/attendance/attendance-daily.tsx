@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
-import { IconNext, IconPrev } from '../people/people-ui';
+import { Info, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
   in: ['In', 'var(--s2)'],
@@ -112,7 +112,7 @@ export function AttendanceDaily({
     <section className={cx('card', 'mt')}>
       <div className={cx('bar2', 'top')}>
         <div className={cx('stp')}>
-          <h3 className={cx('ttl')}>Daily register</h3>
+          <h3 className={cx('ttl')}>Daily register <Info tip="One row per person for the chosen day: status, every session (punch-in to punch-out) and hours worked." /></h3>
           <button type="button" className={cx('ib')} aria-label="Previous" onClick={onPrev}><IconPrev /></button>
           <b>{weekdayDate(data.date)}</b>
           <button type="button" className={cx('ib')} aria-label="Next" disabled={data.date >= data.today} title={data.date >= data.today ? 'This is today: there are no later days yet' : undefined} onClick={onNext}><IconNext /></button>

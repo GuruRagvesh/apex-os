@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from 'react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, initials, num, useTermProps } from './attendance-ui';
-import { IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
+import { Info, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
 
 const CODE: Record<Exclude<DayCode, ''>, [string, string, string, string]> = {
   P: ['P', '#E7F4EE', '#054A37', 'Present'],
@@ -61,7 +61,7 @@ export function AttendanceMonthly({
     <section className={cx('card', 'mt')}>
       <div className={cx('bar2', 'top')}>
         <div className={cx('stp')}>
-          <h3 className={cx('ttl')}>Monthly register</h3>
+          <h3 className={cx('ttl')}>Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules." /></h3>
           <button type="button" className={cx('ib')} aria-label="Previous" disabled={!canPrev} onClick={onPrev}><IconPrev /></button>
           <b>{data.label}</b>
           <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} title={data.month >= data.thisMonth ? 'This is this month: there are no later months yet' : undefined} onClick={onNext}><IconNext /></button>

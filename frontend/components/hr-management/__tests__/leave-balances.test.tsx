@@ -93,7 +93,7 @@ describe('Leave balances view', () => {
   it('lists everyone with allowed, used, waiting and left; pro rata stays hidden for now', async () => {
     get.mockResolvedValue(DATA(true));
     withQuery(<LeaveBalances onToast={() => undefined} />);
-    await screen.findByRole('heading', { name: 'Leave balances' });
+    await screen.findByRole('heading', { name: /^Leave balances/ });
     expect(get).toHaveBeenCalledWith('/leave-balances', expect.objectContaining({ params: {} }));
     expect(screen.queryByText(/Pro rata/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Differs from pro rata/ })).toBeNull();

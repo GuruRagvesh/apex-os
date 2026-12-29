@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { cx, fullDate } from './attendance-ui';
+import { Info } from '../people/people-ui';
 import { PersonHistoryDialog } from './leave-balance-history';
 import { LeaveRecordDialog } from './leave-record';
 import { AbsentDays } from './absent-days';
@@ -61,7 +62,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
       <div className={cx('top')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <h3 className={cx('ttl')}>Leave balances</h3>
+        <h3 className={cx('ttl')}>Leave balances <Info tip="Each person's leave for the financial year: allowed, used, waiting and left." /></h3>
         {!absentOpen && <>
         <div style={{ width: 130 }}>
           <Select aria-label="Financial year" value={String(data.year)} onChange={(e) => setFilters({ ...filters, year: e.target.value })}>

@@ -423,11 +423,23 @@
 
 /* A page's name on the same line as its date, month or year. */
 .ttl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 8px 0 0;
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 700;
-  color: var(--dark, var(--text));
+  color: var(--s1);
   white-space: nowrap;
+}
+
+/* The same green mark as every card title. */
+.ttl::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--brand);
 }
 
 .live {
