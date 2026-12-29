@@ -53,7 +53,7 @@ describe('the attendance tables', () => {
 
   it('only the days asked for, without days before joining; the summary counts exactly those', () => {
     const { days, summary } = attendanceTables(DAYS, [{ from: '2026-12-01', to: '2026-12-03' }]);
-    expect(days.rows.map((r) => [r[1], r[3], r[4], r[5]])).toEqual([
+    expect(days.rows.map((r) => [r[1], r[3], r[5], r[6]])).toEqual([
       ['=Evil', '2026-12-02', 'Needs Review / Unresolved', '09:30 AM'],
       ['Test e1', '2026-12-01', 'Present', '09:30 AM'],
       ['Test e1', '2026-12-02', 'Late', '09:30 AM'],
@@ -61,6 +61,38 @@ describe('the attendance tables', () => {
     ]);
     const one = Object.fromEntries(summary.headings.map((h, i) => [h, summary.rows[1][i]]));
     expect(one).toMatchObject({ Present: 2, Leave: 1, 'Weekly offs': 0, 'To check': 0, 'Late days': 1, 'Total Work Time': '18:24:00' });
+  });
+});
+
+describe('shift, sessions and today', () => {
+  const NOW = '2026-12-29';
+  const future = { attendanceStatus: 'Future / Not Yet Applicable', schedule: 'Scheduled Workday', punchIn: null, punchOut: null, presenceHours: null, lateArrival: null };
+  const read = (days: ReportDay[]) => {
+    const { days: t, summary } = attendanceTables(days, [{ from: NOW, to: NOW }], NOW);
+    return { rows: t.rows.map((r) => Object.fromEntries(t.headings.map((h, i) => [h, r[i]]))), summary };
+  };
+
+  it('every session of a day, and the shift', () => {
+    const [r] = read([{ ...day('e1', NOW), shift: '9:30–18:30', sessions: [{ start: '09:30', end: '13:00' }, { start: '14:00', end: '18:42' }] }]).rows;
+    expect(r).toMatchObject({ Shift: '9:30–18:30', Sessions: 2, 'Session times': '09:30 AM–01:00 PM, 02:00 PM–06:42 PM', Status: 'Present' });
+  });
+
+  it('today, before it is settled: still working, gone home, not come, and a day off; never counted as to check', () => {
+    const { rows, summary } = read([
+      { ...day('a', NOW, future), sessions: [{ start: '09:30', end: null }] },
+      { ...day('b', NOW, future), sessions: [{ start: '09:30', end: '12:30' }] },
+      { ...day('c', NOW, future), sessions: [] },
+      { ...day('d', NOW, { ...future, schedule: 'Weekly Off' }), sessions: [] },
+    ]);
+    expect(rows.map((r) => [r.Status, r['Punch In'], r['Punch Out'], r['Total Work Time'], r['Session times']])).toEqual([
+      ['Today, not final', '09:30 AM', null, null, '09:30 AM–still in'],
+      ['Today, not final', '09:30 AM', '12:30 PM', '03:00:00', '09:30 AM–12:30 PM'],
+      ['Today, no punch yet', null, null, null, null],
+      ['Weekly Off', null, null, null, null],
+    ]);
+    const at = (h: string) => summary.rows.map((r) => r[summary.headings.indexOf(h)]);
+    expect(at('To check')).toEqual([0, 0, 0, 0]);
+    expect(at('Weekly offs')).toEqual([0, 0, 0, 1]);
   });
 });
 

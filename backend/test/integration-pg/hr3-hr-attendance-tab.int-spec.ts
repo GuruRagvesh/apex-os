@@ -245,6 +245,17 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     expect(rq.rows.map((r) => r.id)).toEqual(['rg-hr3-e1']);
   });
 
+  it('Export sheet: every session of the day is in the file', async () => {
+    const at = (from: string, to: string | null) => ({ userId: P('e1'), date: d('2026-11-02'), loginAt: ist('2026-11-02', from), startWorkAt: ist('2026-11-02', from), logoutAt: to ? ist('2026-11-02', to) : null });
+    await prisma.workSession.createMany({ data: [at('14:00', '18:40'), at('09:30', '13:00')] as any });
+    try {
+      const out = await files.export(viewer(P('hr')), { dateRanges: '2026-11-02', data: 'attendance', format: 'json', people: P('e1') } as any);
+      expect(JSON.parse(out.buffer.toString('utf8')).rows).toEqual([expect.objectContaining({ Sessions: 2, 'Session times': '09:30 AM–01:00 PM, 02:00 PM–06:40 PM' })]);
+    } finally {
+      await prisma.workSession.deleteMany({ where: { userId: P('e1') } });
+    }
+  });
+
   it('Export sheet: the days and people asked for, equal to the stored rows; a manager gets their team and no leave balances; nothing is written', async () => {
     const before = await rowCounts();
     const week = { dateRanges: '2026-11-02..2026-11-06', format: 'json' };
@@ -253,6 +264,7 @@ describe('HR Management Attendance tab (real PostgreSQL)', () => {
     const all = await read('hr', { data: 'attendance' });
     expect(all).toHaveLength(await sqlCount(`date BETWEEN DATE '2026-11-02' AND DATE '2026-11-06'`));
     const one = await read('hr', { data: 'attendance', people: P('e1') });
+    expect(one.map((r) => r.Shift)).toEqual(WEEK.map(() => '09:30–18:30'));
     expect(one.map((r) => [r.Date, r.Status, r['Punch In'], r['Punch Out']])).toEqual([
       ['2026-11-02', 'Present', '09:30 AM', '06:40 PM'],
       ['2026-11-03', 'Late', '09:50 AM', '06:50 PM'],

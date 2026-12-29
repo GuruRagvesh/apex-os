@@ -18,6 +18,7 @@ import {
   computeDailyRegister,
   computeMonthlyRegister,
   monthlyPopulation,
+  shiftLabel,
   computeRequests,
   DAILY_EXPORT_HEADER,
   dailyExportRows,
@@ -303,7 +304,10 @@ export class HrAttendanceService {
     };
   }
 
-  /** The monthly report's day rows for the months given and exactly the people in scope who pass the filters. */
+  /**
+   * The monthly report's day rows for the months given and exactly the people in scope who pass the filters,
+   * each with its shift and every session, as the daily register shows them.
+   */
   async exportDays(viewer: any, months: string[], query: { departmentId?: string; type?: EmploymentBucket; people?: string[] }) {
     const scope = await this.access.assertTab(viewer, 'attendance');
     const today = this.tva.companyToday();
@@ -316,7 +320,31 @@ export class HrAttendanceService {
       const ids = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) }).filter((id) => !only || only.has(id));
       rows.push(...(await this.reportDays([month], ids, scope.kind)));
     }
-    return rows;
+    const ids = [...new Set(rows.map((r) => r.userId))];
+    if (!ids.length) return [];
+    const [from, to] = [`${months[0]}-01`, monthEnd(months[months.length - 1])];
+    const [{ shifts, shiftOn }, sessions] = await Promise.all([
+      this.days({ id: { in: ids } }, from, to),
+      this.prisma.workSession.findMany({
+        where: { userId: { in: ids }, date: { gte: dateOnly(from), lte: dateOnly(to) } },
+        select: { userId: true, date: true, loginAt: true, startWorkAt: true, logoutAt: true },
+      }),
+    ]);
+    const shiftById = new Map(shifts.map((s) => [s.id, s]));
+    const byDay = new Map<string, Array<{ start: Date; end: Date | null }>>();
+    for (const s of sessions as any[]) {
+      const start = s.startWorkAt ?? s.loginAt;
+      if (!start) continue;
+      const key = `${s.userId}|${businessDateOf(s.date)}`;
+      byDay.set(key, [...(byDay.get(key) ?? []), { start, end: s.logoutAt }]);
+    }
+    return rows.map((r) => ({
+      ...r,
+      shift: shiftLabel(shiftById.get(shiftOn(r.userId, r.businessDate) ?? '')),
+      sessions: (byDay.get(`${r.userId}|${r.businessDate}`) ?? [])
+        .sort((a, b) => a.start.getTime() - b.start.getTime())
+        .map((s) => ({ start: this.clock(s.start), end: s.end ? this.clock(s.end) : null })),
+    }));
   }
 
   async monthly(viewer: any, query: MonthlyQueryDto = {}): Promise<MonthlyRegisterData> {
@@ -457,7 +485,7 @@ export class HrAttendanceService {
    * way the monthly attendance report reads it. The returned shifts are the ones
    * those profiles assign; each day's shiftPolicyId is set to its profile's shift.
    */
-  private async days(where: any, from: string, to: string): Promise<{ days: AttDay[]; shifts: AttShift[] }> {
+  private async days(where: any, from: string, to: string): Promise<{ days: AttDay[]; shifts: AttShift[]; shiftOn: (userId: string, date: string) => string | null }> {
     const [rows, profiles] = await Promise.all([
       this.prisma.dailyAttendance.findMany({
         where: { user: where, date: { gte: dateOnly(from), lte: dateOnly(to) } },
@@ -489,7 +517,7 @@ export class HrAttendanceService {
       const date = businessDateOf(r.date);
       return { ...r, date, shiftPolicyId: shiftOn(r.userId, date), exceptionFlags: r.exceptionFlags ?? [] };
     });
-    return { days, shifts: [...shifts.values()] };
+    return { days, shifts: [...shifts.values()], shiftOn };
   }
 
   private async names(ids: Array<string | null | undefined>): Promise<Map<string, string>> {

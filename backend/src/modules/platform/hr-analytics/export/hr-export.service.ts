@@ -57,7 +57,7 @@ export class HrExportService {
       let name: string;
       if (kind === 'attendance') {
         const days = await this.attendance.exportDays(viewer, months, { departmentId: query.departmentId, type: query.type, people: only });
-        const made = attendanceTables(days, ranges);
+        const made = attendanceTables(days, ranges, this.tva.companyToday());
         tables = [made.days, made.summary];
         name = `attendance-${from}-to-${to}`;
       } else {

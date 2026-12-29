@@ -326,7 +326,7 @@ function minimumFor(shifts: Map<string, AttShift>, id: string | null) {
   return s?.minimumWorkingMinutes ?? DEFAULT_MINIMUM_WORKING_MINUTES;
 }
 
-const shiftLabel = (s: AttShift | undefined) => (s ? `${s.startTime}–${s.endTime}` : null);
+export const shiftLabel = (s: AttShift | undefined) => (s ? `${s.startTime}–${s.endTime}` : null);
 
 function departmentOptions(people: AttPerson[]): DepartmentRef[] {
   const map = new Map<string, DepartmentRef>();
