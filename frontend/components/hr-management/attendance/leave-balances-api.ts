@@ -16,6 +16,8 @@ export interface LeaveBalanceLine {
   joinedOn: string | null;
   internFrom?: string | null;
   leftOn: string | null;
+  /** No longer works here. */
+  hasLeft?: boolean;
   kind: BalanceKind;
   days: number | null;
   asOfDate: string | null;

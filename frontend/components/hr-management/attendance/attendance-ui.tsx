@@ -24,6 +24,16 @@ export const DASH = '—';
 export const NOT_PROCESSED = 'No processed days yet';
 export const NO_MATCH = 'No data for these filters';
 
+/** Shows only the people who have left; hidden when the day or month has none. */
+export function LeftButton({ count, on, onChange }: { count?: number; on?: boolean; onChange?: (on: boolean) => void }) {
+  if (!onChange || (!count && !on)) return null;
+  return (
+    <button type="button" className={cx('btn', on && 'p')} aria-pressed={!!on} title={on ? 'Back to the people who work here' : 'Show the people who have left and worked then'} onClick={() => onChange(!on)}>
+      Left · {count ?? 0}
+    </button>
+  );
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 

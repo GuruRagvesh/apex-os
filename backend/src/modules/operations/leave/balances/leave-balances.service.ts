@@ -31,6 +31,8 @@ export interface LeaveBalanceLine {
   /** Started as an intern on this day, when HR recorded one. */
   internFrom: string | null;
   leftOn: string | null;
+  /** No longer works here: deactivated, or past the last working day. */
+  hasLeft: boolean;
   /** POLICY = no own balance (the policy's days); ALLOWED = days for the year; LEFT_ON_DATE = days left on asOfDate. */
   kind: 'POLICY' | 'ALLOWED' | 'LEFT_ON_DATE';
   /** The days the balance starts from (allowed for the year, or left on asOfDate). Null = no policy and no own balance. */
@@ -72,7 +74,7 @@ export interface LeaveBalanceLine {
 /** Which people and which year (its first calendar year; default: this one). */
 export interface BalanceListQuery { year?: string; departmentId?: string; search?: string; userIds?: string[] }
 
-type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; internshipStartedOn: Date | null; lastWorkingDate: Date | null; role: { name: string } | null; department: { name: string } | null };
+type Person = { id: string; name: string; legalName: string | null; employeeId: string | null; joiningDate: Date | null; internshipStartedOn: Date | null; lastWorkingDate: Date | null; isActive?: boolean; role: { name: string } | null; department: { name: string } | null };
 
 /** Pro rata analysis: kept, left out of the download until the owner confirms the earning rules (9 Dec 2026). */
 const SHOW_PRO_RATA = false;
@@ -96,6 +98,9 @@ const daysOrNull = (v: unknown) => (v === null || v === undefined ? null : Numbe
 /** The sheet's given and used are already saved, or the sheet has none to save. */
 const sameTotals = (before: any, v: { given?: number | null; used?: number | null }) =>
   (v.given == null || daysOrNull(before.givenDays) === v.given) && (v.used == null || daysOrNull(before.usedDays) === v.used);
+/** Deactivated (someone whose account is not switched on yet has not left), or past the last working day. */
+const hasLeft = (p: Pick<Person, 'isActive' | 'lastWorkingDate' | 'joiningDate'>, today: string) =>
+  (!!p.lastWorkingDate && day(p.lastWorkingDate)! < today) || (p.isActive === false && !(p.joiningDate && day(p.joiningDate)! > today));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 @Injectable()
@@ -150,7 +155,7 @@ export class LeaveBalancesService {
         ],
         ...(where.departmentId ? { departmentId: where.departmentId === 'none' ? null : where.departmentId } : {}),
       },
-      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, role: { select: { name: true } }, department: { select: { name: true } } },
+      select: { id: true, name: true, legalName: true, employeeId: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, isActive: true, role: { select: { name: true } }, department: { select: { name: true } } },
       orderBy: { name: 'asc' },
     }) as Promise<Person[]>;
   }
@@ -209,6 +214,7 @@ export class LeaveBalancesService {
       joinedOn: day(p.joiningDate),
       internFrom: day(p.internshipStartedOn),
       leftOn: day(p.lastWorkingDate),
+      hasLeft: hasLeft(p, range.today),
       kind: own ? own.kind : 'POLICY',
       days: days === null ? null : round(days),
       asOfDate: own?.asOfDate ? day(new Date(own.asOfDate)) : null,
@@ -246,7 +252,7 @@ export class LeaveBalancesService {
   /** The list as a table, the columns the page shows. Amounts are numbers; the caller writes the file. */
   async asTable(actor: any, query: BalanceListQuery): Promise<{ year: number; label: string; headings: string[]; rows: Array<Array<string | number | null>> }> {
     const data = await this.list(actor, query);
-    const who = (l: LeaveBalanceLine) => [l.name, l.employeeId, l.department, l.joinedOn, l.internFrom, l.leftOn];
+    const who = (l: LeaveBalanceLine) => [l.name, l.employeeId, l.department, l.joinedOn, l.internFrom, l.leftOn ?? (l.hasLeft ? 'Left, no date saved' : null)];
     if (data.ruled) {
       // As decimals: a spreadsheet reads "1/3" as the first of March.
       const decimal = (text?: string | null) => (text === undefined || text === null ? null : Number(unitsNumber(text)));

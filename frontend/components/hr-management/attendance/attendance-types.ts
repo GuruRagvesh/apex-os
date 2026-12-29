@@ -170,6 +170,8 @@ export interface DailyAttention {
 }
 
 export interface DailyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   date: string;
   today: string;
@@ -212,11 +214,15 @@ export interface MonthlyRow {
   unresolved: number;
   attendancePct: number | null;
   codes: DayCode[];
+  /** Has left the company. */
+  left?: boolean;
   /** Paid leave left for the year (HR's sheet or an edit, else the leave policy). */
   leaveLeft?: number | null;
 }
 
 export interface MonthlyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   month: string;
   label: string;

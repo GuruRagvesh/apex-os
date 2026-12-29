@@ -16,6 +16,7 @@ import {
   dailyExportRows,
   dailyStatus,
   listedOnDay,
+  monthlyPopulation,
   emptyAgg,
   hm,
   leaveSplit,
@@ -366,6 +367,25 @@ describe('HR Attendance: who the daily register lists', () => {
     });
     expect(reg.rows.filter((r) => r.left).map((r) => r.name)).toEqual(['Person A']);
     expect(dailyExportRows(reg).map((r) => r[0])).toContain('Person A (Left)');
+  });
+
+  it('the page shows the people who work here, or only those who have left, with their count', () => {
+    const show = (which: 'active' | 'left') => computeDailyRegister({
+      scope: 'COMPANY', date: '2026-11-03', today: TODAY, filters: { departmentId: null, type: null, search: null }, show: which,
+      people: PEOPLE.map((p) => (p.id === 'A' ? { ...p, isActive: false } : p)), exits: [], days: NOV.filter((x) => x.date === '2026-11-03'), previous: [],
+      sessions: [], shifts: SHIFTS, clock, canExport: true, generatedAt: 'x', pendingCorrections: 0, blockedIds: null,
+    });
+    expect(show('active').rows.map((r) => r.name)).toEqual(['Person B', 'Person C']);
+    expect(show('left').rows.map((r) => r.name)).toEqual(['Person A']);
+    expect([show('active').leftCount, show('left').leftCount]).toEqual([1, 1]);
+  });
+
+  it('the month lists a deactivated person only if they worked in it', () => {
+    const month = (m: string, days: unknown[]) => monthlyPopulation({ month: m, today: TODAY, filters: { departmentId: null, type: null, search: null }, exits: [], people: [leaver(null)], days: days as never });
+    const stored = { userId: 'L', ...none };
+    expect(month('2026-06', [{ ...stored, ...punched, date }])).toEqual(['L']);
+    expect(month('2026-06', [{ ...stored, date }])).toEqual([]);
+    expect(month('2026-07', [{ ...stored, ...punched, date }])).toEqual([]);
   });
 });
 

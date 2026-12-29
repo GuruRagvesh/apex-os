@@ -245,7 +245,7 @@ export class HrAttendanceService {
 
   async daily(viewer: any, query: DailyQueryDto = {}): Promise<DailyRegisterData> {
     const scope = await this.access.assertTab(viewer, 'attendance');
-    return this.dailyFor(scope, query);
+    return this.dailyFor(scope, query, query.left === 'true' ? 'left' : 'active');
   }
 
   /** The day's register as Excel. HR and admins only, like the People CSV. */
@@ -284,8 +284,8 @@ export class HrAttendanceService {
     const today = this.tva.companyToday();
     const month = this.monthOf(query, today);
     const where = this.scopes.userWhere(scope);
-    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
-    const population = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) });
+    const [people, exits, { days }] = await Promise.all([this.people(where), this.exits(where), this.days(where, `${month}-01`, monthEnd(month))]);
+    const population = monthlyPopulation({ month, today, people, exits, days, filters: this.filters(query) });
     return this.monthlyReport.exportForPopulation(viewer, month, population, scope.kind, query.format ?? 'xlsx');
   }
 
@@ -315,24 +315,21 @@ export class HrAttendanceService {
     const scope = await this.access.assertTab(viewer, 'attendance');
     const today = this.tva.companyToday();
     const where = this.scopes.userWhere(scope);
-    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
+    const [from, to] = [`${months[0]}-01`, monthEnd(months[months.length - 1])];
+    const [people, exits, { days, shifts, shiftOn }] = await Promise.all([this.people(where), this.exits(where), this.days(where, from, to)]);
     const only = query.people ? new Set(query.people) : null;
     const rows: Awaited<ReturnType<typeof this.reportDays>> = [];
     for (const month of months) {
       this.monthOf({ month }, today);
-      const ids = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) }).filter((id) => !only || only.has(id));
+      const ids = monthlyPopulation({ month, today, people, exits, days, filters: this.filters(query) }).filter((id) => !only || only.has(id));
       rows.push(...(await this.reportDays([month], ids, scope.kind)));
     }
     const ids = [...new Set(rows.map((r) => r.userId))];
     if (!ids.length) return [];
-    const [from, to] = [`${months[0]}-01`, monthEnd(months[months.length - 1])];
-    const [{ shifts, shiftOn }, sessions] = await Promise.all([
-      this.days({ id: { in: ids } }, from, to),
-      this.prisma.workSession.findMany({
-        where: { userId: { in: ids }, date: { gte: dateOnly(from), lte: dateOnly(to) } },
-        select: { userId: true, date: true, loginAt: true, startWorkAt: true, logoutAt: true },
-      }),
-    ]);
+    const sessions = await this.prisma.workSession.findMany({
+      where: { userId: { in: ids }, date: { gte: dateOnly(from), lte: dateOnly(to) } },
+      select: { userId: true, date: true, loginAt: true, startWorkAt: true, logoutAt: true },
+    });
     const shiftById = new Map(shifts.map((s) => [s.id, s]));
     const byDay = new Map<string, Array<{ start: Date; end: Date | null }>>();
     for (const s of sessions as any[]) {
@@ -364,14 +361,16 @@ export class HrAttendanceService {
     const filters = this.filters(query);
     // The figures are the monthly attendance report's, for exactly the people this viewer's
     // HR scope and filters list (owner decision of 7 Dec 2026: HR matches the report).
-    const population = monthlyPopulation({ month, today, people, exits, filters });
+    const everyone = monthlyPopulation({ month, today, people, exits, days, filters });
+    const former = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
+    const population = everyone.filter((id) => former.has(id) === (query.left === 'true'));
     const report = await this.monthlyReport.buildForPopulation(month, population, scope.kind);
     const register = computeMonthlyRegister({
       scope: scope.kind,
       month,
       today,
       filters,
-      people,
+      people: people.filter((p) => !p.isActive === (query.left === 'true')),
       exits,
       days,
       report,
@@ -386,6 +385,7 @@ export class HrAttendanceService {
       const left = await this.consoleService.leaveBalances(register.rows.map((r) => r.personId), `${month}-01`).catch(() => null);
       if (left) for (const row of register.rows) row.leaveLeft = left.byUser.get(row.personId) ?? null;
     }
+    register.leftCount = everyone.filter((id) => former.has(id)).length;
     return register;
   }
 
@@ -428,7 +428,7 @@ export class HrAttendanceService {
 
   // ── reads ──────────────────────────────────────────────────────────────────
 
-  private async dailyFor(scope: Scope, query: DailyQueryDto): Promise<DailyRegisterData> {
+  private async dailyFor(scope: Scope, query: DailyQueryDto, show?: 'active' | 'left'): Promise<DailyRegisterData> {
     const today = this.tva.companyToday();
     const date = query.date ? assertBusinessDate(query.date) : today;
     if (date > today) throw new BadRequestException('date cannot be after today');
@@ -456,6 +456,7 @@ export class HrAttendanceService {
       date,
       today,
       filters: this.filters(query),
+      show,
       // People employed on the day, those deactivated since included on days they worked.
       people: people.filter((p) => listedOnDay(p, date, dayOf.get(p.id), withSession.has(p.id))),
       exits,

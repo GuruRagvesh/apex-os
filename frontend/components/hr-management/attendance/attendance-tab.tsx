@@ -145,6 +145,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [month, setMonth] = useState('');
   const [corrections, setCorrections] = useState(false);
   const [exporting, setExporting] = useState(false);
+  /** The registers show only the people who have left. */
+  const [left, setLeft] = useState(false);
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
   const [importing, setImporting] = useState<'' | 'choose' | ImportKind>('');
@@ -191,8 +193,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const mon = month || today.slice(0, 7);
   // The financial year today falls in: the leave balance import offers it, the next one and the two before.
   const fyNow = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
-  const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date), queryFn: () => attendanceApi.daily(filters, date), enabled: !fixture && !!date && view === 'daily' });
-  const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon), queryFn: () => attendanceApi.monthly(filters, mon), enabled: !fixture && !!mon && view === 'monthly' });
+  const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date, left), queryFn: () => attendanceApi.daily(filters, date, left), enabled: !fixture && !!date && view === 'daily' });
+  const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon, left), queryFn: () => attendanceApi.monthly(filters, mon, left), enabled: !fixture && !!mon && view === 'monthly' });
   // "Other approvals" come from the review queue; the HR request summary still reads every type.
 
   if (analytics.isError && !data) return <section className={p.card}><p className={p.sub}>{failText(analytics.error, 'Attendance')}</p></section>;
@@ -284,6 +286,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
             (dailyData ? (
               <AttendanceDaily
                 data={dailyData}
+                left={left}
+                onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setDayPerson(r.personId)}
                 filtered={filtered}
                 onPrev={() => setDay(addDays(date, -1))}
@@ -300,6 +304,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
             (monthlyData ? (
               <AttendanceMonthly
                 data={monthlyData}
+                left={left}
+                onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setMonthPerson({ userId: r.personId, name: r.name })}
                 filtered={filtered}
                 target={data.assumptions.targetPct.value}

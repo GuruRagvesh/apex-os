@@ -64,6 +64,20 @@ describe('Leave balances worked out by the attendance rules', () => {
     expect(within(row).getByText('Intern from 13 Apr 2019')).toBeInTheDocument();
   });
 
+  it('keeps people who left out of the list, under Left', async () => {
+    const data = RULED();
+    data.lines.push(line({ userId: 'u9', name: 'Test Gone', hasLeft: true, rules: { ...data.lines[1].rules!, salary: '3' } }));
+    get.mockResolvedValue(data);
+    withQuery(<LeaveBalances onToast={() => undefined} />);
+    await screen.findByText('Test One');
+    expect(screen.queryByText('Test Gone')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Active · 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Salary cut · 1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Left · 1' }));
+    expect(screen.getByText('Test Gone')).toBeInTheDocument();
+    expect(screen.queryByText('Test One')).toBeNull();
+  });
+
   it('shows exact amounts and the salary cut under the agreed column names; no balance can be typed over', async () => {
     get.mockResolvedValue(RULED());
     withQuery(<LeaveBalances onToast={() => undefined} />);

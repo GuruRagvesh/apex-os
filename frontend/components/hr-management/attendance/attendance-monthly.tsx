@@ -8,7 +8,7 @@
 // (HR's balance sheet or an edit, else the leave policy), as on their Leave page.
 import { useState, type ReactNode } from 'react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
-import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, initials, num, useTermProps } from './attendance-ui';
+import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, initials, num, useTermProps } from './attendance-ui';
 import { Info, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
 
 const CODE: Record<Exclude<DayCode, ''>, [string, string, string, string]> = {
@@ -32,6 +32,8 @@ function Code({ code, label }: { code: DayCode; label: string }) {
 
 export function AttendanceMonthly({
   data,
+  left,
+  onLeft,
   onPick,
   onPrev,
   onNext,
@@ -40,6 +42,9 @@ export function AttendanceMonthly({
   target,
 }: {
   data: MonthlyRegisterData;
+  /** Only the people who have left are shown. */
+  left?: boolean;
+  onLeft?: (on: boolean) => void;
   /** Open the person's month (the Attendance Console's employee-days drawer). */
   onPick?: (row: MonthlyRegisterData['rows'][number]) => void;
   onPrev: () => void;
@@ -75,11 +80,12 @@ export function AttendanceMonthly({
             </>
           )}
           <span className={cx('pill')} style={{ ['--c' as string]: data.final ? 'var(--s2)' : 'var(--alert)' }} {...(data.final ? {} : { tabIndex: 0, ...tipProps(tipText('Provisional', 'This month is not closed yet, so every figure can still change. Accounts closes the month for salary.')) })}>{data.final ? 'Final · closed by Accounts' : 'Provisional · not closed'}</span>
+          <LeftButton count={data.leftCount} on={left} onChange={onLeft} />
           <button type="button" className={cx('btn', mode === 'day' && 'p')} aria-pressed={mode === 'day'} title={mode === 'day' ? 'Back to the totals for each person' : undefined} onClick={() => setMode(mode === 'day' ? 'sum' : 'day')}>Day by day</button>
         </div>
       </div>
       {!data.processed ? (
-        <Empty text={filtered ? NO_MATCH : NOT_PROCESSED} h={200} />
+        <Empty text={left ? 'No one who has left worked in this month' : filtered ? NO_MATCH : NOT_PROCESSED} h={200} />
       ) : (
         <div className={cx('tw')}>
           {mode === 'sum' ? (
@@ -97,7 +103,7 @@ export function AttendanceMonthly({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
-                    <td className={cx('stk')}><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span></div></td>
+                    <td className={cx('stk')}><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}{r.left ? ' · Left' : ''}</small></span></div></td>
                     <td>{r.department}</td>
                     <td className={cx('num')}>{r.shift ?? DASH}</td>
                     <td className={cx('n')}>{r.workingDays}</td>
@@ -147,7 +153,7 @@ export function AttendanceMonthly({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
-                    <td className={cx('stk')}>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}</td>
+                    <td className={cx('stk')}>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}{r.left ? ' · Left' : ''}</td>
                     {r.codes.map((c, i) => <td key={i} className={cx('dg')}><Code code={c} label={`${r.name} · ${i + 1} ${data.label}`} /></td>)}
                     <td className={cx('n')}>{r.present}</td>
                     <td className={cx('n')}>{red(r.noShow, r.noShow > 0)}</td>

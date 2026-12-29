@@ -57,8 +57,8 @@ export async function save(blob: Blob, filename: string) {
 
 export const attendanceApi = {
   analytics: (f: AttendanceFilters) => r<AttendanceTabData>(api.get('/hr-analytics/attendance', { params: params({ from: f.from, to: f.to, ...person(f) }) })),
-  daily: (f: AttendanceFilters, date: string) => r<DailyRegisterData>(api.get('/hr-analytics/attendance/daily', { params: params({ date, ...person(f) }) })),
-  monthly: (f: AttendanceFilters, month: string) => r<MonthlyRegisterData>(api.get('/hr-analytics/attendance/monthly', { params: params({ month, ...person(f) }) })),
+  daily: (f: AttendanceFilters, date: string, left = false) => r<DailyRegisterData>(api.get('/hr-analytics/attendance/daily', { params: params({ date, left: left ? 'true' : '', ...person(f) }) })),
+  monthly: (f: AttendanceFilters, month: string, left = false) => r<MonthlyRegisterData>(api.get('/hr-analytics/attendance/monthly', { params: params({ month, left: left ? 'true' : '', ...person(f) }) })),
   requests: (f: AttendanceFilters, q: RequestFilters) => r<RequestsData>(api.get('/hr-analytics/attendance/requests', { params: params({ ...q, ...person(f) }) })),
   /**
    * Other approvals: the Console's review queue (same endpoint, same scope rules), without the
@@ -97,7 +97,7 @@ export const attendanceApi = {
 export const attendanceKeys = {
   all: ['hr-analytics', 'attendance'] as const,
   analytics: (f: AttendanceFilters) => ['hr-analytics', 'attendance', 'analytics', params({ ...f })] as const,
-  daily: (f: AttendanceFilters, date: string) => ['hr-analytics', 'attendance', 'daily', date, params(person(f))] as const,
-  monthly: (f: AttendanceFilters, month: string) => ['hr-analytics', 'attendance', 'monthly', month, params(person(f))] as const,
+  daily: (f: AttendanceFilters, date: string, left = false) => ['hr-analytics', 'attendance', 'daily', date, left, params(person(f))] as const,
+  monthly: (f: AttendanceFilters, month: string, left = false) => ['hr-analytics', 'attendance', 'monthly', month, left, params(person(f))] as const,
   requests: (f: AttendanceFilters, q: RequestFilters) => ['hr-analytics', 'attendance', 'requests', params({ ...q, ...person(f) })] as const,
 };

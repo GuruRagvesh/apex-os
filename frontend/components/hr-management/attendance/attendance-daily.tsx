@@ -6,7 +6,7 @@
 // the "Where" column.
 import { useState } from 'react';
 import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
-import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
+import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
 import { Info, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
@@ -85,6 +85,8 @@ const inTile = (s: DailyStatus) => s === 'in' || s === 'lt' || s === 'mp';
 
 export function AttendanceDaily({
   data,
+  left,
+  onLeft,
   onPick,
   onPrev,
   onNext,
@@ -92,6 +94,9 @@ export function AttendanceDaily({
   onCorrections,
 }: {
   data: DailyRegisterData;
+  /** Only the people who have left are shown. */
+  left?: boolean;
+  onLeft?: (on: boolean) => void;
   /** Open the person's day (the Attendance Console's day panel). */
   onPick?: (row: DailyRegisterData['rows'][number]) => void;
   onPrev: () => void;
@@ -106,7 +111,7 @@ export function AttendanceDaily({
   const attIds = att ? new Set(data.attention?.lines.find((l) => l.key === att)?.personIds ?? []) : null;
   const rows = data.rows.filter((r) => (attIds ? attIds.has(r.personId) : k === 'all' ? true : k === 'in' ? inTile(r.status) : r.status === k));
   const shifts = data.shifts.length ? `Shifts ${data.shifts.join(' and ')}` : 'Shifts as set on each record';
-  const none = filtered ? NO_MATCH : NOT_PROCESSED;
+  const none = left ? 'No one who has left worked on this day' : filtered ? NO_MATCH : NOT_PROCESSED;
 
   return (
     <section className={cx('card', 'mt')}>
@@ -119,6 +124,7 @@ export function AttendanceDaily({
         </div>
         {data.live && <span className={cx('live')}>Live</span>}
         <span className={cx('sub')} style={{ fontSize: 12, color: 'var(--muted)' }}>{shifts}</span>
+        <LeftButton count={data.leftCount} on={left} onChange={onLeft} />
       </div>
       {data.attention && (
         <AttentionPanel

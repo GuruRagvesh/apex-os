@@ -175,6 +175,8 @@ export interface DailyAttention {
 }
 
 export interface DailyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   date: string;
   today: string;
@@ -201,6 +203,8 @@ export type DayCode = 'P' | 'HD' | 'L' | 'LWP' | 'A' | '?' | 'H' | 'WO' | '';
 export interface MonthlyRow {
   personId: string;
   name: string;
+  /** The account is deactivated now; the person worked in this month. */
+  left: boolean;
   employeeCode: string | null;
   department: string;
   shift: string | null;
@@ -222,6 +226,8 @@ export interface MonthlyRow {
 }
 
 export interface MonthlyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   month: string;
   label: string;

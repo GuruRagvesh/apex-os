@@ -41,6 +41,11 @@ export class DailyQueryDto extends AttendanceFilterDto {
   @IsOptional()
   @Matches(DATE, { message: 'date must be written yyyy-MM-dd' })
   date?: string;
+
+  /** "true": only the people who have left. Missing: only the people who work here. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  left?: 'true' | 'false';
 }
 
 /** GET /hr-analytics/attendance/monthly. Missing month = this month. */
@@ -48,6 +53,11 @@ export class MonthlyQueryDto extends AttendanceFilterDto {
   @IsOptional()
   @Matches(MONTH, { message: 'month must be written yyyy-MM' })
   month?: string;
+
+  /** "true": only the people who have left. Missing: only the people who work here. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  left?: 'true' | 'false';
 }
 
 /** GET /hr-analytics/attendance/monthly/export: the register's people, as the monthly report file. */

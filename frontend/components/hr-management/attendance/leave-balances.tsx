@@ -18,7 +18,7 @@ import { AbsentDays } from './absent-days';
 import { absentDayKeys, absentDaysApi } from './absent-days-api';
 import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, type BalanceFilters, type LeaveBalanceLine, type LeaveBalancesData } from './leave-balances-api';
 
-type Show = 'all' | 'differs' | 'over' | 'own' | 'salary';
+type Show = 'left' | 'all' | 'differs' | 'over' | 'own' | 'salary';
 
 /** Pro rata analysis: kept, hidden until the owner confirms the company's earning rules (9 Dec 2026). */
 export const SHOW_PRO_RATA = false;
@@ -55,8 +55,11 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const box = (text: string) => <section className={cx('card', 'mt')}><p className={cx('sub')} style={{ margin: 0, padding: '16px 0' }}>{text}</p></section>;
   if (!data) return q.isError ? box(failText(q.error, 'Leave balances could not be loaded.')) : box('Loading leave balances…');
 
-  const lines = data.lines.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'salary' ? paidBySalary(l) : true));
-  const count = { differs: data.lines.filter(differs).length, over: data.lines.filter(over).length, own: data.lines.filter((l) => l.source !== 'POLICY').length };
+  // People who left are only under Left: their year's balance stays, out of the way.
+  const staff = data.lines.filter((l) => !l.hasLeft);
+  const former = data.lines.filter((l) => l.hasLeft);
+  const lines = show === 'left' ? former : staff.filter((l) => (show === 'differs' ? differs(l) : show === 'over' ? over(l) : show === 'own' ? l.source !== 'POLICY' : show === 'salary' ? paidBySalary(l) : true));
+  const count = { differs: staff.filter(differs).length, over: staff.filter(over).length, own: staff.filter((l) => l.source !== 'POLICY').length };
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
@@ -78,7 +81,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
         <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} />
         </>}
         <div className={cx('tg')} role="group" aria-label="Show">
-          {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Salary cut · ${data.lines.filter(paidBySalary).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
+          {([['all', `Active · ${staff.length}`], ...(data.ruled ? [['salary', `Salary cut · ${staff.filter(paidBySalary).length}`]] : [ ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]]), ['left', `Left · ${former.length}`]] as Array<[Show, string]>).map(([k, label]) => (
             <button key={k} type="button" className={cx(!absentOpen && show === k && 'on')} aria-pressed={!absentOpen && show === k} onClick={() => { setShow(k); setAbsentOpen(false); }}>{label}</button>
           ))}
         </div>
@@ -93,7 +96,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       <>
 
       {lines.length === 0 ? (
-        <p className={cx('sub')} style={{ padding: '16px 0' }}>{data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
+        <p className={cx('sub')} style={{ padding: '16px 0' }}>{show !== 'left' && former.length ? `No one matches. ${former.length === 1 ? '1 person who has left is' : `${former.length} people who have left are`} under Left.` : data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>
       ) : data.ruled ? (
         <RuledTable lines={lines} onOpen={setRecordOf} />
       ) : (
@@ -178,7 +181,7 @@ function RuledTable({ lines, onOpen }: { lines: LeaveBalanceLine[]; onOpen: (l: 
             <tr key={l.userId}>
               <td>
                 <button type="button" className={cx('lnk')} onClick={() => onOpen(l)} aria-label={`${l.name}'s leave record`}><b>{l.name}</b></button>
-                {small([l.employeeId, l.department].filter(Boolean).join(' · ') || '—')}
+                {small([l.employeeId, l.department, l.hasLeft ? (l.leftOn ? `left ${fullDate(l.leftOn)}` : 'left') : null].filter(Boolean).join(' · ') || '—')}
               </td>
               <td style={{ whiteSpace: 'nowrap' }}>{l.joinedOn ? fullDate(l.joinedOn) : '—'}{l.internFrom && small(`Intern from ${fullDate(l.internFrom)}`)}</td>
               <td className={cx('n')}>{l.rules.given}{since(l)}</td>

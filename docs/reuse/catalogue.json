@@ -2692,6 +2692,7 @@
       "frontend/components/hr-management/attendance/attendance-tab.tsx#AttendanceTab",
       "frontend/components/hr-management/attendance/attendance-transfer.tsx#TransferDialog",
       "frontend/components/hr-management/attendance/attendance-ui.tsx#DASH",
+      "frontend/components/hr-management/attendance/attendance-ui.tsx#LeftButton",
       "frontend/components/hr-management/attendance/attendance-ui.tsx#NOT_PROCESSED",
       "frontend/components/hr-management/attendance/attendance-ui.tsx#NO_MATCH",
       "frontend/components/hr-management/attendance/attendance-ui.tsx#addDays",

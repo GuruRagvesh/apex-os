@@ -702,6 +702,8 @@ export interface DailyInput {
   /** People in scope who work on the day (for "no record"). */
   people: AttPerson[];
   exits: AttExit[];
+  /** Only the people who work here, or only those who have left. Missing: both (the Excel file). */
+  show?: 'active' | 'left';
   days: AttDay[];
   /** The stored days of the day before, for the "vs yesterday" lines. */
   previous: AttDay[];
@@ -756,7 +758,8 @@ function tileCounts(statuses: DailyStatus[]) {
 
 export function computeDailyRegister(input: DailyInput): DailyRegisterData {
   const exits = exitsByUser(input.exits);
-  const people = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, input.date, true), input.filters));
+  const everyone = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, input.date, true), input.filters));
+  const people = everyone.filter((p) => !input.show || p.isActive === (input.show === 'active'));
   const byId = new Map(people.map((p) => [p.id, p]));
   const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const live = input.date === input.today;
@@ -818,6 +821,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     date: input.date,
     today: input.today,
     live,
+    leftCount: everyone.filter((p) => !p.isActive).length,
     processed: rows.length > 0,
     offDay: rows.length > 0 && offCount === rows.length,
     offCount,
@@ -960,10 +964,21 @@ export interface MonthlyInput {
 }
 
 /** Who the register lists: the people in scope who pass the filters. Ask the report for exactly these. */
-export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'>): string[] {
+/**
+ * With the month's days given, a deactivated person is listed only in a month they worked in
+ * (listedOnDay, as in the daily register), not in every month after it.
+ */
+export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'> & Partial<Pick<MonthlyInput, 'days'>>): string[] {
   const exits = exitsByUser(input.exits);
+  const leavers = new Map(input.people.filter((p) => !p.isActive).map((p) => [p.id, p]));
+  const worked = new Set<string>();
+  for (const d of input.days ?? []) {
+    const p = leavers.get(d.userId);
+    if (p && d.date.slice(0, 7) === input.month && listedOnDay(p, d.date, d, false)) worked.add(p.id);
+  }
   const until = minDate(monthEnd(input.month), input.today);
   return input.people
+    .filter((p) => p.isActive || !input.days || worked.has(p.id))
     .filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters))
     .map((p) => p.id);
 }
@@ -1046,6 +1061,7 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
       personId: summary.userId,
       name: p.name,
       employeeCode: p.employeeCode,
+      left: !p.isActive,
       department: departmentOf(p).label,
       shift: shiftLabel(mainShift ? shifts.get(mainShift) : undefined),
       workingDays: num(v.workingDays),
