@@ -258,6 +258,25 @@ describe('attendance and leave rules', () => {
     expect((await statement(B.id)).pools).toMatchObject({ casual: { given: '5', left: '4' }, emergency: { given: '2', left: '2' } });
   });
 
+  it('a working day without a punch costs leave only once it is over', async () => {
+    await start();
+    const { A } = seed.employees;
+    const tva: any = h.moduleRef.get(TVAService, { strict: false });
+    const today = jest.spyOn(tva, 'companyToday').mockReturnValue('2026-11-03');
+    try {
+      await h.evaluator.evaluateAndPersist(A.id, '2026-11-03');
+      expect(await day(A.id, '2026-11-03')).toMatchObject({ status: 'ABSENT', leaveDeducted: 0, lwpDeducted: 0 });
+      expect((await statement(A.id)).totals).toMatchObject({ used: '0', left: '14' });
+      today.mockReturnValue('2026-11-04');
+      // The night pass finds the same day unchanged, and it counts now.
+      expect(await h.evaluator.evaluateAndPersist(A.id, '2026-11-03')).toMatchObject({ reason: 'UNCHANGED' });
+      expect(await day(A.id, '2026-11-03')).toMatchObject({ status: 'ABSENT', leaveDeducted: 1, lwpDeducted: 0 });
+      expect((await statement(A.id)).totals).toMatchObject({ used: '1', left: '13' });
+    } finally {
+      today.mockRestore();
+    }
+  });
+
   it('imports April although the company setup starts in August, and prices a day already marked final', async () => {
     await start();
     const { A } = seed.employees;

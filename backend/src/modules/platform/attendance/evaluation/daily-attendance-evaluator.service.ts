@@ -255,6 +255,8 @@ export class DailyAttendanceEvaluatorService {
       }
       // Same inputs, same answer: nothing to write.
       if (existing.sourceFingerprint === result.sourceFingerprint) {
+        // A day without a punch costs leave only once it is over (see LeaveLedgerService), so it is counted now.
+        if (existing.status === 'ABSENT' && businessDate < this.tva.companyToday()) await this.syncLedger(userId, businessDate);
         return { result, persisted: false, reason: 'UNCHANGED' as const, record: existing };
       }
     }
@@ -266,15 +268,20 @@ export class DailyAttendanceEvaluatorService {
       update: data,
     });
 
-    if (this.ledger) {
-      // The day is saved either way; a ledger that could not follow it is
-      // brought in line by the next change to any of the person's days.
-      await this.ledger.sync(userId, this.ledger.yearOf(businessDate)).catch((error: any) => {
-        this.logger.error(`Leave ledger did not follow ${userId} ${businessDate}: ${error?.message ?? error}`);
-      });
-    }
+    await this.syncLedger(userId, businessDate);
 
     return { result, persisted: true, reason: 'WRITTEN' as const, record };
+  }
+
+  /**
+   * The day is saved either way; a ledger that could not follow it is
+   * brought in line by the next change to any of the person's days.
+   */
+  private async syncLedger(userId: string, businessDate: string): Promise<void> {
+    if (!this.ledger) return;
+    await this.ledger.sync(userId, this.ledger.yearOf(businessDate)).catch((error: any) => {
+      this.logger.error(`Leave ledger did not follow ${userId} ${businessDate}: ${error?.message ?? error}`);
+    });
   }
 
   /**

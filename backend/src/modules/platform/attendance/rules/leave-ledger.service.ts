@@ -73,7 +73,7 @@ export class LeaveLedgerService {
       }),
       client.dailyAttendance.findMany({
         where: { userId, date: range },
-        select: { id: true, date: true, cutUnits: true, cutLeaveEligible: true, leaveType: true, leaveRequestId: true, leaveDeducted: true, lwpDeducted: true },
+        select: { id: true, date: true, status: true, decidedBy: true, cutUnits: true, cutLeaveEligible: true, leaveType: true, leaveRequestId: true, leaveDeducted: true, lwpDeducted: true },
         orderBy: { date: 'asc' },
       }),
       client.attendanceMonthClose.findMany({
@@ -97,8 +97,11 @@ export class LeaveLedgerService {
     const emergency = new Set(requests.filter((r: any) => r.type === 'EMERGENCY' || r.submissionMode === 'EMERGENCY').map((r: any) => r.id));
     const closed = new Set(closes.map((c: any) => c.month));
 
+    const today = this.tva.companyToday();
     const days: LedgerDay[] = rows.map((r: any) => {
       const date = iso(r.date)!;
+      // No punch yet today is not an absence: the day costs leave only once it is over.
+      const notOver = date === today && r.status === 'ABSENT' && r.decidedBy === 'AUTO';
       const o = overrides?.get(date);
       const cutUnits = o ? o.cutUnits : r.cutUnits;
       return {
@@ -106,7 +109,7 @@ export class LeaveLedgerService {
         date,
         leaveRequestId: r.leaveRequestId,
         // A closed month was already reported to Finance: its split stands.
-        cutUnits: closed.has(date.slice(0, 7)) ? null : cutUnits ?? null,
+        cutUnits: closed.has(date.slice(0, 7)) ? null : notOver ? 0 : cutUnits ?? null,
         leaveEligible: o ? o.leaveEligible : r.cutLeaveEligible ?? true,
         emergencyFirst: (o ? o.leaveType : r.leaveType) === 'EMERGENCY' || emergency.has(r.leaveRequestId),
         storedLeaveUnits: daysToUnits(r.leaveDeducted),
@@ -122,7 +125,7 @@ export class LeaveLedgerService {
       ruleVersionId: governing.id,
       yearStart,
       yearEnd,
-      today: this.tva.companyToday(),
+      today,
       joinedOn: iso(user.joiningDate),
       leftOn: iso(user.lastWorkingDate),
       intern,
