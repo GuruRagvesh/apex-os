@@ -93,6 +93,58 @@
   color: #fff;
 }
 
+/* Attendance views: one row of small buttons, so the table starts higher. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.views + section {
+  margin-top: 10px;
+}
+
+.views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--s1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.views svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.views button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.views button.on {
+  background: var(--s1);
+  border-color: var(--s1);
+  color: #fff;
+}
+
+.views button.act {
+  border-style: dashed;
+}
+
+.views button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* "To confirm" mark */
 .tc {
   display: inline-flex;
@@ -1128,41 +1180,4 @@ button.attnL:hover,
   margin: 8px 0 0;
   font-size: 12.5px;
   color: var(--muted);
-}
-
-/* ── Company scope: Leave balances + Import sheet make six cards (three a row, six on wide screens) ── */
-.vsw.imp {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (min-width: 1440px) {
-  .vsw.imp {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
-.vsw button.act {
-  border-style: dashed;
-  background: #fafcfb;
-}
-
-.vsw button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.vsw button:disabled:hover {
-  border-color: var(--line);
-}
-
-@media (max-width: 1024px) {
-  .vsw.imp {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 480px) {
-  .vsw.imp {
-    grid-template-columns: 1fr;
-  }
 }

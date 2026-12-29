@@ -32,7 +32,7 @@ const at = (hash: string, ui: ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 };
-const cards = (name: string) => within(screen.getByRole('navigation', { name })).getAllByRole('button').map((b) => b.querySelector('b')?.textContent);
+const cards = (name: string) => within(screen.getByRole('navigation', { name })).getAllByRole('button').map((b) => (b.querySelector('b') ?? b).textContent);
 
 describe('hr-view-mode', () => {
   it.each([['', 'intelligence'], ['#analytics', 'intelligence'], ['#daily', 'workforce'], ['#directory', 'workforce'], ['register', 'workforce']])('%s -> %s', (hash, section) => {

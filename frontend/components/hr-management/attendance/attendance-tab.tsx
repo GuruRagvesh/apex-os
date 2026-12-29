@@ -1,6 +1,6 @@
 'use client';
 
-// HR Management -> Attendance. Four views behind the design's view cards:
+// HR Management -> Attendance. Four views behind one row of small buttons:
 // Attendance analytics, Daily register, Requests and Monthly register. Every
 // read goes through the HR endpoints (/hr-analytics/attendance*), which apply
 // the PR 1 scope rule on the server. Decisions, "Transfer to…", Other
@@ -59,35 +59,30 @@ export interface AttendanceFixture {
   requests: RequestsData;
 }
 
-const VIEW_CARDS: Array<{ key: View; title: string; text: string; icon: React.ReactNode }> = [
+const VIEW_CARDS: Array<{ key: View; title: string; icon: React.ReactNode }> = [
   {
     key: 'analytics',
     title: 'Attendance analytics',
-    text: 'Trends, patterns and business insights',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>,
   },
   {
     key: 'daily',
     title: 'Daily register',
-    text: 'Who is in today, every session · download for management',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
   },
   {
     key: 'requests',
     title: 'Requests',
-    text: 'Approve or reject leave and corrections',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h16v12H8l-4 4z" /><path d="M8 9h8M8 12h5" /></svg>,
   },
   {
     key: 'monthly',
     title: 'Monthly register',
-    text: "The month's final data, used for salary",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>,
   },
   {
     key: 'balances',
     title: 'Leave balances',
-    text: "Leave used and left per person",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 20h16" /><path d="M7 16V9M12 16V5M17 16v-4" /></svg>,
   },
 ];
@@ -268,11 +263,10 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         <section className={cx('card')}><p className={p.empty}>No one reports to you yet, so there is nothing to show.</p></section>
       ) : (
         <div aria-busy={analytics.isFetching}>
-          {inWorkforce && <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
+          {inWorkforce && <nav className={cx('views')} aria-label="Attendance views">
             {VIEW_CARDS.filter((v) => v.key !== 'analytics' && (v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture)) && (v.key !== 'requests' || !onApprovals)).map((v) => (
               <button key={v.key} type="button" data-v={v.key} className={cx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
-                <i>{v.icon}</i>
-                <span><b>{v.title}</b><small>{v.text}</small></span>
+                {v.icon}{v.title}
               </button>
             ))}
             {data.scope === 'COMPANY' && (
@@ -284,8 +278,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 title={canImport ? undefined : 'Admin or Super Admin only'}
                 onClick={() => setImporting(true)}
               >
-                <i>{IMPORT_ICON}</i>
-                <span><b>Import sheet</b><small>HR's attendance Excel, any layout</small></span>
+                {IMPORT_ICON}Import sheet
               </button>
             )}
           </nav>}

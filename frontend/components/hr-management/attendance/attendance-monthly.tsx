@@ -99,10 +99,9 @@ export function AttendanceMonthly({
               <span><b>{data.meta.weeklyOffs}</b> weekly offs</span>
             </>
           )}
-          <span className={cx('pill')} style={{ ['--c' as string]: data.final ? 'var(--s2)' : 'var(--alert)' }}>{data.final ? 'Final · closed by Accounts' : 'Provisional · not closed'}</span>
+          <span className={cx('pill')} style={{ ['--c' as string]: data.final ? 'var(--s2)' : 'var(--alert)' }} {...(data.final ? {} : { tabIndex: 0, ...tipProps(tipText('Provisional', 'This month is not closed yet, so every figure can still change. Accounts closes the month for salary.')) })}>{data.final ? 'Final · closed by Accounts' : 'Provisional · not closed'}</span>
         </div>
       </div>
-      {!data.final && <div className={cx('ban')}>Provisional: this month is not closed yet, so every figure can still change. Accounts closes the month for salary.</div>}
       {!data.processed ? (
         <Empty text={filtered ? NO_MATCH : NOT_PROCESSED} h={200} />
       ) : (
@@ -111,7 +110,7 @@ export function AttendanceMonthly({
             <table className={cx('mTab')}>
               <thead>
                 <tr>
-                  <th>Employee</th><th>Department</th><th>Shift</th>
+                  <th className={cx('stk')}>Employee</th><th>Department</th><th>Shift</th>
                   <th className={cx('n')}>Working days</th><th className={cx('n')}>Present</th><th className={cx('n')}>Half days</th>
                   <th {...term('Paid leave', cx('n'))}>Paid leave</th><th {...term('Unpaid leave', cx('n'))}>Unpaid leave</th><th {...term('No-show', cx('n'))}>No-show</th>
                   <th className={cx('n')}>Holidays</th><th className={cx('n')}>Weekly offs</th><th className={cx('n')}>Late days</th>
@@ -122,7 +121,7 @@ export function AttendanceMonthly({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.personId}>
-                    <td><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span></div></td>
+                    <td className={cx('stk')}><div className={cx('who')}><i>{initials(r.name)}</i><span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s month`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span></div></td>
                     <td>{r.department}</td>
                     <td className={cx('num')}>{r.shift ?? DASH}</td>
                     <td className={cx('n')}>{r.workingDays}</td>
