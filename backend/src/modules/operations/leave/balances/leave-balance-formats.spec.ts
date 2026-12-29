@@ -86,8 +86,12 @@ describe('leave balance import in three formats', () => {
       expect(p).toMatch(/MERGED CELLS/);
       expect(p).toMatch(/list it ONCE in the issues/);
       expect(p).toContain(LEAVE_HEADINGS.join(' | '));
+      // Works with or without the template attached, as the attendance prompt does.
+      expect(p).toMatch(/template itself is optional/);
+      expect(p).toMatch(/Never stop, wait or ask for it/);
+      expect(p).not.toMatch(/HOW TO FILL/i);
     }
-    expect(leaveImportPrompt('xlsx')).toMatch(/Excel workbook/);
+    expect(leaveImportPrompt('xlsx')).toMatch(/named LEAVE BALANCES/);
     expect(leaveImportPrompt('csv')).toMatch(/Sheet = ISSUES/);
     expect(leaveImportPrompt('json')).toMatch(/valid JSON/);
   });

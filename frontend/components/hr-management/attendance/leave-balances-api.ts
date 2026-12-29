@@ -68,6 +68,8 @@ export interface BalanceSetup {
   /** A month-by-month sheet: the month to save (yyyy-MM). */
   month?: string;
   picks?: Record<string, string | null>;
+  /** Rows where HR chose the balance already in Apex: shown, not saved. */
+  keep?: number[];
 }
 
 export interface BalanceSheetLine {
@@ -86,7 +88,11 @@ export interface BalanceSheetLine {
   note?: string | null;
   before: string;
   after: string | null;
-  status: 'CHANGE' | 'SAME' | 'PROBLEM';
+  status: 'CHANGE' | 'SAME' | 'KEPT' | 'PROBLEM';
+  /** Apex has a balance of this person's own and the sheet says something else: HR picks one. */
+  twoAnswers?: boolean;
+  /** Where the balance already in Apex came from. */
+  beforeFrom?: { source: string; by: string | null; at: string | null } | null;
   problem: string | null;
 }
 
@@ -112,7 +118,7 @@ export interface BalanceSheetReading {
   saves: 'LEFT_ON_DATE' | 'ALLOWED';
   policyDays: number | null;
   missing: string[];
-  counts: { rows: number; change: number; same: number; problems: number };
+  counts: { rows: number; change: number; same: number; kept?: number; problems: number };
   lines: BalanceSheetLine[];
   people: Array<{ id: string; name: string; employeeId: string | null }>;
 }
@@ -124,6 +130,7 @@ export interface BalanceImportResult {
   rows: number;
   change: number;
   same: number;
+  kept?: number;
   problems: number;
   changed: number;
   lines: BalanceSheetLine[];
@@ -132,12 +139,15 @@ export interface BalanceImportResult {
 export interface BalanceImportEntry {
   id: string;
   fileName: string;
+  /** The financial year's start (2026 = Apr 2026 to Mar 2027). */
+  year?: number;
   at: string;
   by: string;
   saves: 'LEFT_ON_DATE' | 'ALLOWED' | null;
   asOfDate: string | null;
   changed: number;
   same: number;
+  kept?: number;
   problems: number;
   undone: { at: string; by: string; restored: number; skipped: number } | null;
 }
@@ -173,13 +183,13 @@ const form = (file: File, setup?: BalanceSetup) => {
 
 export const leaveBalanceKeys = {
   all: ['hr-leave-balances'] as const,
-  imports: (year: number) => [...leaveBalanceKeys.all, 'imports', year] as const,
+  imports: () => [...leaveBalanceKeys.all, 'imports'] as const,
   history: (userId: string, year: number) => [...leaveBalanceKeys.all, 'history', userId, year] as const,
   list: (f: BalanceFilters) => [...leaveBalanceKeys.all, f] as const,
 };
 
 export const leaveBalancesApi = {
-  imports: (year: number) => r<{ year: number; can: { undo: boolean }; imports: BalanceImportEntry[] }>(api.get(`${BASE}/imports`, { params: { year } })),
+  imports: () => r<{ can: { undo: boolean }; imports: BalanceImportEntry[] }>(api.get(`${BASE}/imports`)),
   undo: (id: string) => r<{ restored: number; skipped: number }>(api.post(`${BASE}/imports/${encodeURIComponent(id)}/undo`)),
   history: (userId: string, year: number) => r<{ year: number; entries: BalanceHistoryEntry[] }>(api.get(`${BASE}/${encodeURIComponent(userId)}/history`, { params: { year } })),
   list: (f: BalanceFilters) => r<LeaveBalancesData>(api.get(BASE, { params: clean(f), ...LONG })),
@@ -211,6 +221,9 @@ export const leaveBalancesApi = {
     URL.revokeObjectURL(url);
   },
 };
+
+/** 2026 -> "FY 26–27". */
+export const fyLabel = (y: number) => `FY ${String(y % 100).padStart(2, '0')}–${String((y + 1) % 100).padStart(2, '0')}`;
 
 /** The setup the server read, with HR's picks, as the window sends it back. */
 export function setupOf(reading: BalanceSheetReading, picks: Record<string, string | null>, change: Partial<BalanceSetup> = {}): BalanceSetup {

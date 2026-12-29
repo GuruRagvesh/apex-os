@@ -35,6 +35,8 @@ import { RegisterEmployeeDaysDrawer } from '../../attendance/RegisterEmployeeDay
 import a from './attendance.module.css';
 import { addDays, cx } from './attendance-ui';
 import { AttendanceImportDialog } from './attendance-import-dialog';
+import { ImportChoice, type ImportKind } from './import-choice';
+import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { LeaveBalances } from './leave-balances';
 
 const IMPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v3h16v-3" /></svg>;
@@ -89,7 +91,7 @@ const VIEW_CARDS: Array<{ key: View; title: string; icon: React.ReactNode }> = [
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
-  // #import (the sidebar's Import sheet link) shows the daily register with the import dialog over it.
+  // #import (the sidebar's Import sheet link) shows the daily register with the import choice over it.
   if (h === 'import') return 'daily';
   return (VIEWS as readonly string[]).includes(h) ? (h as View) : 'analytics';
 }
@@ -143,7 +145,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
   const [note, setNote] = useState('');
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<'' | 'choose' | ImportKind>('');
   const [toast, setToast] = useState('');
   const { user } = useAuthStore();
   const canImport = isAdminRole(user);
@@ -170,11 +172,11 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const base = { retry: false, staleTime: 60_000, placeholderData: keepPreviousData, meta: { persist: false } } as const;
   const analytics = useQuery({ ...base, queryKey: attendanceKeys.analytics(filters), queryFn: () => attendanceApi.analytics(filters), enabled: !fixture });
   const data = fixture?.analytics ?? analytics.data;
-  // The sidebar's Import sheet link (#import): open the dialog for those allowed, then settle on the daily register.
+  // The sidebar's Import sheet link (#import): ask which sheet, for those allowed, then settle on the daily register.
   const importScope = data?.scope;
   useEffect(() => {
     if (window.location.hash !== '#import' || !importScope) return;
-    if (importScope === 'COMPANY' && canImport && !fixture) setImporting(true); // eslint-disable-line react-hooks/set-state-in-effect
+    if (importScope === 'COMPANY' && canImport && !fixture) setImporting('choose'); // eslint-disable-line react-hooks/set-state-in-effect
     window.history.replaceState(null, '', '#daily');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [importScope, canImport, fixture, view]);
@@ -185,6 +187,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const today = data?.range.today ?? '';
   const date = day || today;
   const mon = month || today.slice(0, 7);
+  // The financial year today falls in: the leave balance import offers it, the next one and the two before.
+  const fyNow = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
   const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date), queryFn: () => attendanceApi.daily(filters, date), enabled: !fixture && !!date && view === 'daily' });
   const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon), queryFn: () => attendanceApi.monthly(filters, mon), enabled: !fixture && !!mon && view === 'monthly' });
   // "Other approvals" come from the review queue; the HR request summary still reads every type.
@@ -276,7 +280,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 className={cx('act')}
                 disabled={!canImport || !!fixture}
                 title={canImport ? undefined : 'Admin or Super Admin only'}
-                onClick={() => setImporting(true)}
+                onClick={() => setImporting('choose')}
               >
                 {IMPORT_ICON}Import sheet
               </button>
@@ -324,7 +328,9 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         </div>
       )}
       {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); openCorrections(); }} />}
-      {importing && <AttendanceImportDialog onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setToast(m); }} />}
+      {importing === 'choose' && <ImportChoice onPick={setImporting} onClose={() => setImporting('')} />}
+      {importing === 'attendance' && <AttendanceImportDialog onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); }} />}
+      {importing === 'balances' && <LeaveBalanceImportDialog years={[1, 0, -1, -2].map((n) => fyNow + n)} onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); show('balances'); }} />}
       {toast && <div className={cx('toast')} role="status">{toast}</div>}
       <RegisterEmployeeDaysDrawer employee={monthPerson} from={`${mon}-01`} to={monthEndOf(mon)} onClose={() => setMonthPerson(null)} />
     </TipProvider>

@@ -340,6 +340,7 @@ export class LeaveBalancesService {
       out.picks = {};
       for (const [k, id] of Object.entries(v.picks)) if (/^\d{1,6}$/.test(k) && (id === null || (typeof id === 'string' && id.length <= 64))) out.picks[k] = id as string | null;
     }
+    if (Array.isArray(v.keep)) out.keep = [...new Set<number>(v.keep.filter((n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) < 1_000_000))].sort((a, b) => a - b).slice(0, 5_000);
     return out;
   }
 
@@ -439,6 +440,7 @@ export class LeaveBalancesService {
     const count = new Map<string, number>();
     for (const m of matched) if (m.person) count.set(m.person.id, (count.get(m.person.id) ?? 0) + 1);
 
+    const keep = new Set(setup.keep ?? []);
     const lines = matched.map(({ r, person, how, candidates, note }) => {
       const twice = person && (count.get(person.id) ?? 0) > 1;
       const save = person && !twice ? balanceToSave(r, hasLeft, asOfDate) : null;
@@ -451,6 +453,8 @@ export class LeaveBalancesService {
         ?? (how === 'ambiguous' ? 'This name matches more than one person. Pick who it is.' : null)
         ?? (!person ? (how === 'none' && setup.picks && String(r.row) in setup.picks ? 'Left out by HR.' : 'No one in Apex has this name or Employee ID. Pick who it is, or leave it out.') : null)
         ?? (!save ? 'No days written for this person.' : null);
+      // Apex has a balance of this person's own and the sheet says something else: HR picks one.
+      const twoAnswers = !problem && !!before && !same;
       return {
         row: r.row,
         sheetName: r.sheetName,
@@ -466,7 +470,9 @@ export class LeaveBalancesService {
         note,
         before: beforeText,
         after: afterText,
-        status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : ('CHANGE' as const),
+        status: problem ? ('PROBLEM' as const) : same ? ('SAME' as const) : twoAnswers && keep.has(r.row) ? ('KEPT' as const) : ('CHANGE' as const),
+        twoAnswers,
+        beforeFrom: before ? { source: before.source as string, by: (before.actorName ?? null) as string | null, at: before.updatedAt?.toISOString?.() ?? null } : null,
         problem,
         save: problem ? null : save,
       };
@@ -475,6 +481,7 @@ export class LeaveBalancesService {
       rows: lines.length,
       change: lines.filter((l) => l.status === 'CHANGE').length,
       same: lines.filter((l) => l.status === 'SAME').length,
+      kept: lines.filter((l) => l.status === 'KEPT').length,
       problems: lines.filter((l) => l.status === 'PROBLEM').length,
     };
     const missing: string[] = [];
@@ -552,11 +559,11 @@ export class LeaveBalancesService {
 
   // ─────────────────────────── history and undo ───────────────────────────
 
-  /** Earlier balance sheet imports for a year, newest first. HR and admins. */
+  /** Earlier balance sheet imports, newest first: of one year, or of every year when none is given. HR and admins. */
   async imports(actor: any, query: { year?: string }) {
     this.mayView(actor);
-    const year = this.yearOf(query.year);
-    const rows = await (this.prisma as any).leaveBalanceImport.findMany({ where: { financialYear: year }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const year = query.year === undefined ? null : this.yearOf(query.year);
+    const rows = await (this.prisma as any).leaveBalanceImport.findMany({ where: year === null ? {} : { financialYear: year }, orderBy: { createdAt: 'desc' }, take: 50 });
     return {
       year,
       can: { undo: this.access.isAdmin(actor) },
@@ -565,12 +572,14 @@ export class LeaveBalancesService {
         return {
           id: r.id,
           fileName: r.fileName,
+          year: r.financialYear,
           at: r.createdAt.toISOString(),
           by: r.importedByName,
           saves: sm.saves ?? null,
           asOfDate: sm.asOfDate ?? null,
           changed: Number(sm.changed ?? 0),
           same: Number(sm.same ?? 0),
+          kept: Number(sm.kept ?? 0),
           problems: Number(sm.problems ?? 0),
           undone: sm.undone ? { at: sm.undone.at, by: sm.undone.byName, restored: sm.undone.restored, skipped: sm.undone.skipped } : null,
         };

@@ -1,14 +1,14 @@
 'use client';
 
-// Leave balances: the history windows. Import history lists the balance sheets
-// imported for the year; an Admin / Super Admin can undo one (each person it
-// changed gets their earlier balance back, or the leave policy). Person history
-// is one person's balance and every earlier value. Both are information
-// windows: × or a click outside closes them.
+// Leave balances: what was there before. Earlier imports lists the balance
+// sheets imported so far, inside the import window; an Admin / Super Admin can
+// undo one (each person it changed gets their earlier balance back, or the
+// leave policy). Person history is one person's balance and every earlier
+// value, in an information window: × or a click outside closes it.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cx, fullDate } from './attendance-ui';
-import { companyDay, companyTime, daysText, failText, leaveBalanceKeys, leaveBalancesApi, type BalanceHistoryEntry, type BalanceImportEntry } from './leave-balances-api';
+import { companyDay, companyTime, daysText, failText, fyLabel, leaveBalanceKeys, leaveBalancesApi, type BalanceHistoryEntry, type BalanceImportEntry } from './leave-balances-api';
 
 const when = (iso: string) => `${fullDate(companyDay(iso))}, ${companyTime(iso)}`;
 
@@ -52,9 +52,9 @@ function ImportRow({ x, canUndo, onUndone }: { x: BalanceImportEntry; canUndo: b
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'start' }}>
         <span style={{ minWidth: 0 }}>
           <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.fileName}</b>
-          <span style={muted}>{when(x.at)} · {x.by}</span>
+          <span style={muted}>{x.year ? `${fyLabel(x.year)} · ` : ''}{when(x.at)} · {x.by}</span>
           <span style={{ display: 'block' }}>
-            {x.changed} updated · {x.same} already the same{x.problems ? ` · ${x.problems} not saved` : ''}
+            {x.changed} updated · {x.same} already the same{x.kept ? ` · ${x.kept} kept the system data` : ''}{x.problems ? ` · ${x.problems} not saved` : ''}
             {x.saves === 'LEFT_ON_DATE' && x.asOfDate ? <span style={muted}> · days left on {fullDate(x.asOfDate)}</span> : null}
           </span>
           {x.undone && <span style={{ display: 'block', color: 'var(--alert)' }}>Undone {when(x.undone.at)} by {x.undone.by}{x.undone.skipped ? ` · ${x.undone.skipped} kept (changed since)` : ''}</span>}
@@ -75,15 +75,17 @@ function ImportRow({ x, canUndo, onUndone }: { x: BalanceImportEntry; canUndo: b
   );
 }
 
-export function ImportHistoryDialog({ year, label, onClose, onToast }: { year: number; label: string; onClose: () => void; onToast: (msg: string) => void }) {
-  const q = useQuery({ queryKey: leaveBalanceKeys.imports(year), queryFn: () => leaveBalancesApi.imports(year), retry: false, meta: { persist: false } });
+/** Balance sheets already imported, with a way back: in the import window until a file is picked, as for attendance. */
+export function EarlierBalanceImports({ onUndone }: { onUndone: (msg: string) => void }) {
+  const q = useQuery({ queryKey: leaveBalanceKeys.imports(), queryFn: leaveBalancesApi.imports, retry: false, meta: { persist: false } });
+  if (q.isError) return <p role="alert" style={{ ...muted, margin: '10px 0 0', fontSize: 13 }}>{failText(q.error, 'Earlier imports could not be loaded.')}</p>;
+  const made = q.data?.imports ?? [];
+  if (!made.length) return null;
   return (
-    <Shell id="lb-imports-title" title={`Balance sheet imports · ${label}`} width={620} onClose={onClose}>
-      {q.isError ? <p role="alert">{failText(q.error, 'The imports could not be loaded.')}</p>
-        : !q.data ? <p style={muted}>Loading…</p>
-        : q.data.imports.length === 0 ? <p style={muted}>No balance sheet imported for this year yet.</p>
-        : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{q.data.imports.map((x) => <ImportRow key={x.id} x={x} canUndo={q.data.can.undo} onUndone={onToast} />)}</ul>}
-    </Shell>
+    <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>Earlier imports ({made.length})</summary>
+      <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, maxHeight: 260, overflowY: 'auto' }}>{made.map((x) => <ImportRow key={x.id} x={x} canUndo={!!q.data?.can.undo} onUndone={onUndone} />)}</ul>
+    </details>
   );
 }
 

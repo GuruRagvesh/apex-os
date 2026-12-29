@@ -9,7 +9,7 @@
  */
 import type { Cell } from '../../../platform/attendance/import/import-rows';
 import {
-  csvTemplate as csvOf, formatOf, ISSUES_SHEET, jsonTemplate as jsonOf, outputRules, readTemplateUpload, xlsxTemplate as xlsxOf,
+  csvTemplate as csvOf, formatOf, ISSUES_SHEET, jsonTemplate as jsonOf, readTemplateUpload, standaloneOutputRules, xlsxTemplate as xlsxOf,
   type ImportFormat, type TemplateSpec, type UploadIssue,
 } from '../../../platform/attendance/import/template-upload';
 
@@ -54,16 +54,16 @@ export function withoutEmptyMonth(sheet: { name: string; grid: Cell[][] }) {
   return { ...sheet, grid };
 }
 
-/** The prompt HR copies into ChatGPT or Claude with the template and their own leave sheet. No employee data. */
+/** The prompt HR copies into ChatGPT or Claude with their own leave sheet; it works with or without the template attached. No employee data. */
 export function leaveImportPrompt(format: ImportFormat): string {
   return [
-    'You are moving data from my leave sheet into the Apex OS leave balance template. I have attached two files: my original leave sheet and the Apex template.',
+    'You are moving data from my leave sheet into the Apex OS leave balance template layout. I have attached my leave sheet. The Apex template itself is optional: this message describes it completely, so work without it if it is not attached. If it is attached, it is a layout to fill, not leave data.',
     '',
     'Accuracy matters more than anything else. A wrong or invented value is worse than an empty cell.',
     '',
     `THE TEMPLATE HEADINGS: ${LEAVE_HEADINGS.join(' | ')}`,
     '- Employee ID and Employee Name: the person, exactly as written.',
-    '- Month: the month the row is for, as yyyy-mm (for example 2026-11). Leave it empty only if my sheet has one row per person and no month.',
+    '- Month: the month the row is for, as yyyy-mm (for example 2026-11). If my sheet has one row per person and says the balance is the one at the end of a month (for example "as on 30 Nov 2026"), write that month on every row. If the day it gives is not the last day of a month, or there is no date at all, leave Month empty and say so at the top of your answer, with the day if there is one: I pick it in Apex.',
     '- Days left: the leave balance left at the end of that month (often called Closing Leave Balance or Balance).',
     '- Days used: the leave days taken off the balance in that month (often called Total Leave Deducted or Leaves Taken). If my sheet has both, use the total that was taken off the balance.',
     '- Days allowed: the leave days allowed for the whole year, only if my sheet states it per person. Otherwise leave it empty.',
@@ -82,7 +82,7 @@ export function leaveImportPrompt(format: ImportFormat): string {
     '10. A sheet of my file with no leave days at all (such as a staff list): leave it out and list it ONCE in the issues, with Source row empty. Do not list its rows one by one.',
     '11. When you are unsure which of my columns means Days left, Days used or Days allowed, or about any value, do not decide: leave the cell empty and list it in the issues with the source sheet, source row and what the doubt is.',
     '',
-    outputRules(format, SPEC),
+    standaloneOutputRules(format, SPEC),
     '',
     'BEFORE YOU ANSWER, CHECK:',
     '- Person-month rows in my file = rows in the output + rows listed in the issues.',

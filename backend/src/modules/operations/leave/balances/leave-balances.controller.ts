@@ -28,7 +28,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
  *   GET  /api/leave-balances/import/prompts  the AI prompt for each template (Admin / Super Admin)
  *   POST /api/leave-balances/import/read     how Apex reads a balance sheet; writes nothing (Admin / Super Admin)
  *   POST /api/leave-balances/import          saves every row that can be saved, at once (Admin / Super Admin)
- *   GET  /api/leave-balances/imports         earlier imports for a year (HR and admins)
+ *   GET  /api/leave-balances/imports         earlier imports, of one year or all (HR and admins)
  *   POST /api/leave-balances/imports/:id/undo  puts back what one import changed (Admin / Super Admin)
  *   GET  /api/leave-balances/:userId/history one person's balance and its earlier values (HR and admins)
  *

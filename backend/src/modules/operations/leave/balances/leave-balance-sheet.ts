@@ -22,6 +22,8 @@ export interface BalanceSetup {
   month?: string;
   /** HR's choice of person for a row Apex could not match (row number -> user id, or null to leave it out). */
   picks?: Record<string, string | null>;
+  /** Rows where HR chose the balance already in Apex over the sheet's: shown, not saved. */
+  keep?: number[];
 }
 
 const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -5,13 +5,13 @@
 // edit), else the leave policy's days. Used and Waiting come from leave in
 // Apex. Pro rata is the check: the policy's days for the part of the year the
 // person is employed, and what they have earned so far. Admin and Super Admin
-// import the balance sheet and change a person's balance (with a note).
+// change a person's balance (with a note); the balance sheet comes in through
+// Import sheet, above the page.
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { cx, fullDate } from './attendance-ui';
-import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
-import { ImportHistoryDialog, PersonHistoryDialog } from './leave-balance-history';
+import { PersonHistoryDialog } from './leave-balance-history';
 import { LeaveRecordDialog } from './leave-record';
 import { AbsentDays } from './absent-days';
 import { absentDayKeys, absentDaysApi } from './absent-days-api';
@@ -40,8 +40,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
   const [searchText, setSearchText] = useState('');
   const [show, setShow] = useState<Show>('all');
   const [editing, setEditing] = useState<LeaveBalanceLine | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [imports, setImports] = useState(false);
   const [historyOf, setHistoryOf] = useState<LeaveBalanceLine | null>(null);
   const [recordOf, setRecordOf] = useState<LeaveBalanceLine | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -72,7 +70,6 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
       setDownloading(false);
     }
   };
-  const onlyAdmins = data.can.change ? undefined : 'Admin or Super Admin only';
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
@@ -82,9 +79,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
           <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
             Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
           </button>
-          <button type="button" className={cx('btn')} onClick={() => setImports(true)}>Import history</button>
           <button type="button" className={cx('btn')} disabled={downloading} onClick={() => void download()}>{downloading ? 'Downloading…' : 'Download CSV'}</button>
-          <button type="button" className={cx('btn', 'p')} disabled={!data.can.change} title={onlyAdmins} onClick={() => setImporting(true)}>Import balance sheet</button>
         </div>
       </div>
 
@@ -171,9 +166,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 
       {recordOf && <LeaveRecordDialog userId={recordOf.userId} name={recordOf.name} year={data.year} canAdjust={data.can.change} onClose={() => setRecordOf(null)} onToast={onToast} />}
       {editing && <BalanceEditDialog line={editing} data={data} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); onToast(m); }} />}
-      {imports && <ImportHistoryDialog year={data.year} label={data.label} onClose={() => setImports(false)} onToast={onToast} />}
       {historyOf && <PersonHistoryDialog userId={historyOf.userId} name={historyOf.name} year={data.year} label={data.label} onClose={() => setHistoryOf(null)} />}
-      {importing && <LeaveBalanceImportDialog years={data.years} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); onToast(m); }} />}
     </section>
   );
 }
