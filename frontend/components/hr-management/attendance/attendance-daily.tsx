@@ -173,7 +173,7 @@ export function AttendanceDaily({
                     <td>
                       <div className={cx('who')}>
                         <i>{initials(r.name)}</i>
-                        <span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s day`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}</small></span>
+                        <span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s day`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}{r.left ? ' · Left' : ''}</small></span>
                       </div>
                     </td>
                     <td>{r.department}</td>

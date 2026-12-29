@@ -8,7 +8,6 @@ import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { commentsApi, workdayApi } from '@/lib/api';
-import { usersApi } from '@apex/core-users/api';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
 import { formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
@@ -549,9 +548,12 @@ export default function TicketDetailPage() {
   });
   const workdayIdle = (workdayToday as any)?.session?.status === 'IDLE';
 
-  const { data: users } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => usersApi.getAll() as Promise<any[]>,
+  // Active people this person may assign to, every one of them (GET /users stops at 50 names and holds people who left).
+  const { data: assignablePeople } = useQuery({
+    queryKey: ['ticket-assignable-people', user?.id ?? null],
+    queryFn: () => ticketsApi.getAssignablePeople() as Promise<Array<{ id: string; name: string; role: string | null }>>,
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
   });
 
   // QUERY/HELP tickets carry a targetDepartmentId (raw column, always returned) but
@@ -575,8 +577,8 @@ export default function TicketDetailPage() {
 
   const resolveUserName = (userIdOrName: string | null) => {
     if (!userIdOrName) return 'none';
-    const uList = Array.isArray(users) ? users : (users as any)?.users ?? [];
-    const found = uList.find((u: any) => u.id === userIdOrName);
+    const known = [...(assignablePeople ?? []), ticket?.assignedTo, ticket?.createdBy, ...(ticket?.assignees ?? []).map((a: any) => a.user)];
+    const found = known.find((u: any) => u?.id === userIdOrName);
     return found ? found.name : userIdOrName;
   };
 
@@ -596,8 +598,7 @@ export default function TicketDetailPage() {
       );
     }
     if (field === 'assignedToId') {
-      const oldName = resolveUserName(oldVal);
-      const newName = resolveUserName(newVal);
+      const newName = h.newName ?? resolveUserName(newVal);
       return (
         <span className="text-[14px] leading-5 text-[var(--text-primary)]">
           <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
@@ -613,7 +614,7 @@ export default function TicketDetailPage() {
       );
     }
     if (field === 'secondaryAssignee') {
-      const name = resolveUserName(newVal ? newVal : oldVal);
+      const name = (newVal ? h.newName : h.oldName) ?? resolveUserName(newVal ? newVal : oldVal);
       return (
         <span className="text-[14px] leading-5 text-[var(--text-primary)]">
           <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
@@ -1128,7 +1129,9 @@ export default function TicketDetailPage() {
       ? `${ticket.estimatedMinutes} min`
       : `${Math.floor(ticket.estimatedMinutes / 60)}h${ticket.estimatedMinutes % 60 > 0 ? ` ${ticket.estimatedMinutes % 60}m` : ''}`)
     : ticket.estimatedTime ? `${ticket.estimatedTime}h` : '—';
-  const userList = Array.isArray(users) ? users : (users as any)?.users ?? [];
+  const userList = assignablePeople ?? [];
+  // The current assignee stays readable when the list does not hold them (they left, or are in another department).
+  const currentOutsideList = ticket.assignedToId && !userList.some((u) => u.id === ticket.assignedToId) ? ticket.assignedTo?.name ?? 'Current assignee' : null;
   const extraAssignees = (ticket.assignees ?? [])
     .filter((a: any) => a.user?.id !== ticket.assignedToId)
     .map((a: any) => ({ userId: a.user?.id, name: a.user?.name }));
@@ -1145,7 +1148,8 @@ export default function TicketDetailPage() {
       triggerClassName="apex-select w-full !h-10 !rounded-[12px] !text-[14px]"
     >
       <option value="">{ticket.assignedToId ? 'Unassign' : 'Unassigned'}</option>
-      {userList.map((u: any) => (
+      {currentOutsideList && <option value={ticket.assignedToId}>{currentOutsideList} — current assignee</option>}
+      {userList.map((u) => (
         <option key={u.id} value={u.id}>{u.name} — {formatRole(u.role)}</option>
       ))}
     </SearchableSelect>

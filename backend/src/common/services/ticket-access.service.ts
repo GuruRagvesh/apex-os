@@ -318,6 +318,11 @@ export class TicketAccessService {
     throw new ForbiddenException('Only the assignee, reporter, or scoped lead/manager can update this ticket');
   }
 
+  /** The departments whose people a Manager or Team Lead may assign to (the rule assertCanAssignTicket applies). */
+  assignableDepartmentIds(user: any): Promise<string[]> {
+    return this.access.managedDepartmentIds(user);
+  }
+
   async assertCanAssignTicket(user: any, ticket: any, assignedToId: string | null | undefined): Promise<void> {
     const roleName = this.access.roleName(user);
     const isSelfAssigning = assignedToId === user.id && !ticket.assignedToId && ticket.status === TicketStatus.OPEN;

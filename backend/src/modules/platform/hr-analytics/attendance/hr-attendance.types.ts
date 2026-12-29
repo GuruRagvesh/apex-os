@@ -129,6 +129,8 @@ export type DailyStatus = 'in' | 'lt' | 'lv' | 'ab' | 'mp' | 'off' | 'chk';
 export interface DailyRow {
   personId: string;
   name: string;
+  /** The account is deactivated now; the person worked on this day. */
+  left: boolean;
   employeeCode: string | null;
   department: string;
   shift: string | null;

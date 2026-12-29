@@ -1258,26 +1258,26 @@ export class UsersService {
       // Manually filter by dept since findAll doesn't support multi-dept
       const users = await this.prisma.user.findMany({
         // The manager is listed too.
-        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true },
+        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true, isSystemAccount: false },
         include: { role: true, department: true },
         orderBy: { name: 'asc' },
       });
-      return users.map((u) => this.accessPolicy.safeUser(u));
+      return users.map((u) => this.accessPolicy.directoryUser(u));
     }
 
     // Team Lead / Employee → same department
     if (!me.departmentId) return [];
     const users = await this.prisma.user.findMany({
-      where: { departmentId: me.departmentId, isActive: true, id: { not: userId } },
+      where: { departmentId: me.departmentId, isActive: true, isSystemAccount: false, id: { not: userId } },
       include: { role: true, department: true },
       orderBy: { name: 'asc' },
     });
-    return users.map((u) => this.accessPolicy.safeUser(u));
+    return users.map((u) => this.accessPolicy.directoryUser(u));
   }
 
   async getDirectory(requester?: any) {
     // Fetch all active users with role + dept
-    const where: any = { isActive: true };
+    const where: any = { isActive: true, isSystemAccount: false };
     // Top-bar department: its members, the managers who head it, and the admin.
     const viewDept = viewDepartmentOf(requester);
     if (viewDept) where.AND = [viewDepartmentPeopleWhere(viewDept, requester.id)];
@@ -1305,7 +1305,7 @@ export class UsersService {
     openCounts.forEach((r) => { if (r.assignedToId) countMap[r.assignedToId] = r._count.id; });
 
     return users.map((u) => ({
-      ...this.accessPolicy.safeUser(u),
+      ...this.accessPolicy.directoryUser(u),
       ticketCount: countMap[u.id] ?? 0,
     }));
   }

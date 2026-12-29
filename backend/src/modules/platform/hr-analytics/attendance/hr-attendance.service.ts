@@ -22,6 +22,7 @@ import {
   computeRequests,
   DAILY_EXPORT_HEADER,
   dailyExportRows,
+  listedOnDay,
   safeCell,
   type AttDay,
   type AttExit,
@@ -448,13 +449,15 @@ export class HrAttendanceService {
           select: { userId: true, loginAt: true, startWorkAt: true, logoutAt: true },
         })
       : [];
+    const dayOf = new Map(days.filter((d) => d.date === date).map((d) => [d.userId, d]));
+    const withSession = new Set(sessions.map((s: any) => s.userId as string));
     return computeDailyRegister({
       scope: scope.kind,
       date,
       today,
       filters: this.filters(query),
-      // Who could have a record that day: people still here (no last day before it).
-      people: people.filter((p) => p.isActive && (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(employedFrom(p)!) <= date)),
+      // People employed on the day, those deactivated since included on days they worked.
+      people: people.filter((p) => listedOnDay(p, date, dayOf.get(p.id), withSession.has(p.id))),
       exits,
       days: days.filter((d) => d.date === date),
       previous: days.filter((d) => d.date === previous),

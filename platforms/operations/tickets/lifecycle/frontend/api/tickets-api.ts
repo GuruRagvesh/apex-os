@@ -127,6 +127,9 @@ export const ticketsApi = {
     r(api.get('/tickets/routing-departments', { params: { type, _ts: Date.now() } })),
   getCreationAssignees: () =>
     r(api.get('/tickets/creation-assignees', { params: { _ts: Date.now() } })),
+  /** Everyone the ticket page's Change assignee may offer: active people in the caller's scope, no page limit. */
+  getAssignablePeople: () =>
+    r(api.get('/tickets/assignable-people', { params: { _ts: Date.now() } })),
   getKanban: (params?: any) => r(api.get('/tickets/kanban', { params })),
   blockTicket: (id: string, reason: string) => r(api.post(`/tickets/${id}/block`, { reason })),
   unblockTicket: (id: string) => r(api.post(`/tickets/${id}/unblock`)),

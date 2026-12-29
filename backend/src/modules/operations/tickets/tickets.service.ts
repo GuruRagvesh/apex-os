@@ -3369,6 +3369,33 @@ export class TicketsService {
     return this.addSla(updated);
   }
 
+  /**
+   * Who the ticket page's "Change assignee" offers: the people assertCanAssignTicket would accept.
+   * Active, never a system account, every one of them (no page limit). Admins: the company, or the
+   * top-bar department. Managers and Team Leads: the departments they manage. Everyone else: only
+   * themselves (they may take an open ticket).
+   */
+  async getAssignablePeople(user: any) {
+    const roleName = user?.role?.name ?? user?.role ?? '';
+    const scope: any = {};
+    if (['ADMIN', 'SUPER_ADMIN'].includes(roleName)) {
+      const viewDept = viewDepartmentOf(user);
+      if (viewDept) scope.AND = [viewDepartmentPeopleWhere(viewDept, user.id)];
+    } else if (['TEAM_LEAD', 'MANAGER'].includes(roleName)) {
+      const departmentIds = await this.ticketAccess.assignableDepartmentIds(user);
+      if (departmentIds.length) scope.departmentId = { in: departmentIds };
+      else scope.id = user.id;
+    } else {
+      scope.id = user.id;
+    }
+    const people = await this.prisma.user.findMany({
+      where: { isActive: true, isSystemAccount: false, ...scope },
+      select: { id: true, name: true, role: { select: { name: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return people.map((p) => ({ id: p.id, name: p.name, role: p.role?.name ?? null }));
+  }
+
   async getHistory(id: string, user?: any) {
     const ticket = user
       ? await this.ticketAccess.findAccessibleTicket(id, user)
@@ -3378,11 +3405,20 @@ export class TicketsService {
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
 
-    return this.prisma.ticketHistory.findMany({
+    const rows = await this.prisma.ticketHistory.findMany({
       where: { ticketId: ticket.id },
       include: { changedBy: { select: { id: true, name: true, avatar: true } } },
       orderBy: { changedAt: 'desc' },
     });
+    // Assignee changes store user ids. Their names are read here, people who have left included.
+    const isPerson = (field: string) => field === 'assignedToId' || field === 'secondaryAssignee';
+    const ids = [...new Set(rows.filter((h) => isPerson(h.field)).flatMap((h) => [h.oldValue, h.newValue]).filter((v): v is string => !!v))];
+    if (!ids.length) return rows;
+    const people = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+    const nameOf = new Map(people.map((p) => [p.id, p.name]));
+    return rows.map((h) => (isPerson(h.field)
+      ? { ...h, oldName: nameOf.get(h.oldValue ?? '') ?? null, newName: nameOf.get(h.newValue ?? '') ?? null }
+      : h));
   }
 
   async exportCsv(query: any, user?: any) {

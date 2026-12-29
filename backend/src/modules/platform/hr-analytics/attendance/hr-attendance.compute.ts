@@ -28,6 +28,8 @@
 import { classifyDay, type StoredDay } from '../../insights/attendance/attendance-day';
 import { CLOSED_MONTH_STATUSES, OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays } from '../../insights/insights-period';
+import { employedFrom } from '../../../../common/utils/employed-from';
+import { businessDateOf } from '../../insights/insights-period';
 import { addMonths, BUCKET_LABEL, BUCKETS, genderOf, monthEnd, monthsFromTo, NO_DEPARTMENT, typeOn, type PersonInput } from '../people/hr-people.compute';
 import type { DepartmentRef, EmploymentBucket, GenderBucket } from '../people/hr-people.types';
 import { enough, OTHER_SMALL_KEY, protectGroups } from '../people/hr-small-groups';
@@ -780,6 +782,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     rows.push({
       personId: p.id,
       name: p.name,
+      left: !p.isActive,
       employeeCode: p.employeeCode,
       department: departmentOf(p).label,
       shift: shiftLabel(d.shiftPolicyId ? shifts.get(d.shiftPolicyId) : undefined),
@@ -860,6 +863,26 @@ export function safeCell(value: string | number | null): string | number {
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
+/**
+ * Whether the daily register lists a person. Active people employed on the day: always. A
+ * deactivated person: only a day they have a record for, up to the last working day; when no last
+ * working day was saved, only a day with a punch or worked time, so an absence stored after they
+ * stopped coming is never shown as theirs.
+ */
+export function listedOnDay(
+  p: AttPerson,
+  date: string,
+  day: Pick<AttDay, 'punchInAt' | 'punchOutAt' | 'workedMinutes'> | undefined,
+  hasSession: boolean,
+): boolean {
+  const from = employedFrom(p);
+  if (from && businessDateOf(from) > date) return false;
+  if (p.lastWorkingDate && businessDateOf(p.lastWorkingDate) < date) return false;
+  if (p.isActive) return true;
+  if (!day) return false;
+  return !!p.lastWorkingDate || !!day.punchInAt || !!day.punchOutAt || day.workedMinutes > 0 || hasSession;
+}
+
 const DAILY_STATUS_LABEL: Record<DailyStatus, string> = {
   in: 'In',
   lt: 'Late',
@@ -881,7 +904,7 @@ export const hm = (m: number) => {
 export function dailyExportRows(data: DailyRegisterData): Array<Array<string | number>> {
   return data.rows.map((r) =>
     [
-      r.name,
+      r.left ? `${r.name} (Left)` : r.name,
       r.employeeCode,
       r.department,
       r.shift,
