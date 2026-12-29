@@ -409,7 +409,8 @@ export class LeaveBalancesService {
     const year = setup.year ?? titleYear ?? this.tva.financialYear().startYear;
     const { start, end } = this.bounds(year);
     const today = this.tva.companyToday();
-    const asOfDate = setup.asOfDate ?? (titleDay && titleDay >= start && titleDay <= end ? titleDay : today < start ? start : today > end ? end : today);
+    const dayInYear = !!titleDay && titleDay >= start && titleDay <= end;
+    const asOfDate = setup.asOfDate ?? (dayInYear ? titleDay! : today < start ? start : today > end ? end : today);
     if (asOfDate < start || asOfDate > end) throw new BadRequestException('The counted-on day is not in the financial year picked.');
 
     const people = await this.directory();
@@ -517,8 +518,8 @@ export class LeaveBalancesService {
       from: start,
       to: end,
       asOfDate,
-      /** False when neither the sheet nor HR says which day the balance was counted on: Apex shows today and asks. */
-      dateFound: !!(setup.asOfDate || titleDay),
+      /** False when neither the sheet nor HR says which day the balance was counted on: HR picks it before the import. */
+      dateFound: !!setup.asOfDate || dayInYear,
       saves: hasLeft ? ('LEFT_ON_DATE' as const) : ('ALLOWED' as const),
       policyDays,
       missing,
@@ -537,6 +538,7 @@ export class LeaveBalancesService {
     const setup = this.cleanSetup(input.setup);
     const plan = await this.plan(input.buffer, input.fileName, setup);
     if (plan.missing.length) throw new BadRequestException(plan.missing.join(' '));
+    if (plan.saves === 'LEFT_ON_DATE' && !plan.dateFound) throw new BadRequestException('The sheet does not say which day the balance was counted on. Pick it before you import.');
     const sha = createHash('sha256').update(input.buffer).update(JSON.stringify({ ...setup, year: plan.year, asOfDate: plan.asOfDate })).digest('hex');
     const earlier = await (this.prisma as any).leaveBalanceImport.findFirst({ where: { fileSha256: sha, financialYear: plan.year }, orderBy: { createdAt: 'desc' } });
     if (earlier && plan.counts.change === 0) {

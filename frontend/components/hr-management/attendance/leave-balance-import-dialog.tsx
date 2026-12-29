@@ -159,7 +159,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
   };
 
   const go = async () => {
-    if (!file || !reading || toChoose) return;
+    if (!file || !reading || toChoose || noDate) return;
     setBusy('import');
     setError('');
     try {
@@ -184,6 +184,8 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
+  /** The sheet gives no counted-on day: HR picks it before anything can be imported. */
+  const noDate = reading?.saves === 'LEFT_ON_DATE' && reading.dateFound === false;
   /** Rows carry a balance date (2026-11-30), not only a month (2026-11). */
   const byDay = reading?.ledger?.month.length === 10;
   const of = (s: BalanceSheetLine['status'], src = result?.lines ?? reading?.lines ?? []) => src.filter((l) => l.status === s);
@@ -218,9 +220,9 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose a file'}</b>
-                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · any layout'}</small>
+                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · any layout · up to 5 MB'}</small>
                 </span>
-                <span className={cx('btn')}>Browse</span>
+                <span className={cx('btn')} style={{ display: 'inline-flex', alignItems: 'center' }}>Browse</span>
                 <input ref={input} type="file" accept=".xlsx,.csv,.json" className="sr-only" aria-label="Leave balance file" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
               </label>
 
@@ -256,7 +258,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                     {reading.saves === 'LEFT_ON_DATE' && (
                       <label style={{ fontSize: 12.5 }}>
                         <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Balance counted on</span>
-                        <input type="date" aria-label="Balance counted on" className={cx('btn')} style={{ fontWeight: 400 }} min={reading.from} max={reading.to} value={reading.asOfDate} onChange={(e) => e.target.value && change({ asOfDate: e.target.value })} />
+                        <input type="date" aria-label="Balance counted on" className={cx('btn')} style={{ fontWeight: 400 }} min={reading.from} max={reading.to} value={noDate ? '' : reading.asOfDate} onChange={(e) => e.target.value && change({ asOfDate: e.target.value })} />
                       </label>
                     )}
                   </div>
@@ -265,14 +267,14 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                       {byDay ? 'The sheet has several balance dates' : 'One row per person per month'}: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} {byDay ? 'dates' : 'months'} are not used.
                     </p>
                   )}
-                  {reading.saves === 'LEFT_ON_DATE' && reading.dateFound === false && (
-                    <Box tone="bad"><b>The sheet does not say which day the balance was counted on.</b> Apex put today. Change &quot;Balance counted on&quot; if it was another day.</Box>
+                  {noDate && (
+                    <Box tone="bad"><b>The sheet does not say which day the balance was counted on.</b> Pick it under &quot;Balance counted on&quot; before you import.</Box>
                   )}
-                  <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  {!noDate && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
                     {reading.saves === 'LEFT_ON_DATE'
                       ? `Apex saves the days left on ${fullDate(reading.asOfDate)}; leave after that day counts against them.`
                       : 'Apex saves the days allowed for the whole year; leave in Apex counts against them.'}
-                  </p>
+                  </p>}
 
                   <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }} open={reading.missing.length > 0}>
                     <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>Columns ({reading.columns.filter((c) => c.field !== 'ignore').length} used of {reading.columns.length})</summary>
@@ -355,7 +357,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               <span />
               <span style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className={cx('btn')} disabled={busy === 'import'} onClick={onClose}>Cancel</button>
-                {toChoose > 0 ? <button type="button" className={cx('btn', 'p')} disabled={!!busy} onClick={() => setChoosing(true)}>Choose for {toChoose} {toChoose === 1 ? 'person' : 'people'}</button> : <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0} onClick={() => void go()}>
+                {toChoose > 0 ? <button type="button" className={cx('btn', 'p')} disabled={!!busy} onClick={() => setChoosing(true)}>Choose for {toChoose} {toChoose === 1 ? 'person' : 'people'}</button> : <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0 || noDate} onClick={() => void go()}>
                   {busy === 'import' ? 'Saving…' : reading && reading.counts.change ? `Import ${reading.counts.change} ${reading.counts.change === 1 ? 'balance' : 'balances'}` : reading && reading.missing.length === 0 && reading.counts.problems === 0 && reading.counts.same > 0 ? 'Nothing to import' : 'Import'}
                 </button>}
               </span>

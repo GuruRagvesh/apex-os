@@ -245,6 +245,18 @@ describe('Import leave balance sheet', () => {
     expect(done).toHaveBeenCalledWith('Leave balances updated for 1 person');
   });
 
+  it('a sheet without a counted-on day waits for HR to pick it', async () => {
+    post.mockResolvedValueOnce({ ...READING, dateFound: false, asOfDate: '2026-12-29' }).mockResolvedValueOnce({ ...READING, dateFound: true });
+    withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);
+    pickFile();
+    expect(await screen.findByText('The sheet does not say which day the balance was counted on.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Balance counted on')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Import 1 balance' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Balance counted on'), { target: { value: '2026-11-30' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Import 1 balance' })).toBeEnabled());
+    expect(JSON.parse(String((post.mock.calls[1][1] as FormData).get('setup'))).asOfDate).toBe('2026-11-30');
+  });
+
   it('changing a column reads the sheet again with the change; nothing saved', async () => {
     post.mockResolvedValue(READING);
     withQuery(<LeaveBalanceImportDialog years={[2026]} onClose={() => undefined} onDone={() => undefined} />);

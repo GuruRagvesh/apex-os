@@ -54,6 +54,24 @@ describe('leave balance import: system data or sheet data', () => {
     expect(plan.counts).toMatchObject({ change: 2, kept: 0 });
   });
 
+  it('a sheet that does not say its day cannot be imported until HR picks the day', async () => {
+    const { service, saved } = rig();
+    expect((await service.read(ADMIN, { ...CSV })).dateFound).toBe(false);
+    await expect(service.apply(ADMIN, { ...CSV })).rejects.toThrow('does not say which day the balance was counted on');
+    expect(saved).not.toHaveBeenCalled();
+    expect((await service.read(ADMIN, { ...CSV, setup: setup() })).dateFound).toBe(true);
+  });
+
+  it('several balance dates: the latest unless HR picks another; the note is kept with the balance', async () => {
+    const file = { fileName: 'filled.csv', buffer: Buffer.from('Employee ID,Employee Name,Balance Date,Leave Left,Reason/Note\nE1,Test Person1,2026-11-15,5,\nE1,Test Person1,2026-11-30,4,Shutdown day\n') };
+    const { service, saved } = rig();
+    const plan = await service.read(ADMIN, file);
+    expect(plan).toMatchObject({ asOfDate: '2026-11-30', dateFound: true, ledger: { month: '2026-11-30', label: '30 Nov 2026', otherRows: 1 } });
+    expect((await service.read(ADMIN, { ...file, setup: { month: '2026-11-15' } })).asOfDate).toBe('2026-11-15');
+    await service.apply(ADMIN, file);
+    expect(saved.mock.calls.map((c: any[]) => [c[1].days, c[1].asOfDate, c[1].note])).toEqual([[4, '2026-11-30', 'Sheet import: filled.csv. Shutdown day']]);
+  });
+
   it('earlier imports: every year, or the year asked for', async () => {
     const { service, prisma } = rig();
     await service.imports(ADMIN, {});

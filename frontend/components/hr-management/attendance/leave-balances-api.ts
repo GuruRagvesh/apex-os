@@ -226,7 +226,7 @@ export function setupOf(reading: BalanceSheetReading, picks: Record<string, stri
     month: reading.ledger?.month,
     columns: Object.fromEntries(reading.columns.map((c) => [String(c.index), c.field])),
     year: reading.year,
-    // Today put in by Apex is not a day HR chose: not sent back as one, so the question stays.
+    // No day found and none picked yet: the server's stand-in (today) is not sent back as HR's choice.
     asOfDate: reading.dateFound === false ? undefined : reading.asOfDate,
     picks,
     ...change,
