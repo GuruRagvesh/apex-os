@@ -3,7 +3,7 @@
 // The three dots at the end of a register row, and a number that opens its pop-up.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreVertical } from 'lucide-react';
+import { ChevronDown, MoreVertical } from 'lucide-react';
 import { cx } from './attendance-ui';
 
 export interface RowAction {
@@ -16,8 +16,11 @@ export interface RowAction {
 }
 
 const WIDTH = 190;
+/** How long a click waits to see if it becomes a double click. */
+const DOUBLE_MS = 350;
 
-export function RowMenu({ label, actions }: { label: string; actions: RowAction[] }) {
+/** `text`: a drop-down that shows a value instead of the three dots. */
+export function RowMenu({ label, actions, text }: { label: string; actions: RowAction[]; text?: string }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -58,7 +61,7 @@ export function RowMenu({ label, actions }: { label: string; actions: RowAction[
   };
   return (
     <>
-      <button ref={button} type="button" className={cx('dots')} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? close() : open())}><MoreVertical size={17} aria-hidden="true" /></button>
+      <button ref={button} type="button" className={cx(text === undefined ? 'dots' : 'cellSel')} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? close() : open())}>{text === undefined ? <MoreVertical size={17} aria-hidden="true" /> : <>{text}<ChevronDown size={14} aria-hidden="true" /></>}</button>
       {at && createPortal(
         <div ref={menu} role="menu" aria-label={label} className={cx('rowMenu')} style={{ top: at.top, left: at.left, width: WIDTH }} onKeyDown={onKey}>
           {actions.map((a) => (
@@ -71,8 +74,20 @@ export function RowMenu({ label, actions }: { label: string; actions: RowAction[
   );
 }
 
-/** A number of a register: a click opens the days behind it. Plain text when it cannot be opened. */
-export function NumberButton({ label, onClick, children }: { label: string; onClick?: () => void; children: ReactNode }) {
+/**
+ * A number of a register: a click opens the days behind it. Plain text when it
+ * cannot be opened. With `double`, the cell around it is changed by a double
+ * click, so a single click waits a moment to be sure it is not the first of two.
+ */
+export function NumberButton({ label, onClick, double, children }: { label: string; onClick?: () => void; double?: boolean; children: ReactNode }) {
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(waiting.current), []);
   if (!onClick) return <>{children}</>;
-  return <button type="button" className={cx('numB')} aria-label={label} title="Open, edit or delete" onClick={onClick}>{children}</button>;
+  const click = (e: React.MouseEvent) => {
+    clearTimeout(waiting.current);
+    // 0 is the keyboard: it opens at once.
+    if (!double || e.detail === 0) onClick();
+    else if (e.detail === 1) waiting.current = setTimeout(onClick, DOUBLE_MS);
+  };
+  return <button type="button" className={cx('numB', double && 'dblN')} aria-label={label} title={double ? 'Click to open, double-click to change' : 'Open, edit or delete'} onClick={click}>{children}</button>;
 }

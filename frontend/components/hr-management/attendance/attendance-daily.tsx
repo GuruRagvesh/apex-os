@@ -4,12 +4,11 @@
 // every session. Files come in through Import sheet and go out through Export
 // sheet, above the page. Removed by the owner: the PDF button, the work-from-home tile and
 // the "Where" column.
-import { useState, type ReactNode } from 'react';
-import { Eye, Pencil, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import type { AttentionKey, DailyAttention, DailyRegisterData, DailyStatus } from './attendance-types';
-import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, hm, initials, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
+import { DASH, Empty, NOT_PROCESSED, NO_MATCH, LeftButton, cx, longWeekday, useTermProps, weekdayDate } from './attendance-ui';
 import type { EditTarget } from './register-edit';
-import { NumberButton, RowMenu } from './row-menu';
+import { DailyRow } from './daily-row';
 import { Info, IconNext, IconPrev } from '../people/people-ui';
 
 const DST: Record<DailyStatus, [string, string]> = {
@@ -80,6 +79,7 @@ export function AttendanceDaily({
   onLeft,
   onPick,
   onEdit,
+  onSaved,
   onPrev,
   onNext,
   filtered,
@@ -93,6 +93,8 @@ export function AttendanceDaily({
   onPick?: (row: DailyRegisterData['rows'][number]) => void;
   /** HR and admins: edit or delete the person's day. */
   onEdit?: (target: EditTarget) => void;
+  /** A day changed in the table was saved. */
+  onSaved?: (msg: string) => void | Promise<void>;
   onPrev: () => void;
   onNext: () => void;
   filtered: boolean;
@@ -112,9 +114,6 @@ export function AttendanceDaily({
     setAtt(key);
   };
   const others = (cards: boolean) => data.attention && <AttentionPanel attention={data.attention} cards={cards} active={att} onFilter={(key) => pick('all', key)} onCorrections={onCorrections} />;
-  type Row = DailyRegisterData['rows'][number];
-  const target = (r: Row, start: EditTarget['start']): EditTarget => ({ userId: r.personId, name: r.name, month: data.date.slice(0, 7), date: data.date, start });
-  const cell = (r: Row, what: string, shown: ReactNode) => <NumberButton label={`${r.name}: ${what}`} onClick={onEdit && (() => onEdit(target(r, 'view')))}>{shown}</NumberButton>;
   const none = left ? 'No one who has left worked on this day' : filtered ? NO_MATCH : NOT_PROCESSED;
 
   return (
@@ -188,37 +187,16 @@ export function AttendanceDaily({
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.personId}>
-                    <td>
-                      <div className={cx('who')}>
-                        <i>{initials(r.name)}</i>
-                        <span>{onPick ? <button type="button" className={cx('lnk')} onClick={() => onPick(r)} aria-label={`Open ${r.name}'s day`}><b>{r.name}</b></button> : <b>{r.name}</b>}<small>{r.employeeCode ?? DASH}{r.left ? ' · Left' : ''}</small></span>
-                      </div>
-                    </td>
-                    <td>{r.department}</td>
-                    <td className={cx('num')}>{r.shift ?? DASH}</td>
-                    <td><span {...term(r.status === 'off' ? r.note : DST[r.status][0], cx('pill'))} style={{ ['--c' as string]: DST[r.status][1] }}>{r.status === 'off' ? r.note : DST[r.status][0]}</span></td>
-                    <td className={cx('n')}>{cell(r, 'first in', r.firstIn ?? DASH)}</td>
-                    <td className={cx('n')}>{cell(r, 'last out', r.lastOut ?? (r.stillIn ? 'Still in' : DASH))}</td>
-                    <td className={cx('n')}>{r.sessions.length || DASH}</td>
-                    <td className={cx('num')} style={{ whiteSpace: 'nowrap' }}>
-                      {r.sessions.length ? r.sessions.map((x, i) => <span key={i} className={cx('ss')}>{x.start}–{x.end ?? '…'}</span>) : DASH}
-                    </td>
-                    <td className={cx('n')}>{cell(r, 'hours worked', r.workedMinutes ? hm(r.workedMinutes) : DASH)}</td>
-                    <td>{r.status === 'off' ? '' : r.note}</td>
-                    {onEdit && (
-                      <td className={cx('actC')}>
-                        <RowMenu
-                          label={`Actions for ${r.name}`}
-                          actions={[
-                            { label: 'Edit', icon: <Pencil size={15} aria-hidden="true" />, onClick: () => onEdit(target(r, 'edit')) },
-                            ...(onPick ? [{ label: 'Open the day', icon: <Eye size={15} aria-hidden="true" />, onClick: () => onPick(r) }] : []),
-                            { label: 'Delete', icon: <Trash2 size={15} aria-hidden="true" />, danger: true, onClick: () => onEdit(target(r, 'delete')) },
-                          ]}
-                        />
-                      </td>
-                    )}
-                  </tr>
+                  <DailyRow
+                    key={`${data.date}-${r.personId}`}
+                    row={r}
+                    date={data.date}
+                    statusText={r.status === 'off' ? r.note : DST[r.status][0]}
+                    status={<span {...term(r.status === 'off' ? r.note : DST[r.status][0], cx('pill'))} style={{ ['--c' as string]: DST[r.status][1] }}>{r.status === 'off' ? r.note : DST[r.status][0]}</span>}
+                    onPick={onPick}
+                    onEdit={onEdit}
+                    onSaved={onSaved}
+                  />
                 ))}
                 <tr>
                   <td colSpan={onEdit ? 11 : 10} style={{ color: 'var(--faint)' }}>

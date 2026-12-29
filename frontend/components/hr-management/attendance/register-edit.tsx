@@ -22,6 +22,8 @@ export interface EditTarget {
   month: string;
   number?: RegisterNumber | 'payable';
   date?: string;
+  /** The new number, already typed in the register. */
+  wanted?: number;
   start: EditStart;
 }
 
@@ -30,7 +32,7 @@ export const NUMBER_LABEL: Record<RegisterNumber | 'payable', string> = {
   holidays: 'Holidays', weeklyOffs: 'Weekly offs', lateDays: 'Late days', shortDays: 'Below 9 hours', unresolved: 'Unresolved', attendancePct: 'Attendance %', payable: 'Payable days',
 };
 
-const CHOICES: Array<[DayChoice, string, string]> = [
+export const DAY_CHOICES: Array<[DayChoice, string, string]> = [
   ['PRESENT', 'Present', 'If you write the times, late arrival, short hours and any cut follow the rules. If you leave them, nothing is cut.'],
   ['EXCUSED', 'Present, late or short hours excused', 'The late arrival or short hours are not counted and cost nothing.'],
   ['HALF_DAY', 'Half day', 'Half a day is cut: from leave first, then from salary.'],
@@ -41,12 +43,12 @@ const CHOICES: Array<[DayChoice, string, string]> = [
   ['HOLIDAY', 'Holiday', 'A holiday for this person only. Nothing is cut.'],
   ['CLEAR', 'Not decided yet', 'The day is not counted, no leave or salary is cut, and it is listed under Unresolved until someone decides it.'],
 ];
-const LABEL = Object.fromEntries(CHOICES.map(([k, l]) => [k, l])) as Record<DayChoice, string>;
-const HELP = Object.fromEntries(CHOICES.map(([k, , h]) => [k, h])) as Record<DayChoice, string>;
-const WORKED: DayChoice[] = ['PRESENT', 'EXCUSED', 'HALF_DAY'];
+const LABEL = Object.fromEntries(DAY_CHOICES.map(([k, l]) => [k, l])) as Record<DayChoice, string>;
+const HELP = Object.fromEntries(DAY_CHOICES.map(([k, , h]) => [k, h])) as Record<DayChoice, string>;
+export const WORKED: DayChoice[] = ['PRESENT', 'EXCUSED', 'HALF_DAY'];
 
-/** Setting a day to this adds it to the number. */
-const ADDS: Partial<Record<RegisterNumber, DayChoice>> = {
+/** Setting a day to this adds it to the number. These numbers can be typed over. */
+export const ADDS: Partial<Record<RegisterNumber, DayChoice>> = {
   present: 'PRESENT', halfDays: 'HALF_DAY', paidLeave: 'LEAVE', unpaidLeave: 'UNPAID', noShow: 'ABSENT', holidays: 'HOLIDAY', weeklyOffs: 'WEEKLY_OFF', unresolved: 'CLEAR',
 };
 /** What Delete turns the days into unless HR picks something else. Unresolved has to be decided. */
@@ -116,7 +118,7 @@ export function RegisterEditDialog({ target, onClose }: { target: EditTarget; on
   const [mode, setMode] = useState<EditStart>(target.number === 'payable' ? 'view' : target.start);
   /** The days ticked by hand; null until then, when the days of the number are. */
   const [picked, setPicked] = useState<string[] | null>(null);
-  const [wanted, setWanted] = useState('');
+  const [wanted, setWanted] = useState(target.wanted === undefined ? '' : String(target.wanted));
   const [others, setOthers] = useState(false);
   const [choice, setChoice] = useState<DayChoice | ''>('');
   const [times, setTimes] = useState<{ in: string; out: string } | null>(null);
@@ -169,7 +171,7 @@ export function RegisterEditDialog({ target, onClose }: { target: EditTarget; on
     : picked ?? (diff < 0 ? counted.slice(diff).map((d) => d.date) : more ? [] : number || target.date ? counted.map((d) => d.date) : []);
   const to: DayChoice | '' = choice || (mode === 'delete' ? deleteTo(number) : more ? ADDS[number!] ?? '' : '');
   const shownTimes = times ?? (selected.length === 1 ? { in: all.find((d) => d.date === selected[0])?.in ?? '', out: all.find((d) => d.date === selected[0])?.out ?? '' } : { in: '', out: '' });
-  const options = CHOICES.filter(([k]) => (mode === 'delete' || diff < 0 ? !keeps(number).includes(k) : true));
+  const options = DAY_CHOICES.filter(([k]) => (mode === 'delete' || diff < 0 ? !keeps(number).includes(k) : true));
   const shown = mode === 'edit' && (others || more) ? all : mode === 'delete' && picked ? counted.filter((d) => picked.includes(d.date)) : counted;
   const rightCount = !diff || selected.length === Math.abs(diff);
   const valid = selected.length > 0 && !!to && (reason.trim() === '' || reason.trim().length >= 5) && (!ask || !!times?.in) && rightCount && (wanted === '' || (Number.isInteger(goal) && goal >= 0 && goal <= all.length));

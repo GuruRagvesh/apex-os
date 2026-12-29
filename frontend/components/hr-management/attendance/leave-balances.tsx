@@ -135,7 +135,7 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
             </thead>
             <tbody>
               {lines.map((l) => (
-                <tr key={l.userId}>
+                <tr key={l.userId} onDoubleClick={data.can.change ? () => setEditing(l) : undefined} title={data.can.change ? 'Double-click to change the balance' : undefined}>
                   <td>
                     <b>{l.name}</b>
                     <small style={{ display: 'block', color: 'var(--muted)' }}>{[l.employeeId, l.department, l.joinedOn && l.joinedOn >= data.from ? `joined ${fullDate(l.joinedOn)}` : null, l.leftOn && l.leftOn <= data.to ? `left ${fullDate(l.leftOn)}` : null].filter(Boolean).join(' · ') || '—'}</small>

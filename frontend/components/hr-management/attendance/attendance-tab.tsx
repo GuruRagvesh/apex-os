@@ -8,7 +8,7 @@
 // are the Attendance Console's own, unchanged. The filter row and the KPI
 // cards sit in the green header, as on People.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
@@ -39,6 +39,7 @@ import { ExportDialog } from './export-dialog';
 import { ImportChoice, type ImportKind } from './import-choice';
 import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { LeaveBalances } from './leave-balances';
+import { registerEditApi } from './register-edit-api';
 import { LeaveNumberDialog, RegisterEditDialog, type EditTarget } from './register-edit';
 
 const IMPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v3h16v-3" /></svg>;
@@ -155,6 +156,12 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [leaveOf, setLeaveOf] = useState<{ userId: string; name: string } | null>(null);
   const [toast, setToast] = useState('');
+  const client = useQueryClient();
+  /** A change typed in a register: every page that is open reads the days again. */
+  const saved = async (msg: string) => {
+    setToast(msg);
+    await client.invalidateQueries();
+  };
   const { user } = useAuthStore();
   const canImport = isAdminRole(user);
   useEffect(() => {
@@ -197,6 +204,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const mon = month || today.slice(0, 7);
   // The financial year today falls in: the leave balance import offers it, the next one and the two before.
   const fyNow = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
+  /** The financial year of the shown month: its paid leave left. */
+  const leaveYear = Number(mon.slice(0, 4)) - (Number(mon.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
   const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date, left), queryFn: () => attendanceApi.daily(filters, date, left), enabled: !fixture && !!date && view === 'daily' });
   const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon, left), queryFn: () => attendanceApi.monthly(filters, mon, left), enabled: !fixture && !!mon && view === 'monthly' });
   // "Other approvals" come from the review queue; the HR request summary still reads every type.
@@ -296,6 +305,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setDayPerson(r.personId)}
                 onEdit={canEdit ? setEditing : undefined}
+                onSaved={saved}
                 filtered={filtered}
                 onPrev={() => setDay(addDays(date, -1))}
                 onNext={() => date < today && setDay(addDays(date, 1))}
@@ -316,6 +326,10 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 onPick={fixture ? undefined : (r) => setMonthPerson({ userId: r.personId, name: r.name })}
                 onEdit={canEdit ? setEditing : undefined}
                 onLeave={canEdit ? (r) => setLeaveOf({ userId: r.personId, name: r.name }) : undefined}
+                onSaveLeave={canEdit ? async (r, value) => {
+                  await registerEditApi.setLeaveNumbers(r.personId, { year: leaveYear, left: value });
+                  await saved(`${r.name}: Paid leave left saved`);
+                } : undefined}
                 filtered={filtered}
                 target={data.assumptions.targetPct.value}
                 canPrev={mon > addMonths(today.slice(0, 7), -MONTHS_BACK)}
@@ -329,7 +343,7 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         </div>
       )}
       {editing && <RegisterEditDialog target={editing} onClose={() => setEditing(null)} />}
-      {leaveOf && <LeaveNumberDialog userId={leaveOf.userId} name={leaveOf.name} year={Number(mon.slice(0, 4)) - (Number(mon.slice(5, 7)) < data.range.fyStartMonth ? 1 : 0)} onClose={() => setLeaveOf(null)} />}
+      {leaveOf && <LeaveNumberDialog userId={leaveOf.userId} name={leaveOf.name} year={leaveYear} onClose={() => setLeaveOf(null)} />}
       {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); openCorrections(); }} />}
       {exporting && (
         <ExportDialog

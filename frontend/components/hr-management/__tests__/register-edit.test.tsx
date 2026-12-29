@@ -164,3 +164,96 @@ describe('Action column', () => {
     expect(onEdit).toHaveBeenLastCalledWith({ userId: r.personId, name: r.name, month: FX.daily.date.slice(0, 7), date: FX.daily.date, start: 'edit' });
   });
 });
+
+describe('Double click', () => {
+  // A mouse sends click, click, then the double click.
+  const dbl = (el: Element) => { fireEvent.click(el, { detail: 1 }); fireEvent.click(el, { detail: 2 }); fireEvent.doubleClick(el, { detail: 2 }); };
+  const r = FX.monthly.rows[0];
+  const monthly = (over = {}) => {
+    const onEdit = jest.fn();
+    const onLeave = jest.fn();
+    withQuery(<AttendanceMonthly data={FX.monthly} onPrev={noop} onNext={noop} canPrev filtered={false} target={90} onEdit={onEdit} onLeave={onLeave} {...over} />);
+    return { onEdit, onLeave };
+  };
+  const number = (name: string) => screen.getByRole('button', { name: `${r.name}: ${name}` });
+
+  it('Monthly register: a number becomes a box and Save opens its days with the new number; one click still opens the pop-up', () => {
+    jest.useFakeTimers();
+    try {
+      const { onEdit } = monthly();
+      dbl(number('Present'));
+      jest.advanceTimersByTime(1000);
+      expect(onEdit).not.toHaveBeenCalled();
+      const box = screen.getByLabelText(`${r.name}: Present, in days`);
+      expect(box).toHaveValue(r.present);
+      fireEvent.change(box, { target: { value: '99' } });
+      fireEvent.click(screen.getByRole('button', { name: `Save ${r.name}` }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Write whole days');
+      fireEvent.change(box, { target: { value: String(r.present - 1) } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(onEdit).toHaveBeenCalledWith({ userId: r.personId, name: r.name, month: FX.monthly.month, number: 'present', wanted: r.present - 1, start: 'edit' });
+      expect(screen.queryByLabelText(`${r.name}: Present, in days`)).toBeNull();
+      onEdit.mockClear();
+      fireEvent.click(number('Present'), { detail: 1 });
+      expect(onEdit).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(400);
+      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ number: 'present', start: 'view' }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('Monthly register: a number that follows from the days opens them to change; Escape leaves a box', () => {
+    const { onEdit } = monthly();
+    dbl(number('Late days'));
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ number: 'lateDays', start: 'edit' }));
+    dbl(number('No-show'));
+    fireEvent.keyDown(screen.getByLabelText(`${r.name}: No-show, in days`), { key: 'Escape' });
+    expect(screen.queryByLabelText(`${r.name}: No-show, in days`)).toBeNull();
+  });
+
+  it('Monthly register: paid leave left is saved from the box', async () => {
+    const onSaveLeave = jest.fn().mockResolvedValue(undefined);
+    monthly({ onSaveLeave, data: { ...FX.monthly, rows: [{ ...r, leaveLeft: 5 }] } });
+    dbl(number('Paid leave left'));
+    fireEvent.change(screen.getByLabelText(`${r.name}: Paid leave left, in days`), { target: { value: '6.5' } });
+    fireEvent.click(screen.getByRole('button', { name: `Save ${r.name}` }));
+    await waitFor(() => expect(onSaveLeave).toHaveBeenCalledWith(expect.objectContaining({ personId: r.personId }), '6.5'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: `Save ${r.name}` })).toBeNull());
+  });
+
+  it('the pop-up opens with the typed number and the days to take out ticked', async () => {
+    open({ number: 'paidLeave', wanted: 1, start: 'edit' });
+    expect(await screen.findByLabelText('New number for Paid leave')).toHaveValue(1);
+    expect(screen.getByText(/2 days to take out: 2 ticked/)).toBeInTheDocument();
+  });
+
+  const inRow = FX.daily.rows.find((x) => x.status !== 'off' && x.firstIn)!;
+  const dailyView = () => {
+    const onSaved = jest.fn();
+    withQuery(<AttendanceDaily data={FX.daily} onPrev={noop} onNext={noop} filtered={false} onEdit={jest.fn()} onSaved={onSaved} />);
+    return onSaved;
+  };
+
+  it('Daily register: a new time is saved as a day worked, and only the changed time is sent', async () => {
+    const onSaved = dailyView();
+    dbl(screen.getByRole('button', { name: `${inRow.name}: first in` }));
+    const save = screen.getByRole('button', { name: `Save ${inRow.name}` });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(`${inRow.name}: first in`), { target: { value: '07:41' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(sent().slice(0, 2)).toEqual([`/hr-analytics/register-edit/${encodeURIComponent(inRow.personId)}`, { dates: [FX.daily.date], to: 'PRESENT', in: '07:41', reason: 'Changed in the register' }]));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('Daily register: the status is picked from a list, without times for leave', async () => {
+    dailyView();
+    const row = screen.getByRole('button', { name: `Actions for ${inRow.name}` }).closest('tr')!;
+    fireEvent.doubleClick(row.children[3]);
+    fireEvent.click(screen.getByRole('button', { name: `${inRow.name}: status` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Paid leave' }));
+    expect(screen.queryByLabelText(`${inRow.name}: first in`)?.tagName).not.toBe('INPUT');
+    fireEvent.click(screen.getByRole('button', { name: `Save ${inRow.name}` }));
+    await waitFor(() => expect(sent()[1]).toEqual({ dates: [FX.daily.date], to: 'LEAVE', reason: 'Changed in the register' }));
+  });
+});

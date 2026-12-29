@@ -1521,14 +1521,18 @@ thead .actC { background: var(--head, #f6f8f7); }
 /* Leave balances: a number typed over in its cell. */
 .dbl { cursor: text; user-select: none; }
 .dbl mark { background: #fff3cd; color: inherit; font-weight: 700; border-radius: 4px; padding: 0 3px; }
-.mTab tr.editing > td { background: #f6faf8; }
+.dblN { user-select: none; }
+.mTab tr.editing > td, .dTab tr.editing > td { background: #f6faf8; }
 .cellIn { box-sizing: border-box; margin-bottom: 3px; width: 82px; height: 32px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; color: #24302a; font: inherit; font-weight: 600; text-align: right; }
+.cellIn.time { width: 112px; padding: 0 6px; }
+.cellSel { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 150px; height: 32px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: #fff; color: #24302a; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.cellSel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cellIn.date { width: 142px; text-align: left; }
 .cellIn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cellIn[aria-invalid='true'] { border-color: var(--alert); }
 .rowSave { display: inline-flex; align-items: center; gap: 4px; }
 .rowSave .btn { height: 32px; padding: 0 12px; }
-.mTab td.rowErr { color: var(--alert); font-size: 12.5px; font-weight: 600; text-align: right; white-space: normal; }
+.mTab td.rowErr, .dTab td.rowErr { color: var(--alert); font-size: 12.5px; font-weight: 600; text-align: right; white-space: normal; }
 .pend { min-width: 0; flex: 1; border-radius: 8px; padding: 4px 6px; color: inherit; text-decoration: none; }
 .pend:hover { background: #f1f7f4; }
 .pend:focus-visible { outline: 2px solid var(--accent); }
