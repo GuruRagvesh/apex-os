@@ -60,20 +60,9 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
 
   return (
     <section className={cx('card', 'mt')} aria-busy={q.isFetching}>
-      <div className={cx('ch')}>
-        <h3>Leave balances · {data.label}</h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
-            Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
-          </button>
-        </div>
-      </div>
-
-      {absentOpen ? (
-        <AbsentDays onToast={onToast} embedded />
-      ) : (
-      <>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' }}>
+      <div className={cx('top')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+        <h3 className={cx('ttl')}>Leave balances</h3>
+        {!absentOpen && <>
         <div style={{ width: 130 }}>
           <Select aria-label="Financial year" value={String(data.year)} onChange={(e) => setFilters({ ...filters, year: e.target.value })}>
             {data.years.map((y) => <option key={y} value={y}>FY {String(y % 100).padStart(2, '0')}–{String((y + 1) % 100).padStart(2, '0')}</option>)}
@@ -87,12 +76,21 @@ export function LeaveBalances({ onToast }: { onToast: (msg: string) => void }) {
           </SearchableSelect>
         </div>
         <input aria-label="Search by name or Employee ID" placeholder="Name or Employee ID" maxLength={100} value={searchText} onChange={(e) => setSearchText(e.target.value)} className={cx('btn')} style={{ fontWeight: 400, minWidth: 200, textAlign: 'left' }} />
+        </>}
         <div className={cx('tg')} role="group" aria-label="Show">
           {(data.ruled ? [['all', `Everyone · ${data.lines.length}`], ['salary', `Cut from salary · ${data.lines.filter(paidBySalary).length}`], ['check', `Differs from sheet · ${data.lines.filter(sheetDiffers).length}`]] as Array<[Show, string]> : [['all', `Everyone · ${data.lines.length}`], ...(SHOW_PRO_RATA ? [['differs', `Differs from pro rata · ${count.differs}`]] : []), ['over', `Over balance · ${count.over}`], ['own', `From sheet or edit · ${count.own}`]] as Array<[Show, string]>).map(([k, label]) => (
-            <button key={k} type="button" className={cx(show === k && 'on')} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>
+            <button key={k} type="button" className={cx(!absentOpen && show === k && 'on')} aria-pressed={!absentOpen && show === k} onClick={() => { setShow(k); setAbsentOpen(false); }}>{label}</button>
           ))}
         </div>
+        <button type="button" className={cx('btn', absentOpen && 'p')} aria-pressed={absentOpen} onClick={() => setAbsentOpen((o) => !o)}>
+          Absent days to check{absent.data?.startsAfter ? ` · ${absent.data.open.length}` : ''}
+        </button>
       </div>
+
+      {absentOpen ? (
+        <AbsentDays onToast={onToast} embedded />
+      ) : (
+      <>
 
       {lines.length === 0 ? (
         <p className={cx('sub')} style={{ padding: '16px 0' }}>{data.lines.length ? 'No one matches.' : 'No one was employed in this year.'}</p>

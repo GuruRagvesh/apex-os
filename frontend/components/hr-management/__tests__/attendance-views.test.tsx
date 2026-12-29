@@ -258,6 +258,18 @@ describe('Register clicks, and no files on the registers themselves', () => {
     expect(screen.queryByRole('button', { name: /import|download/i })).toBeNull();
   });
 
+  it('Day by day is one button: it opens the days, and pressing it again goes back to the totals', () => {
+    render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev filtered={false} target={90} />);
+    expect(screen.queryByRole('button', { name: 'Summary' })).toBeNull();
+    const button = screen.getByRole('button', { name: 'Day by day' });
+    expect(screen.getByRole('columnheader', { name: 'Working days' })).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('columnheader', { name: 'Working days' })).toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByRole('columnheader', { name: 'Working days' })).toBeInTheDocument();
+  });
+
   it('the monthly register has no downloads of its own: they are under Export sheet', () => {
     render(<AttendanceMonthly data={FX.monthly} onPick={jest.fn()} onPrev={noop} onNext={noop} canPrev filtered={false} target={90} />);
     expect(screen.queryByRole('button', { name: /download|csv|zip/i })).toBeNull();

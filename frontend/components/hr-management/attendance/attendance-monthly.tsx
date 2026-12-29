@@ -1,14 +1,15 @@
 'use client';
 
 // Monthly register: the month for every person, counted with the monthly
-// report's day rules. Files come from Export sheet, above the page. Removed by the owner: the "W" code and the "of which WFH" column.
+// report's day rules. Files come from Export sheet, above the page.
+// "Day by day" switches between the totals and the days. Removed by the owner: the "W" code and the "of which WFH" column.
 // The monthly report has no payable-days rule, so that column shows "—" instead
 // of an invented number. Paid leave left is the person's balance for the year
 // (HR's balance sheet or an edit, else the leave policy), as on their Leave page.
 import { useState, type ReactNode } from 'react';
 import type { DayCode, MonthlyRegisterData } from './attendance-types';
 import { DASH, Empty, NOT_PROCESSED, NO_MATCH, cx, initials, num, useTermProps } from './attendance-ui';
-import { Info, IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
+import { IconNext, IconPrev, tipText, useTip } from '../people/people-ui';
 
 const CODE: Record<Exclude<DayCode, ''>, [string, string, string, string]> = {
   P: ['P', '#E7F4EE', '#054A37', 'Present'],
@@ -58,19 +59,9 @@ export function AttendanceMonthly({
 
   return (
     <section className={cx('card', 'mt')}>
-      <div className={cx('ch')}>
-        <h3>
-          Monthly register <Info tip="The month's attendance for every person you can see, counted with the monthly report rules." />
-        </h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className={cx('tg')} role="group" aria-label="Register layout">
-            <button type="button" className={cx(mode === 'sum' && 'on')} aria-pressed={mode === 'sum'} onClick={() => setMode('sum')}>Summary</button>
-            <button type="button" className={cx(mode === 'day' && 'on')} aria-pressed={mode === 'day'} onClick={() => setMode('day')}>Day by day</button>
-          </div>
-        </div>
-      </div>
-      <div className={cx('bar2')}>
+      <div className={cx('bar2', 'top')}>
         <div className={cx('stp')}>
+          <h3 className={cx('ttl')}>Monthly register</h3>
           <button type="button" className={cx('ib')} aria-label="Previous" disabled={!canPrev} onClick={onPrev}><IconPrev /></button>
           <b>{data.label}</b>
           <button type="button" className={cx('ib')} aria-label="Next" disabled={data.month >= data.thisMonth} title={data.month >= data.thisMonth ? 'This is this month: there are no later months yet' : undefined} onClick={onNext}><IconNext /></button>
@@ -84,6 +75,7 @@ export function AttendanceMonthly({
             </>
           )}
           <span className={cx('pill')} style={{ ['--c' as string]: data.final ? 'var(--s2)' : 'var(--alert)' }} {...(data.final ? {} : { tabIndex: 0, ...tipProps(tipText('Provisional', 'This month is not closed yet, so every figure can still change. Accounts closes the month for salary.')) })}>{data.final ? 'Final · closed by Accounts' : 'Provisional · not closed'}</span>
+          <button type="button" className={cx('btn', mode === 'day' && 'p')} aria-pressed={mode === 'day'} title={mode === 'day' ? 'Back to the totals for each person' : undefined} onClick={() => setMode(mode === 'day' ? 'sum' : 'day')}>Day by day</button>
         </div>
       </div>
       {!data.processed ? (
