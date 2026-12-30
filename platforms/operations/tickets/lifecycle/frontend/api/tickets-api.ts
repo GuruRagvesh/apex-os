@@ -37,6 +37,11 @@ export const ticketsApi = {
   getMoveProjects: () => r(api.get('/tickets/move-projects')),
   /** Moves several tickets into one project; answers what moved and what did not, with the reason. */
   moveToProject: (ticketIds: string[], projectId: string) => r(api.post('/tickets/move-to-project', { ticketIds, projectId })),
+  /** Every ticket the same filters list, on all pages: ids and projects only. */
+  getSelectIds: (params?: any) => r(api.get('/tickets/select-ids', { params })),
+  /** Which of these tickets can move to a status, whose they are, and why the others cannot. Changes nothing. */
+  checkStatusMove: (ticketIds: string[], status: string) => r(api.post('/tickets/move-to-status/check', { ticketIds, status })),
+  moveToStatus: (ticketIds: string[], status: string, note?: string) => r(api.post('/tickets/move-to-status', { ticketIds, status, note })),
   updateStatus: (id: string, status: string) => r(api.patch(`/tickets/${id}/status`, { status })),
   assign: (id: string, assignedToId: string) => r(api.patch(`/tickets/${id}/assign`, { assignedToId })),
   approve: (id: string, ratings?: any) => r(api.patch(`/tickets/${id}/approve`, ratings)),

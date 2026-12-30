@@ -164,6 +164,14 @@ export class TicketsController {
     return this.ticketsService.getAssignablePeople(user);
   }
 
+  // "Select all" on the Tickets page: the ids of every ticket the same filters list.
+  // Static route: must stay above @Get(':id').
+  @Get('select-ids')
+  @Header('Cache-Control', 'no-store')
+  selectAllIds(@Query() query: any, @CurrentUser() user: any) {
+    return this.ticketsService.selectAllIds(query, user);
+  }
+
   // The projects the Tickets page's "Move to" pop-up offers this caller.
   // Static route: must stay above @Get(':id').
   @Get('move-projects')
@@ -221,6 +229,18 @@ export class TicketsController {
   @Post('move-to-project')
   moveToProject(@Body() body: { ticketIds?: unknown; projectId?: unknown }, @CurrentUser() user: any) {
     return this.ticketsService.moveToProject(body?.ticketIds, body?.projectId, user);
+  }
+
+  // Move several tickets to In progress, Under review or Done. The first route
+  // only checks the selection; the second re-checks every ticket and moves it.
+  @Post('move-to-status/check')
+  checkStatusMove(@Body() body: { ticketIds?: unknown; status?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.checkStatusMove(body?.ticketIds, body?.status, user);
+  }
+
+  @Post('move-to-status')
+  moveToStatus(@Body() body: { ticketIds?: unknown; status?: unknown; note?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.moveToStatus(body?.ticketIds, body?.status, body?.note, user);
   }
 
   // Parse + validate an uploaded .xlsx and return a per-row preview. Creates nothing —
