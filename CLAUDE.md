@@ -1,5 +1,15 @@
 # CLAUDE.md
 
+## Colours follow the theme
+
+Owner's rule, 29 Dec 2026, for every feature: green in the Green theme, blue in the Blue theme.
+
+- Use the theme variables (`var(--accent)`, `var(--accent-text)`, `var(--accent-subtle)`, `var(--border-primary)`...). Never write a fixed blue or green for buttons, links, highlights or animations.
+- [DESIGN.md](DESIGN.md) gives the Blue values and [DESIGN-GREEN.md](DESIGN-GREEN.md) the Green ones. Where DESIGN.md says "blue", read "the theme's colour". Sizes, spacing and layout are the same in both.
+- A page turns green only inside `.apex-green-section`; add it to a new page.
+- Red buttons and the status, priority and chart colours stay the same in both themes.
+- Look at new work in both themes, starting with the one the local app is set to (Green is the default).
+
 ## Reuse first
 
 Before writing a new component, hook, helper, service or script, look it up in the catalogue: [docs/reuse/CATALOGUE.md](docs/reuse/CATALOGUE.md). Start with its index by need, and check [docs/reuse/DUPLICATES-AND-GAPS.md](docs/reuse/DUPLICATES-AND-GAPS.md) for which copy to use.

@@ -902,7 +902,7 @@ export default function UserProfileScreen({ transitionsSlot, crmSlot }: { transi
                               <button type="button" onClick={() => handleVerifyDoc(uploaded.id, 'VERIFIED')} className={`${peopleBtn.outline} ${peopleBtn.small}`}><Check size={14} /> Verify</button>
                             )}
                             {canEditAll && uploaded.verificationStatus !== 'REJECTED' && (
-                              <button type="button" onClick={() => { setRejectReason('Document unclear'); setRejecting({ id: uploaded.id, label }); }} className={`${peopleBtn.softDanger} ${peopleBtn.small}`}>Reject</button>
+                              <button type="button" onClick={() => { setRejectReason('Document unclear'); setRejecting({ id: uploaded.id, label }); }} className={`${peopleBtn.danger} ${peopleBtn.small}`}>Reject</button>
                             )}
                             {canEditAll && (
                               <IconAction danger label={`Delete ${label}`} onClick={() => handleDeleteDoc(uploaded.id, label, uploaded.fileName)}><Trash2 size={14} /></IconAction>

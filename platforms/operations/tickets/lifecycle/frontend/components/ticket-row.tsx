@@ -17,7 +17,7 @@ import toast from 'react-hot-toast';
 const requestTypeLabel = (type?: string | null) => ticketTypeLabel(type) || 'Task';
 
 /** DESIGN.md overdue text colour. */
-const OVERDUE_RED = '#C25555';
+const OVERDUE_RED = 'var(--nm-red, #C25555)';
 
 interface TicketRowProps {
   ticket: any;

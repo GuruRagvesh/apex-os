@@ -42,6 +42,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
     "shortDays": 930,
     "closedDays": 6556,
     "workedMinutes": 3178296,
+    "cameIn": 6680,
     "missingIn": 120,
     "missingOut": 111,
     "corrections": 208,
@@ -99,6 +100,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 111,
       "closedDays": 820,
       "workedMinutes": 397496,
+      "cameIn": 840,
       "missingIn": 16,
       "missingOut": 14,
       "corrections": 27,
@@ -124,6 +126,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 120,
       "closedDays": 824,
       "workedMinutes": 399209,
+      "cameIn": 839,
       "missingIn": 15,
       "missingOut": 14,
       "corrections": 27,
@@ -149,6 +152,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 113,
       "closedDays": 818,
       "workedMinutes": 396770,
+      "cameIn": 822,
       "missingIn": 16,
       "missingOut": 15,
       "corrections": 28,
@@ -174,6 +178,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 120,
       "closedDays": 850,
       "workedMinutes": 411931,
+      "cameIn": 869,
       "missingIn": 13,
       "missingOut": 15,
       "corrections": 24,
@@ -199,6 +204,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 120,
       "closedDays": 822,
       "workedMinutes": 398635,
+      "cameIn": 834,
       "missingIn": 15,
       "missingOut": 11,
       "corrections": 23,
@@ -224,6 +230,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 112,
       "closedDays": 828,
       "workedMinutes": 401522,
+      "cameIn": 842,
       "missingIn": 15,
       "missingOut": 15,
       "corrections": 26,
@@ -249,6 +256,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 123,
       "closedDays": 836,
       "workedMinutes": 405209,
+      "cameIn": 863,
       "missingIn": 16,
       "missingOut": 14,
       "corrections": 28,
@@ -274,6 +282,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
       "shortDays": 111,
       "closedDays": 758,
       "workedMinutes": 367524,
+      "cameIn": 771,
       "missingIn": 14,
       "missingOut": 13,
       "corrections": 25,
@@ -301,6 +310,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 438,
      "closedDays": 3063,
      "workedMinutes": 1489026,
+     "cameIn": 3117,
      "missingIn": 74,
      "missingOut": 87,
      "corrections": 139,
@@ -327,6 +337,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 296,
      "closedDays": 2098,
      "workedMinutes": 1012492,
+     "cameIn": 2145,
      "missingIn": 26,
      "missingOut": 16,
      "corrections": 42,
@@ -353,6 +364,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 103,
      "closedDays": 702,
      "workedMinutes": 336843,
+     "cameIn": 712,
      "missingIn": 9,
      "missingOut": 4,
      "corrections": 12,
@@ -379,6 +391,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 93,
      "closedDays": 693,
      "workedMinutes": 339935,
+     "cameIn": 706,
      "missingIn": 11,
      "missingOut": 4,
      "corrections": 15,
@@ -407,6 +420,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 450,
      "closedDays": 3151,
      "workedMinutes": 1527106,
+     "cameIn": 3214,
      "missingIn": 46,
      "missingOut": 28,
      "corrections": 69,
@@ -433,6 +447,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 480,
      "closedDays": 3405,
      "workedMinutes": 1651190,
+     "cameIn": 3466,
      "missingIn": 74,
      "missingOut": 83,
      "corrections": 139,
@@ -461,6 +476,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 687,
      "closedDays": 4837,
      "workedMinutes": 2345465,
+     "cameIn": 4931,
      "missingIn": 87,
      "missingOut": 69,
      "corrections": 143,
@@ -487,6 +503,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 143,
      "closedDays": 1017,
      "workedMinutes": 492232,
+     "cameIn": 1031,
      "missingIn": 24,
      "missingOut": 35,
      "corrections": 51,
@@ -513,6 +530,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      "shortDays": 100,
      "closedDays": 702,
      "workedMinutes": 340599,
+     "cameIn": 718,
      "missingIn": 9,
      "missingOut": 7,
      "corrections": 14,
@@ -940,6 +958,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 354,
+    "cameIn": 718,
     "note": "Late 5 min"
    },
    {
@@ -959,6 +978,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 287,
+    "cameIn": 718,
     "note": "Late 18 min · excused"
    },
    {
@@ -978,6 +998,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 263,
+    "cameIn": 718,
     "note": "Late 34 min"
    },
    {
@@ -1053,6 +1074,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 367,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1072,6 +1094,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 308,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1095,6 +1118,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 330,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1118,6 +1142,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 326,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1141,6 +1166,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 261,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1164,6 +1190,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 310,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1187,6 +1214,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 261,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1210,6 +1238,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 320,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1233,6 +1262,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 317,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1252,6 +1282,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 306,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1275,6 +1306,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 354,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1298,6 +1330,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 328,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1321,6 +1354,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 313,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1340,6 +1374,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 369,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1363,6 +1398,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 321,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1386,6 +1422,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 261,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1405,6 +1442,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 376,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1428,6 +1466,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 349,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1451,6 +1490,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 324,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1474,6 +1514,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 330,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1497,6 +1538,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 324,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1520,6 +1562,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 336,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1543,6 +1586,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 324,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1566,6 +1610,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 339,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1589,6 +1634,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 270,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1612,6 +1658,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 336,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1635,6 +1682,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 326,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1658,6 +1706,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 273,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1677,6 +1726,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 381,
+    "cameIn": 718,
     "note": ""
    },
    {
@@ -1700,6 +1750,7 @@ export const ATTENDANCE_DESIGN_FIXTURE = {
      }
     ],
     "workedMinutes": 344,
+    "cameIn": 718,
     "note": ""
    }
   ],

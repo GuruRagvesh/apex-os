@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
@@ -11,11 +11,15 @@ import toast from 'react-hot-toast';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, Plus, Printer, RotateCcw, Stamp, Trash2, XCircle } from 'lucide-react';
 import {
   AssetForm, AssetFormItem, AssetFormStatusBadge, CONDITIONS, ENTITIES, FormDocument, FormSignatureFile, ReadField, TypeCircle, liveItems,
-  heldItems, isAwaitingEmployee, isOpenFormStatus, formTitle, formatDay, formatMoment, isLaptopType, itemLabel, outcomeLabel, signatureMethodLabel, typeLabel,
+  heldItems, isAwaitingEmployee, isOpenFormStatus, formatDay, formatMoment, isLaptopType, itemLabel, outcomeLabel, signatureMethodLabel, typeLabel,
 } from '../../assets/asset-form-shared';
-import { EMPTY_SIGNATURE, SignatureChoice, SignatureFields, SignedCopies, signatureBody, signatureProblem, useAuthedFile } from '../../assets/asset-form-signature';
-import { PrintableAssetForm, SavedSignatureControl, useCompanyInfo, useSavedSignatureUrl } from '../../assets/asset-form-print';
+import { SignedCopies, useAuthedFile } from '../../assets/asset-form-signature';
+import { OldItemChoice } from './old-item-choice';
+import { EmployeePhotoCamera, SavedFormPhoto, uploadEmployeePhoto } from '../../assets/employee-photo';
+import { SavedSignatureControl, letterheadEntities, useCompanyInfo, useSavedSignatureUrl } from '../../assets/asset-form-print';
+import { AssetFormSheet, DEFAULT_COMPANY, SheetPreview, SheetPrintArea, ownershipText, sheetFromForm } from '../../assets/asset-form-sheet';
 import { formatCompanyDate } from '@/lib/company-date';
+import { assetFormBack } from '@/lib/asset-form-back';
 import { AssetPicker, RegistryAsset, availabilityNote } from './asset-picker';
 import { SignedCopyCheck } from './signed-copy-check';
 
@@ -24,9 +28,19 @@ type Detail = AssetForm & {
   acknowledgementPreview: string; viewer: { isRecipient: boolean; canManage: boolean };
   /** What Apex already knows about the employee; null values are left for them to type. */
   prefill: { [K in keyof Details]: string | null } | null;
+  /** Give to a colleague: this person gives the item to, or gets it from, the other one. */
+  transfer?: { giverName: string; colleagueName: string; moved: boolean } | null;
   /** The employee may ask HR for one more asset on the same ticket. */
   canAskMore?: boolean;
-  /** The employee's drawn signature and the signed copies (no storage keys). */
+  /** Approved "Other" items on the ticket: they may have no serial number. */
+  otherTypes?: string[];
+  /** Return forms: the photo taken when each asset was issued, and whether it is for a repair request. */
+  forRepair?: boolean;
+  /** Return forms from a request: the condition or problem the employee gave there, per asset. */
+  asked?: Array<{ assetId: string; condition: string; remark: string | null }>;
+  /** Return form of a replacement: old assets the employee may keep, because no new one is spare. */
+  keepChoice?: string[];
+  /** The employee's photo (or older drawn signature) and the signed copies (no storage keys). */
   signatures?: FormSignatureFile[];
   documents?: FormDocument[];
 };
@@ -37,12 +51,17 @@ type Block = {
   key: string; type: string; asset: RegistryAsset | null; brandModel: string; serialNumber: string;
   /** "My asset isn't in this list": the employee types the details instead of picking. */
   unlisted: boolean; stickerCode: string;
+  /** "Other": not an asset type; `type` holds what was typed. */
+  custom?: boolean;
+  /** Rental company "Other": its name is typed in entityName. */
+  otherEntity?: boolean;
   ownership: '' | 'OWNED' | 'RENTED'; entityName: string; condition: string; date: string; charger: boolean | null; remark: string;
 };
 /** HR's answer per flagged item. LINK / REGISTER are for assets the employee couldn't find in Apex. */
 type Resolution = { decision?: 'ASSIGN' | 'REJECT' | 'LINK' | 'REGISTER'; assetId?: string; linkCode?: string; assetCode?: string };
 type Decision = Resolution & { note: string };
-type Check = Resolution & { condition: string; needsRepair: boolean };
+/** needsRepair stays empty until HR ticks or unticks it; the server uses the same default. */
+type Check = Resolution & { condition: string; needsRepair?: boolean };
 const needsResolving = (item: AssetFormItem) => item.unregistered && !item.assetId;
 /** What HR still has to choose for an asset that isn't in Apex, or null when it's complete. */
 const resolutionGap = (item: AssetFormItem, answer: Resolution | undefined) => {
@@ -52,12 +71,18 @@ const resolutionGap = (item: AssetFormItem, answer: Resolution | undefined) => {
 };
 
 const errorText = (error: any, fallback: string) => error?.response?.data?.message ?? fallback;
+const askedOf = (form: Detail, assetId: string | null) => form.asked?.find((row) => row.assetId === assetId);
 let blockSeq = 0;
+/** Blocks are listed per asset type; every "Other" item shares one group. */
+const OTHER = 'OTHER_ITEMS';
+const entityIsOther = (block: Block) => Boolean(block.otherEntity || (block.entityName && !(ENTITIES as readonly string[]).includes(block.entityName)));
+const groupOf = (block: Block) => (block.custom ? OTHER : block.type);
+const groupLabel = (group: string) => (group === OTHER ? 'Other' : typeLabel(group));
 
-function Section({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="apex-card rounded-card p-4 sm:p-6">
-      <h2 className="mb-4 text-base font-semibold text-[var(--text-primary)]"><span className="tabular-nums text-[var(--text-tertiary)]">{number}.</span> {title}</h2>
+      <h2 className="mb-4 text-base font-semibold text-[var(--text-primary)]">{title}</h2>
       {children}
     </section>
   );
@@ -67,7 +92,7 @@ function TextField({ label, value, onChange, required, type = 'text', placeholde
   label: string; value: string; onChange: (value: string) => void; required?: boolean; type?: string; placeholder?: string; maxLength?: number; hint?: string;
 }) {
   return (
-    <label className="grid min-w-0 gap-1.5">
+    <label className="grid min-w-0 content-start gap-1.5">
       <span className="apex-label">{label}{required ? <span className="text-[var(--danger-text)]"> *</span> : <span className="font-normal text-[var(--text-tertiary)]"> (optional)</span>}</span>
       <input type={type} value={value} maxLength={maxLength} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} className="apex-input h-9 min-w-0 rounded-control px-3 text-sm" />
       {hint && <span className="text-xs text-[var(--text-tertiary)]">{hint}</span>}
@@ -75,17 +100,21 @@ function TextField({ label, value, onChange, required, type = 'text', placeholde
   );
 }
 
-/** A value the employee typed, with the profile value shown to HR when they differ. */
-function EnteredField({ label, entered, profile, showProfile }: { label: string; entered: string | null; profile: string | null; showProfile: boolean }) {
-  const differs = showProfile && profile && entered && entered.trim().toLowerCase() !== profile.trim().toLowerCase();
-  return (
-    <div className="min-w-0">
-      <ReadField label={label} value={entered} />
-      {differs && <p className="mt-0.5 truncate text-xs text-[var(--warning-text)]" title={`Apex profile: ${profile}`}>Apex profile: {profile}</p>}
-    </div>
-  );
+/** Where what the employee typed differs from their Apex profile (HR only). */
+function profileDifferences(form: Detail): Array<[string, string, string]> {
+  const pairs: Array<[string, string | null, string | null]> = [
+    ['Employee name', form.enteredName, form.recipientName], ['Employee ID', form.enteredEmployeeCode, form.recipientEmployeeCode],
+    ['Department', form.enteredDepartment, form.recipientDepartment], ['Designation', form.enteredDesignation, form.recipientDesignation],
+    ['Reporting manager', form.enteredManager, form.recipientManager],
+  ];
+  return pairs.filter((pair): pair is [string, string, string] => Boolean(pair[1] && pair[2] && pair[1].trim().toLowerCase() !== pair[2].trim().toLowerCase()));
 }
 
+/**
+ * One asset form that was sent. The form itself is the company's A4 form (asset-form-sheet):
+ * what the employee fills in beside it appears on it straight away. HR's review, check-in and
+ * signed-copy check sit in the same column once the form is back.
+ */
 export default function AssetFormPage() {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
@@ -94,8 +123,8 @@ export default function AssetFormPage() {
   const form = query.data;
   // Printed, or with a signed copy, the form can still be filled in online (same rule as the server).
   const canFill = Boolean(form?.viewer.isRecipient && isOpenFormStatus(form.status));
-  const typesQuery = useQuery({ queryKey: ['asset-form-types', id], queryFn: () => r<string[]>(api.get(`/asset-forms/${id}/types`)), enabled: canFill, staleTime: 5 * 60_000 });
-  const issuersQuery = useQuery({ queryKey: ['asset-form-issuers', id], queryFn: () => r<Array<{ id: string; name: string }>>(api.get(`/asset-forms/${id}/issuers`)), enabled: canFill, staleTime: 5 * 60_000 });
+  const typesQuery = useQuery({ queryKey: ['asset-form-types', id], queryFn: () => r<string[]>(api.get(`/asset-forms/${id}/types`)), enabled: canFill && !form?.transfer, staleTime: 5 * 60_000 });
+  const issuersQuery = useQuery({ queryKey: ['asset-form-issuers', id], queryFn: () => r<Array<{ id: string; name: string }>>(api.get(`/asset-forms/${id}/issuers`)), enabled: canFill && !form?.transfer, staleTime: 5 * 60_000 });
 
   const today = useMemo(() => formatCompanyDate(new Date()), []);
   // Starts from the Apex profile; whatever the employee types replaces it.
@@ -107,30 +136,63 @@ export default function AssetFormPage() {
     if (!known) return key === 'manager' ? 'Not set in Apex. Type your reporting manager’s name.' : undefined;
     return edits[key] === undefined || edits[key] === known ? 'From your Apex profile. Change it if it’s wrong.' : undefined;
   };
-  const [blocks, setBlocks] = useState<Block[]>([]);
+  // A return form starts with what HR ticked or typed on it; the employee checks it and adds the rest.
+  const fromHr = useMemo(() => (form?.purpose !== 'HANDOVER' ? [] : form.items.filter((item) => !item.outcome).map((item): Block => item.assetId ? {
+    key: `hr-${item.id}`, type: (item.assetTypeName ?? '').toUpperCase(), unlisted: false, stickerCode: '', brandModel: item.brandModel, serialNumber: item.serialNumber ?? '',
+    asset: {
+      id: item.assetId, assetCode: item.assetCode ?? '', brandModel: item.brandModel, specification: item.specification, serialNumber: item.serialNumber,
+      ownership: item.ownership, entityName: item.entityName, chargerIncluded: false, availability: 'HELD_BY_EMPLOYEE', heldBy: null,
+    },
+    ownership: item.ownership === 'RENTED' ? 'RENTED' : 'OWNED', entityName: item.entityName ?? '', condition: askedOf(form, item.assetId)?.condition ?? 'Good', date: today, charger: isLaptopType(item.assetTypeName) ? true : null, remark: askedOf(form, item.assetId)?.remark ?? '',
+  } : ({
+    key: `hr-${item.id}`, type: item.brandModel || item.assetTypeName || '', custom: true, asset: null, unlisted: true, stickerCode: '', brandModel: item.brandModel, serialNumber: item.serialNumber ?? '',
+    ownership: 'OWNED', entityName: 'Company', condition: 'Good', date: today, charger: null, remark: '',
+  }))), [form, today]);
+  const [ownBlocks, setOwnBlocks] = useState<Block[] | null>(null);
+  const blocks = ownBlocks ?? fromHr;
+  const setBlocks = (change: (current: Block[]) => Block[]) => setOwnBlocks((current) => change(current ?? fromHr));
+  // No new one is spare: the employee returns the old one now, or keeps using it.
+  const [oldItems, setOldItems] = useState<Record<string, 'RETURN' | 'KEEP'>>({});
+  const mayKeep = (block: Block) => Boolean(block.asset && form?.purpose === 'HANDOVER' && form.keepChoice?.includes(block.asset.id));
+  const oldItemOf = (block: Block) => (mayKeep(block) ? oldItems[block.asset!.id] : 'RETURN');
+  const returning = blocks.filter((block) => oldItemOf(block) !== 'KEEP');
+  const kept = blocks.filter((block) => oldItemOf(block) === 'KEEP').map((block) => block.asset!.id);
+  const keepsAll = kept.length > 0 && !returning.length;
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [askMore, setAskMore] = useState(false);
   // HR already picked the assets: they arrive filled in, and the employee confirms each one.
-  const picked = canFill && form ? form.items.filter((item) => item.outcome !== 'CANCELLED') : [];
+  const picked = canFill && form && form.purpose === 'ASSIGN' ? form.items.filter((item) => item.outcome !== 'CANCELLED') : [];
   const hasPicked = picked.length > 0;
   const answerOf = (itemId: string): Answer => answers[itemId] ?? { ok: true, remark: '' };
   const [chosenIssuer, setIssuedById] = useState('');
   // The HR person who sent the form is the usual issuer; the employee can change it.
   const issuedById = chosenIssuer || (form && (issuersQuery.data ?? []).some((person) => person.id === form.sentById) ? form.sentById : '');
   const [acknowledged, setAcknowledged] = useState(false);
-  const [signature, setSignature] = useState<SignatureChoice>(EMPTY_SIGNATURE);
+  // The live photo that signs the form. It is saved on submit, once, even if the submit has to be tried again.
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const savedPhoto = useRef<{ photo: Blob; id: string } | null>(null);
+  useEffect(() => {
+    if (!photo) return undefined;
+    const url = URL.createObjectURL(photo);
+    setPhotoUrl(url);
+    return () => { URL.revokeObjectURL(url); setPhotoUrl(null); };
+  }, [photo]);
   // HR printing: put their saved signature in the admin box (only when they are that admin).
   const [useSavedSignature, setUseSavedSignature] = useState(false);
   const adminSignatureUrl = useSavedSignatureUrl(useSavedSignature && Boolean(form?.viewer.canManage));
   const company = useCompanyInfo();
-  const drawn = form?.signatureMethod === 'DRAWN' ? form.signatures?.find((sig) => sig.kind === 'EMPLOYEE_FORM') ?? null : null;
+  const drawn = form?.signatureMethod === 'DRAWN' || form?.signatureMethod === 'PHOTO' ? form.signatures?.find((sig) => sig.kind === 'EMPLOYEE_FORM') ?? null : null;
   const drawnUrl = useAuthedFile(drawn ? `/asset-forms/${id}/signatures/${drawn.id}/image` : null);
   // My assets "Download form" opens the form with ?print=1: print once it has loaded.
   const loaded = Boolean(form);
   useEffect(() => {
     if (!loaded || typeof window === 'undefined' || new URLSearchParams(window.location.search).get('print') !== '1') return undefined;
-    const timer = window.setTimeout(() => window.print(), 600);
-    return () => window.clearTimeout(timer);
+    let timer = 0;
+    const letterhead = new Image();
+    letterhead.onload = letterhead.onerror = () => { timer = window.setTimeout(() => window.print(), 600); };
+    letterhead.src = '/brand/letterhead-a4.jpg';
+    return () => { letterhead.onload = letterhead.onerror = null; window.clearTimeout(timer); };
   }, [loaded]);
   const [formError, setFormError] = useState('');
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
@@ -144,23 +206,29 @@ export default function AssetFormPage() {
     await qc.invalidateQueries({ queryKey: ['asset-management'] });
   };
   const submit = useMutation({
-    mutationFn: () => r<AssetForm>(api.post(`/asset-forms/${id}/submit`, hasPicked ? {
-      acknowledged, details, issuedById, signature: signatureBody(signature),
+    mutationFn: async () => {
+      if (keepsAll) return r<AssetForm>(api.post(`/asset-forms/${id}/keep`, { kept }));
+      if (photo && savedPhoto.current?.photo !== photo) savedPhoto.current = { photo, id: await uploadEmployeePhoto(id, photo) };
+      const signature = { method: 'PHOTO', photoId: savedPhoto.current?.id };
+      return r<AssetForm>(api.post(`/asset-forms/${id}/submit`, hasPicked ? {
+      acknowledged, details, issuedById, signature,
       confirm: picked.map((item) => ({ itemId: item.id, ok: answerOf(item.id).ok, remark: answerOf(item.id).ok ? undefined : answerOf(item.id).remark })),
     } : {
-      acknowledged, details, issuedById, signature: signatureBody(signature),
-      items: blocks.map((block) => ({
+      acknowledged, details, issuedById, signature,
+      ...(kept.length > 0 && { kept }),
+      items: returning.map((block) => ({
         ...(block.unlisted
-          ? { unregistered: true, assetType: block.type, enteredAssetCode: block.stickerCode }
+          ? { unregistered: true, assetType: block.type.trim(), enteredAssetCode: block.stickerCode, ...(block.custom && { custom: true }) }
           : { assetId: block.asset?.id }),
         brandModel: block.brandModel, serialNumber: block.serialNumber, ownership: block.ownership,
         entityName: block.ownership === 'OWNED' ? 'Company' : block.entityName, condition: block.condition, date: block.date,
         chargerIncluded: isLaptopType(block.type) ? block.charger : undefined, remark: block.remark,
       })),
-    })),
+    }));
+    },
     onSuccess: async (saved) => {
       const waiting = saved.status === 'SUBMITTED';
-      toast.success(saved.purpose === 'HANDOVER' ? 'Handover submitted. HR will check the assets in.'
+      toast.success(form?.transfer ? (waiting ? 'Form submitted. HR will look at what you reported.' : 'Form submitted.') : keepsAll ? 'Saved. You keep using it, and HR has been told.' : saved.purpose === 'HANDOVER' ? 'Handover submitted. HR will check the assets in.'
         : waiting ? (hasPicked ? 'Form submitted. HR will look at the assets you flagged.' : 'Form submitted. Some assets need an HR check before they are assigned to you.') : 'Form submitted. The assets are now assigned to you.');
       await refresh();
     },
@@ -198,11 +266,11 @@ export default function AssetFormPage() {
   });
 
   if (!hasHydrated || query.isLoading) {
-    return <div className="max-w-5xl space-y-4">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-card bg-[var(--bg-secondary)]" />)}</div>;
+    return <div className="apex-green-section max-w-5xl space-y-4">{[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-card bg-[var(--bg-secondary)]" />)}</div>;
   }
   if (query.isError || !form) {
     return (
-      <div className="mx-auto max-w-lg rounded-card border border-[var(--border-primary)] bg-[var(--surface-card)] p-6 text-center">
+      <div className="apex-green-section mx-auto max-w-lg rounded-card border border-[var(--border-primary)] bg-[var(--surface-card)] p-6 text-center">
         <AlertCircle size={24} className="mx-auto text-[var(--danger-text)]" />
         <h1 className="mt-3 text-base font-semibold text-[var(--text-primary)]">This asset form could not be opened</h1>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">{errorText(query.error, 'It may have been sent to someone else.')}</p>
@@ -212,23 +280,26 @@ export default function AssetFormPage() {
   }
 
   const isAssign = form.purpose === 'ASSIGN';
+  const transfer = form.transfer ?? null;
+  const other = transfer && (isAssign ? transfer.giverName : transfer.colleagueName);
   const single = form.scope === 'SINGLE';
   const canReview = form.viewer.canManage && isAssign && form.status === 'SUBMITTED';
   const canVerify = form.viewer.canManage && !isAssign && form.status === 'SUBMITTED';
   const items = liveItems(form);
   const pendingItems = items.filter((item) => item.outcome === 'PENDING_REVIEW');
-  const tickedTypes = [...new Set(blocks.map((block) => block.type))];
-  const shownTypes = canFill ? (typesQuery.data ?? []) : [...new Set(items.map((item) => (item.assetTypeName ?? 'OTHER').toUpperCase()))];
+  const tickedTypes = [...new Set(blocks.map(groupOf))];
+  const shownTypes = typesQuery.data ?? [];
+  const needsSerial = (block: Block) => block.unlisted && !form.otherTypes?.includes(block.type) && !(block.custom && !shownTypes.includes(block.type.trim().toUpperCase()));
   const pickedIds = new Set(blocks.map((block) => block.asset?.id).filter(Boolean));
 
   const newBlock = (type: string): Block => ({
-    key: `block-${++blockSeq}`, type, asset: null, unlisted: false, stickerCode: '', brandModel: '', serialNumber: '', ownership: '', entityName: '',
+    key: `block-${++blockSeq}`, type: type === OTHER ? '' : type, custom: type === OTHER, asset: null, unlisted: type === OTHER, stickerCode: '', brandModel: '', serialNumber: '', ownership: '', entityName: '',
     condition: 'Good', date: today, charger: isLaptopType(type) ? true : null, remark: '',
   });
   const toggleType = (type: string) => {
     setFormError('');
-    setBlocks((current) => current.some((block) => block.type === type)
-      ? current.filter((block) => block.type !== type)
+    setBlocks((current) => current.some((block) => groupOf(block) === type)
+      ? current.filter((block) => groupOf(block) !== type)
       : single ? [newBlock(type)] : [...current, newBlock(type)]);
   };
   const updateBlock = (key: string, patch: Partial<Block>) => setBlocks((current) => current.map((block) => (block.key === key ? { ...block, ...patch } : block)));
@@ -239,24 +310,27 @@ export default function AssetFormPage() {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    const unanswered = blocks.find((block) => !oldItemOf(block));
+    if (unanswered) return setFormError(`Choose Return it or Keep using it for ${unanswered.asset?.assetCode}.`);
+    if (keepsAll) { setFormError(''); submit.mutate(); return undefined; }
     const labels: Record<keyof Details, string> = { name: 'your name', employeeCode: 'your employee ID', department: 'your department', designation: 'your designation', manager: 'your reporting manager' };
     const missingDetail = (Object.keys(labels) as Array<keyof Details>).find((key) => !details[key].trim());
     if (missingDetail) return setFormError(`Enter ${labels[missingDetail]}.`);
     const flaggedWithoutReason = picked.find((item) => !answerOf(item.id).ok && !answerOf(item.id).remark.trim());
     if (flaggedWithoutReason) return setFormError(`Say what is wrong with ${flaggedWithoutReason.assetCode}.`);
     if (!hasPicked && !blocks.length) return setFormError(single ? 'Tick the type of asset.' : 'Tick every type of asset on this form.');
-    for (const [index, block] of (hasPicked ? [] : blocks).entries()) {
-      const label = `${typeLabel(block.type)}${blocks.length > 1 ? ` (${index + 1})` : ''}`;
+    for (const [index, block] of (hasPicked || transfer ? [] : returning).entries()) {
+      if (block.custom && !block.type.trim()) return setFormError('Type what the other item is.');
+      const label = `${typeLabel(block.type)}${returning.length > 1 ? ` (${index + 1})` : ''}`;
       if (!block.asset && !block.unlisted) return setFormError(`Pick the Asset ID for ${label}, or choose “My asset isn’t in this list”.`);
-      if (block.unlisted && !block.serialNumber.trim()) return setFormError(`Enter the serial number of ${label}. It’s on the label underneath, so HR can find it.`);
+      if (needsSerial(block) && !block.serialNumber.trim()) return setFormError(`Enter the serial number of ${label}. It’s on the label underneath, so HR can find it.`);
       if (!block.brandModel.trim()) return setFormError(`Enter the brand / model for ${label}.`);
       if (!block.ownership) return setFormError(`Choose Company or Rental for ${label}.`);
-      if (block.ownership === 'RENTED' && !block.entityName) return setFormError(`Choose the rental company for ${label}.`);
+      if (block.ownership === 'RENTED' && !block.entityName.trim()) return setFormError(`Choose the rental company for ${label}.`);
       if (!block.date) return setFormError(`Enter the ${isAssign ? 'issue' : 'return'} date for ${label}.`);
     }
-    if (!issuedById) return setFormError(isAssign ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
-    const signGap = signatureProblem(signature, details.name);
-    if (signGap) return setFormError(signGap);
+    if (!issuedById && !transfer) return setFormError(isAssign ? 'Choose the admin who issued the asset.' : 'Choose the admin you handed the asset to.');
+    if (!photo) return setFormError('Take your photo to submit the form.');
     if (!acknowledged) return setFormError('Tick the confirmation box to submit the form.');
     setFormError('');
     submit.mutate();
@@ -264,7 +338,7 @@ export default function AssetFormPage() {
 
   const statusLine = {
     SENT: form.viewer.isRecipient
-      ? (hasPicked ? 'HR filled in your assets. Check them, tick the confirmation box and submit.' : 'Fill in every section, tick the confirmation box and submit.')
+      ? (hasPicked ? 'HR filled in your assets. Check them, take your photo and submit.' : 'Fill in every section, take your photo and submit.')
       : `Waiting for ${form.recipientName} to fill it in.`,
     SUBMITTED: isAssign
       ? (form.viewer.canManage ? 'Some assets need your review before they are assigned.' : 'Submitted. HR is checking some of the assets.')
@@ -273,16 +347,37 @@ export default function AssetFormPage() {
       ? 'HR printed this form for you to sign on paper. Upload the signed copy below, or fill it in online.'
       : `Printed for ${form.recipientName} to sign on paper. Upload the signed copy when it comes back.`,
     SIGNED_COPY_RECEIVED: form.viewer.canManage ? 'A signed copy was uploaded. Check it below to complete the form.' : 'Your signed copy was uploaded. HR will check it.',
-    COMPLETED: form.verifiedAt && !form.submittedAt ? 'HR checked the signed copy. The form is complete.' : isAssign ? 'Submitted and complete.' : 'HR checked the returned assets in.',
-    CANCELLED: 'HR cancelled this form. Nothing needs to be filled in.',
+    COMPLETED: transfer ? (transfer.moved ? `The item is now with ${transfer.colleagueName}.` : `Signed. Waiting for ${other} to sign their form.`) : form.verifiedAt && !form.submittedAt ? 'HR checked the signed copy. The form is complete.' : isAssign ? 'Submitted and complete.' : 'HR checked the returned assets in.',
+    CANCELLED: form.cancelledByName === form.recipientName ? 'Nothing was handed over.' : 'HR cancelled this form. Nothing needs to be filled in.',
   }[form.status];
-  const showProfile = form.viewer.canManage;
+  const differences = form.viewer.canManage && form.acknowledgedAt ? profileDifferences(form) : [];
+
+  // The company form, with what is being filled in right now.
+  const companyName = company.data?.companyName?.trim() || DEFAULT_COMPANY;
+  const typedRows = returning.map((block) => ({
+    type: block.type || 'Other', assetCode: block.asset?.assetCode ?? (block.stickerCode || null), brandModel: block.brandModel || null, serialNumber: block.serialNumber || null,
+    ownership: ownershipText(block.ownership || null, block.entityName || null), condition: block.condition,
+  }));
+  const employeeSign = canFill ? {
+    imageUrl: photoUrl,
+  } : drawnUrl ? { imageUrl: drawnUrl, date: formatDay(form.signedAt) } : undefined;
+  const issuerName = other ?? (canFill ? (issuersQuery.data ?? []).find((person) => person.id === issuedById)?.name : undefined);
+  const sheet = { ...sheetFromForm(form, {
+    company: letterheadEntities(form, companyName).join(' · '),
+    live: {
+      ...(canFill && { name: details.name, employeeCode: details.employeeCode, department: details.department, designation: details.designation, manager: details.manager }),
+      ...(canFill && !hasPicked && { rows: typedRows }),
+      ...(!form.acknowledgementText && { acknowledgement: form.acknowledgementPreview.replace('___', (canFill ? details.name.trim() : form.recipientName) || '____________________') }),
+    },
+    employeeSign,
+    admin: { ...(issuerName && { name: issuerName }), ...(adminSignatureUrl && !transfer && { name: form.issuedByName ?? user?.name ?? null, imageUrl: adminSignatureUrl }) },
+  }), between: Boolean(transfer) };
 
   return (
-    <div className="max-w-5xl space-y-4">
+    <div className="asset-form-page apex-green-section space-y-4">
       <PageHeader
-        breadcrumb={[{ label: 'Asset forms', href: form.viewer.canManage ? '/assets' : '/asset-forms' }, { label: form.formCode }]}
-        title={formTitle(form.purpose, form.scope)}
+        breadcrumb={[assetFormBack(id, form.viewer.canManage), { label: form.formCode }]}
+        title={isAssign ? 'Asset issuance form' : transfer ? 'Asset handover form' : 'Asset return form'}
         description={<span className="inline-flex flex-wrap items-center gap-2">{form.formCode} <AssetFormStatusBadge status={form.status} /> <span>{statusLine}</span></span>}
         actions={(
           <div className="flex flex-wrap gap-2">
@@ -303,7 +398,7 @@ export default function AssetFormPage() {
       {form.status === 'CANCELLED' && (
         <div className="flex items-start gap-2 rounded-card bg-[var(--neutral-bg)] px-4 py-3 text-sm text-[var(--text-secondary)]">
           <Info size={16} className="mt-0.5 shrink-0" />
-          <span>Cancelled by {form.cancelledByName} on {formatMoment(form.cancelledAt)}{form.cancelReason ? `: ${form.cancelReason}` : '.'}</span>
+          <span>{form.cancelledByName === form.recipientName ? 'Closed' : 'Cancelled'} by {form.cancelledByName} on {formatMoment(form.cancelledAt)}{form.cancelReason ? `: ${form.cancelReason}` : '.'}</span>
         </div>
       )}
       {isAwaitingEmployee(form.status) && !canFill && (
@@ -313,37 +408,25 @@ export default function AssetFormPage() {
         </div>
       )}
 
-      {(canFill || form.acknowledgedAt) && (
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.3fr)]">
+      <section aria-label="Asset form" className="min-w-0 overflow-hidden rounded-card border border-[var(--border-primary)] lg:sticky lg:top-4 lg:order-2">
+        <SheetPreview data={sheet} className="lg:max-h-[calc(100dvh-120px)]" />
+      </section>
+
+      <div className="min-w-0 space-y-4">
+      {canFill && (
         <form onSubmit={onSubmit} noValidate className="space-y-4">
-          <Section number={1} title="Employee details">
-            {canFill ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Employee name" value={details.name} onChange={setDetail('name')} required placeholder="First, middle and last name" hint={detailHint('name')} />
-                <TextField label="Employee ID" value={details.employeeCode} onChange={setDetail('employeeCode')} required placeholder="e.g. TE-21" maxLength={40} hint={detailHint('employeeCode')} />
-                <TextField label="Department" value={details.department} onChange={setDetail('department')} required hint={detailHint('department')} />
-                <TextField label="Designation" value={details.designation} onChange={setDetail('designation')} required hint={detailHint('designation')} />
-              </div>
-            ) : (
-              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <EnteredField label="Employee name" entered={form.enteredName} profile={form.recipientName} showProfile={showProfile} />
-                <EnteredField label="Employee ID" entered={form.enteredEmployeeCode} profile={form.recipientEmployeeCode} showProfile={showProfile} />
-                <EnteredField label="Department" entered={form.enteredDepartment} profile={form.recipientDepartment} showProfile={showProfile} />
-                <EnteredField label="Designation" entered={form.enteredDesignation} profile={form.recipientDesignation} showProfile={showProfile} />
-              </dl>
-            )}
+          <Section title="Your details">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              <TextField label="Employee name" value={details.name} onChange={setDetail('name')} required placeholder="First, middle and last name" hint={detailHint('name')} />
+              <TextField label="Employee ID" value={details.employeeCode} onChange={setDetail('employeeCode')} required placeholder="e.g. TE-21" maxLength={40} hint={detailHint('employeeCode')} />
+              <TextField label="Department" value={details.department} onChange={setDetail('department')} required hint={detailHint('department')} />
+              <TextField label="Designation" value={details.designation} onChange={setDetail('designation')} required hint={detailHint('designation')} />
+              <TextField label="Reporting manager" value={details.manager} onChange={setDetail('manager')} required hint={detailHint('manager')} />
+            </div>
           </Section>
 
-          <Section number={2} title="Manager details">
-            {canFill ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Reporting manager name" value={details.manager} onChange={setDetail('manager')} required hint={detailHint('manager')} />
-              </div>
-            ) : (
-              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><EnteredField label="Reporting manager" entered={form.enteredManager} profile={form.recipientManager} showProfile={showProfile} /></dl>
-            )}
-          </Section>
-
-          <Section number={3} title={isAssign ? 'Asset details' : 'Assets you are handing over'}>
+          <Section title={transfer ? (isAssign ? `Item from ${other}` : `Item you are giving to ${other}`) : isAssign ? 'Your assets' : 'Assets you are handing over'}>
             {hasPicked ? (
               <div className="space-y-3">
                 {picked.map((item) => (
@@ -357,33 +440,54 @@ export default function AssetFormPage() {
                   </div>
                 )}
               </div>
-            ) : (<>
+            ) : transfer ? blocks.map((block) => (
+              <div key={block.key} className="space-y-3 rounded-control border border-[var(--border-primary)] bg-[var(--bg-secondary)] p-4">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{typeLabel(block.type)} · {block.asset?.assetCode}</h3>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  <ReadField label="Brand / model" value={block.brandModel} />
+                  <ReadField label="Serial number" value={block.serialNumber || null} />
+                </dl>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5">
+                    <span className="apex-label">Condition <span className="text-[var(--danger-text)]">*</span></span>
+                    <select value={block.condition} onChange={(event) => updateBlock(block.key, { condition: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm">
+                      {CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}
+                    </select>
+                  </label>
+                  {isLaptopType(block.type) && (
+                    <label className="flex items-center gap-2 self-end text-sm text-[var(--text-primary)] sm:min-h-9">
+                      <input type="checkbox" checked={block.charger !== false} onChange={(event) => updateBlock(block.key, { charger: event.target.checked })} className="h-4 w-4 accent-[var(--accent)]" /> Charger given
+                    </label>
+                  )}
+                  <div className="sm:col-span-2"><TextField label="Note" value={block.remark} onChange={(remark) => updateBlock(block.key, { remark })} placeholder="A scratch, a missing key…" maxLength={500} /></div>
+                </div>
+              </div>
+            )) : (<>
             <p className="mb-3 text-sm text-[var(--text-secondary)]">
-              {canFill ? (single ? 'Tick the type of asset, then find it by the Asset ID on its sticker.' : 'Tick every type of asset, then find each one by the Asset ID on its sticker.') : 'Asset types on this form:'}
+              {single ? 'Tick the type of asset, then find it by the Asset ID on its sticker.' : 'Tick every type of asset, then find each one by the Asset ID on its sticker.'}
             </p>
-            {canFill && typesQuery.isLoading ? (
+            {typesQuery.isLoading ? (
               <div className="flex flex-wrap gap-2">{[0, 1, 2, 3].map((i) => <span key={i} className="h-9 w-24 animate-pulse rounded-full bg-[var(--bg-tertiary)]" />)}</div>
-            ) : canFill && typesQuery.isError ? (
+            ) : typesQuery.isError ? (
               <p className="text-sm text-[var(--danger-text)]">Asset types could not load. <button type="button" className="font-medium underline" onClick={() => typesQuery.refetch()}>Try again</button></p>
             ) : (
-              <div className="flex flex-wrap gap-2" role={canFill ? (single ? 'radiogroup' : 'group') : undefined} aria-label="Asset types">
-                {shownTypes.map((type) => canFill
-                  ? <TypeCircle key={type} label={typeLabel(type)} single={single} checked={tickedTypes.includes(type)} onToggle={() => toggleType(type)} />
-                  : <TypeCircle key={type} label={typeLabel(type)} checked count={items.filter((item) => (item.assetTypeName ?? 'OTHER').toUpperCase() === type).length} />)}
+              <div className="flex flex-wrap gap-2" role={single ? 'radiogroup' : 'group'} aria-label="Asset types">
+                {shownTypes.map((type) => <TypeCircle key={type} label={typeLabel(type)} single={single} checked={tickedTypes.includes(type)} onToggle={() => toggleType(type)} />)}
+                <TypeCircle label="Other" single={single} checked={tickedTypes.includes(OTHER)} onToggle={() => toggleType(OTHER)} />
               </div>
             )}
 
-            {canFill && blocks.length > 0 && (
+            {blocks.length > 0 && (
               <div className="mt-4 divide-y divide-[var(--border-subtle)] rounded-card border border-[var(--border-primary)]">
                 {tickedTypes.map((type) => {
-                  const typeBlocks = blocks.filter((block) => block.type === type);
+                  const typeBlocks = blocks.filter((block) => groupOf(block) === type);
                   return (
                     <div key={type} className="space-y-4 p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{typeLabel(type)}</h3>
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{groupLabel(type)}</h3>
                         {!single && (
                           <button type="button" onClick={() => setBlocks((current) => [...current, newBlock(type)])} className="apex-btn apex-btn-ghost apex-btn-sm inline-flex items-center gap-1 rounded-control">
-                            <Plus size={14} /> Add another {typeLabel(type).toLowerCase()}
+                            <Plus size={14} /> Add another {type === OTHER ? 'item' : typeLabel(type).toLowerCase()}
                           </button>
                         )}
                       </div>
@@ -393,12 +497,17 @@ export default function AssetFormPage() {
                           <div key={block.key} className="space-y-3 rounded-control bg-[var(--bg-secondary)] p-3">
                             {typeBlocks.length > 1 && (
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-[var(--text-secondary)]">{typeLabel(type)} {index + 1}</span>
-                                <button type="button" aria-label={`Remove ${typeLabel(type).toLowerCase()} ${index + 1}`} onClick={() => setBlocks((current) => current.filter((item) => item.key !== block.key))} className="apex-btn apex-btn-ghost apex-btn-icon apex-btn-sm rounded-control"><Trash2 size={14} /></button>
+                                <span className="text-xs font-medium text-[var(--text-secondary)]">{groupLabel(type)} {index + 1}</span>
+                                <button type="button" aria-label={`Remove ${groupLabel(type).toLowerCase()} ${index + 1}`} onClick={() => setBlocks((current) => current.filter((item) => item.key !== block.key))} className="apex-btn apex-btn-ghost apex-btn-icon apex-btn-sm rounded-control"><Trash2 size={14} /></button>
                               </div>
                             )}
-                            <div className="grid gap-4 sm:grid-cols-2">
-                              {block.unlisted ? (
+                            {mayKeep(block) && <OldItemChoice type={typeLabel(block.type)} code={block.asset!.assetCode} value={oldItemOf(block)}
+                              onChange={(choice) => { setFormError(''); setOldItems((current) => ({ ...current, [block.asset!.id]: choice })); }} />}
+                            {oldItemOf(block) === 'RETURN' && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                              {block.custom ? (
+                                <TextField label="What is it?" value={block.type} onChange={(name) => updateBlock(block.key, { type: name })} required maxLength={60} placeholder="e.g. HDMI cable"
+                                  hint={shownTypes.includes(block.type.trim().toUpperCase()) ? `${typeLabel(block.type.trim())} is in the list above. Tick it there to find it by Asset ID.` : undefined} />
+                              ) : block.unlisted ? (
                                 <div className="grid min-w-0 gap-1.5">
                                   <TextField label="Asset ID on the sticker" value={block.stickerCode} maxLength={40} placeholder="Leave empty if there is no sticker" hint="Only if the asset has a sticker."
                                     onChange={(stickerCode) => updateBlock(block.key, { stickerCode })} />
@@ -415,8 +524,8 @@ export default function AssetFormPage() {
                                 </div>
                               )}
                               <TextField label="Brand / model" value={block.brandModel} onChange={(brandModel) => updateBlock(block.key, { brandModel })} required />
-                              <TextField label="Serial number" value={block.serialNumber} onChange={(serialNumber) => updateBlock(block.key, { serialNumber })} required={block.unlisted}
-                                hint={block.unlisted ? 'It’s on the label underneath. HR uses it to find or add the asset.' : undefined} />
+                              <TextField label="Serial number" value={block.serialNumber} onChange={(serialNumber) => updateBlock(block.key, { serialNumber })} required={needsSerial(block)}
+                                hint={needsSerial(block) ? 'It’s on the label underneath. HR uses it to find or add the asset.' : undefined} />
                               <label className="grid gap-1.5">
                                 <span className="apex-label">Condition <span className="text-[var(--danger-text)]">*</span></span>
                                 <select value={block.condition} onChange={(event) => updateBlock(block.key, { condition: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm">
@@ -436,10 +545,12 @@ export default function AssetFormPage() {
                               {block.ownership === 'RENTED' && (
                                 <label className="grid gap-1.5">
                                   <span className="apex-label">Company / entity <span className="text-[var(--danger-text)]">*</span></span>
-                                  <select value={block.entityName} onChange={(event) => updateBlock(block.key, { entityName: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm">
+                                  <select value={entityIsOther(block) ? OTHER : block.entityName} onChange={(event) => updateBlock(block.key, event.target.value === OTHER ? { otherEntity: true, entityName: '' } : { otherEntity: false, entityName: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm">
                                     <option value="">Choose the rental company</option>
                                     {ENTITIES.filter((entity) => entity !== 'Company').map((entity) => <option key={entity}>{entity}</option>)}
+                                    <option value={OTHER}>Other</option>
                                   </select>
+                                  {entityIsOther(block) && <input aria-label="Rental company name" placeholder="Type the company name" maxLength={60} value={block.entityName} onChange={(event) => updateBlock(block.key, { otherEntity: true, entityName: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm" />}
                                 </label>
                               )}
                               <TextField label={isAssign ? 'Issue date' : 'Return date'} type="date" value={block.date} onChange={(date) => updateBlock(block.key, { date })} required />
@@ -459,7 +570,7 @@ export default function AssetFormPage() {
                               <div className="sm:col-span-2">
                                 <TextField label="Note" value={block.remark} onChange={(remark) => updateBlock(block.key, { remark })} placeholder="A scratch, a missing key…" maxLength={500} />
                               </div>
-                            </div>
+                            </div>}
                           </div>
                         );
                       })}
@@ -469,76 +580,76 @@ export default function AssetFormPage() {
               </div>
             )}
 
-            {!canFill && items.length > 0 && (
-              <div className="mt-4 divide-y divide-[var(--border-subtle)] rounded-card border border-[var(--border-primary)]">
-                {items.map((item) => <SubmittedItem key={item.id} item={item} isAssign={isAssign} showHolder={form.viewer.canManage} />)}
-              </div>
-            )}
             </>)}
           </Section>
 
-          <Section number={4} title={isAssign ? 'Issued by admin' : 'Handed over to admin'}>
-            {canFill ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
-                <div className="grid gap-1.5">
-                  <label htmlFor="asset-form-admin-name" className="apex-label">Admin name <span className="text-[var(--danger-text)]">*</span></label>
-                  <SearchableSelect id="asset-form-admin-name" value={issuedById} onChange={(event) => setIssuedById(event.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={issuersQuery.isLoading}>
-                    <option value="">{issuersQuery.isLoading ? 'Loading…' : isAssign ? 'Who gave you the asset?' : 'Who took the asset back?'}</option>
-                    {(issuersQuery.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                  </SearchableSelect>
-                </div>
-                <div className="grid gap-1.5">
-                  <span className="apex-label">Date</span>
-                  <p className="flex h-9 items-center rounded-control border border-[var(--border-primary)] px-3 text-sm tabular-nums text-[var(--text-primary)]">{formatDay(today)}</p>
-                  <span className="text-xs text-[var(--text-secondary)]">Today, the day you fill in this form. Each asset above keeps its own {isAssign ? 'issue' : 'return'} date.</span>
-                </div>
+          {keepsAll ? (
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {formError && <p role="alert" className="mr-auto text-sm text-[var(--danger-text)]">{formError}</p>}
+              <button type="submit" disabled={submit.isPending} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">{submit.isPending ? 'Saving…' : 'Save'}</button>
+            </div>
+          ) : (
+          <Section title="Sign">
+            <div className="space-y-4">
+              {/* Not inside a wrapping <label>: a click on a list row would re-open the list. */}
+              {transfer ? <ReadField label={isAssign ? 'Given by' : 'Given to'} value={other} /> : <div className="grid gap-1.5">
+                <label htmlFor="asset-form-admin-name" className="apex-label">{isAssign ? 'Issued by' : 'Handed over to'} <span className="text-[var(--danger-text)]">*</span></label>
+                <SearchableSelect id="asset-form-admin-name" value={issuedById} onChange={(event) => setIssuedById(event.target.value)} triggerClassName="apex-input h-9 rounded-control px-3 text-sm" disabled={issuersQuery.isLoading}>
+                  <option value="">{issuersQuery.isLoading ? 'Loading…' : isAssign ? 'Who gave you the asset?' : 'Who took the asset back?'}</option>
+                  {(issuersQuery.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                </SearchableSelect>
+              </div>}
+              <EmployeePhotoCamera label="Your photo" onChange={(next) => { setPhoto(next); if (next) setFormError(''); }} />
+              <label className="flex cursor-pointer items-start gap-3 rounded-control border border-[var(--border-primary)] p-3">
+                <input type="checkbox" checked={acknowledged} onChange={(event) => { setAcknowledged(event.target.checked); if (event.target.checked) setFormError(''); }} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]" />
+                <span className="text-sm text-[var(--text-primary)]">{form.acknowledgementPreview.replace('___', details.name.trim() || '(your name)')}</span>
+              </label>
+              {formError && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{formError}</p>}
+              <div className="flex justify-end">
+                <button type="submit" disabled={submit.isPending} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">
+                  {submit.isPending ? 'Submitting…' : isAssign ? 'Submit form' : 'Submit handover'}
+                </button>
               </div>
-            ) : (
-              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <ReadField label="Admin name" value={form.issuedByName} />
-                <ReadField label="Date" value={formatDay(form.issuedDate)} />
-                <ReadField label="Form sent by" value={`${form.sentByName}, ${formatMoment(form.sentAt)}`} />
-              </dl>
-            )}
+            </div>
           </Section>
-
-          <Section number={5} title="Employee acknowledgement">
-            {form.acknowledgedAt ? (
-              <div className="space-y-4">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[var(--success-text)]" />
-                  <div>
-                    <p className="text-sm text-[var(--text-primary)]">{form.acknowledgementText}</p>
-                    <p className="mt-1 text-xs text-[var(--text-secondary)]">Ticked by {form.recipientName}&apos;s Apex account on {formatMoment(form.acknowledgedAt)}</p>
-                  </div>
-                </div>
-                <SignatureRecord form={form} drawnUrl={drawnUrl} />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <SignatureFields choice={signature} enteredName={details.name} onChange={(next) => { setSignature(next); setFormError(''); }} />
-                <label className="flex cursor-pointer items-start gap-3 rounded-control border border-[var(--border-primary)] p-3">
-                  <input type="checkbox" checked={acknowledged} onChange={(event) => { setAcknowledged(event.target.checked); if (event.target.checked) setFormError(''); }} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]" />
-                  <span className="text-sm text-[var(--text-primary)]">{form.acknowledgementPreview.replace('___', details.name.trim() || '(your name)')}</span>
-                </label>
-                {formError && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{formError}</p>}
-                <div className="flex justify-end">
-                  <button type="submit" disabled={submit.isPending} className="apex-btn apex-btn-primary rounded-control disabled:opacity-50">
-                    {submit.isPending ? 'Submitting…' : isAssign ? 'Submit form' : 'Submit handover'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </Section>
+          )}
         </form>
       )}
 
+      {!canFill && items.length > 0 && (
+        <Section title="Assets on this form">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-card border border-[var(--border-primary)]">
+            {items.map((item) => <SubmittedItem key={item.id} item={transfer && item.outcome === 'RETURNED' ? { ...item, outcome: `Given to ${transfer.colleagueName}` } : item} isAssign={isAssign} showHolder={form.viewer.canManage} />)}
+          </div>
+        </Section>
+      )}
+
+      {form.acknowledgedAt && (
+        <Section title="Signed">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <ReadField label="Signed with" value={signatureMethodLabel(form.signatureMethod)} />
+            <ReadField label="Signed on" value={form.signedAt ? formatMoment(form.signedAt) : 'Not recorded'} />
+            <ReadField label="Ticked in Apex by" value={form.recipientName} />
+            <ReadField label="Ticked on" value={formatMoment(form.acknowledgedAt)} />
+            <ReadField label="Form sent by" value={form.sentByName} />
+            <ReadField label="Sent on" value={formatMoment(form.sentAt)} />
+          </dl>
+          {form.signatureMethod === 'PHOTO' && drawn && (
+            <div className="mt-4"><SavedFormPhoto formId={form.id} photoId={drawn.id} takenAt={drawn.createdAt} label={`Photo of ${form.recipientName}`} /></div>
+          )}
+          {differences.length > 0 && (
+            <ul className="mt-4 space-y-1 text-xs text-[var(--warning-text)]">
+              {differences.map(([label, typed, profile]) => <li key={label}>{label}: typed “{typed}”, Apex profile says “{profile}”</li>)}
+            </ul>
+          )}
+        </Section>
+      )}
+
       {canReview && (
-        <Section number={6} title="HR review">
+        <Section title="HR review">
           <p className="mb-4 text-sm text-[var(--text-secondary)]">
             {pendingItems.some(needsResolving) && `${form.recipientName} couldn't find ${pendingItems.filter(needsResolving).length === 1 ? 'one asset' : 'some assets'} in the Apex list. Link each to an asset in Apex, register it as new, or reject it. `}
-            {pendingItems.some((item) => !needsResolving(item)) && `Apex showed some assets as not free when ${form.recipientName} submitted. Assigning moves the asset to ${form.recipientName} and closes the old assignment.`}
+            {transfer ? `If you don’t give it, the item stays with ${transfer.giverName} and both forms end.` : pendingItems.some((item) => !needsResolving(item)) && `Apex showed some assets as not free when ${form.recipientName} submitted. Assigning moves the asset to ${form.recipientName} and closes the old assignment.`}
           </p>
           <div className="space-y-3">
             {pendingItems.map((item) => needsResolving(item) ? (
@@ -550,10 +661,10 @@ export default function AssetFormPage() {
               <div key={item.id} className="grid items-end gap-3 rounded-control bg-[var(--bg-secondary)] p-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-[var(--text-primary)]">{item.assetCode} · {item.brandModel}</p>
-                  <p className="text-xs text-[var(--warning-text)]">{item.response === 'PROBLEM' ? `${form.recipientName} says: ${item.employeeRemark}` : item.heldByName ? `Apex shows ${item.heldByName} has it` : `Apex status was ${item.priorAssetStatus.replaceAll('_', ' ').toLowerCase()}`}</p>
+                  <p className="text-xs text-[var(--warning-text)]">{item.response === 'NOT_RECEIVED' ? `${form.recipientName} says: ${item.employeeRemark}` : item.heldByName ? `Apex shows ${item.heldByName} has it` : `Apex status was ${item.priorAssetStatus.replaceAll('_', ' ').toLowerCase()}`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {([['ASSIGN', item.response === 'PROBLEM' ? `Assign anyway` : `Assign to ${form.recipientName}`], ['REJECT', item.response === 'PROBLEM' ? 'Take back to stock' : 'Reject']] as const).map(([value, label]) => (
+                  {([['ASSIGN', item.response === 'NOT_RECEIVED' ? `Assign anyway` : `Assign to ${form.recipientName}`], ['REJECT', transfer ? 'Don’t give it' : item.response === 'NOT_RECEIVED' ? 'Take back to stock' : 'Reject']] as const).map(([value, label]) => (
                     <label key={value} className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-control border px-3 text-sm ${decisions[item.id]?.decision === value ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent-text)]' : 'border-[var(--border-primary)] bg-[var(--surface-card)]'}`}>
                       <input type="radio" name={`decision-${item.id}`} checked={decisions[item.id]?.decision === value} onChange={() => setDecisions((current) => ({ ...current, [item.id]: { note: current[item.id]?.note ?? '', decision: value } }))} className="accent-[var(--accent)]" /> {label}
                     </label>
@@ -579,8 +690,8 @@ export default function AssetFormPage() {
       )}
 
       {isAssign && form.status === 'COMPLETED' && form.verifiedAt && (
-        <Section number={6} title="HR review">
-          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Section title="HR review">
+          <dl className="grid gap-4 sm:grid-cols-2">
             <ReadField label="Reviewed by" value={form.verifiedByName} />
             <ReadField label="Reviewed on" value={formatMoment(form.verifiedAt)} />
             <div className="sm:col-span-2"><ReadField label="Admin remark" value={form.adminRemark} /></div>
@@ -588,12 +699,13 @@ export default function AssetFormPage() {
         </Section>
       )}
 
-      {!isAssign && (form.status === 'SUBMITTED' || form.status === 'COMPLETED') && (
-        <Section number={6} title="Return details (filled by HR / admin)">
+      {!isAssign && !transfer && (form.status === 'SUBMITTED' || form.status === 'COMPLETED') && (
+        <Section title="Return details (filled by HR / admin)">
           {canVerify ? (
             <div className="space-y-4">
               {items.map((item) => {
-                const check = checks[item.id] ?? { condition: item.employeeCondition ?? 'Good', needsRepair: false };
+                const check: Check = checks[item.id] ?? { condition: item.employeeCondition ?? 'Good' };
+                const sendForRepair = check.needsRepair ?? (Boolean(form.forRepair) || check.condition.trim().toLowerCase() === 'damaged');
                 const setCheck = (patch: Partial<Check>) => setChecks((current) => ({ ...current, [item.id]: { ...check, ...patch } }));
                 if (needsResolving(item)) {
                   return (
@@ -609,7 +721,7 @@ export default function AssetFormPage() {
                             </select>
                           </label>
                           <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[var(--text-primary)]">
-                            <input type="checkbox" checked={check.needsRepair} onChange={(event) => setCheck({ needsRepair: event.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
+                            <input type="checkbox" checked={sendForRepair} onChange={(event) => setCheck({ needsRepair: event.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
                             Send for repair
                           </label>
                         </div>
@@ -630,7 +742,7 @@ export default function AssetFormPage() {
                       </select>
                     </label>
                     <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[var(--text-primary)]">
-                      <input type="checkbox" checked={check.needsRepair} onChange={(event) => setCheck({ needsRepair: event.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
+                      <input type="checkbox" checked={sendForRepair} onChange={(event) => setCheck({ needsRepair: event.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
                       Send for repair
                     </label>
                   </div>
@@ -650,7 +762,7 @@ export default function AssetFormPage() {
               </div>
             </div>
           ) : form.verifiedAt ? (
-            <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-4 sm:grid-cols-2">
               <ReadField label="Received & verified by" value={form.verifiedByName} />
               <ReadField label="Checked in" value={formatMoment(form.verifiedAt)} />
               <div className="sm:col-span-2"><ReadField label="Admin remark" value={form.adminRemark} /></div>
@@ -661,7 +773,7 @@ export default function AssetFormPage() {
         </Section>
       )}
 
-      <Section number={7} title="Signed copies">
+      <Section title="Signed copies">
         {form.status !== 'CANCELLED' && !form.acknowledgedAt && form.viewer.isRecipient && (
           <p className="mb-3 text-sm text-[var(--text-secondary)]">Prefer paper? Use “Download / print form”, sign it, and upload a photo or scan here.</p>
         )}
@@ -682,7 +794,10 @@ export default function AssetFormPage() {
         </section>
       )}
 
-      <PrintableAssetForm form={form} company={company.data ?? null} employeeSignatureUrl={drawnUrl} adminSignatureUrl={adminSignatureUrl} adminName={isAwaitingEmployee(form.status) ? user?.name ?? null : null} />
+      </div>
+      </div>
+
+      <SheetPrintArea><AssetFormSheet data={sheet} /></SheetPrintArea>
 
       {askMore && <AskMoreDialog formId={form.id} types={typesQuery.data ?? []} onClose={() => setAskMore(false)} />}
 
@@ -699,29 +814,6 @@ export default function AssetFormPage() {
         </div>
       )}
     </div>
-  );
-}
-
-/** How a submitted form was signed: method, when, and the drawn picture or typed name. Missing data says so. */
-function SignatureRecord({ form, drawnUrl }: { form: Detail; drawnUrl: string | null }) {
-  return (
-    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <ReadField label="Signed with" value={signatureMethodLabel(form.signatureMethod)} />
-      <ReadField label="Signed on" value={form.signedAt ? formatMoment(form.signedAt) : 'Not recorded'} />
-      {form.signatureMethod === 'DRAWN' && (
-        <div className="sm:col-span-2">
-          <dt className="text-xs font-medium text-[var(--text-secondary)]">Signature</dt>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <dd className="mt-1">{drawnUrl ? <img src={drawnUrl} alt={`Signature of ${form.enteredName ?? form.recipientName}`} className="h-16 max-w-[260px] rounded-control border border-[var(--border-subtle)] bg-white object-contain" /> : <span className="text-sm text-[var(--text-secondary)]">Not recorded</span>}</dd>
-        </div>
-      )}
-      {form.signatureMethod === 'TYPED' && (
-        <div className="sm:col-span-2">
-          <dt className="text-xs font-medium text-[var(--text-secondary)]">Signature</dt>
-          <dd className="mt-1 font-serif text-xl italic text-[var(--text-primary)]">{form.enteredName ?? 'Not recorded'}</dd>
-        </div>
-      )}
-    </dl>
   );
 }
 
@@ -742,7 +834,7 @@ function PickedItem({ item, answer, onChange }: { item: AssetFormItem; answer: A
           {choice(false, 'Something is wrong')}
         </div>
       </div>
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid gap-4 sm:grid-cols-2">
         <ReadField label="Brand / model" value={item.brandModel} />
         <ReadField label="Specification" value={item.specification} />
         <ReadField label="Serial number" value={item.serialNumber} />
@@ -764,17 +856,19 @@ function PickedItem({ item, answer, onChange }: { item: AssetFormItem; answer: A
 
 /** "Ask for one more asset": goes to HR on the same asset ticket. */
 function AskMoreDialog({ formId, types, onClose }: { formId: string; types: string[]; onClose: () => void }) {
+  const [other, setOther] = useState('');
   const [assetType, setAssetType] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const ask = useMutation({
-    mutationFn: () => r<{ line: string }>(api.post(`/asset-tickets/from-form/${formId}/extra`, { assetType, quantity, reason })),
+    mutationFn: () => r<{ line: string }>(api.post(`/asset-tickets/from-form/${formId}/extra`, { ...(assetType === OTHER ? { assetType: other.trim(), custom: true } : { assetType }), quantity, reason })),
     onSuccess: (result) => { toast.success(`Sent to HR: ${result.line}`); onClose(); },
     onError: (failure) => setError(errorText(failure, 'Could not send the request.')),
   });
   const submit = () => {
     if (!assetType) return setError('Choose the asset type.');
+    if (assetType === OTHER && !other.trim()) return setError('Type what item you need.');
     if (!reason.trim()) return setError('Say why you need it.');
     setError('');
     ask.mutate();
@@ -793,6 +887,7 @@ function AskMoreDialog({ formId, types, onClose }: { formId: string; types: stri
               <select autoFocus value={assetType} onChange={(event) => setAssetType(event.target.value)} className="apex-input h-9 rounded-control px-3 text-sm">
                 <option value="">Choose…</option>
                 {types.map((type) => <option key={type} value={type}>{typeLabel(type)}</option>)}
+                <option value={OTHER}>Other</option>
               </select>
             </label>
             <label className="grid gap-1.5">
@@ -800,6 +895,7 @@ function AskMoreDialog({ formId, types, onClose }: { formId: string; types: stri
               <input type="number" min={1} max={5} value={quantity} onChange={(event) => setQuantity(Math.max(1, Math.min(5, Number(event.target.value) || 1)))} className="apex-input h-9 rounded-control px-3 text-sm tabular-nums" />
             </label>
           </div>
+          {assetType === OTHER && <TextField label="What item do you need?" value={other} onChange={setOther} required maxLength={60} placeholder="e.g. HDMI cable" />}
           <label className="grid gap-1.5">
             <span className="apex-label">Why do you need it? <span className="text-[var(--danger-text)]">*</span></span>
             <textarea value={reason} maxLength={300} rows={3} onChange={(event) => setReason(event.target.value)} className="apex-input rounded-control px-3 py-2 text-sm" />
@@ -844,7 +940,7 @@ function ResolveUnregistered({ formId, purpose, item, answer, onChange }: {
         </p>
         {item.suggestedAssetCode
           ? <p className="text-xs text-[var(--warning-text)]">The serial number matches {item.suggestedAssetCode} in Apex. It may be the same asset.</p>
-          : <p className="text-xs text-[var(--text-tertiary)]">No asset in Apex has this serial number.</p>}
+          : <p className="text-xs text-[var(--text-tertiary)]">{item.serialNumber ? 'No asset in Apex has this serial number.' : 'No serial number was given.'}</p>}
       </div>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={`What to do with ${itemLabel(item)}`}>
         {options.map(([value, label]) => (
@@ -872,7 +968,7 @@ function ResolveUnregistered({ formId, purpose, item, answer, onChange }: {
             hint={[
               suggested ? `Leave empty to give it ${suggested}.` : nextCode.isLoading ? undefined : 'This type has no ID prefix yet, so type the Asset ID.',
               item.enteredAssetCode ? `The sticker says ${item.enteredAssetCode}; type it to keep that ID.` : undefined,
-              purpose === 'ASSIGN' ? 'Apex creates the asset from what the employee typed and assigns it to them. Add cost and vendor later in Inventory.' : 'Apex creates the asset from what the employee typed and puts it in stock.',
+              purpose === 'ASSIGN' ? 'Apex creates the asset from what the employee typed and assigns it to them. Add cost and vendor later in Assets.' : 'Apex creates the asset from what the employee typed and puts it in stock.',
             ].filter(Boolean).join(' ')} />
         </div>
       )}
@@ -882,7 +978,7 @@ function ResolveUnregistered({ formId, purpose, item, answer, onChange }: {
 
 function SubmittedItem({ item, isAssign, showHolder }: { item: AssetFormItem; isAssign: boolean; showHolder: boolean }) {
   const outcome = outcomeLabel(item.outcome);
-  const tone = item.outcome === 'ASSIGNED' || item.outcome === 'RETURNED' ? 'apex-badge-success'
+  const tone = item.outcome === 'ASSIGNED' || item.outcome === 'RETURNED' || item.outcome?.startsWith('Given to') ? 'apex-badge-success'
     : item.outcome === 'PENDING_REVIEW' || item.outcome === 'SENT_TO_REPAIR' ? 'apex-badge-warning'
       : item.outcome === 'REJECTED' ? 'apex-badge-danger' : 'apex-badge-neutral';
   return (
@@ -891,13 +987,13 @@ function SubmittedItem({ item, isAssign, showHolder }: { item: AssetFormItem; is
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">{typeLabel(item.assetTypeName)} · {itemLabel(item)}</h3>
         {outcome && <span className={`${tone} px-2 py-0.5 text-caption font-semibold`}>{outcome}</span>}
       </div>
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid gap-4 sm:grid-cols-2">
         <ReadField label="Asset ID" value={item.assetCode ?? 'Not in Apex yet'} />
         {item.unregistered && <ReadField label="Asset ID on the sticker" value={item.enteredAssetCode ?? 'No sticker'} />}
         <ReadField label="Brand / model" value={item.brandModel} />
         <ReadField label="Serial number" value={item.serialNumber} />
         <ReadField label="Ownership" value={item.ownership === 'RENTED' ? `Rental · ${item.entityName ?? '—'}` : 'Company'} />
-        <ReadField label="Condition" value={item.employeeCondition} />
+        <ReadField label="Condition" value={item.employeeCondition ?? item.conditionAtIssue} />
         <ReadField label={isAssign ? 'Issue date' : 'Return date'} value={formatDay(isAssign ? item.issueDate : item.returnDate)} />
         {isLaptopType(item.assetTypeName) && <ReadField label="Charger" value={item.chargerIncluded === null ? '—' : item.chargerIncluded ? 'Yes' : 'No'} />}
         {item.verifiedCondition && <ReadField label="HR note" value={item.verifiedCondition} />}

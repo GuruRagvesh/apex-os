@@ -323,4 +323,11 @@ describe('Attendance KPI cards', () => {
     expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('No processed days yet');
     expect(screen.queryByText('0.0%')).not.toBeInTheDocument();
   });
+
+  it('Unresolved attendance is a share of the days people came in, so it never passes 100%', () => {
+    const total = { ...FX.analytics.kpis.total, inDays: 2, halfDays: 0, cameIn: 10, missingIn: 1, missingOut: 5 };
+    render(<TipProvider><AttendanceKpis data={{ ...FX.analytics, kpis: { ...FX.analytics.kpis, total } }} /></TipProvider>);
+    fireEvent.focus(screen.getByText('Unresolved attendance', { selector: 'div' }).closest('[tabindex]')!);
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('6 of 10 days');
+  });
 });

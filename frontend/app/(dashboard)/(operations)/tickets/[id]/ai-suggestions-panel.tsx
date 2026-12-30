@@ -36,7 +36,7 @@ export function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
 
   const rows = [
     { icon: <Lightbulb size={14} className="text-amber-500" />, label: 'Next Action', value: data?.nextAction },
-    { icon: <UserCheck size={14} className="text-indigo-500" />, label: 'Suggested Assignee', value: data?.suggestedAssignee },
+    { icon: <UserCheck size={14} className="text-[var(--accent)]" />, label: 'Suggested Assignee', value: data?.suggestedAssignee },
     { icon: <Hourglass size={14} className="text-emerald-500" />, label: 'Estimated Time', value: data?.estimatedTime },
   ];
 
@@ -51,7 +51,7 @@ export function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
       >
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-md flex items-center justify-center"
-            style={{ background: 'linear-gradient(135deg,#1e40af,#4f46e5)' }}>
+            style={{ background: 'var(--accent)' }}>
             <Sparkles size={12} className="text-white" />
           </div>
           <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>AI Suggestions</span>
@@ -72,7 +72,7 @@ export function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
         <div className="px-4 pb-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
           {isLoading && (
             <div className="flex items-center gap-2 py-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
-              <Loader2 size={16} className="animate-spin text-indigo-400" />
+              <Loader2 size={16} className="animate-spin text-[var(--accent)]" />
               Analysing ticket with AI…
             </div>
           )}
@@ -101,7 +101,7 @@ export function AiSuggestionsPanel({ ticketId }: { ticketId: string }) {
               ))}
               <button
                 onClick={() => { setFetched(false); refetch(); }}
-                className="text-xs text-indigo-500 hover:text-indigo-700 mt-1"
+                className="text-xs text-[var(--accent-text)] hover:underline mt-1"
               >
                 ↺ Refresh suggestions
               </button>

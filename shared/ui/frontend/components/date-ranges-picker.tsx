@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { pageRect, pageViewport } from '@apex/shared-utilities';
-import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 /** One created-date range, both ends 'yyyy-MM-dd' and inclusive. */
 export type DateRange = { from: string; to: string };
@@ -35,6 +35,19 @@ export function normalizeRanges(ranges: DateRange[]): DateRange[] {
     } else out.push({ ...r });
   }
   return out;
+}
+
+const dayBefore = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+};
+
+/** The ranges with these days taken out of them. */
+export function removeDays(ranges: DateRange[], gone: DateRange): DateRange[] {
+  return ranges.flatMap((r) => (r.to < gone.from || r.from > gone.to ? [r] : [
+    ...(r.from < gone.from ? [{ from: r.from, to: dayBefore(gone.from) }] : []),
+    ...(r.to > gone.to ? [{ from: dayAfter(gone.to), to: r.to }] : []),
+  ]));
 }
 
 /** The URL's dateRanges value ('from..to;from..to') as ranges. */
@@ -104,6 +117,11 @@ export function CreatedRangeFilter({
   presets,
   activePreset,
   onPreset,
+  emptyLabel,
+  startMonth,
+  allowFuture = false,
+  weeks = false,
+  triggerClassName,
 }: {
   ranges: DateRange[];
   onApply: (ranges: DateRange[]) => void;
@@ -114,18 +132,33 @@ export function CreatedRangeFilter({
   presets?: DatePreset[];
   activePreset?: string | null;
   onPreset?: (id: string) => void;
+  /** Words on the button when no dates are picked (Calendar: "December 2026"). */
+  emptyLabel?: string;
+  /** 'yyyy-MM' the pop-up opens on when no dates are picked. */
+  startMonth?: string;
+  /** Days after today can be picked too. */
+  allowFuture?: boolean;
+  /** A "Week 1" button before each row of days, and clicking a picked day takes it out again. */
+  weeks?: boolean;
+  /** Replaces the button's own look; it then shows a calendar icon instead of the label. */
+  triggerClassName?: string;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [alignRight, setAlignRight] = useState(false);
+  /** Phones: neither side has room, so the pop-up is moved left by this much. */
+  const [shift, setShift] = useState<number | null>(null);
   const [step, setStep] = useState<'months' | 'days'>('months');
   const [draft, setDraft] = useState<DateRange[]>(ranges);
   const [drag, setDrag] = useState<{ anchor: string; over: string } | null>(null);
   const now = new Date();
-  const maxMonth = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
-  const today = `${maxMonth}-${pad2(now.getDate())}`;
-  const maxYear = now.getFullYear();
-  const firstMonth = ranges[0]?.from.slice(0, 7) || maxMonth;
+  const thisMonth = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  const today = `${thisMonth}-${pad2(now.getDate())}`;
+  const thisYear = now.getFullYear();
+  const maxMonth = allowFuture ? '9999-12' : thisMonth;
+  const maxYear = allowFuture ? 9999 : thisYear;
+  const maxDay = allowFuture ? '9999-12-31' : today;
+  const firstMonth = ranges[0]?.from.slice(0, 7) || startMonth || thisMonth;
   const [viewYear, setViewYear] = useState(Number(firstMonth.slice(0, 4)));
   const [viewMonth, setViewMonth] = useState(firstMonth);
   const active = ranges.length > 0;
@@ -150,7 +183,10 @@ export function CreatedRangeFilter({
     if (!open) {
       // Open towards whichever side has room, so the pop-up never leaves the screen.
       const rect = rootRef.current ? pageRect(rootRef.current) : null;
-      setAlignRight(Boolean(rect && rect.left + 336 > pageViewport().width));
+      const screenWidth = pageViewport().width;
+      const width = Math.min(320, screenWidth - 32);
+      setAlignRight(Boolean(rect && rect.left + 336 > screenWidth));
+      setShift(rect && rect.left + 336 > screenWidth && rect.right - width < 0 ? screenWidth - 16 - width - rect.left : null);
       setStep('months');
       setDraft(ranges);
       setDrag(null);
@@ -177,7 +213,7 @@ export function CreatedRangeFilter({
   const dayAt = (x: number, y: number) => {
     const el = document.elementFromPoint(x, y)?.closest('[data-day]') as HTMLElement | null;
     const date = el?.dataset.day;
-    return date && date <= today ? date : null;
+    return date && date <= maxDay ? date : null;
   };
   const onGridDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -194,7 +230,9 @@ export function CreatedRangeFilter({
   const finishDrag = () => {
     if (!drag) return;
     const [from, to] = drag.anchor <= drag.over ? [drag.anchor, drag.over] : [drag.over, drag.anchor];
-    addRange({ from, to });
+    // With weeks on, one click on a picked day takes it out, so days can be dropped from a picked week.
+    if (weeks && from === to && inDraft(from)) setDraft((current) => removeDays(current, { from, to }));
+    else addRange({ from, to });
     setDrag(null);
   };
   useEffect(() => {
@@ -218,15 +256,23 @@ export function CreatedRangeFilter({
   const textBtn = 'inline-flex h-8 items-center gap-1 rounded-[12px] px-1 text-[14px] font-semibold text-[var(--accent)] hover:underline';
   const outlineBtn = 'inline-flex h-8 items-center rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-3 text-[14px] font-semibold text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50';
   const fillBtn = 'inline-flex h-8 items-center rounded-[12px] bg-[var(--accent)] px-3 text-[14px] font-semibold text-[#FFFFFF] disabled:cursor-not-allowed disabled:opacity-50';
+  /** The Sunday to Saturday week a row of days belongs to; the first and last can reach into the next month. */
+  const weekOf = (row: number): DateRange => {
+    const day = (n: number) => new Date(Date.UTC(vy, vm - 1, n)).toISOString().slice(0, 10);
+    const first = row * 7 + 1 - lead;
+    return { from: day(first), to: day(first + 6) };
+  };
+  const weekPicked = (w: DateRange) => draft.some((r) => r.from <= w.from && r.to >= w.to);
+  const toggleWeek = (w: DateRange) => (weekPicked(w) ? setDraft((current) => removeDays(current, w)) : addRange(w));
   const presetLabel = !ranges.length && activePreset ? presets?.find((p) => p.id === activePreset)?.label : undefined;
-  const shownLabel = presetLabel ?? buttonLabel(ranges, maxYear);
+  const shownLabel = presetLabel ?? (!ranges.length && emptyLabel ? emptyLabel : buttonLabel(ranges, thisYear));
 
   const chips = draft.length > 0 && (
     <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Picked ranges">
       {draft.map((r) => (
         <span key={`${r.from}${r.to}`} className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--accent)] pl-2.5 pr-1 text-[12px] font-semibold text-[#FFFFFF]">
-          {rangeLabel(r, maxYear)}
-          <button type="button" onClick={() => removeRange(r)} className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-[rgba(255,255,255,.2)]" aria-label={`Remove ${rangeLabel(r, maxYear)}`}>
+          {rangeLabel(r, thisYear)}
+          <button type="button" onClick={() => removeRange(r)} className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-[rgba(255,255,255,.2)]" aria-label={`Remove ${rangeLabel(r, thisYear)}`}>
             <X size={12} strokeWidth={2} aria-hidden="true" />
           </button>
         </span>
@@ -248,21 +294,23 @@ export function CreatedRangeFilter({
       <button
         type="button"
         onClick={toggle}
-        className="inline-flex h-8 max-w-full items-center gap-2 rounded-[12px] border bg-[var(--surface-card)] px-3 text-[14px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
-        style={{ borderColor: active || open ? 'var(--accent)' : 'var(--border-primary)' }}
+        className={triggerClassName ?? 'inline-flex h-8 max-w-full items-center gap-2 rounded-[12px] border bg-[var(--surface-card)] px-3 text-[14px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]'}
+        style={triggerClassName ? undefined : { borderColor: active || open ? 'var(--accent)' : 'var(--border-primary)' }}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Filter ${subject}: ${shownLabel}`}
         title={active ? ranges.map((r) => (r.from === r.to ? r.from : `${r.from} to ${r.to}`)).join(', ') : `Filter ${subject}`}
       >
-        <span className="text-[12px] font-bold uppercase leading-4 tracking-[0.06em] text-[var(--text-secondary)]">{label}</span>
+        {triggerClassName ? <CalendarDays size={16} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
+          : <span className="text-[12px] font-bold uppercase leading-4 tracking-[0.06em] text-[var(--text-secondary)]">{label}</span>}
         <span className="min-w-0 max-w-[220px] truncate whitespace-nowrap">{shownLabel}</span>
-        <ChevronDown size={16} strokeWidth={1.8} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+        <ChevronDown size={16} strokeWidth={1.8} className={`shrink-0 ${triggerClassName ? '' : 'text-[var(--text-secondary)]'}`} aria-hidden="true" />
       </button>
 
       {open && (
         <div
           className={`absolute top-full z-30 mt-2 w-[320px] max-w-[calc(100vw-32px)] rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-3 shadow-[0_16px_40px_rgba(0,11,43,.16)] ${alignRight ? 'right-0' : 'left-0'}`}
+          style={shift === null ? undefined : { left: shift, right: 'auto' }}
           role="dialog"
           data-dropdown-panel=""
           aria-label={step === 'months' ? 'Choose month' : 'Choose days'}
@@ -316,18 +364,31 @@ export function CreatedRangeFilter({
                 <strong className="text-center text-[14px] font-bold text-[var(--text-primary)]">{MONTH_LONG[vm - 1]} {vy}</strong>
                 <button type="button" className={navBtn} onClick={() => shiftView(1)} disabled={nextViewMonth > maxMonth} aria-label="Next month"><ChevronRight size={16} strokeWidth={1.8} /></button>
               </div>
-              <div className="grid grid-cols-7 gap-y-1 text-center">
+              <div className={`grid gap-y-1 text-center ${weeks ? 'grid-cols-[60px_repeat(7,minmax(0,1fr))]' : 'grid-cols-7'}`}>
+                {weeks && <span aria-hidden="true" />}
                 {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
                   <span key={`h${i}`} className="text-[12px] font-bold leading-4 text-[var(--text-secondary)]">{d}</span>
                 ))}
               </div>
               <div
-                className="mt-1 grid select-none grid-cols-7 gap-y-1 text-center"
+                className={`mt-1 grid select-none gap-y-1 text-center ${weeks ? 'grid-cols-[60px_repeat(7,minmax(0,1fr))]' : 'grid-cols-7'}`}
                 style={{ touchAction: 'none' }}
                 onPointerDown={onGridDown}
                 onPointerMove={onGridMove}
               >
-                {Array.from({ length: lead }, (_, i) => <i key={`b${i}`} />)}
+                {weeks && Array.from({ length: Math.ceil((lead + daysInMonth) / 7) }, (_, row) => {
+                  const w = weekOf(row);
+                  const on = weekPicked(w);
+                  return (
+                    <button key={`w${row}`} type="button" aria-pressed={on} aria-label={`Week ${row + 1}, ${rangeLabel(w, thisYear)}`} title={rangeLabel(w, thisYear)}
+                      onClick={() => toggleWeek(w)}
+                      className="mr-1.5 h-8 rounded-[12px] border text-[12px] font-semibold transition-colors hover:border-[var(--accent)]"
+                      style={{ gridColumn: 1, gridRow: row + 1, ...(on ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: '#FFFFFF' } : { borderColor: 'var(--border-primary)', color: 'var(--accent)' }) }}>
+                      Week {row + 1}
+                    </button>
+                  );
+                })}
+                {!weeks && Array.from({ length: lead }, (_, i) => <i key={`b${i}`} />)}
                 {Array.from({ length: daysInMonth }, (_, i) => {
                   const date = `${viewMonth}-${pad2(i + 1)}`;
                   const inDrag = Boolean(dragRange && date >= dragRange.from && date <= dragRange.to);
@@ -340,14 +401,19 @@ export function CreatedRangeFilter({
                       key={date}
                       type="button"
                       data-day={date}
-                      disabled={date > today}
+                      disabled={date > maxDay}
                       aria-pressed={picked}
                       aria-label={`${i + 1} ${MONTH_LONG[vm - 1]} ${vy}`}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addRange({ from: date, to: date }); } }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        if (weeks && inDraft(date)) setDraft((current) => removeDays(current, { from: date, to: date }));
+                        else addRange({ from: date, to: date });
+                      }}
                       className="h-8 text-[14px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                      style={picked
+                      style={{ ...(weeks ? { gridColumn: ((lead + i) % 7) + 2, gridRow: Math.floor((lead + i) / 7) + 1 } : null), ...(picked
                         ? { backgroundColor: strong ? 'var(--accent)' : 'var(--apex-brand-soft, rgba(24,70,139,.12))', color: strong ? '#FFFFFF' : 'var(--text-primary)', fontWeight: 700, borderRadius: radius }
-                        : date === today ? { boxShadow: 'inset 0 0 0 1px var(--accent)', color: 'var(--accent)', borderRadius: 12 } : { borderRadius: 12 }}
+                        : date === today ? { boxShadow: 'inset 0 0 0 1px var(--accent)', color: 'var(--accent)', borderRadius: 12 } : { borderRadius: 12 }) }}
                     >
                       {i + 1}
                     </button>

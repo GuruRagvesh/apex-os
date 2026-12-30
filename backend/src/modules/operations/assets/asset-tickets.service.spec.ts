@@ -7,7 +7,7 @@ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetTicketsController } from './asset-tickets.controller';
 import { AssetMailService } from './asset-mail.service';
 import { ManagerDecisionDto } from './dto/asset-manager-decision.dto';
-import { NO_MANAGER_REMARK } from './asset-ticket-rules';
+import { MANAGER_STEP, NO_MANAGER_REMARK, ticketResult } from './asset-ticket-rules';
 import { AssetTicketsService } from './asset-tickets.service';
 import { computeStory, registerRows, type AssetWorld } from '../../platform/hr-analytics/assets/hr-assets.compute';
 
@@ -20,14 +20,14 @@ function setup() {
   const prisma: any = {
     user: { findUnique: jest.fn() },
     assetType: { findMany: jest.fn().mockResolvedValue([{ name: 'Laptop' }, { name: 'Mouse' }, { name: 'Monitor' }]) },
-    assetRequest: { create: jest.fn().mockResolvedValue({ id: 'req-1' }), findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    assetRequest: { create: jest.fn().mockResolvedValue({ id: 'req-1' }), findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     assetForm: { findMany: jest.fn().mockResolvedValue([]) },
     ticket: { delete: jest.fn().mockResolvedValue({}), findUnique: jest.fn(), update: jest.fn() },
     ticketHistory: { create: jest.fn().mockResolvedValue({}) },
-    assetAllocation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn().mockResolvedValue({ id: 'al-new' }) },
+    assetAllocation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn().mockResolvedValue({ id: 'al-new' }) },
     companyAsset: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
     assetAuditEvent: { create: jest.fn().mockResolvedValue({}) },
-    assetFormItem: { findFirst: jest.fn().mockResolvedValue(null) },
+    assetFormItem: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
   };
   prisma.user.findFirst = jest.fn().mockResolvedValue(null);
   prisma.user.findMany = jest.fn().mockResolvedValue([]);
@@ -36,13 +36,15 @@ function setup() {
     create: jest.fn().mockResolvedValue({ id: 't-1', ticketId: 'TKT-101' }),
     findOne: jest.fn().mockResolvedValue({ id: 't-1' }),
     update: jest.fn().mockResolvedValue({}),
+    announceStatusChange: jest.fn().mockResolvedValue(undefined),
+    canOpen: jest.fn().mockResolvedValue(true),
   };
   const assets: any = {
     listUserAllocations: jest.fn().mockResolvedValue([{ id: 'al-1', returned: false, remarks: null, conditionAtIssue: 'Good', accessories: null, asset: { id: 'a1', assetCode: 'L-36', status: 'ALLOCATED', brandModel: 'Lenovo', assetType: { name: 'Laptop' } } }]),
     companyToday: jest.fn().mockReturnValue('2026-12-08'),
     assertCanReadPersonAssets: jest.fn().mockResolvedValue(undefined), // the read check (HR, admins or the person) is tested in profile-assets-hr-read.spec
   };
-  const mail: any = { handlers: jest.fn().mockResolvedValue([HR]), ticketRaised: jest.fn().mockResolvedValue(undefined), managerFor: jest.fn().mockResolvedValue(null) };
+  const mail: any = { handlers: jest.fn().mockResolvedValue([HR]), ticketRaised: jest.fn().mockResolvedValue(undefined), managerFor: jest.fn().mockResolvedValue(null), teamLeadAndManager: jest.fn().mockResolvedValue([]), ticketFinished: jest.fn().mockResolvedValue(undefined) };
   const notifications: any = { sendNotification: jest.fn().mockResolvedValue({}) };
   prisma.user.findUnique.mockImplementation(({ where }: any) => Promise.resolve(where.id === 'hr-1' ? HR : { id: 'emp-1', name: 'Shalini ', departmentId: 'dept-ai', department: { name: 'AI and R&D' }, workLocation: 'Pune HQ', reportingManager: null, isActive: true }));
   return { prisma, tickets, assets, mail, notifications, service: new AssetTicketsService(prisma, tickets, assets, mail, notifications) };
@@ -51,7 +53,7 @@ function setup() {
 describe('AssetTicketsService.create', () => {
   it('raises a Help ticket to the HR handler, with no due date, and stores the asset details', async () => {
     const { service, tickets, prisma, mail } = setup();
-    const result = await service.create(EMPLOYEE, { kind: 'NEW', title: 'Joining kit', items: [{ assetType: 'Laptop' }, { assetType: 'Mouse', quantity: 2 }] });
+    const result = await service.create(EMPLOYEE, { kind: 'NEW', title: 'Joining kit', items: [{ assetType: 'Laptop' }, { assetType: 'Mouse', quantity: 2 }], neededBy: '2099-01-15' });
 
     expect(result).toEqual({ ticketId: 't-1', ticketCode: 'TKT-101', requestId: 'req-1', nextStep: 'HR' });
     const [ticketData, creatorId] = tickets.create.mock.calls[0];
@@ -59,20 +61,29 @@ describe('AssetTicketsService.create', () => {
     expect(ticketData).toMatchObject({ type: 'HELP', category: 'HR', title: 'Joining kit', departmentId: 'dept-ai', targetDepartmentId: 'dept-hr', assignedToId: 'hr-1', assigneeIds: ['hr-1'] });
     expect(ticketData.dueDate).toBeUndefined();
     expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', ticketId: 't-1', employeeId: 'emp-1', employeeName: 'Shalini' });
-    expect(mail.ticketRaised).toHaveBeenCalledWith(expect.objectContaining({ ticketCode: 'TKT-101', lines: ['Laptop', 'Mouse x2'] }));
+    expect(mail.ticketRaised).toHaveBeenCalledWith(expect.objectContaining({ ticketCode: 'TKT-101', lines: ['Laptop', 'Mouse x2', 'Needed by 15 Jan 2099'] }));
   });
 
   it('removes the ticket again if the asset details cannot be saved', async () => {
     const { service, prisma } = setup();
     prisma.assetRequest.create.mockRejectedValue(new Error('db down'));
-    await expect(service.create(EMPLOYEE, { kind: 'NEW', title: 'x', items: [{ assetType: 'Laptop' }] })).rejects.toThrow('db down');
+    await expect(service.create(EMPLOYEE, { kind: 'NEW', title: 'x', items: [{ assetType: 'Laptop' }], neededBy: '2099-01-15' })).rejects.toThrow('db down');
     expect(prisma.ticket.delete).toHaveBeenCalledWith({ where: { id: 't-1' } });
+  });
+
+  it('an item marked missing is not offered, and a request for it is refused', async () => {
+    const { service, assets, tickets } = setup();
+    const [row] = await assets.listUserAllocations();
+    assets.listUserAllocations.mockResolvedValue([{ ...row, asset: { ...row.asset, missingSince: new Date('2026-12-01') } }]);
+    expect((await service.options(EMPLOYEE)).held).toEqual([]);
+    await expect(service.create(EMPLOYEE, { kind: 'REPAIR', title: 'x', items: [{ assetId: 'a1', problem: 'Broken' }] })).rejects.toThrow('assigned to you now');
+    expect(tickets.create).not.toHaveBeenCalled();
   });
 
   it('stops when no one in HR is set to receive asset tickets', async () => {
     const { service, mail, tickets } = setup();
     mail.handlers.mockResolvedValue([]);
-    await expect(service.create(EMPLOYEE, { kind: 'NEW', title: 'x', items: [{ assetType: 'Laptop' }] })).rejects.toThrow(/No one in HR/);
+    await expect(service.create(EMPLOYEE, { kind: 'NEW', title: 'x', items: [{ assetType: 'Laptop' }], neededBy: '2099-01-15' })).rejects.toThrow(/No one in HR/);
     expect(tickets.create).not.toHaveBeenCalled();
   });
 
@@ -81,6 +92,67 @@ describe('AssetTicketsService.create', () => {
     await service.create(EMPLOYEE, { kind: 'RETURN', title: 'Leaving', returnReason: 'LEAVING', lastWorkingDay: '2099-01-31', items: [{ assetId: 'a1', condition: 'GOOD' }] });
     expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestType: 'ASSET_RETURN', returnReason: 'LEAVING', linkedAssetId: 'a1' });
     expect(mail.ticketRaised.mock.calls[0][0].lines).toEqual(['L-36 Laptop, Lenovo: Good', 'Reason: Leaving the company, last working day 31 Jan 2099']);
+  });
+});
+
+describe('AssetTicketsService.changeAsset (once per ticket)', () => {
+  const read = new Date('2026-12-30T05:00:00Z');
+  const give = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'GIVE_TO_COLLEAGUE', employeeId: 'emp-1', employeeName: 'Shalini', status: 'ACCEPTED', decision: 'ACCEPTED', decidedByName: 'Hema Testname', decidedAt: read, updatedAt: read,
+    transferToUserId: 'emp-2', requestedItems: [{ assetId: 'usb', assetCode: 'OTH-05', assetType: 'USB', brandModel: null, given: true }] };
+  const body = { changes: [{ from: 'usb', to: 'a1' }] };
+
+  it('swaps the asset, sends it back to HR to approve, and tells HR', async () => {
+    const { service, prisma, notifications } = setup();
+    prisma.ticket.findUnique.mockResolvedValue({ assignedToId: 'hr-1' });
+    prisma.assetRequest.findUnique.mockResolvedValue(give);
+    await service.changeAsset(EMPLOYEE, 'req-1', body);
+    const { where, data } = prisma.assetRequest.updateMany.mock.calls[0][0];
+    expect(where).toMatchObject({ id: 'req-1', updatedAt: read });
+    expect(data).toMatchObject({ status: 'SUBMITTED', decision: null, decidedAt: null, linkedAssetId: 'a1' });
+    expect(data.requestedItems).toEqual([expect.objectContaining({ assetId: 'a1', assetCode: 'L-36', changedAt: expect.any(String), changedFrom: { assetCode: 'OTH-05', assetType: 'USB' } })]);
+    expect(data.requestedItems[0].given).toBeUndefined();
+    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ action: 'ASSET_CHANGED', before: { decision: 'ACCEPTED' } });
+    expect(notifications.sendNotification).toHaveBeenCalledWith('hr-1', 'assetForm', expect.objectContaining({ message: 'OTH-05 USB to L-36 Laptop. Please approve it again.' }));
+  });
+
+  it.each([
+    ['a second time', { requestedItems: [{ ...give.requestedItems[0], changedAt: read.toISOString() }] }, [], /already changed the asset once/],
+    ['after HR sent a form', {}, [{ id: 'f1', status: 'SENT' }], /already sent the forms/],
+    ['when it is closed', { decision: 'REJECTED' }, [], /already closed/],
+    ['on office supplies', { requestType: 'OFFICE_SUPPLY' }, [], /cannot be changed/],
+  ])('refuses %s', async (_when, patch, forms, message) => {
+    const { service, prisma } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...give, ...patch });
+    prisma.assetForm.findMany.mockResolvedValue(forms);
+    await expect(service.changeAsset(EMPLOYEE, 'req-1', body)).rejects.toThrow(message as RegExp);
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('only the requester, only an asset they hold, and never one on an open form', async () => {
+    const { service, prisma } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue(give);
+    await expect(service.changeAsset(HR, 'req-1', body)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.changeAsset(EMPLOYEE, 'req-1', { changes: [{ from: 'usb', to: 'nope' }] })).rejects.toThrow('assigned to you now');
+    await expect(service.changeAsset(EMPLOYEE, 'req-1', { changes: [{ from: 'usb', to: 'usb' }] })).rejects.toThrow('Pick another asset');
+    prisma.assetFormItem.findMany.mockResolvedValue([{ assetId: 'a1', form: { formCode: 'AF-9' } }]);
+    await expect(service.changeAsset(EMPLOYEE, 'req-1', body)).rejects.toThrow('L-36 is on open asset form AF-9');
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('two changes at once: the second is refused', async () => {
+    const { service, prisma } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue(give);
+    prisma.assetRequest.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.changeAsset(EMPLOYEE, 'req-1', body)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.assetAuditEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('a new request refuses an item on an open form, except when it is lost', async () => {
+    const { service, prisma, tickets } = setup();
+    prisma.assetFormItem.findMany.mockResolvedValue([{ assetId: 'a1', form: { formCode: 'AF-9' } }]);
+    await expect(service.create(EMPLOYEE, { kind: 'REPAIR', title: 'x', items: [{ assetId: 'a1', problem: 'Broken' }] })).rejects.toThrow('L-36 is on open asset form AF-9');
+    expect(tickets.create).not.toHaveBeenCalled();
+    await expect(service.create(EMPLOYEE, { kind: 'LOST', title: 'x', lostOn: '2026-12-01', items: [{ assetId: 'a1' }] })).resolves.toMatchObject({ requestId: 'req-1' });
   });
 });
 
@@ -99,7 +171,7 @@ describe('AssetTicketsService.decide', () => {
     await service.decide(HR, 'req-1', { decision: 'PARTIAL', given: [true, false], reason: 'NOT_IN_STOCK', note: 'Monitor' });
 
     const data = prisma.assetRequest.updateMany.mock.calls[0][0].data;
-    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerId: null }, { managerDecision: 'APPROVED' }] });
+    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toEqual({ id: 'req-1', decision: null, cancelledAt: null, OR: [{ managerDecision: null }, { managerDecision: 'APPROVED' }] });
     expect(data).toMatchObject({ decision: 'PARTIAL', status: 'PARTIALLY_ACCEPTED', decisionNote: 'Not in stock: Monitor', decidedById: 'hr-1' });
     expect(data.requestedItems.map((item: any) => item.given)).toEqual([true, false]);
     expect(tickets.update).not.toHaveBeenCalled();
@@ -164,6 +236,76 @@ describe('AssetTicketsService.syncStage', () => {
       await service.syncStage('req-1', HR);
       expect(prisma.assetForm.findMany).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('AssetTicketsService.ready: office supplies', () => {
+  it('tells the person who asked that their supplies are ready, and which', async () => {
+    const { service, prisma, notifications } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue({ id: 'req-1', ticketId: 't-1', requestCode: 'TKT-7', requestType: 'OFFICE_SUPPLY', employeeId: 'emp-1', decision: 'PARTIAL', status: 'PARTIALLY_ACCEPTED',
+      requestedItems: [{ assetType: 'Pen', quantity: 2, given: true }, { assetType: 'Stapler', quantity: 1, given: false }] });
+    jest.spyOn(service, 'forTicket').mockResolvedValue({} as any);
+    await service.ready(HR, 'req-1');
+    const [to, , notice] = notifications.sendNotification.mock.calls[0];
+    expect(to).toBe('emp-1');
+    expect(notice.title).toBe('The office supplies you requested are ready to collect (TKT-7)');
+    expect(notice.message).toMatch(/^.*Pen.*Collect from HR/);
+    expect(notice.message).not.toContain('Stapler');
+  });
+});
+
+describe('AssetTicketsService.closeLeft: HR will not give what was left off the form', () => {
+  const at = new Date('2026-12-29T05:00:00Z');
+  const start = () => {
+    const all = setup();
+    const row: any = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', employeeId: 'emp-1', decision: 'ACCEPTED', status: 'ACCEPTED', createdAt: at, decidedAt: at, updatedAt: at,
+      requestedItems: [{ assetType: 'Laptop', given: true }, { assetType: 'Desktop', given: true, leftAt: '2026-12-29T05:00:00.001Z' }] };
+    all.prisma.assetRequest.findUnique.mockImplementation(async () => ({ ...row }));
+    all.prisma.assetRequest.updateMany.mockImplementation(async ({ data }: any) => { Object.assign(row, data); return { count: 1 }; });
+    all.prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    all.prisma.assetForm.findMany.mockResolvedValue([{ id: 'f-1', purpose: 'ASSIGN', status: 'COMPLETED', sentAt: at, submittedAt: at, verifiedAt: at, recipientId: 'emp-1', items: [{ assetTypeName: 'LAPTOP' }] }]);
+    jest.spyOn(all.service, 'forTicket').mockResolvedValue({} as any);
+    return { ...all, row };
+  };
+
+  it('needs a reason, then refuses the item, tells the employee and completes the request', async () => {
+    const { service, row, notifications } = start();
+    await expect(service.closeLeft(HR, 'req-1', {})).rejects.toThrow('Choose a reason.');
+    await service.syncStage('req-1', HR);
+    expect(row.status).toBe('ACCEPTED');
+    await service.closeLeft(HR, 'req-1', { reason: 'NOT_IN_STOCK' });
+    expect(row.requestedItems[1]).toMatchObject({ assetType: 'Desktop', given: false, decisionNote: 'Not in stock' });
+    expect(row.status).toBe('COMPLETED');
+    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Desktop. Not in stock' }));
+    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Everything HR approved has been issued or checked in.' }));
+  });
+
+  it('refused until the employee has filled in every form; a replacement needs both', async () => {
+    const { service, prisma, row } = start();
+    const form = (purpose: string, status: string) => ({ id: `${purpose}-${status}`, purpose, status, sentAt: at, submittedAt: at, verifiedAt: null, recipientId: 'emp-1', items: [] });
+    const close = () => service.closeLeft(HR, 'req-1', { reason: 'NOT_IN_STOCK' });
+    prisma.assetForm.findMany.mockResolvedValue([form('ASSIGN', 'SENT')]);
+    await expect(close()).rejects.toThrow('has not filled in every form');
+    row.requestType = 'ASSET_REPLACEMENT';
+    prisma.assetForm.findMany.mockResolvedValue([form('ASSIGN', 'SENT'), form('HANDOVER', 'SENT')]);
+    await expect(close()).rejects.toThrow('has not filled in every form');
+    prisma.assetForm.findMany.mockResolvedValue([form('ASSIGN', 'COMPLETED'), form('HANDOVER', 'SENT')]);
+    await expect(close()).rejects.toThrow('has not filled in every form');
+    prisma.assetForm.findMany.mockResolvedValue([form('ASSIGN', 'COMPLETED'), form('HANDOVER', 'CANCELLED')]);
+    await expect(close()).rejects.toThrow('Send the return form');
+    expect(row.requestedItems[1].given).toBe(true);
+    // Both filled: HR may close it, but the ticket waits for HR to check the old item in.
+    prisma.assetForm.findMany.mockResolvedValue([form('ASSIGN', 'COMPLETED'), form('HANDOVER', 'SUBMITTED')]);
+    await close();
+    expect(row.requestedItems[1].given).toBe(false);
+    expect(row.status).toBe('ACCEPTED');
+  });
+
+  it('only HR, and only while something is left', async () => {
+    const { service, row } = start();
+    await expect(service.closeLeft({ id: 'emp-1', role: { name: 'EMPLOYEE' } }, 'req-1', { reason: 'NOT_IN_STOCK' })).rejects.toThrow('Only Admin (HR)');
+    row.requestedItems = [{ assetType: 'Laptop', given: true }];
+    await expect(service.closeLeft(HR, 'req-1', { reason: 'NOT_IN_STOCK' })).rejects.toThrow('Nothing is left to give');
   });
 });
 
@@ -350,7 +492,7 @@ describe('AssetTicketsService: Mark ready and Handed over', () => {
 
   it('mark ready records who and when with a guard against double clicks, and tells the employee', async () => {
     const { service, prisma, notifications } = setup();
-    prisma.assetRequest.findUnique.mockResolvedValue(transfer);
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...transfer, requestType: 'OFFICE_SUPPLY' });
     await service.ready(HR, 'req-1');
     const call = prisma.assetRequest.updateMany.mock.calls[0][0];
     expect(call.where).toEqual({ id: 'req-1', readyAt: null, cancelledAt: null, decision: { in: ['ACCEPTED', 'PARTIAL'] } });
@@ -358,6 +500,13 @@ describe('AssetTicketsService: Mark ready and Handed over', () => {
     expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-ready:req-1' }));
     prisma.assetRequest.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.ready(HR, 'req-1')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('give to a colleague is not marked ready: it goes by its two forms', async () => {
+    const { service, prisma } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue(transfer);
+    await expect(service.ready(HR, 'req-1')).rejects.toThrow(/two forms/);
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
   });
 
   it('handed over needs Mark ready first', async () => {
@@ -545,19 +694,112 @@ describe('AssetTicketsService: repair or damage and needed by (Block 7 item 5)',
     expect(prisma.assetRequest.create.mock.calls[1][0].data.requiredByDate).toBeNull();
   });
 
-  it('HR approving a repair completes the request and closes the ticket as Done', async () => {
+  it('HR approving a repair keeps the ticket open until the return form is checked in', async () => {
     const { service, prisma, notifications } = setup();
     const repair = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REPAIR', employeeId: 'emp-1', decision: null, cancelledAt: null, status: 'SUBMITTED', adminRemark: null, createdAt: new Date('2026-12-01T05:00:00Z'), decidedAt: null, requestedItems: [{ assetId: 'a1', assetCode: 'L-36', assetType: 'Laptop', brandModel: null, problem: 'Screen' }] };
     prisma.assetRequest.findUnique.mockResolvedValueOnce(repair).mockResolvedValue({ ...repair, decision: 'ACCEPTED', status: 'ACCEPTED', decidedAt: new Date() });
     prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
     await service.decide(HR, 'req-1', { decision: 'ACCEPTED' });
-    expect(prisma.assetRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'req-1', status: { not: 'COMPLETED' } }, data: { status: 'COMPLETED' } });
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Approved. HR will send you a return form, so the item can go for repair.' }));
+  });
+
+  it('the repair ticket is Done once the return form is checked in', async () => {
+    const { service, prisma } = setup();
+    const at = new Date('2026-12-02T05:00:00Z');
+    prisma.assetRequest.findUnique.mockResolvedValue({ id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REPAIR', employeeId: 'emp-1', decision: 'ACCEPTED', status: 'ACCEPTED', createdAt: at, decidedAt: at, requestedItems: [] });
+    prisma.assetForm.findMany.mockResolvedValue([{ purpose: 'HANDOVER', status: 'COMPLETED', sentAt: at, submittedAt: at, verifiedAt: at }]);
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    await service.syncStage('req-1', HR);
     expect(prisma.ticket.update.mock.calls[0][0].data.status).toBe('DONE');
-    expect(notifications.sendNotification).toHaveBeenCalledWith('emp-1', 'assetForm', expect.objectContaining({ message: 'Approved. HR will arrange the repair.' }));
   });
 });
 
-describe('manager step (Block 7 item 8)', () => {
+describe('only HR approves; the team lead and manager are told (owner, 29 Dec 2026)', () => {
+  const LEAD = { id: 'tl-1', name: 'Tara Testname', email: 'tl@example.test' };
+  const BOSS = { id: 'mgr-1', name: 'Mira Testname', email: 'm@example.test' };
+  const base = { id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', employeeId: 'emp-1', employeeName: 'Shalini', status: 'SUBMITTED', decision: null, requestedItems: [{ assetType: 'Laptop', quantity: 1 }] };
+  const withLeads = () => { const s = setup(); s.mail.teamLeadAndManager.mockResolvedValue([LEAD, BOSS]); return s; };
+  const told = (notifications: any, id: string) => notifications.sendNotification.mock.calls.filter((call: any[]) => call[0] === id).map((call: any[]) => call[2]);
+
+  it.each([['NEW', { items: [{ assetType: 'Laptop' }], neededBy: '2099-01-15' }], ['REPLACE', { items: [{ assetId: 'a1', problem: 'Broken' }], neededBy: '2099-01-15' }], ['RETURN', { returnReason: 'NOT_NEEDED', items: [{ assetId: 'a1', condition: 'GOOD' }] }], ['REPAIR', { items: [{ assetId: 'a1', problem: 'Broken' }] }]])('%s: raised straight to HR; both are told, once each, and nobody is asked to approve', async (kind, body) => {
+    const { service, prisma, mail, notifications } = withLeads();
+    expect(await service.create(EMPLOYEE, { kind, title: 'x', ...body })).toMatchObject({ nextStep: 'HR' });
+    expect(mail.managerFor).not.toHaveBeenCalled();
+    expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: null, managerRemark: null });
+    for (const id of ['tl-1', 'mgr-1']) {
+      expect(told(notifications, id)).toEqual([expect.objectContaining({ title: expect.stringContaining('Shalini raised a request to HR'), type: 'INFO', link: '/tickets/t-1' })]);
+    }
+  });
+
+  it('a request that was waiting for a manager can be decided by HR now; one a manager refused stays closed', async () => {
+    const { service, prisma } = withLeads();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...base, managerId: 'mgr-1', managerDecision: null });
+    await service.decide(HR, 'req-1', { decision: 'ACCEPTED' });
+    expect(prisma.assetRequest.updateMany).toHaveBeenCalled();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...base, managerId: 'mgr-1', managerDecision: 'REJECTED', status: 'REJECTED' });
+    await expect(service.decide(HR, 'req-1', { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('a manager or team lead cannot approve: not as the stored manager, not as HR', async () => {
+    const { service, prisma } = withLeads();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...base, managerId: 'mgr-1', managerDecision: null });
+    const manager = { ...BOSS, role: { name: 'MANAGER' } };
+    await expect(service.managerDecision(manager, 'req-1', { decision: 'APPROVED' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.decide(manager, 'req-1', { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.decide({ ...LEAD, role: { name: 'TEAM_LEAD' } }, 'req-1', { decision: 'ACCEPTED' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejected for shortage: both get the result; approval alone tells them nothing', async () => {
+    const { service, prisma, mail, notifications } = withLeads();
+    prisma.assetRequest.findUnique.mockResolvedValue(base);
+    await service.decide(HR, 'req-1', { decision: 'ACCEPTED' });
+    expect(told(notifications, 'tl-1')).toEqual([]);
+    await service.decide(HR, 'req-1', { decision: 'REJECTED', reason: 'NOT_IN_STOCK' });
+    expect(told(notifications, 'tl-1')[0]).toMatchObject({ title: "Shalini's request TKT-101: Asset not assigned: Not in stock", message: 'Laptop' });
+    expect(told(notifications, 'mgr-1')).toHaveLength(1);
+    expect(mail.ticketFinished).toHaveBeenCalledWith(expect.objectContaining({ ticketCode: 'TKT-101', result: 'Asset not assigned: Not in stock' }));
+  });
+
+  it('finished: the result names the asset; no link for someone who cannot open the ticket', async () => {
+    const { service, prisma, tickets, notifications } = withLeads();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...base, createdAt: new Date(), status: 'ACCEPTED', decision: 'ACCEPTED', decidedAt: new Date() });
+    prisma.assetForm.findMany.mockResolvedValue([{ purpose: 'ASSIGN', status: 'COMPLETED', sentAt: new Date(), submittedAt: new Date(), verifiedAt: new Date() }]);
+    prisma.assetFormItem.findMany.mockResolvedValue([{ outcome: 'ASSIGNED', assetCode: 'L-58', assetTypeName: 'Laptop', brandModel: 'Dell' }]);
+    tickets.canOpen.mockImplementation(async (id: string) => id === 'mgr-1');
+    await service.syncStage('req-1', HR);
+    expect(told(notifications, 'tl-1')[0]).toMatchObject({ title: "Shalini's request TKT-101: Asset assigned", message: 'L-58 Laptop, Dell', link: undefined });
+    expect(told(notifications, 'mgr-1')[0]).toMatchObject({ link: '/tickets/t-1' });
+  });
+
+  it('cancelled by the employee: both are told; a failed notice never undoes it', async () => {
+    const { service, prisma, mail, notifications } = withLeads();
+    prisma.assetRequest.findUnique.mockResolvedValue(base);
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    mail.ticketFinished.mockRejectedValue(new Error('mail down'));
+    await expect(service.cancel(EMPLOYEE, 'req-1', { reason: 'Found one' })).resolves.toMatchObject({ status: 'CANCELLED' });
+    expect(told(notifications, 'tl-1')[0].title).toContain('Cancelled by the employee: Found one');
+  });
+
+  it('results in plain words for every kind', () => {
+    const held = { assetType: 'Laptop', assetCode: 'L-1', brandModel: null, condition: 'GOOD', problem: 'Broken' };
+    const done = (kind: any, over: any = {}) => ticketResult(kind, { decision: 'ACCEPTED', items: [held], ...over }).result;
+    expect(done('RETURN', { returned: ['L-1 Laptop'] })).toBe('Asset returned');
+    expect(done('REPAIR', { returned: ['L-1 Laptop'] })).toBe('Asset handed to HR for repair');
+    expect(done('TRANSFER', { colleagueName: 'Asha' })).toBe('Asset given to Asha');
+    expect(done('LOST')).toBe('Asset recorded as missing');
+    expect(done('NEW', { issued: [] })).toBe('Asset not assigned');
+    expect(ticketResult('REPLACE', { decision: 'ACCEPTED', items: [held], issued: ['L-2'], returned: ['L-1'] })).toEqual({ result: 'Asset replaced', lines: ['New: L-2', 'Returned: L-1'] });
+    expect(ticketResult('NEW', { decision: 'PARTIAL', note: 'Not in stock', items: [{ assetType: 'Laptop', given: true }, { assetType: 'Monitor', given: false }], issued: ['L-2'] }))
+      .toEqual({ result: 'Asset assigned, but not everything', lines: ['L-2', 'Not given: Monitor (Not in stock)'] });
+  });
+});
+
+// Switched off (MANAGER_STEP.on = false); kept working for when the owner brings it back.
+describe('manager step (Block 7 item 8), when switched on', () => {
+  beforeAll(() => { MANAGER_STEP.on = true; });
+  afterAll(() => { MANAGER_STEP.on = false; });
   const MANAGER = { id: 'mgr-1', name: 'Mira Testname', role: { name: 'MANAGER' } };
   const waiting = {
     id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'ASSET_REQUEST', employeeId: 'emp-1', employeeName: 'Asha Testname',
@@ -577,7 +819,7 @@ describe('manager step (Block 7 item 8)', () => {
     it('manager-step kinds store the manager (id and name) and tell the manager', async () => {
       const { service, prisma, mail, notifications } = withManager();
       mail.managerFor.mockResolvedValue({ id: 'mgr-1', name: 'Mira Testname' });
-      expect(await service.create(EMPLOYEE, { kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] })).toMatchObject({ nextStep: 'MANAGER' });
+      expect(await service.create(EMPLOYEE, { kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2099-01-15' })).toMatchObject({ nextStep: 'MANAGER' });
       expect(mail.managerFor).toHaveBeenCalledWith('emp-1');
       expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ managerId: 'mgr-1', managerName: 'Mira Testname', managerRemark: null });
       expect(notifications.sendNotification).toHaveBeenCalledWith('mgr-1', 'assetForm', expect.objectContaining({ dedupeKey: 'asset-ticket-manager:req-1', link: '/my-assets?tab=waiting' }));
@@ -831,5 +1073,117 @@ describe('manager step (Block 7 item 8)', () => {
       expect(errors({ decision: 'APPROVED', reason: 'Manager on leave' })).toHaveLength(0);
       expect(errors({ decision: 'APPROVED', reason: 'x'.repeat(501) })).not.toHaveLength(0);
     });
+  });
+});
+
+describe('AssetTicketsService: office supplies', () => {
+  const at = new Date('2026-12-01T05:00:00Z');
+  const row = {
+    id: 'req-1', ticketId: 't-1', requestCode: 'TKT-101', requestType: 'OFFICE_SUPPLY', employeeId: 'emp-1', employeeName: 'Shalini', decision: 'ACCEPTED', status: 'ACCEPTED',
+    createdAt: at, decidedAt: at, readyAt: at, handedOverAt: null, cancelledAt: null, requestedItems: [{ assetType: 'Spoons', quantity: 25, given: true }],
+  };
+
+  it('goes straight to HR: no manager is asked and the team lead is not emailed', async () => {
+    const { service, prisma, mail, tickets } = setup();
+    const out = await service.create(EMPLOYEE, { kind: 'SUPPLY', title: 'Office supplies', items: [{ assetType: 'Spoons', quantity: 25 }, { assetType: 'Chair' }] });
+    expect(out.nextStep).toBe('HR');
+    expect(tickets.create.mock.calls[0][0]).toMatchObject({ type: 'HELP', category: 'HR', assignedToId: 'hr-1' });
+    expect(mail.managerFor).not.toHaveBeenCalled();
+    expect(mail.ticketRaised).not.toHaveBeenCalled();
+    expect(prisma.assetRequest.create.mock.calls[0][0].data).toMatchObject({ requestType: 'OFFICE_SUPPLY', requestedAssetType: 'Spoons, Chair', linkedAssetId: null, managerRemark: null });
+  });
+
+  const DONE = expect.objectContaining({ status: 'COMPLETED' });
+
+  it('handed over: it waits for the employee, who is asked to confirm; no asset is touched', async () => {
+    const { service, prisma, notifications } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValueOnce(row).mockResolvedValue({ ...row, handedOverAt: new Date(), handedOverById: 'hr-1' });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    await service.handedOver(HR, 'req-1');
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: DONE }));
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+    expect(prisma.companyAsset.update).not.toHaveBeenCalled();
+    expect(notifications.sendNotification.mock.calls.map((call: any[]) => [call[0], call[2].title])).toEqual([['emp-1', 'Did you receive your office supplies? (TKT-101)']]);
+  });
+
+  it.each([['after HR handed over', { handedOverAt: at, handedOverById: 'hr-1' }, false], ['before HR pressed Handed over', {}, true]])('received %s: complete, and HR is told', async (_when, change, recordsHandover) => {
+    const { service, prisma, notifications } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...row, ...change });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    await service.collected(EMPLOYEE, 'req-1');
+    const { where, data } = prisma.assetRequest.updateMany.mock.calls[0][0];
+    expect(where).toMatchObject({ handedOverAt: (change as any).handedOverAt ?? null, readyAt: { not: null }, status: { not: 'COMPLETED' } });
+    expect(data).toMatchObject({ status: 'COMPLETED', requestedItems: [{ assetType: 'Spoons', receivedAt: expect.any(String) }] });
+    expect(data.handedOverById).toBe(recordsHandover ? 'emp-1' : undefined);
+    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ action: 'SUPPLY_RECEIVED', actorId: 'emp-1' });
+    expect(prisma.ticketHistory.create.mock.calls[0][0].data).toMatchObject({ newValue: 'DONE', changedById: 'emp-1' });
+    expect(notifications.sendNotification.mock.calls.map((call: any[]) => [call[0], call[2].title])).toEqual([['hr-1', 'Shalini received the supplies on TKT-101']]);
+  });
+
+  it('not received: back to Ready to collect, still open, and HR is told', async () => {
+    const { service, prisma, notifications } = setup();
+    prisma.assetRequest.findUnique.mockResolvedValue({ ...row, handedOverAt: at, handedOverById: 'hr-1' });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    await service.notReceived(EMPLOYEE, 'req-1');
+    expect(prisma.assetRequest.updateMany.mock.calls[0][0]).toMatchObject({ where: { handedOverAt: at }, data: { handedOverAt: null, handedOverById: null } });
+    expect(prisma.assetAuditEvent.create.mock.calls[0][0].data).toMatchObject({ action: 'SUPPLY_NOT_RECEIVED', metadata: { handedOverAt: at.toISOString(), handedOverBy: 'Hema Testname' } });
+    expect(prisma.ticket.update).not.toHaveBeenCalled();
+    expect(notifications.sendNotification.mock.calls.map((call: any[]) => [call[0], call[2].title])).toEqual([['hr-1', 'Shalini did not receive the supplies on TKT-101']]);
+  });
+
+  it('received and not received: only the person who asked, only office supplies, only at the right step, and only once', async () => {
+    const { service, prisma } = setup();
+    const attempt = (step: 'collected' | 'notReceived', user: any, change: any) => { prisma.assetRequest.findUnique.mockResolvedValue({ ...row, ...change }); return service[step](user, 'req-1'); };
+    for (const step of ['collected', 'notReceived'] as const) {
+      await expect(attempt(step, HR, { handedOverAt: at })).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(attempt(step, EMPLOYEE, { requestType: 'GIVE_TO_COLLEAGUE', handedOverAt: at })).rejects.toThrow(/Only office supplies/);
+      await expect(attempt(step, EMPLOYEE, { handedOverAt: at, status: 'COMPLETED' })).rejects.toThrow(/already complete/);
+      await expect(attempt(step, EMPLOYEE, { cancelledAt: at })).rejects.toThrow(/cancelled/);
+    }
+    await expect(attempt('collected', EMPLOYEE, { readyAt: null })).rejects.toThrow(/not marked it ready/);
+    await expect(attempt('notReceived', EMPLOYEE, {})).rejects.toThrow(/not recorded the handover/);
+    expect(prisma.assetRequest.updateMany).not.toHaveBeenCalled();
+    prisma.assetRequest.updateMany.mockResolvedValue({ count: 0 });
+    await expect(attempt('collected', EMPLOYEE, {})).rejects.toBeInstanceOf(ConflictException);
+    await expect(attempt('notReceived', EMPLOYEE, { handedOverAt: at })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('never answered: finishes after two full working days, says so, and one failure does not stop the rest', async () => {
+    const { service, prisma, notifications } = setup();
+    const given = (id: string, day: string) => ({ ...row, id, requestCode: id, handedOverAt: new Date(`2026-12-${day}T06:00:00Z`), handedOverById: 'hr-1' });
+    prisma.assetRequest.findMany.mockResolvedValue([given('bad', '21'), given('old', '21'), given('new', '23')]);
+    prisma.assetRequest.updateMany.mockResolvedValueOnce({ count: 0 });
+    prisma.ticket.findUnique.mockResolvedValue({ status: 'OPEN', createdById: 'emp-1', assignedToId: 'hr-1' });
+    const out = await service.closeUnconfirmedSupplies(async () => true, new Date('2026-12-24T04:30:00Z'));
+    expect(out).toEqual({ waiting: 3, closed: 1 });
+    expect(prisma.assetAuditEvent.create.mock.calls.map((call: any[]) => [call[0].data.entityId, call[0].data.action])).toEqual([['old', 'SUPPLY_AUTO_CLOSED']]);
+    expect(notifications.sendNotification.mock.calls.map((call: any[]) => [call[0], call[2].title])).toEqual([['emp-1', 'Your request old is complete']]);
+  });
+});
+
+describe('AssetMailService: result emails', () => {
+  const mailer = (form: any) => {
+    const email = { canSend: true, sendSummary: jest.fn().mockResolvedValue(true) };
+    const prisma: any = { assetForm: { findUnique: jest.fn().mockResolvedValue(form) } };
+    const service = new AssetMailService(prisma, email as any, {} as any, { get: () => 'http://x' } as any);
+    jest.spyOn(service, 'handlers').mockResolvedValue([{ id: 'hr-1', email: 'hr@example.test' }] as any);
+    jest.spyOn(service, 'teamLeadAndManager').mockResolvedValue([{ id: 'tl-1', name: 'T', email: 'tl@example.test' }, { id: 'hr-1', name: 'H', email: 'hr@example.test' }] as any);
+    return { service, email };
+  };
+  const form = { status: 'COMPLETED', purpose: 'ASSIGN', recipientId: 'emp-1', recipientName: 'Shalini', formCode: 'AF-1', items: [{ outcome: 'ASSIGNED', assetCode: 'L-1' }] };
+
+  it('a finished ticket: one email with the result, not to HR handlers', async () => {
+    const { service, email } = mailer(null);
+    await service.ticketFinished({ requesterId: 'emp-1', requesterName: 'Shalini', ticketCode: 'TKT-1', kindLabel: 'New asset', result: 'Asset assigned', lines: ['L-1'] });
+    expect(email.sendSummary.mock.calls).toEqual([['tl@example.test', 'Asset ticket TKT-1 from Shalini is finished', expect.objectContaining({ heading: 'Asset assigned', lines: ['L-1'] })]]);
+  });
+
+  it('a completed form from a ticket sends no second email; one sent without a ticket still does', async () => {
+    const linked = mailer({ ...form, assetRequestId: 'req-1' });
+    await linked.service.formCompleted('f-1');
+    expect(linked.email.sendSummary).not.toHaveBeenCalled();
+    const alone = mailer({ ...form, assetRequestId: null });
+    await alone.service.formCompleted('f-1');
+    expect(alone.email.sendSummary).toHaveBeenCalled();
   });
 });

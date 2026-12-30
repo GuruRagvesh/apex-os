@@ -5,13 +5,11 @@ exports[`sidebar snapshot per role ADMIN switches off 1`] = `
   "admin": [
     "Users & Roles -> /users",
     "Departments -> /departments",
-    "Inventory Management -> /assets",
   ],
   "analytics": [
     "Analytics -> /analytics",
     "Attendance Console -> /attendance/admin",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -39,7 +37,6 @@ exports[`sidebar snapshot per role ADMIN switches on 1`] = `
   "analytics": [
     "HR Management -> /analytics/hr",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -50,7 +47,7 @@ exports[`sidebar snapshot per role ADMIN switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -62,7 +59,6 @@ exports[`sidebar snapshot per role EMPLOYEE switches off 1`] = `
 {
   "admin": [],
   "analytics": [],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -83,7 +79,6 @@ exports[`sidebar snapshot per role EMPLOYEE switches on 1`] = `
 {
   "admin": [],
   "analytics": [],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -94,7 +89,7 @@ exports[`sidebar snapshot per role EMPLOYEE switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -106,9 +101,6 @@ exports[`sidebar snapshot per role HR (employee with the HR flag) switches off 1
 {
   "admin": [],
   "analytics": [],
-  "hr": [
-    "Inventory Management -> /assets",
-  ],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -132,7 +124,6 @@ exports[`sidebar snapshot per role HR (employee with the HR flag) switches on 1`
   "analytics": [
     "HR Management -> /analytics/hr",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -144,7 +135,7 @@ exports[`sidebar snapshot per role HR (employee with the HR flag) switches on 1`
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -156,7 +147,6 @@ exports[`sidebar snapshot per role INTERN switches off 1`] = `
 {
   "admin": [],
   "analytics": [],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -177,7 +167,6 @@ exports[`sidebar snapshot per role INTERN switches on 1`] = `
 {
   "admin": [],
   "analytics": [],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -188,7 +177,7 @@ exports[`sidebar snapshot per role INTERN switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -203,7 +192,6 @@ exports[`sidebar snapshot per role MANAGER switches off 1`] = `
     "Analytics -> /analytics",
     "Attendance Console -> /attendance/admin",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -229,7 +217,6 @@ exports[`sidebar snapshot per role MANAGER switches on 1`] = `
   "analytics": [
     "HR Management -> /analytics/hr",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -241,7 +228,7 @@ exports[`sidebar snapshot per role MANAGER switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -254,13 +241,11 @@ exports[`sidebar snapshot per role SUPER_ADMIN switches off 1`] = `
   "admin": [
     "Users & Roles -> /users",
     "Departments -> /departments",
-    "Inventory Management -> /assets",
   ],
   "analytics": [
     "Analytics -> /analytics",
     "Attendance Console -> /attendance/admin",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -288,7 +273,6 @@ exports[`sidebar snapshot per role SUPER_ADMIN switches on 1`] = `
   "analytics": [
     "HR Management -> /analytics/hr",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -299,7 +283,7 @@ exports[`sidebar snapshot per role SUPER_ADMIN switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",
@@ -314,7 +298,6 @@ exports[`sidebar snapshot per role TEAM_LEAD switches off 1`] = `
     "Analytics -> /analytics",
     "Attendance Console -> /attendance/admin",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -339,7 +322,6 @@ exports[`sidebar snapshot per role TEAM_LEAD switches on 1`] = `
   "analytics": [
     "HR Management -> /analytics/hr",
   ],
-  "hr": [],
   "main": [
     "Home -> /dashboard",
     "My work -> /my-work",
@@ -350,7 +332,7 @@ exports[`sidebar snapshot per role TEAM_LEAD switches on 1`] = `
   ],
   "selfService": [
     "My Attendance -> /attendance",
-    "My assets -> /my-assets",
+    "Request to HR -> /my-assets",
   ],
   "settings": [
     "Settings -> /settings",

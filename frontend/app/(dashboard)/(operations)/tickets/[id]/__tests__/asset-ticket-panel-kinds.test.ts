@@ -7,7 +7,20 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn(), 
 jest.mock('../../../assets/new-asset-forms', () => ({ openNewAssetForms: jest.fn() }));
 jest.mock('../../../assets/waiting-form-dialog', () => ({ OpenAssetForm: () => null }));
 
-import { itemDetail, itemsTitle, managerSummary } from '../asset-ticket-panel';
+import { formPresetFor, itemDetail, itemsTitle, managerSummary, refusal } from '../asset-ticket-panel';
+
+describe('what the form opens with', () => {
+  const ticket = (over: any) => ({ id: 'rq-1', kind: 'RETURN', requester: { id: 'u-1', name: 'Asha Testname' }, decision: 'ACCEPTED', needs: [], items: [{ assetId: 'a-1', assetCode: 'M-05', given: true }, { assetId: 'a-2', assetCode: 'L-1', given: true }], ...over }) as any;
+  it.each(['RETURN', 'REPAIR'])('%s: exactly the assets on the request', (kind) => {
+    expect(formPresetFor(ticket({ kind }), ['HANDOVER'])).toEqual({ recipientId: 'u-1', recipientName: 'Asha Testname', purposes: ['HANDOVER'], scope: 'MULTIPLE', assetRequestId: 'rq-1', returns: [{ id: 'a-1', code: 'M-05' }, { id: 'a-2', code: 'L-1' }] });
+  });
+  it('partly approved: only what HR approved', () => {
+    expect(formPresetFor(ticket({ decision: 'PARTIAL', items: [{ assetId: 'a-1', assetCode: 'M-05', given: true }, { assetId: 'a-2', assetCode: 'L-1', given: false }] }), ['HANDOVER'])).toMatchObject({ scope: 'SINGLE', returns: [{ id: 'a-1', code: 'M-05' }] });
+  });
+  it('replacement: the new types to issue and the old assets to take back', () => {
+    expect(formPresetFor(ticket({ kind: 'REPLACE', needs: [{ key: 'MOUSE', label: 'Mouse', approved: 1, picked: 0, remaining: 1 }], items: [{ assetId: 'a-1', assetCode: 'M-05', given: true }] }), ['ASSIGN', 'HANDOVER'])).toMatchObject({ needs: [{ key: 'MOUSE', count: 1 }], returns: [{ id: 'a-1', code: 'M-05' }] });
+  });
+});
 
 describe('asset ticket panel: headings and item lines per kind', () => {
   it('every kind has a heading, including the new ones; an unknown kind still gets one', () => {
@@ -41,4 +54,12 @@ describe('asset ticket panel: the manager step (Block 7 item 8)', () => {
     expect(managerSummary({ name: 'Mira Testname', decision: null, decidedAt: null, note: null, skipped: true })).toBe('No manager, sent to HR');
     expect(managerSummary(null)).toBeNull();
   });
+});
+
+it('says in words what HR did not give, and why', () => {
+  expect(refusal({ given: false, decisionNote: 'Not in stock' })).toBe('Rejected: Not in stock');
+  expect(refusal({ given: false })).toBe('Rejected');
+  expect(refusal({ given: false, decisionNote: 'Not in stock', closedAt: '2026-12-29T06:00:00Z' })).toBe('Not given: Not in stock');
+  expect(refusal({ given: true })).toBeNull();
+  expect(refusal({})).toBeNull();
 });

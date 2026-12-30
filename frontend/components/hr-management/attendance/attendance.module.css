@@ -796,26 +796,43 @@
   cursor: pointer;
   padding: 0 14px;
   font-family: inherit;
+  background: #fff;
+  border: 1px solid var(--brand);
+  color: var(--brand);
 }
 
+.ab:hover {
+  background: var(--brand-soft);
+}
+
+/* Row buttons stand out (owner, 29 Dec 2026): Approve filled green, Reject filled red, the rest green outline. */
 .ab.ok {
-  background: #1e9467;
-  border: 1px solid #1e9467;
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 
 .ab.ok:hover {
-  background: #177a55;
+  background: #096b4d;
 }
 
 .ab.no {
-  background: #fff;
-  border: 1px solid var(--alert);
-  color: var(--alert);
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
 }
 
 .ab.no:hover {
-  background: #fdeeee;
+  background: #991818;
+}
+
+.tw td .btn:not(.p) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.tw td .btn:not(.p):not(:disabled):hover {
+  background: var(--brand-soft);
 }
 
 .ab:focus-visible {

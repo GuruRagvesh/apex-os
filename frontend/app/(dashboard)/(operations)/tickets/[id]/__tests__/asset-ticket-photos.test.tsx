@@ -51,15 +51,20 @@ describe('AssetTicketPhotos', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download desk.jpg' }));
     await waitFor(() => expect(download).toHaveBeenCalledWith('rq-1', PHOTO));
     // Not allowed to add: no picker.
-    expect(screen.queryByLabelText('Add photo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add photos' })).not.toBeInTheDocument();
   });
 
-  it('Remove only where the server says so', async () => {
+  it('Remove only where the server says so, and only after a yes', async () => {
     list.mockResolvedValue([PHOTO, { ...PHOTO, id: 'p-2', fileName: 'hr.png', canDelete: false }]);
     withQuery(<AssetTicketPhotos requestId="rq-1" canAdd />);
     await screen.findByText('hr.png');
     expect(screen.queryByRole('button', { name: 'Remove hr.png' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove desk.jpg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove desk.jpg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith('rq-1', 'p-1'));
   });
 
@@ -68,7 +73,7 @@ describe('AssetTicketPhotos', () => {
     upload.mockResolvedValueOnce({}).mockRejectedValueOnce(Object.assign(new Error('This photo is already on the request.'), { status: 409 }));
     withQuery(<AssetTicketPhotos requestId="rq-1" canAdd />);
     await screen.findAllByText('desk.jpg');
-    fireEvent.change(screen.getByLabelText('Add photo'), { target: { files: [img('a.jpg'), img('x.gif', 'image/gif'), img('b.jpg'), img('c.jpg')] } });
+    fireEvent.change(screen.getByLabelText('Choose photos'), { target: { files: [img('a.jpg'), img('x.gif', 'image/gif'), img('b.jpg'), img('c.jpg')] } });
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(['a.jpg', 'b.jpg']);
     expect(await screen.findByText('x.gif: Photos must be JPEG, PNG or WebP images.')).toBeInTheDocument();

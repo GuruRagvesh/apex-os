@@ -191,7 +191,7 @@ describe('Team page, Approvals (design fixture)', () => {
     expect(approvalLink(row('correction'), off)).toEqual({ href: '/attendance/reviews', label: 'Attendance reviews' });
     expect(approvalLink(row('leave'), TEAM_FIXTURE_HR_ACCESS)).toEqual({ href: '/leave?tab=pending', label: 'Leave' });
     expect(approvalLink(row('leave'), off)).toEqual({ href: '/leave?tab=pending', label: 'Leave' });
-    expect(approvalLink(row('asset'), TEAM_FIXTURE_HR_ACCESS)).toEqual({ href: '/my-assets?tab=waiting', label: 'My assets' });
+    expect(approvalLink(row('asset'), TEAM_FIXTURE_HR_ACCESS)).toEqual({ href: '/my-assets?tab=waiting', label: 'Request to HR' });
     expect(approvalLink(row('asset'), off)).toEqual({ href: '/tickets/fx-ticket-asset', label: 'Open ticket' });
     expect(approvalLink(row('review'), off)).toEqual({ href: '/tickets/fx-ticket-T-4263', label: 'Open ticket' });
   });

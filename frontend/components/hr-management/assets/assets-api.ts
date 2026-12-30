@@ -58,7 +58,7 @@ const URL_RULES: Record<keyof AssetsFilters, RegExp> = {
   typeId: /^[A-Za-z0-9_-]{1,64}$/,
   search: /^[\s\S]{1,100}$/,
   category: /^[\s\S]{1,80}$/,
-  entity: /^(Company|VRN|Dot & Dash|none)$/,
+  entity: /^[\s\S]{1,60}$/,
   model: /^[\s\S]{1,200}$/,
   status: /^(IN_USE|SPARE|RESERVED|IN_REPAIR|DAMAGED|MISSING|WITH_LEAVER)$/,
   ownership: /^(OWNED|RENTED)$/,
@@ -324,6 +324,8 @@ export const assetsApi = {
   decideTicket: (requestId: string, body: { decision: 'ACCEPTED' | 'REJECTED'; reason?: string; note?: string }) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/decide`, blank(body))),
   decideLegacy: (requestId: string, status: 'APPROVED' | 'REJECTED', adminRemark?: string) => r(api.patch(`/assets/requests/${encodeURIComponent(requestId)}`, blank({ status, adminRemark }))),
   markReady: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/ready`, {})),
+  /** Give to a colleague: the handover form to the giver and the issuance form to the colleague (or the one still missing). */
+  sendTransferForms: (requestId: string) => r<{ sent: Array<{ recipientName: string }> }>(api.post('/asset-forms/transfer', { assetRequestId: requestId })),
   handedOver: (requestId: string) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/handed-over`, {})),
   /** Admins only, while it waits for the manager: decide on the manager's behalf; the reason is required (the server says 400 without it). */
   managerOnBehalf: (requestId: string, body: { decision: 'APPROVED' | 'REJECTED'; reason: string; note?: string }) => r(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/manager-decision`, blank(body))),
@@ -342,7 +344,7 @@ export interface RequestPhoto {
   sizeBytes: number;
   uploadedBy: string | null;
   createdAt: string;
-  /** The uploader, while HR has not decided. */
+  /** The uploader, while the request is open. */
   canDelete?: boolean;
 }
 
@@ -360,12 +362,22 @@ export function photoSize(bytes: number): string {
 
 const photosUrl = (requestId: string) => `/asset-tickets/${encodeURIComponent(requestId)}/attachments`;
 
+/** How a request's description starts when it replaces something damaged (office supplies). */
+export const DAMAGED = 'Damaged: ';
+
 export const assetPhotosApi = {
   list: (requestId: string) => r<RequestPhoto[]>(api.get(photosUrl(requestId))),
   upload: (requestId: string, file: File) => {
     const body = new FormData();
     body.append('file', file);
     return r<RequestPhoto>(api.post(photosUrl(requestId), body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }));
+  },
+  /** Office supplies already received: what is damaged, and a photo when there is one. */
+  reportDamage: (requestId: string, file: File | null, note: string) => {
+    const body = new FormData();
+    body.append('note', note);
+    if (file) body.append('file', file);
+    return r<RequestPhoto>(api.post(`/asset-tickets/${encodeURIComponent(requestId)}/damage`, body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }));
   },
   remove: (requestId: string, photoId: string) => r(api.delete(`${photosUrl(requestId)}/${encodeURIComponent(photoId)}`)),
   /** Authenticated download: fetched as a blob and saved, so no link to the file ever exists. */

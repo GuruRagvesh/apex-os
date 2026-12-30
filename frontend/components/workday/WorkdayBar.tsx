@@ -470,7 +470,7 @@ export function WorkdayBar({ hero = false }: { hero?: boolean }) {
 
   if (status === 'ON_BREAK') {
     const isMeeting = openBreak?.breakType === 'MEETING';
-    const breakTypeLabel = openBreak?.breakType
+    const breakTypeLabel = openBreak?.breakType === 'OTHER' && openBreak.note ? openBreak.note : openBreak?.breakType
       ? openBreak.breakType.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c: string) => c.toUpperCase())
       : null;
     const plannedMins = openBreak?.estimatedMinutes ?? null;

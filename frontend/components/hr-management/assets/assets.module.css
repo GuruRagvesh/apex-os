@@ -1649,9 +1649,9 @@
   height:26px;
   padding:0 9px;
   border-radius:7px;
-  border:1px solid var(--line);
+  border:1px solid var(--brand);
   background:#fff;
-  color:var(--s1);
+  color:var(--brand);
   font-weight:600;
   font-size:11.5px;
   cursor:pointer;
@@ -1659,8 +1659,19 @@
 }
 
 .as .afb:hover {
-  border-color:var(--accent);
-  background:#F1F7F4;
+  background:var(--brand-soft);
+}
+
+/* Row buttons stand out (owner, 29 Dec 2026): the step to take now is filled green, Reject filled red, the rest green outline. */
+.as .afb.go {
+  background:var(--brand);
+  border-color:var(--brand);
+  color:#fff;
+}
+
+.as .afb.go:hover {
+  background:#096B4D;
+  border-color:#096B4D;
 }
 
 .as .vsw.av {
@@ -1863,12 +1874,14 @@
 }
 
 .as .afb.del {
-  color:#B4282D;
+  background:#B91C1C;
+  border-color:#B91C1C;
+  color:#fff;
 }
 
 .as .afb.del:hover {
-  border-color:var(--alert);
-  background:#FDECEC;
+  background:#991818;
+  border-color:#991818;
 }
 
 @media (max-width:1024px) {
@@ -2302,9 +2315,47 @@
   cursor: not-allowed;
 }
 
+/* A click on a request row opens its ticket. */
+.as tr.golink {
+  cursor: pointer;
+}
+
+.as tr.golink:hover td {
+  background: #F1F7F4;
+}
+
+.as .rql {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.as .rql:hover {
+  text-decoration: underline;
+}
+
+.as .rql:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.as .afb:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .as .afb:disabled:hover {
-  border-color: var(--line);
   background: #fff;
+}
+
+.as .afb.go:disabled:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
+.as .afb.del:disabled:hover {
+  background: #B91C1C;
+  border-color: #B91C1C;
 }
 
 /* A design part that needs the approved schema change (inside a card). */

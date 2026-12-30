@@ -3,7 +3,7 @@
 //
 // With every feature switch off (the default) or the access call not answered,
 // every function returns "nothing new" and the sidebar is exactly as before.
-import { BriefcaseBusiness, CalendarCheck, Laptop, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, CalendarCheck, ClipboardList, type LucideIcon } from 'lucide-react';
 import type { HrAccess, HrTab } from './hr-api';
 
 export interface HrNavItem {
@@ -64,7 +64,7 @@ export function splitSelfService<T extends { href: string }>(
 ): { main: T[]; selfService: (T | HrNavItem)[] } {
   if (access?.selfService?.myAssets !== true) return { main: mainNav, selfService: [] };
   const myAttendance = mainNav.find((item) => item.href === MY_ATTENDANCE_HREF);
-  const myAssets: HrNavItem = { href: MY_ASSETS_HREF, label: 'My assets', icon: Laptop };
+  const myAssets: HrNavItem = { href: MY_ASSETS_HREF, label: 'Request to HR', icon: ClipboardList };
   return {
     main: mainNav.filter((item) => item.href !== MY_ATTENDANCE_HREF),
     selfService: [myAttendance ?? { href: MY_ATTENDANCE_HREF, label: 'My Attendance', icon: CalendarCheck }, myAssets],
@@ -72,29 +72,21 @@ export function splitSelfService<T extends { href: string }>(
 }
 
 // ── Retiring the old pages (behind analytics.hrManagement) ─────────────────
-// With the master switch on, the five pages HR Management replaces leave the
+// With the master switch on, the four pages HR Management replaces leave the
 // sidebar and their URLs open the matching HR Management tab or view. The old
 // page code stays in place (hidden, not deleted); switching off restores it.
 
-/** Sidebar hrefs of the retired pages: My Team, Analytics, Attendance Console, Inventory Management, Insights. */
-export const RETIRED_HREFS = ['/team', '/analytics', '/attendance/admin', '/assets', '/insights'] as const;
-
-export const INVENTORY_HREF = '/assets';
+/** Sidebar hrefs of the retired pages: My Team, Analytics, Attendance Console, Insights. */
+export const RETIRED_HREFS = ['/team', '/analytics', '/attendance/admin', '/insights'] as const;
 
 const retiring = (access: HrAccess | null | undefined) => access?.retireOldPages === true;
 
-/**
- * Inventory Management retires only when the Assets tab is on as well
- * (analytics.hrManagement AND analytics.hrManagement.assets, owner decision 7 Dec 2026).
- * Until then it stays in the sidebar and its URLs are not redirected.
- */
-export const retiringInventory = (access: HrAccess | null | undefined) => retiring(access) && access?.retireInventory === true;
+// Inventory Management (/assets) is gone for good (owner, 29 Dec 2026): next.config.js sends its address to Assets.
 
 /** The items with the retired pages removed when the switch is on; unchanged otherwise. */
 export function withoutRetired<T extends { href: string }>(items: T[], access: HrAccess | null | undefined): T[] {
   if (!retiring(access)) return items;
-  const inventory = retiringInventory(access);
-  return items.filter((i) => !(RETIRED_HREFS as readonly string[]).includes(i.href) || (i.href === INVENTORY_HREF && !inventory));
+  return items.filter((i) => !(RETIRED_HREFS as readonly string[]).includes(i.href));
 }
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
@@ -113,10 +105,9 @@ export function retiredRedirectTarget(pathname: string, search: string, access: 
     return tab('attendance', t === 'reviews' ? '#requests' : t === 'attendance' ? '#daily' : '');
   }
   if (under(pathname, '/attendance/reviews')) return tab('attendance', '#requests');
-  if (under(pathname, INVENTORY_HREF)) return retiringInventory(access) ? tab('assets', '#register') : null;
-  // Not /asset-forms: that list ("Asset forms HR has sent you") and /asset-forms/:id
+  // Not /asset-forms (it sends people on by itself) and /asset-forms/:id
   // (where an employee fills one in, linked from emails and reminders) are self-service
-  // pages, not part of the retired Inventory page. Everyone must keep reaching them.
+  // pages. Everyone must keep reaching them.
   if (under(pathname, '/team')) return tab('people');
   if (under(pathname, '/insights')) return home;
   if (pathname === '/analytics') return home;

@@ -742,7 +742,7 @@ body[data-note-tickets-open] .apex-workspace-drawer-layer { visibility: hidden; 
 .apex-tip-host:hover > .apex-tip, .apex-tip-host:is(:focus-visible, :has(:focus-visible)) > .apex-tip { display: block; animation: apex-tip-in 150ms ease-out; }
 /* Some panels style every `span` inside them (e.g. Leave Analysis tiles, timeline
    ledger icons). These guards keep a tip hidden and tip-shaped regardless. */
-.apex-tip-host > .apex-tip { display: none !important; width: max-content !important; height: auto !important; min-width: 0 !important; margin: 0 !important; place-items: initial; background: #0C0F0E !important; color: #fff !important; }
+.apex-tip-host > .apex-tip { display: none !important; width: max-content !important; height: auto !important; min-width: 0 !important; margin: 0 !important; place-items: initial; background: #0C0F0E !important; color: #fff !important; font-size: 12px !important; line-height: 16px !important; font-weight: 500 !important; letter-spacing: 0 !important; text-transform: none !important; }
 .apex-tip-host:hover > .apex-tip, .apex-tip-host:is(:focus-visible, :has(:focus-visible)) > .apex-tip { display: block !important; }
 /* Touch screens have no hover: never leave a tip stuck open after a tap. */
 @media (hover: none) { .apex-tip-host > .apex-tip, .apex-tip-host:hover > .apex-tip, .apex-tip-host:is(:focus-visible, :has(:focus-visible)) > .apex-tip { display: none !important; } }
@@ -846,6 +846,7 @@ html[data-palette="green"] body:has(.apex-green-section) {
   --text-primary: #0C0F0E; --text-secondary: #565E5A; --text-tertiary: #565E5A;
   --accent: #0B7A58; --accent-hover: #054A37; --accent-text: #0B7A58;
   --accent-subtle: rgba(11,122,88,.08); --accent-border: rgba(11,122,88,.25); --accent-ring: rgba(11,122,88,.35);
+  --info-text: var(--accent-text); --info-bg: var(--accent-subtle); /* info boxes (asset form) are green here, blue in the blue theme */
   --shadow-sm: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
   --shadow-card: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05);
   --shadow-md: 0 8px 20px rgba(5,74,55,.10);
@@ -854,14 +855,23 @@ html[data-palette="green"] body:has(.apex-green-section) {
   --apex-sidebar: #000000; --apex-nav-active-bg: #0B7A58; --apex-nav-active-text: #FFFFFF; --apex-nav-hover-bg: rgba(134,214,178,.2);
   --apex-hero: linear-gradient(105deg, #070A09 0%, #053F30 45%, #0B7A58 80%, #3FB58C 100%);
   --apex-hero-sub: rgba(255,255,255,.8); --apex-hero-action: #054A37;
+  /* Day colours for parts whose fallback is a blue: var(--nm-x, var(--gd-x, blue)). Night (--nm-*) wins; the blue theme keeps the blue. */
+  --gd-text: #0C0F0E; --gd-grey: #565E5A; --gd-link: #0B7A58; --gd-fill: #0B7A58; --gd-line: #E4EAE6; --gd-inn: #F8FCFA; --gd-box: #FFFFFF; --gd-soft: rgba(11,122,88,.1); --gd-shade: rgba(5,74,55,.14); --gd-white: #0C0F0E;
   --apex-muted-text: #9AA39F;
 }
 /* Green Home (canvas page 35, option A, owner 7 Dec 2026): the time-of-day sky stays; only the white Start Work turns dark green. */
 html[data-palette="green"] body:has(.apex-green-section) .apex-hero-workday-action { color: #054A37; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-hero-workday-action:hover { background: #E7F4EE; }
+/* Break, Meeting and Call are three quiet greens on every sky (canvas board 23B, owner 29 Dec 2026). Blue keeps its own colours;
+   the button that takes you back to a running meeting stays red. */
+html[data-palette="green"] body:has(.apex-green-section) .apex-hero-quick-action-break, html[data-palette="green"] body:has(.apex-green-section) .apex-hero-quick-action-break:disabled:hover { background: #0F7B5A; border-color: rgba(255,255,255,.3); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-hero-quick-action-meeting:not(.apex-hero-quick-action-meeting-live) { background: #0C6349; border-color: rgba(255,255,255,.3); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-hero-quick-action-call, html[data-palette="green"] body:has(.apex-green-section) .apex-hero-quick-action-call:disabled:hover { background: #094C39; border-color: rgba(255,255,255,.3); }
+html[data-palette="green"] body:has(.apex-green-section) :is(.apex-hero-quick-action-break, .apex-hero-quick-action-meeting:not(.apex-hero-quick-action-meeting-live), .apex-hero-quick-action-call):hover:not(:disabled) { background: #063A2B; border-color: rgba(255,255,255,.45); box-shadow: 0 7px 18px rgba(5,76,55,.24); }
 /* Green theme on Users & Roles (canvas page 30, owner-approved 7 Dec 2026): profile hero, the
    profile tab chips and initials circles. Role and status pills keep their colours. */
 html[data-palette="green"] body:has(.apex-green-section) .apex-profile-hero { background: var(--apex-hero); border-color: transparent; box-shadow: 0 1px 2px rgba(5,74,55,.04), 0 8px 24px rgba(5,74,55,.05); }
+html[data-palette="green"] .asset-form-page .apex-badge-info { background: #E7F4EE; color: #0B7A58; }
 html[data-palette="green"] body:has(.apex-green-section) .inv-chips { background: #F8FCFA; }
 html[data-palette="green"] body:has(.apex-green-section) .inv-chip[aria-selected="true"] { background: #0B7A58; }
 html[data-palette="green"] body:has(.apex-green-section) .inv-chip-count { background: #0B7A58; }
@@ -877,21 +887,22 @@ html body .apex-dashboard-hero[data-hero-daypart="night"] .apex-tip-host > .apex
 html body .apex-dashboard-hero[data-hero-daypart="night"] .apex-tip::after { border-top-color: #FFFFFF; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero .apex-btn-new-ticket { color: #0C0F0E; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero .apex-btn-new-ticket:hover { background-color: #F8FCFA; }
-html[data-palette="green"] body:has(.apex-green-section) :is(.apex-page-hero > div > div > button, .apex-page-hero > div > button, .apex-page-hero .apex-btn-new-ticket, .apex-page-hero input, .apex-page-hero select, .apex-page-hero [role="group"] > *) { border-color: #D3E3DB !important; box-shadow: 0 1px 2px rgba(5,63,48,.22), 0 4px 12px rgba(5,63,48,.16) !important; }
+html[data-palette="green"] body:has(.apex-green-section) :is(.apex-page-hero > div > div > button, .apex-page-hero > div > button, .apex-page-hero .apex-btn-new-ticket, .apex-page-hero input:not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *), .apex-page-hero select, .apex-page-hero [role="group"] > *) { border-color: #D3E3DB !important; box-shadow: 0 1px 2px rgba(5,63,48,.22), 0 4px 12px rgba(5,63,48,.16) !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero label > button { border: 0 !important; box-shadow: none !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero [role="group"] > [aria-pressed="true"] { border-color: rgba(11,122,88,.6) !important; }
+/* Controls inside a pop-up opened from the hero (date picker, open list) keep their own colours: the pop-up is white. */
 /* Green hero controls: see-through on the gradient, white text (owner 4 Dec: match the HTML templates). KPI tiles stay white. */
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])) { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; box-shadow: none !important; transition: background .2s, border-color .2s; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])):hover { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select):focus { background: rgba(255,255,255,.16) !important; border-color: rgba(255,255,255,.35) !important; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero input::placeholder { color: rgba(255,255,255,.6); }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *) { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; box-shadow: none !important; transition: background .2s, border-color .2s; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select, button:not([role="group"] > *):not(label > button):not(.apex-btn-new-ticket):not([aria-pressed="true"])):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *):hover { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :is(input, select):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *):focus { background: rgba(255,255,255,.16) !important; border-color: rgba(255,255,255,.35) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero input:not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *)::placeholder { color: rgba(255,255,255,.6); }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero select option { color: #0C0F0E; background: #FFFFFF; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :has(> :is(input, select)) svg, html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button:not([role="group"] > *):not(.apex-btn-new-ticket):not([aria-pressed="true"]) :is(svg, span) { color: rgba(255,255,255,.85) !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero :has(> :is(input, select)):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *) svg, html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button:not([role="group"] > *):not(.apex-btn-new-ticket):not([aria-pressed="true"]):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *) :is(svg, span) { color: rgba(255,255,255,.85) !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket :is(svg, span) { color: #054A37 !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero [role="group"] svg { color: inherit !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero label > button { color: rgba(255,255,255,.85) !important; background: transparent !important; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *) { background: #FFFFFF !important; color: #054A37 !important; border-color: #FFFFFF !important; }
-html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *) :is(svg, span) { color: #054A37 !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *) { background: #FFFFFF !important; color: #054A37 !important; border-color: #FFFFFF !important; }
+html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero button[aria-pressed="true"]:not([role="group"] > *):not(:where(.apex-page-hero [role="dialog"], .apex-page-hero .apex-dropdown-panel) *) :is(svg, span) { color: #054A37 !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket { background: #FFFFFF !important; color: #054A37 !important; border-color: #FFFFFF !important; box-shadow: none !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:hover { background: #E7F4EE !important; }
 html[data-palette="green"] body:has(.apex-green-section) .apex-page-hero.apex-page-hero .apex-btn-new-ticket:has(+ .apex-btn-new-ticket) { background: rgba(255,255,255,.08) !important; color: #FFFFFF !important; border: 1px solid rgba(255,255,255,.16) !important; }
@@ -1329,6 +1340,11 @@ html[data-theme="john-wick-dark"] .inventory-table-scroll::-webkit-scrollbar-thu
 @keyframes apex-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes apex-scale-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes apex-slide-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+/* The one row to click next (a filled handover form waiting for HR): a soft pulse, stopped while pointed at. */
+@keyframes apex-next-step { 0%, 100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; } 50% { background-color: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent); } }
+.apex-next-step { animation: apex-next-step 1.8s ease-in-out infinite; }
+.apex-next-step:hover, .apex-next-step:focus-visible { animation: none; }
+@media (prefers-reduced-motion: reduce) { .apex-next-step { animation: none; background-color: color-mix(in srgb, var(--accent) 12%, transparent); } }
 @keyframes apex-pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
 .apex-fade-in { animation: apex-fade-in 0.2s ease-out both; }
@@ -1833,21 +1849,6 @@ main#apex-main-content {
     transition-duration: 0.01ms !important;
   }
 }
-
-/* ─── FullCalendar theme ─── */
-.fc { font-family: var(--font-sans) !important; font-size: 12px; }
-.fc .fc-toolbar-title { font-size: 15px; font-weight: 500; color: var(--text-primary); }
-.fc .fc-button { background: var(--surface-card) !important; border: 1px solid var(--border-primary) !important; color: var(--text-secondary) !important; font-size: 11px !important; border-radius: 6px !important; box-shadow: none !important; }
-.fc .fc-button:hover { background: var(--bg-tertiary) !important; }
-.fc .fc-button-active, .fc .fc-button-primary:not(:disabled).fc-button-active { background: var(--accent-subtle) !important; color: var(--accent-text) !important; border-color: var(--accent-border) !important; }
-.fc .fc-daygrid-day { background: var(--surface-card); }
-.fc .fc-daygrid-day:hover { background: var(--bg-tertiary); }
-.fc .fc-event { border-radius: 4px; font-size: 11px; border: none !important; padding: 1px 4px; cursor: pointer; }
-.fc-theme-standard td, .fc-theme-standard th { border-color: var(--border-subtle) !important; }
-.fc .fc-scrollgrid { border-color: var(--border-subtle) !important; }
-.fc .fc-col-header-cell { background: var(--bg-tertiary); }
-.fc .fc-daygrid-day-number, .fc .fc-col-header-cell-cushion { color: var(--text-secondary); text-decoration: none; }
-.fc .fc-day-today { background: var(--accent-subtle) !important; }
 
 /* ═══════════════════════════════════════
    BUTTON06 — Animated CTA Button

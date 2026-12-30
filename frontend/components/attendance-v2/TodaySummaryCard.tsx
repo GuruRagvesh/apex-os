@@ -124,8 +124,8 @@ const NOTE_TONE: Record<BannerTone, string> = { INFO: 'blue', ATTENTION: 'yellow
  * contract), so a day without a result here is simply not evaluated yet.
  */
 function todayStatus(today: MyAttendanceTodayV2): { label: string; color: string; icon: LucideIcon } {
-  if (today.isInProgress) return { label: 'Working', color: '#18468B', icon: CircleDashed };
-  if (today.outcome === null) return { label: 'Not evaluated', color: '#646C7C', icon: CircleDashed };
+  if (today.isInProgress) return { label: 'Working', color: 'var(--nm-link, #18468B)', icon: CircleDashed };
+  if (today.outcome === null) return { label: 'Not evaluated', color: 'var(--nm-grey, #646C7C)', icon: CircleDashed };
   const look = dayLook(today);
   const label = look?.label ?? 'Not evaluated';
   const icon = today.outcome === 'HOLIDAY' ? Gift
@@ -135,7 +135,7 @@ function todayStatus(today: MyAttendanceTodayV2): { label: string; color: string
     : look?.label === 'Needs review' ? AlertTriangle
     : label === 'Present' || label === 'Regularized' ? CheckCircle2
     : Clock3;
-  return { label, color: look?.color ?? '#646C7C', icon };
+  return { label, color: look?.color ?? 'var(--nm-grey, #646C7C)', icon };
 }
 
 /** Not started yet on a working day: no punch, not open, and no leave, holiday or off result. */

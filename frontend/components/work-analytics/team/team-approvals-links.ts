@@ -41,7 +41,7 @@ export function approvalLink(row: TeamApprovalRow, access: HrAccess | null | und
     case 'correction':
       return settled('/attendance/reviews', 'Attendance reviews', access);
     case 'asset':
-      if (access?.selfService?.myAssets) return settled(`${MY_ASSETS_HREF}?tab=waiting`, 'My assets', access);
+      if (access?.selfService?.myAssets) return settled(`${MY_ASSETS_HREF}?tab=waiting`, 'Request to HR', access);
       return row.ticketId ? settled(`/tickets/${encodeURIComponent(row.ticketId)}`, 'Open ticket', access) : null;
   }
 }

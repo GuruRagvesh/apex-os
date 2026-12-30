@@ -123,7 +123,7 @@ describe('SidebarMenu', () => {
   it('keeps the My assets waiting count', () => {
     const { groups, settings } = menu('EMPLOYEE', { ...ON, visible: false, tabs: { people: false, attendance: false, assets: false } });
     render(<SidebarMenu groups={groups} settings={settings} pathname="/dashboard" userId="u-1" counts={{ '/my-assets': 3 }} />);
-    expect(within(screen.getByRole('link', { name: /My assets/ })).getByText('3')).toBeInTheDocument();
+    expect(within(screen.getByRole('link', { name: /Request to HR/ })).getByText('3')).toBeInTheDocument();
   });
 
   it('the tucked rail shows every link without headers, headings included as their links', () => {

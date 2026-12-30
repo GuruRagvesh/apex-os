@@ -56,7 +56,8 @@
   box-sizing: border-box;
 }
 
-.root :where(button, input, select) {
+/* :where on .root too: a starting style only, so a button's own text colour and size always win (white words on green buttons turned black). */
+:where(.root) :where(button, input, select) {
   font: inherit;
   color: inherit;
 }

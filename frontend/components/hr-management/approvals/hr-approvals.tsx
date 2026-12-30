@@ -22,7 +22,7 @@ import { APPROVALS_VIEWS, type ApprovalsView } from './hr-approvals-href';
 
 const CARDS: Array<{ key: ApprovalsView; title: string; text: string; icon: React.ReactNode }> = [
   { key: 'attendance', title: 'Attendance requests', text: 'Leave and corrections', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg> },
-  { key: 'assets', title: 'Asset requests', text: 'New, swap, repair and return', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg> },
+  { key: 'assets', title: 'Asset requests', text: 'Assets and office supplies', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg> },
   { key: 'changes', title: 'Employee changes', text: 'Role, department and team lead', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4" /></svg> },
 ];
 

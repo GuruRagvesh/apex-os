@@ -100,7 +100,7 @@ export const taskTypesApi = {
 export const workdayApi = {
   startWork: () => r(api.post('/workday/start', {})),
   endWork: () => r(api.post('/workday/end', {})),
-  startBreak: (data: { breakType: string; estimatedMinutes?: number }) =>
+  startBreak: (data: { breakType: string; estimatedMinutes?: number; note?: string }) =>
     r(api.post('/workday/break/start', data)),
   endBreak: () => r(api.post('/workday/break/end', {})),
   getBreakWarning: () => r(api.get('/workday/break/warning')),

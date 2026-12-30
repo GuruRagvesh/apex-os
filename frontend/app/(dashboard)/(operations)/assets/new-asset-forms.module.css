@@ -11,7 +11,10 @@
   print-color-adjust: exact;
   overflow: hidden;
 }
+/* The letterhead picture's own line stops at 143mm: drawn on to the form's right margin. */
+.sheet::before { content: ''; position: absolute; left: 0; top: 34.75mm; width: 192mm; height: 0.8mm; background: #1d4e97; }
 .in { padding: 38mm 18mm 30mm; }
+/* Later pages only: page 1 has the form number with the employee details. */
 .fno { position: absolute; right: 18mm; top: 31mm; font-size: 8pt; color: #444; }
 .title { margin: 0 0 1mm; font-size: 15pt; font-weight: 700; text-align: center; letter-spacing: 0.04em; color: #0b2e6b; }
 .sub { margin-bottom: 4mm; text-align: center; font-size: 8.5pt; color: #555; }
@@ -28,7 +31,10 @@
 .items td.c { text-align: center; }
 .ack { margin: 0; font-size: 9.3pt; line-height: 1.5; }
 .sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; margin-top: 3mm; font-size: 8.6pt; }
-.line { height: 13mm; border-bottom: 1px solid #333; }
+.line { display: flex; align-items: flex-end; height: 13mm; padding-bottom: 0.5mm; border-bottom: 1px solid #333; }
+.line img { max-width: 100%; max-height: 12mm; object-fit: contain; }
+.line em { font: italic 15pt Georgia, serif; }
+.line small { font-size: 7.5pt; color: #555; }
 .sigs b { display: block; margin-top: 1mm; font-size: 9pt; }
 .sigs span { color: #555; }
 .blank { display: inline-block; min-width: 30mm; border-bottom: 1px solid #333; }

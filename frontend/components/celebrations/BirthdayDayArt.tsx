@@ -9,8 +9,8 @@ export function birthdayDayClasses(keepOwnBorder: boolean) {
 
 /**
  * The birthday marks for a calendar day, drawn as plain outline icons in flat colours (formal, not childish).
- * 7 Dec (owner): two separate icons. Balloons sit in the top-right corner and a gift in the bottom-right corner,
- * both larger, clear of the punch times. The gift is plain blue (box and its middle ribbon) with only the bow in red.
+ * 7 Dec (owner): two separate icons. Balloons sit in the top-right corner with the gift beside them (29 Dec),
+ * clear of the punch times. The gift is plain blue (box and its middle ribbon) with only the bow in red.
  */
 export function BirthdayDayArt() {
   return (

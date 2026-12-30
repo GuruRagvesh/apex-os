@@ -94,8 +94,8 @@ const SEG = 'inline-flex w-max max-w-full flex-wrap gap-0.5 rounded-[12px] borde
 const segOpt = (on: boolean) => `inline-flex h-8 items-center whitespace-nowrap rounded-[10px] px-3 text-[14px] font-semibold transition-colors ${on ? 'bg-[var(--surface-card)] text-[var(--accent)] shadow-[0_1px_2px_rgba(0,11,43,.08)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`;
 // Banners: amber = wait/warning, red = error, wash/blue = info.
 const BANNER = 'flex items-start gap-2.5 rounded-[14px] border px-3.5 py-3 text-[14px] leading-5';
-const WARN = 'border-[#F3E6B3] bg-[#FFFCEB] text-[#7A5A12]';
-const ERR = 'border-[#F8DCDC] bg-[#FEF6F6] text-[#8F2F2F]';
+const WARN = 'border-[var(--nm-yellow-line,#F3E6B3)] bg-[var(--nm-yellow-bg,#FFFCEB)] text-[var(--nm-yellow,#7A5A12)]';
+const ERR = 'border-[var(--nm-red-line,#F8DCDC)] bg-[var(--nm-red-bg,#FEF6F6)] text-[var(--nm-red,#8F2F2F)]';
 const INFO = 'border-[var(--border-primary)] bg-[var(--bg-tertiary)] text-[var(--text-primary)]';
 
 // Date / time inputs carry no timezone. They are company wall-clock values
@@ -722,7 +722,7 @@ export default function CreateTicketsPage() {
           // Unique per row: every control gets an id, a name and a label pointing at it.
           const fid = (field: string) => `${row.key}-${field}`;
           return (
-            <section key={row.key} aria-label={`Ticket ${idx + 1}`} className={cn(BOX, 'min-w-0', row.errors.length > 0 && '!border-[#B91C1C]')}>
+            <section key={row.key} aria-label={`Ticket ${idx + 1}`} className={cn(BOX, 'min-w-0', row.errors.length > 0 && '!border-[var(--nm-red,#B91C1C)]')}>
               {/* Title row, then the type toggle (left) with Duplicate / Remove (right) */}
               <h2 className="m-0 text-[20px] font-bold leading-7 text-[var(--text-primary)]">Ticket {idx + 1}</h2>
               <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
@@ -1035,7 +1035,7 @@ export default function CreateTicketsPage() {
                 <span className={`${BTN_MD} ${OUTLINE}`}>{importing ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Reading…</> : 'Browse'}</span>
                 <input ref={fileInputRef} id="ticket-import-file" name="ticketImportFile" aria-label="Ticket file" type="file" accept=".xlsx,.csv,.json" className="sr-only" disabled={importing || !canCreate} onChange={onFilePicked} />
               </label>
-              {importError && <p role="alert" className="m-0 mt-3 text-[14px] font-semibold text-[#B91C1C]">{importError}</p>}
+              {importError && <p role="alert" className="m-0 mt-3 text-[14px] font-semibold text-[var(--nm-red,#B91C1C)]">{importError}</p>}
             </div>
             <div className="flex justify-end border-t border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-5 py-3.5">
               <button type="button" onClick={() => setImportOpen(false)} disabled={importing} className={`${BTN_MD} ${OUTLINE}`}>Cancel</button>
@@ -1094,8 +1094,8 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-5">
           <div className="flex flex-wrap items-center gap-2">
             <TicketTag>{preview.totalRows} row{preview.totalRows !== 1 ? 's' : ''}</TicketTag>
-            <TicketTag className="!text-[#1C6B45]">{preview.validCount} valid</TicketTag>
-            <TicketTag className={preview.errorCount > 0 ? '!text-[#B91C1C]' : ''}>{preview.errorCount} with errors</TicketTag>
+            <TicketTag className="!text-[var(--nm-green,#1C6B45)]">{preview.validCount} valid</TicketTag>
+            <TicketTag className={preview.errorCount > 0 ? '!text-[var(--nm-red,#B91C1C)]' : ''}>{preview.errorCount} with errors</TicketTag>
           </div>
           <div className="min-w-0 overflow-x-auto">
             <table className="w-full border-separate border-spacing-0">
@@ -1117,7 +1117,7 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
                   <tr key={row.row}>
                     <td className={`${td} text-[var(--text-secondary)]`}>{row.row}{row.display.source ? <small className="block whitespace-nowrap text-[12px]">{row.display.source}</small> : null}</td>
                     <td className={td}>{row.display.type ? <TicketTag>{row.display.type}</TicketTag> : '—'}</td>
-                    <td className={`${td} text-[var(--text-primary)]`}>{row.display.title || <span className="text-[#B91C1C]">—</span>}</td>
+                    <td className={`${td} text-[var(--text-primary)]`}>{row.display.title || <span className="text-[var(--nm-red,#B91C1C)]">—</span>}</td>
                     <td className={`${td} text-[var(--text-secondary)]`}>{row.display.department || '—'}</td>
                     <td className={`${td} text-[var(--text-secondary)]`}>{row.display.taskType || '—'}</td>
                     <td className={`${td} text-[var(--text-secondary)]`}>{row.display.assignee || '—'}</td>
@@ -1125,8 +1125,8 @@ function ImportPreview({ preview, submitting, onClose, onCreate }: {
                     <td className={`${td} whitespace-nowrap text-[var(--text-secondary)]`}>{row.display.dueDate || '—'}</td>
                     <td className={td}>
                       {row.valid
-                        ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold text-[#1C6B45]"><Check size={14} strokeWidth={1.8} aria-hidden="true" /> Ready</span>
-                        : <span className="inline-flex items-start gap-1.5 text-[12px] font-semibold text-[#B91C1C]"><AlertTriangle size={14} strokeWidth={1.8} className="mt-px shrink-0" aria-hidden="true" /> {row.error}</span>}
+                        ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] font-semibold text-[var(--nm-green,#1C6B45)]"><Check size={14} strokeWidth={1.8} aria-hidden="true" /> Ready</span>
+                        : <span className="inline-flex items-start gap-1.5 text-[12px] font-semibold text-[var(--nm-red,#B91C1C)]"><AlertTriangle size={14} strokeWidth={1.8} className="mt-px shrink-0" aria-hidden="true" /> {row.error}</span>}
                     </td>
                   </tr>
                 ))}

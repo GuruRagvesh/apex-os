@@ -7,12 +7,12 @@
 import {
   ArrowLeftRight, BarChart3, BriefcaseBusiness, Building2, ChartPie, Clock, House, IdCard, Workflow, CalendarCheck, CalendarDays, CalendarOff, ClipboardCheck, ClipboardList, Database,
   DoorOpen, FileText, FolderKanban, GitBranch, GraduationCap, Handshake, History, Kanban, ListTodo, LayoutDashboard,
-  NotebookPen, Package, Settings, ShieldCheck, Target, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
+  Package, Settings, ShieldCheck, Target, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { CRM_ROUTES, canOpenRoute, type CrmEntitlementLike } from '@apex/sales-crm-shell/crm-routes';
 import { SHOW_TRANSFERS_AND_EXIT } from '@/components/transitions/feature';
 import type { HrAccess } from '@/components/hr-management/hr-api';
-import { HR_BASE, MY_ASSETS_HREF, MY_ATTENDANCE_HREF, allowedTabs, hrManagementNavItem, retiredRedirectTarget, retiringInventory, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
+import { HR_BASE, MY_ASSETS_HREF, MY_ATTENDANCE_HREF, allowedTabs, hrManagementNavItem, retiredRedirectTarget, splitSelfService, withoutRetired } from '@/components/hr-management/hr-nav';
 import type { WorkAccess } from '@/components/work-analytics/work-api';
 import { ANALYTICS_VIEW, sectionForHash } from '@/components/hr-management/hr-view-mode';
 import { TEAM_HREF, WP_BASE, allowedWpTabs, workNavItems } from '@/components/work-analytics/work-nav';
@@ -53,10 +53,8 @@ export const MANAGER_NAV: SidebarItem[] = [
 export const ADMIN_NAV: SidebarItem[] = [
   { href: '/users', label: 'Users & Roles', icon: Users },
   { href: '/departments', label: 'Departments', icon: Building2 },
-  { href: '/assets', label: 'Inventory Management', icon: Package },
 ];
 
-export const HR_INVENTORY_ITEM: SidebarItem = { href: '/assets', label: 'Inventory Management', icon: Package };
 export const SETTINGS_NAV: SidebarItem[] = [{ href: '/settings', label: 'Settings', icon: Settings }];
 // Activity log: APEX WORKFORCE opens /admin/activity, the page alone (owner, 14 Dec 2026).
 
@@ -75,8 +73,6 @@ export interface SidebarNav {
   analytics: SidebarItem[];
   selfService: SidebarItem[];
   admin: SidebarItem[];
-  /** HR (a flag, not a role) who is not an admin: Inventory Management, until it retires. */
-  hr: SidebarItem[];
   settings: SidebarItem[];
 }
 
@@ -104,7 +100,6 @@ export function sidebarNav({ role, isHR, hrAccess, insightsItem }: SidebarNavInp
     analytics: [...(hrItem ? [hrItem] : []), ...reports],
     selfService: selfService as SidebarItem[],
     admin: isAdmin ? withoutRetired(ADMIN_NAV, hrAccess) : [],
-    hr: isHR && !isAdmin && !retiringInventory(hrAccess) ? [HR_INVENTORY_ITEM] : [],
     settings: SETTINGS_NAV,
   };
 }
@@ -241,8 +236,7 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
 
   // APEX HOME: your own pages. Settings is in the profile menu; Departments, Users & Roles and Activity log are in APEX WORKFORCE.
   // Leave is opened from My Attendance, so it is not a menu item (owner, 14 Dec 2026).
-  const home: SidebarEntry[] = present([find('/dashboard'), find(MY_ATTENDANCE_HREF)]);
-  home.push({ href: '/workday-notes', label: 'Workday notes', icon: NotebookPen }, ...present([find(MY_ASSETS_HREF)]));
+  const home: SidebarEntry[] = present([find('/dashboard'), find(MY_ATTENDANCE_HREF), find(MY_ASSETS_HREF)]);
 
   // APEX WORKFORCE: everything about people. HR and admins see all of it; others only what their role opens.
   // An HR Management page replaces the old link it duplicates only once it is switched on for this person;
@@ -262,7 +256,6 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
   const assets: SidebarItem[] = has('assets') ? [
     { href: hrView('assets', 'register'), label: 'Assets', icon: Package },
   ] : hrOrAdmin ? [
-    ...(retiringInventory(hrAccess) ? [] : [{ href: '/assets', label: 'Asset register', icon: Package }]),
     { href: '/asset-forms', label: 'Asset forms', icon: FileText },
   ] : [];
   const workforce: SidebarEntry[] = [
@@ -367,9 +360,9 @@ const SECTION_PATHS: Array<[string, SidebarGroupId]> = [
   ['/hrms', 'workforce'], ['/attendance/reviews', 'workforce'], ['/attendance/import', 'workforce'], ['/attendance/payroll', 'workforce'],
   ['/users/transfers', 'workforce'], ['/users/clearance', 'workforce'], ['/profile/resignation', 'workforce'], ['/attendance/mobile-punch', 'workforce'],
   ['/attendance/admin', 'workforce'], ['/insights', 'intelligence'], ['/analytics', 'intelligence'],
-  ['/my-work', 'operations'], ['/tickets', 'operations'], ['/kanban', 'operations'], ['/projects', 'operations'], ['/calendar', 'operations'], ['/assets', 'workforce'], ['/asset-forms', 'workforce'],
+  ['/my-work', 'operations'], ['/tickets', 'operations'], ['/kanban', 'operations'], ['/projects', 'operations'], ['/calendar', 'operations'], ['/asset-forms', 'workforce'],
   ['/analytics/hr', 'intelligence'], ['/analytics/work', 'intelligence'], ['/analytics/team', 'intelligence'], ['/team', 'intelligence'], ['/reports', 'intelligence'],
-  ['/dashboard', 'home'], ['/attendance', 'home'], ['/leave', 'home'], ['/workday-notes', 'home'], ['/my-assets', 'home'], ['/users', 'workforce'],
+  ['/dashboard', 'home'], ['/attendance', 'home'], ['/leave', 'home'], ['/my-assets', 'home'], ['/users', 'workforce'],
   ['/departments', 'workforce'], ['/teams', 'workforce'], ['/admin', 'workforce'], ['/settings', 'home'], ['/profile', 'home'],
 ];
 

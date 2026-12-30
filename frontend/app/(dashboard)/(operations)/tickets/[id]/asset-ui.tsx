@@ -8,9 +8,9 @@ import { X } from 'lucide-react';
  */
 
 const BTN_BASE = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] text-[14px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50';
-/** 40px: pop-up actions and buttons in the box body. */
+/** 40px: pop-up actions only. */
 export const BTN = `${BTN_BASE} h-10 px-4`;
-/** 32px: actions in a box header or inside a card. */
+/** 32px: every button on the ticket page itself, one size for all (owner, 29 Dec 2026). */
 export const BTN_SM = `${BTN_BASE} h-8 px-3`;
 export const PRIMARY = 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]';
 export const OUTLINE = 'border border-[var(--accent)] bg-transparent text-[var(--accent-text)] hover:bg-[var(--accent-subtle)]';

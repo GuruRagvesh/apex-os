@@ -920,6 +920,8 @@ export interface RequestIn {
   handedOverOn?: string | null;
   cancelledOn?: string | null;
   cancelReason?: string | null;
+  /** Its asset is on an earlier open ticket: why it waits, in words. */
+  onHold?: string | null;
   /** How many photos the request has (Block 7 item 3b). */
   photos?: number;
   /** Manager step (Block 7 item 8): the manager it waits for ("Not recorded" when unnamed); null when not waiting. */
@@ -928,14 +930,19 @@ export interface RequestIn {
   formPurposes?: FormPurpose[];
   /** The form sent for this request (asset_forms.assetRequestId): the newest open one, else the newest not cancelled. */
   linkedForm?: { id: string; code: string; status: string } | null;
+  /** Give to a colleague, approved: the forms still to send, one to each person. */
+  transferForms?: FormPurpose[];
+  /** The last form went out without an item (none spare): once that form is done, Form sends the next one. */
+  stillToGive?: boolean;
 }
 
 /**
  * The Form button on a request row: open the form already sent for it, send one when the
  * request is at a stage where a form fits, or say why not. Exported for the tests.
  */
-export function requestForm(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'employeeId' | 'cancelledOn' | 'waitingForManager' | 'formPurposes' | 'linkedForm'>): RequestForm {
-  if (r.linkedForm) return { kind: 'open', ...r.linkedForm };
+export function requestForm(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 'ticketId' | 'employeeId' | 'cancelledOn' | 'waitingForManager' | 'formPurposes' | 'linkedForm' | 'stillToGive' | 'transferForms'>): RequestForm {
+  if (r.transferForms?.length) return { kind: 'send', purposes: r.transferForms, together: true };
+  if (r.linkedForm && !(r.stillToGive && r.linkedForm.status === 'COMPLETED')) return { kind: 'open', ...r.linkedForm };
   const status = r.status.toUpperCase();
   const none = (why: string): RequestForm => ({ kind: 'none', why });
   if (r.cancelledOn || status === 'CANCELLED') return none('Cancelled: no form');
@@ -972,9 +979,10 @@ const REQUEST_KIND_LABEL: Record<string, string> = {
   GIVE_TO_COLLEAGUE: 'Give to a colleague', TRANSFER: 'Give to a colleague',
   LOST_OR_STOLEN: 'Lost or stolen', LOST: 'Lost or stolen',
   REPAIR: 'Repair or damage', ASSET_REPAIR: 'Repair or damage',
+  OFFICE_SUPPLY: 'Office supplies', SUPPLY: 'Office supplies',
 };
 /** Ticket kinds where HR marks ready, then handed over, after approving. */
-const HANDS_OVER = new Set(['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE', 'NEW', 'REPLACE', 'TRANSFER']);
+const HANDS_OVER = new Set(['ASSET_REQUEST', 'ASSET_REPLACEMENT', 'GIVE_TO_COLLEAGUE', 'NEW', 'REPLACE', 'TRANSFER', 'OFFICE_SUPPLY', 'SUPPLY']);
 export const requestKindLabel = (kind: string) => REQUEST_KIND_LABEL[kind.toUpperCase()] ?? (kind ? kind.charAt(0).toUpperCase() + kind.slice(1).toLowerCase().replace(/_/g, ' ') : '—');
 
 /** The one button HR has next on a request; null when there is nothing to do. */
@@ -985,10 +993,15 @@ export function requestNext(r: Pick<RequestIn, 'kind' | 'status' | 'decision' | 
   if (r.waitingForManager) return null;
   if (!r.decision) return 'decide';
   if (!r.ticketId || !['ACCEPTED', 'PARTIAL'].includes(r.decision) || !HANDS_OVER.has(r.kind.toUpperCase())) return null;
-  if (!r.readyOn) return 'ready';
+  // Give to a colleague moves with its two forms; only one already marked ready finishes the old way.
+  if (!r.readyOn) return ['GIVE_TO_COLLEAGUE', 'TRANSFER'].includes(r.kind.toUpperCase()) ? null : 'ready';
   if (!r.handedOverOn) return 'handover';
   return null;
 }
+
+/** Give to a colleague, approved, with a form still to send: HR's next step, though it has no `next` button. */
+const formsToSend = (r: AssetRequestRow) => r.form.kind === 'send' && Boolean(r.form.together);
+const hasButton = (r: AssetRequestRow) => r.next !== null || formsToSend(r);
 
 export function computeRequests(world: AssetWorld, input: { requests: RequestIn[]; forms: FormIn[]; can: AssetsCan; filters: Filters }): AssetsRequestsData {
   const { today } = world;
@@ -1020,6 +1033,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         handedOverOn: r.handedOverOn ?? null,
         cancelledOn: r.cancelledOn ?? null,
         cancelReason: r.cancelReason ?? null,
+        onHold: r.onHold ?? null,
         photos: r.photos ?? 0,
         waitingForManager: r.waitingForManager ?? null,
         form: requestForm(r),
@@ -1031,11 +1045,12 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
         status: r.status,
         decision: r.decision,
         via: r.ticketId ? ('ticket' as const) : ('legacy' as const),
+        ticketId: r.ticketId ?? null,
         open,
       };
     })
     // The rows with a button first (waiting for a decision, then to hand over), then the rest.
-    .sort((a, b) => Number(b.next !== null) - Number(a.next !== null) || Number(b.open) - Number(a.open) || b.raisedOn.localeCompare(a.raisedOn));
+    .sort((a, b) => Number(hasButton(b)) - Number(hasButton(a)) || Number(b.open) - Number(a.open) || b.raisedOn.localeCompare(a.raisedOn));
 
   const since = `${addMonths(today.slice(0, 7), -(MOVEMENT_MONTHS - 1))}-01`;
   const rows = new Map(registerRows(world, f, true).map((r) => [r.id, r]));
@@ -1053,7 +1068,7 @@ export function computeRequests(world: AssetWorld, input: { requests: RequestIn[
 
   return {
     requests,
-    counts: { waiting: requests.filter((r) => r.next === 'decide').length, toHandOver: requests.filter((r) => r.next === 'ready' || r.next === 'handover').length },
+    counts: { waiting: requests.filter((r) => r.next === 'decide').length, toHandOver: requests.filter((r) => r.next === 'ready' || r.next === 'handover' || formsToSend(r)).length },
     forms: input.forms.filter((x) => !q || [x.recipient, x.code].some((s) => s.toLowerCase().includes(q))).sort((a, b) => b.sentOn.localeCompare(a.sentOn)),
     movements,
     can: input.can,

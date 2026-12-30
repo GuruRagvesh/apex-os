@@ -14,7 +14,7 @@ const LABELS: Record<FeatureFlagKey, { name: string; help: string }> = {
   'analytics.hrManagement.people': { name: 'HR Management · People', help: 'People tab for HR, admins and team leaders.' },
   'analytics.hrManagement.attendance': { name: 'HR Management · Attendance', help: 'Attendance tab for HR, admins and team leaders.' },
   'analytics.hrManagement.assets': { name: 'HR Management · Assets', help: 'Assets tab for HR, admins and team leaders.' },
-  'selfService.myAssets': { name: 'My assets', help: 'Self-service page for every signed-in person.' },
+  'selfService.myAssets': { name: 'Request to HR', help: 'Self-service page for every signed-in person.' },
   'analytics.workProductivity': { name: 'Work and Productivity', help: 'Main switch. The three tabs below only show while this is on.' },
   'analytics.workProductivity.tickets': { name: 'Work and Productivity · Tickets', help: 'Tickets tab for admins and team leaders.' },
   'analytics.workProductivity.workday': { name: 'Work and Productivity · Workday', help: 'Workday tab for admins and team leaders.' },

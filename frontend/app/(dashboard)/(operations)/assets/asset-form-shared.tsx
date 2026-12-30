@@ -46,13 +46,14 @@ export type AssetForm = {
   items: AssetFormItem[];
 };
 
-export type SignatureMethod = 'DRAWN' | 'TYPED' | 'UPLOADED_COPY' | 'TICK_BOX';
+/** PHOTO since 28 Dec 2026; the others are on older forms and signed paper copies. */
+export type SignatureMethod = 'PHOTO' | 'DRAWN' | 'TYPED' | 'UPLOADED_COPY' | 'TICK_BOX';
 /** A stored signature or signed copy as the server lists it (never a storage key). */
 export type FormSignatureFile = { id: string; kind: string; mimeType: string; sizeBytes: number; createdAt: string };
 export type FormDocument = { id: string; fileName: string; mimeType: string; sizeBytes: number; uploadedBy: string | null; createdAt: string };
 
 const SIGNATURE_LABEL: Record<SignatureMethod, string> = {
-  DRAWN: 'Drawn signature', TYPED: 'Typed name', UPLOADED_COPY: 'Signed copy uploaded', TICK_BOX: 'Tick box',
+  PHOTO: 'Photo', DRAWN: 'Drawn signature', TYPED: 'Typed name', UPLOADED_COPY: 'Signed copy uploaded', TICK_BOX: 'Tick box',
 };
 /** "Not recorded" for forms from before signatures, never a blank. */
 export const signatureMethodLabel = (method?: SignatureMethod | null) => (method ? SIGNATURE_LABEL[method] ?? method : 'Not recorded');

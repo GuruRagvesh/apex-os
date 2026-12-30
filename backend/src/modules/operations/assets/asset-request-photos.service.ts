@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PrivateFileStorage, safeStoredFileName, sniffImageOrPdf } from '../../../shared/storage/private-file.storage';
-import { ASSET_PHOTO_MAX_BYTES, ASSET_PHOTO_MAX_COUNT, ASSET_PHOTO_TYPES, photoDeletable, photoRights } from './asset-request-photo-rules';
+import { ASSET_PHOTO_MAX_BYTES, ASSET_PHOTO_MAX_COUNT, ASSET_PHOTO_TYPES, canReportDamage, photoDeletable, photoRights } from './asset-request-photo-rules';
 import { AssetTicketsService } from './asset-tickets.service';
 
 /** The shared private store, in its own Cloudinary folder. Never base64, never a public URL. */
@@ -19,6 +19,8 @@ export class AssetRequestPhotoStorage extends PrivateFileStorage {
 
 type UploadedFile = { buffer?: Buffer; originalname?: string; mimetype?: string; size?: number } | undefined;
 
+const DAMAGE_NOTE_MAX = 500;
+
 /** Declared types that mean the same thing as the sniffed one. */
 const SAME_TYPE: Record<string, string> = { 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg' };
 
@@ -26,7 +28,7 @@ const SAME_TYPE: Record<string, string> = { 'image/jpg': 'image/jpeg', 'image/pj
  * Photos on asset requests (schema proposal 2.3). Every check is made here from
  * the stored request, never from ids the client sends: the requester and HR (the
  * asset-ticket deciders) add while the request is open; they and admins view;
- * only the uploader removes, while HR has not decided. The storage key and the
+ * only the uploader removes, while the request is open. The storage key and the
  * file bytes are never logged, and the key is never returned.
  */
 @Injectable()
@@ -39,11 +41,37 @@ export class AssetRequestPhotosService {
     private readonly storage: AssetRequestPhotoStorage,
   ) {}
 
-  async add(user: any, requestId: string, file: UploadedFile) {
+  /** Office supplies already received: a note (and a photo, if there is one to take) goes on the ticket, and HR is told. */
+  async reportDamage(user: any, requestId: string, file: UploadedFile, note: unknown) {
+    const request = await this.request(requestId);
+    if (!user?.id || request.employeeId !== user.id) throw new ForbiddenException('Only the person who raised this request can report damage.');
+    if (!canReportDamage(user.id, request)) throw new ConflictException('You can report damage on office supplies once you have received them.');
+    const text = String(note ?? '').trim().replace(/\s+/g, ' ');
+    if (!text) throw new BadRequestException('Say what is damaged.');
+    if (text.length > DAMAGE_NOTE_MAX) throw new BadRequestException(`The note can be at most ${DAMAGE_NOTE_MAX} characters.`);
+    const photo = file ? await this.add(user, requestId, file, text) : null;
+    const reportId = photo?.id ?? await this.damageNote(user, request, text);
+    await this.tickets.tellHr(request, user, { title: 'reported damage on request', message: text, key: `asset-ticket-damage:${reportId}`, warning: true });
+    return photo ?? { reported: true };
+  }
+
+  /** Not everything damaged can be shown in a photo (a pen that does not write), so the note alone is enough. */
+  private async damageNote(user: any, request: any, damage: string): Promise<string> {
+    return this.prisma.$transaction(async (tx: any) => {
+      await tx.comment.create({ data: { ticketId: request.ticketId!, authorId: user.id, content: `Damaged: ${damage}` } });
+      const event = await tx.assetAuditEvent.create({ data: {
+        actorId: user.id, actorName: user.name ?? null, entityType: 'REQUEST', entityId: request.id, action: 'DAMAGE_REPORTED', metadata: { damage, requestCode: request.requestCode },
+      } });
+      return event.id;
+    });
+  }
+
+  /** `damage`: set only by reportDamage, which has already checked who and when. */
+  async add(user: any, requestId: string, file: UploadedFile, damage?: string) {
     const request = await this.request(requestId);
     const rights = photoRights(user?.id, request, await this.tickets.canDecide(user));
     if (!rights.canView) throw new ForbiddenException('Only the person who raised this request or HR can add photos.');
-    if (!rights.canAdd) throw new ConflictException('This request is closed, so photos can no longer be added.');
+    if (!rights.canAdd && !damage) throw new ConflictException('This request is closed, so photos can no longer be added.');
 
     if (!file?.buffer || file.buffer.length === 0) throw new BadRequestException('Choose a photo to upload.');
     if (file.buffer.length > ASSET_PHOTO_MAX_BYTES) throw new BadRequestException('Photos are limited to 5 MB each.');
@@ -67,7 +95,8 @@ export class AssetRequestPhotosService {
         // Claims the request row while it is still open: this locks it, so two uploads at
         // once are counted one after the other and a sixth photo cannot slip in.
         const claimed = await tx.assetRequest.updateMany({
-          where: { id: requestId, cancelledAt: null, NOT: { decision: 'REJECTED' }, status: { notIn: ['CANCELLED', 'COMPLETED', 'REJECTED', 'CLOSED', 'FULFILLED'] } },
+          // An undecided request has an empty decision, which a plain "not REJECTED" never matches in SQL.
+          where: damage ? { id: requestId, cancelledAt: null, handedOverAt: { not: null } } : { id: requestId, cancelledAt: null, OR: [{ decision: null }, { decision: { not: 'REJECTED' } }], status: { notIn: ['CANCELLED', 'COMPLETED', 'REJECTED', 'CLOSED', 'FULFILLED'] } },
           data: { updatedAt: new Date() },
         });
         if (!claimed.count) throw new ConflictException('This request has just closed, so the photo was not added.');
@@ -79,8 +108,9 @@ export class AssetRequestPhotosService {
         });
         await tx.assetAuditEvent.create({ data: {
           actorId: user.id, actorName: user.name ?? null, entityType: 'REQUEST', entityId: requestId, action: 'PHOTO_ADDED',
-          metadata: { attachmentId: row.id, requestCode: request.requestCode, mimeType, sizeBytes: row.sizeBytes },
+          metadata: { ...(damage && { damage }), attachmentId: row.id, requestCode: request.requestCode, mimeType, sizeBytes: row.sizeBytes },
         } });
+        if (damage) await tx.comment.create({ data: { ticketId: request.ticketId!, authorId: user.id, content: `Damaged: ${damage}` } });
         return row;
       });
     } catch (error: any) {
@@ -121,7 +151,7 @@ export class AssetRequestPhotosService {
     const row = await this.prisma.assetRequestAttachment.findFirst({ where: { id: attachmentId, requestId } });
     if (!row) throw new NotFoundException('Photo not found.');
     if (row.uploadedById !== user?.id) throw new ForbiddenException('Only the person who added this photo can remove it.');
-    if (!photoDeletable(user?.id, request, row.uploadedById)) throw new ConflictException('HR has already decided this request, so its photos stay.');
+    if (!photoDeletable(user?.id, request, row.uploadedById)) throw new ConflictException('This request is finished, so its photos stay.');
     await this.prisma.$transaction(async (tx: any) => {
       await tx.assetRequestAttachment.delete({ where: { id: row.id } });
       await tx.assetAuditEvent.create({ data: {

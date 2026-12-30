@@ -12,7 +12,7 @@ import {
 } from '../lib/project-status';
 import { SearchableSelect, Select, TicketPriority, TicketsHero } from '@apex/shared-ui';
 import { cn, formatDate } from '@apex/shared-utilities';
-import { Plus, Ticket, Search, ChevronLeft, ChevronRight, RefreshCw, Building2, Clock, FolderOpen, Info } from 'lucide-react';
+import { Plus, Ticket, Search, ChevronLeft, ChevronRight, RefreshCw, Building2, FolderOpen, Info } from 'lucide-react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import Link from 'next/link';
@@ -59,23 +59,9 @@ function ProjectCard({ project }: { project: any }) {
         <p className="m-0 line-clamp-2 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{project.description}</p>
       )}
 
-      {/* Ticket status breakdown */}
+      {/* Active tickets only (owner, 28 Dec 2026): in review and overdue counts are inside the project. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-semibold leading-4">
         <span className="text-[var(--text-secondary)]">{counts.active} active</span>
-        {counts.review > 0 && (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
-            <span style={{ color: '#977428' }}>{counts.review} in review</span>
-          </>
-        )}
-        {counts.overdue > 0 && (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
-            <span className="inline-flex items-center gap-1" style={{ color: OVERDUE_RED }}>
-              <Clock size={12} strokeWidth={1.8} aria-hidden="true" />{counts.overdue} overdue
-            </span>
-          </>
-        )}
       </div>
 
       {/* Progress */}
@@ -457,7 +443,8 @@ export default function ProjectsPage() {
             {projectList.map((p: any) => <ProjectCard key={p.id} project={p} />)}
           </div>
           {totalPages > 1 && (
-            <nav className="flex flex-wrap items-center justify-center gap-3" aria-label="Project pages">
+            // Bottom right corner; the space below lets it scroll clear of the floating workday widget.
+            <nav className="flex flex-wrap items-center justify-end gap-3 pb-60" aria-label="Project pages">
               <button
                 type="button"
                 onClick={() => setParams({ page: page > 2 ? String(page - 1) : null })}

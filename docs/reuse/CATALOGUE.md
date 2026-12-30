@@ -204,9 +204,9 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### created-range-filter: CreatedRangeFilter, parseDateRanges, serializeDateRanges
 
 - **What:** Pop-up picker for one or more date ranges with presets, plus URL (de)serialisers.
-- **Where:** `shared/ui/frontend/components/date-ranges-picker.tsx:98`; exports `CreatedRangeFilter`, `parseDateRanges`, `serializeDateRanges`
-- **How to use:** `<CreatedRangeFilter ranges={r} onApply={setR} label="Created" presets={...} />`; keep state in the URL with serializeDateRanges / parseDateRanges.
-- **Used by:** 2 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/system/audit/frontend/screens/ActivityLogScreen.tsx`
+- **Where:** `shared/ui/frontend/components/date-ranges-picker.tsx:112`; exports `CreatedRangeFilter`, `parseDateRanges`, `serializeDateRanges`
+- **How to use:** `<CreatedRangeFilter ranges={r} onApply={setR} label="Created" presets={...} />`; keep state in the URL with serializeDateRanges / parseDateRanges. `weeks` adds Week buttons, `allowFuture` allows later days, `emptyLabel` and `triggerClassName` restyle the button (Calendar).
+- **Used by:** 3 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/system/audit/frontend/screens/ActivityLogScreen.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by scripts/architecture/validate-boundaries.test.mjs
 - **Limits and duplicates:** Day ranges, not month ranges. Dashboards use the HR month-range DatePicker (entry hr-date-picker) instead. Four other date pickers exist in the Sales CRM dashboard.
@@ -239,7 +239,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **What:** In-app replacement for window.confirm that returns a promise.
 - **Where:** `shared/ui/frontend/components/ticket-ui.tsx:106`; exports `useConfirmDialog`
 - **How to use:** `const { confirm, dialog } = useConfirmDialog(); if (await confirm({ title, message, confirmLabel, tone: 'danger' })) …; return <>{dialog}…</>`.
-- **Used by:** 13 files, e.g. `frontend/app/(dashboard)/(operations)/assets/page.tsx`, `frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`
+- **Used by:** 13 files, e.g. `frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by frontend/app/(dashboard)/(operations)/assets/__tests__/asset-form-statuses.test.tsx, frontend/app/(dashboard)/(operations)/tickets/[id]/__tests__/asset-ticket-panel-kinds.test.ts
 - **Limits and duplicates:** Duplicate: CRM ConfirmModal (platforms/business/sales-crm/shared/frontend/components/ConfirmModal.tsx:24) for CRM screens.
@@ -250,7 +250,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **What:** Operations page hero: title, actions, filters slot and a row of clickable KPI count tiles.
 - **Where:** `shared/ui/frontend/components/ticket-ui.tsx:211`; exports `TicketsHero`, `TICKET_STATUS_TONE`
 - **How to use:** `<TicketsHero title="Tickets" actions={…} filters={…} kpis={[{ key: 'OPEN', count: 12, active, onClick }]} kpiLabel="Tickets by stage" kpiColumns={6} />`; tile colours come from `tones` (default TICKET_STATUS_TONE).
-- **Used by:** 7 files, e.g. `frontend/app/(dashboard)/(operations)/assets/page.tsx`, `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/core/organization/departments/frontend/screens/DepartmentsScreen.tsx`
+- **Used by:** 7 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/core/organization/departments/frontend/screens/DepartmentsScreen.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by scripts/architecture/validate-boundaries.test.mjs
 - **Limits and duplicates:** For operations list pages (tickets, assets). Analytics pages use the HR-style KPI card (entry kpi-card).
@@ -493,10 +493,10 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Limits and duplicates:** Work and Productivity copied it as WorkShellView (entry wp-shell).
 
 <a id="hr-nav"></a>
-#### hr-nav: HR_TABS, allowedTabs, retiredRedirectTarget, retiringInventory, HR_BASE
+#### hr-nav: HR_TABS, allowedTabs, retiredRedirectTarget, HR_BASE
 
 - **What:** HR tab list, which tabs a user may open, and where retired pages redirect when the HR switch is on.
-- **Where:** `frontend/components/hr-management/hr-nav.ts:19`; exports `HR_TABS`, `allowedTabs`, `retiredRedirectTarget`, `retiringInventory`, `HR_BASE`
+- **Where:** `frontend/components/hr-management/hr-nav.ts:19`; exports `HR_TABS`, `allowedTabs`, `retiredRedirectTarget`, `HR_BASE`
 - **How to use:** `allowedTabs(access)`, `retiredRedirectTarget(pathname, search, access)` (null when no redirect).
 - **Used by:** 2 files, e.g. `frontend/components/hr-management/hr-shell.tsx`, `frontend/components/hr-management/reviews-hand-off.ts`
 - **Reuse level:** IMPORT

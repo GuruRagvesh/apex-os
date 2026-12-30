@@ -29,6 +29,11 @@ import { AssetsService } from '../../src/modules/operations/assets/assets.servic
 import { AssetTicketsService } from '../../src/modules/operations/assets/asset-tickets.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+import { MANAGER_STEP } from '../../src/modules/operations/assets/asset-ticket-rules';
+
+// The manager step is switched off in the app (owner, 29 Dec 2026); this suite also covers it, so it turns it on.
+beforeAll(() => { MANAGER_STEP.on = true; });
+afterAll(() => { MANAGER_STEP.on = false; });
 
 const TODAY = '2026-12-05';
 const DA = 'd-hr4-alpha';

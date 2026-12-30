@@ -31,9 +31,14 @@ export const SPEC_KEYS = ['cpu', 'ramGb', 'storageGb', 'other'] as const;
 export type AssetSpecs = Partial<Record<(typeof SPEC_KEYS)[number], string>>;
 const SPEC_VALUE_MAX = 80;
 
-/** The company / entity that owns or rents an item: the same three labels asset forms use (ENTITIES in asset-forms.service). The label is stored. */
+/** The companies Apex knows that own or rent an item. Another rental company can be typed; the name is stored as shown. */
 export const ASSET_ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
-export type AssetEntity = (typeof ASSET_ENTITIES)[number];
+export const ENTITY_MAX = 60;
+/** One spelling per company: a known name in any capitals becomes its own label, anything else stays as typed. */
+export const readEntityName = (value: unknown): string | null => {
+  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  return ASSET_ENTITIES.find((known) => known.toUpperCase() === name.toUpperCase()) ?? (name || null);
+};
 
 export const REGISTER_FIELD_LIMITS = { brand: 80, model: 120, serialNumber: 120 } as const;
 export const REGISTER_FIELDS = ['brand', 'model', 'serialNumber', 'specs', 'warrantyEndsOn', 'condition', 'entityName'] as const;
@@ -76,8 +81,8 @@ export class AssetRegisterFieldsDto {
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value)) @IsIn([...ASSET_CONDITIONS], { message: `condition must be one of ${ASSET_CONDITIONS.join(', ')}.` })
   condition?: AssetCondition | null;
 
-  @IsOptional() @Transform(trimmed) @IsIn([...ASSET_ENTITIES], { message: `entityName must be one of ${ASSET_ENTITIES.join(', ')}.` })
-  entityName?: AssetEntity | null;
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? readEntityName(value) : value)) @IsString({ message: 'entityName must be a company name.' }) @MaxLength(ENTITY_MAX, { message: `A company name can be at most ${ENTITY_MAX} characters.` })
+  entityName?: string | null;
 }
 
 /** The register fields as the database columns take them. Only the fields the request sent are present. */
@@ -88,7 +93,7 @@ export interface RegisterFieldValues {
   specs?: AssetSpecs | null;
   warrantyEndsOn?: Date | null;
   condition?: AssetCondition | null;
-  entityName?: AssetEntity | null;
+  entityName?: string | null;
 }
 
 /** Trimmed specs with empty values dropped; null when nothing is left. */

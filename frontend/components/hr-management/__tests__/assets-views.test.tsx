@@ -11,7 +11,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@apex/shared-auth';
 import { ADMIN_ONLY, AssetsRegister, holderTag, rowActions } from '../assets/assets-register';
-import { AssetsRequests, FORM_STATUS, WAITING_FORM_STATUSES, decideLock } from '../assets/assets-requests';
+import { AssetsRequests, stageLabel, FORM_STATUS, WAITING_FORM_STATUSES, decideLock } from '../assets/assets-requests';
 import type { AssetRequestRow, AssetsCan, AssetsRegisterData, AssetsRequestsData, RegisterAssetRow } from '../assets/assets-types';
 
 const ADMIN: AssetsCan = { register: true, stockActions: true, adminActions: true };
@@ -118,6 +118,17 @@ describe('requests', () => {
     expect(screen.getByText('Signed copy uploaded').closest('tr')!.textContent).toContain('AF-2');
     expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '2 still open')).toBeInTheDocument();
   });
+  it('a click on a row opens its ticket; its buttons and old Inventory rows do not', () => {
+    mockRouter.push.mockClear();
+    const data: AssetsRequestsData = { requests: [req({ ticketId: 't-1' }), req({ id: 'rq-2', code: 'AR-2', via: 'legacy', ticketId: null })], forms: [], movements: [], can: HR, alertDays: 3 };
+    render(<AssetsRequests data={data} onDone={noop} />);
+    expect(screen.getByRole('link', { name: 'AR-1' })).toHaveAttribute('href', '/tickets/t-1');
+    fireEvent.click(screen.getByText('AR-2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve AR-1' }));
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByText('Joining')[0]);
+    expect(mockRouter.push).toHaveBeenCalledWith('/tickets/t-1');
+  });
   it('waiting past the limit shows in red', () => {
     const data: AssetsRequestsData = { requests: [req(), req({ id: 'rq-2', code: 'AR-2', via: 'legacy', waitingDays: 1 })], forms: [], movements: [], can: HR, alertDays: 3 };
     render(<AssetsRequests data={data} onDone={noop} />);
@@ -162,7 +173,7 @@ describe('requests', () => {
     expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-m/manager-decision', { decision: 'APPROVED', reason: 'Manager on long leave' });
     expect(screen.getByRole('button', { name: 'Reject AR-M on behalf of Mira Testname' })).toBeEnabled();
   });
-  it('the Form button: opens the linked form, sends one when it fits, or says why not', () => {
+  it('the Form button: opens the linked form, sends one when it fits, or says why not', async () => {
     const data: AssetsRequestsData = {
       requests: [
         req({ id: 'rq-o', code: 'AR-O', open: false, decision: 'ACCEPTED', next: null, form: { kind: 'open', id: 'form-1', code: 'AF-7', status: 'SENT' } }),
@@ -174,9 +185,20 @@ describe('requests', () => {
     withQuery(<AssetsRequests data={data} onDone={noop} />);
     expect(screen.getByRole('link', { name: 'Form AF-7 for AR-O' })).toHaveAttribute('href', '/asset-forms/form-1');
     expect(screen.getByRole('button', { name: 'Form (Approve the request first)' })).toBeDisabled();
+    // The request cannot be read: the page still opens, for that person and request.
+    (api.get as jest.Mock).mockReset().mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: 'Send a form for AR-S' }));
-    expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new');
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/analytics/hr/assets/forms/new'));
     expect(handoff().preset).toMatchObject({ recipientName: 'Asha Test', purposes: ['ASSIGN'], assetRequestId: 'rq-s' });
+  });
+  it('the Form button opens a return with the assets on the request already ticked', async () => {
+    mockRouter.push.mockClear();
+    (api.get as jest.Mock).mockReset().mockResolvedValue({ id: 'rq-s', kind: 'RETURN', decision: 'ACCEPTED', requester: { id: 'u-1', name: 'Asha Test' }, items: [{ assetId: 'a-2', assetCode: 'M-05', given: true }] });
+    withQuery(<AssetsRequests data={{ requests: [req({ id: 'rq-s', code: 'AR-S', open: false, decision: 'ACCEPTED', next: null, form: { kind: 'send', purposes: ['HANDOVER'] } })], forms: [], movements: [], can: HR, alertDays: 3 }} onDone={noop} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send a form for AR-S' }));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalled());
+    expect(api.get).toHaveBeenCalledWith('/asset-tickets/by-ticket/AR-S');
+    expect(handoff().preset).toMatchObject({ purposes: ['HANDOVER'], returns: [{ id: 'a-2', code: 'M-05' }] });
   });
   it('+ New asset forms opens the New asset forms page', () => {
     (api.get as jest.Mock).mockReset().mockResolvedValue([]);
@@ -199,34 +221,44 @@ describe('requests', () => {
     expect(screen.getAllByText('Photo')).toHaveLength(1);
     expect(screen.getByText('Photo').closest('tr')!.textContent).toContain('AR-P');
   });
-  it('after approval: Mark ready, then Handed over, with the design toasts; a transfer shows who it goes to', async () => {
+  it('office supplies: handed over waits for the employee, then Done', () => {
+    const row = req({ kind: 'OFFICE_SUPPLY', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: null, readyOn: '2026-12-02', handedOverOn: '2026-12-02' });
+    expect(stageLabel(row)).toBe('Waiting for the employee to confirm');
+    expect(stageLabel({ ...row, status: 'COMPLETED' })).toBe('Done');
+    expect(stageLabel({ ...row, kind: 'ASSET_REQUEST' })).toBe('Handed over');
+  });
+  it('after approval: Ready to collect, then Handed over, with the design toasts; a transfer shows who it goes to', async () => {
     const post = api.post as jest.Mock;
     post.mockReset().mockResolvedValue({});
     const done = jest.fn();
     const data: AssetsRequestsData = {
       requests: [
         req({ next: 'decide', kindLabel: 'New item' }),
-        req({ id: 'rq-3', code: 'AR-3', kind: 'GIVE_TO_COLLEAGUE', kindLabel: 'Give to a colleague', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: 'ready', transferTo: 'Ravi Test' }),
+        req({ id: 'rq-3', code: 'AR-3', kind: 'GIVE_TO_COLLEAGUE', kindLabel: 'Give to a colleague', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: null, form: { kind: 'send', purposes: ['HANDOVER', 'ASSIGN'], together: true }, transferTo: 'Ravi Test' }),
         req({ id: 'rq-4', code: 'AR-4', kind: 'ASSET_REQUEST', kindLabel: 'New item', open: false, decision: 'ACCEPTED', status: 'ACCEPTED', next: 'handover', readyOn: '2026-12-02' }),
         req({ id: 'rq-5', code: 'AR-5', kind: 'LOST_OR_STOLEN', kindLabel: 'Lost or stolen', open: false, decision: null, status: 'CANCELLED', next: null, lostOn: '2026-11-30', lostPlace: null, cancelledOn: '2026-12-01', cancelReason: 'Found it' }),
       ],
-      counts: { waiting: 1, toHandOver: 2 },
+      counts: { waiting: 1, toHandOver: 1 },
       forms: [], movements: [], can: HR, alertDays: 3,
     };
     render(<AssetsRequests data={data} onDone={done} />);
     const head = screen.getByText(/waiting for a decision/).closest('span')!;
-    expect(head.textContent).toBe('1 waiting for a decision · 2 to hand over');
+    expect(head.textContent).toBe('1 waiting for a decision · 1 to hand over');
     expect(screen.getByText('Give to a colleague')).toBeInTheDocument();
     expect(screen.queryByText('GIVE_TO_COLLEAGUE')).not.toBeInTheDocument();
     expect(screen.getByText('to Ravi Test')).toBeInTheDocument();
     expect(screen.getByText(/Last seen/)).toBeInTheDocument();
     expect(screen.getByText('Cancelled: Found it')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mark ready AR-4' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ready to collect AR-4' })).not.toBeInTheDocument();
     // New items reach the person's record through their asset form; Handed over says so.
     expect(screen.getByRole('button', { name: 'Handed over AR-4' })).toHaveAttribute('title', expect.stringContaining('asset form'));
-    fireEvent.click(screen.getByRole('button', { name: 'Mark ready AR-3' }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith('AR-3 ready to collect'));
-    expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-3/ready', {});
+    // Give to a colleague: one press sends each person their own form.
+    post.mockResolvedValueOnce({ sent: [{ recipientName: 'Sana Test' }, { recipientName: 'Ravi Test' }] });
+    const both = screen.getByRole('button', { name: 'Send forms for AR-3' });
+    expect(both).toHaveTextContent('Send both forms');
+    fireEvent.click(both);
+    await waitFor(() => expect(done).toHaveBeenCalledWith('AR-3: forms sent to Sana Test and Ravi Test'));
+    expect(post).toHaveBeenLastCalledWith('/asset-forms/transfer', { assetRequestId: 'rq-3' });
     fireEvent.click(screen.getByRole('button', { name: 'Handed over AR-4' }));
     await waitFor(() => expect(done).toHaveBeenCalledWith('AR-4 handed over · done'));
     expect(post).toHaveBeenLastCalledWith('/asset-tickets/rq-4/handed-over', {});

@@ -7,43 +7,14 @@ import type { FormDocument } from './asset-form-shared';
 import { formatMoment } from './asset-form-shared';
 
 /**
- * Signing an asset form (Block 7 item 4): draw, type your name, or the tick box,
- * plus signed copies and the private-file helpers the form page and My assets
- * share. Files are fetched with the signed-in user's token and shown from a
+ * Signed copies of an asset form, HR's signature box (asset-form-print.tsx) and the
+ * private-file helpers the form page and My assets share. Employees sign with a camera
+ * photo (employee-photo.tsx). Files are fetched with the signed-in user's token and shown from a
  * short-lived object URL; there is no public link to any of them.
  */
 
-export type SignatureChoice = { method: 'DRAWN' | 'TYPED' | 'TICK_BOX'; image: string | null; typedName: string };
-export const EMPTY_SIGNATURE: SignatureChoice = { method: 'TICK_BOX', image: null, typedName: '' };
-/**
- * A drawn signature travels inside the submit body, which the server caps at
- * about 100 KB; a normal canvas signature is 5-30 KB. Past this, ask to sign again.
- */
-export const SIGNATURE_DATA_URL_LIMIT = 90_000;
 export const SIGNED_COPY_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
 export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;
-
-const norm = (value: string) => value.toLowerCase().replace(/[.\s]+/g, ' ').trim();
-
-/** What is still missing before the form can be submitted with this signature, or null. */
-export function signatureProblem(choice: SignatureChoice, enteredName: string): string | null {
-  if (choice.method === 'DRAWN') {
-    if (!choice.image) return 'Draw your signature in the box, or choose another way to sign.';
-    if (choice.image.length > SIGNATURE_DATA_URL_LIMIT) return 'The signature is too detailed. Clear it and sign again.';
-  }
-  if (choice.method === 'TYPED') {
-    if (!choice.typedName.trim()) return 'Type your name to sign.';
-    if (norm(choice.typedName) !== norm(enteredName)) return 'Type your name exactly as you entered it in section 1.';
-  }
-  return null;
-}
-
-/** The `signature` part of POST /asset-forms/:id/submit. */
-export function signatureBody(choice: SignatureChoice) {
-  if (choice.method === 'DRAWN') return { method: 'DRAWN' as const, image: choice.image ?? '' };
-  if (choice.method === 'TYPED') return { method: 'TYPED' as const, typedName: choice.typedName.trim() };
-  return { method: 'TICK_BOX' as const };
-}
 
 /** A canvas to sign on with a mouse, finger or pen. Gives a PNG data URL, or null when cleared. */
 export function SignaturePad({ label, onChange }: { label: string; onChange: (dataUrl: string | null) => void }) {
@@ -101,44 +72,12 @@ export function SignaturePad({ label, onChange }: { label: string; onChange: (da
         className="h-[150px] w-full max-w-[600px] cursor-crosshair touch-none rounded-control border border-dashed border-[var(--border-primary)] bg-white"
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-[var(--text-secondary)]">{empty ? 'Sign in the box with a mouse, finger or pen. Using a keyboard? Choose “Type my name”.' : 'Signed. Clear it to sign again.'}</span>
+        <span className="text-xs text-[var(--text-secondary)]">{empty ? 'Sign in the box with a mouse, finger or pen.' : 'Signed. Clear it to sign again.'}</span>
         <button type="button" onClick={clear} disabled={empty} className="apex-btn apex-btn-ghost apex-btn-sm inline-flex items-center gap-1 rounded-control disabled:opacity-50">
           <Eraser size={14} /> Clear
         </button>
       </div>
     </div>
-  );
-}
-
-const METHODS: Array<[SignatureChoice['method'], string, string]> = [
-  ['DRAWN', 'Draw', 'Sign in a box with a mouse, finger or pen.'],
-  ['TYPED', 'Type my name', 'Type your full name as your signature.'],
-  ['TICK_BOX', 'Tick box only', 'The confirmation tick box is your signature.'],
-];
-
-/** The three ways to sign, as native radios (arrow keys move between them). */
-export function SignatureFields({ choice, onChange, enteredName }: { choice: SignatureChoice; onChange: (choice: SignatureChoice) => void; enteredName: string }) {
-  return (
-    <fieldset className="grid gap-3">
-      <legend className="apex-label mb-1">How do you sign?</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {METHODS.map(([value, title, hint]) => (
-          <label key={value} className={`flex cursor-pointer gap-3 rounded-control border p-3 ${choice.method === value ? 'border-[var(--accent)] bg-[var(--accent-subtle)]' : 'border-[var(--border-primary)]'}`}>
-            <input type="radio" name="signature-method" value={value} checked={choice.method === value} onChange={() => onChange({ ...choice, method: value })} className="mt-0.5 h-4 w-4 shrink-0 self-start accent-[var(--accent)]" />
-            <span><span className="block text-sm font-medium text-[var(--text-primary)]">{title}</span><span className="block text-xs text-[var(--text-secondary)]">{hint}</span></span>
-          </label>
-        ))}
-      </div>
-      {choice.method === 'DRAWN' && <SignaturePad label="Signature box" onChange={(image) => onChange({ ...choice, image })} />}
-      {choice.method === 'TYPED' && (
-        <label className="grid max-w-md gap-1.5">
-          <span className="apex-label">Your name as signature <span className="text-[var(--danger-text)]">*</span></span>
-          <input value={choice.typedName} maxLength={120} autoComplete="name" placeholder={enteredName || 'Your full name'} onChange={(event) => onChange({ ...choice, typedName: event.target.value })} className="apex-input h-9 rounded-control px-3 text-sm" />
-          {choice.typedName.trim() && <span aria-hidden="true" className="font-serif text-2xl italic text-[var(--text-primary)]">{choice.typedName}</span>}
-          <span className="text-xs text-[var(--text-secondary)]">Type it exactly as in section 1.</span>
-        </label>
-      )}
-    </fieldset>
   );
 }
 

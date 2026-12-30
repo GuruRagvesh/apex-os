@@ -43,7 +43,7 @@ const input = (who: string, hrAccess: HrAccess | undefined, crm: typeof CRM_ALL 
 };
 const hrefsOf = (i: SidebarGroupsInput) => visibleLinks(sidebarGroups(i).groups).map((l) => l.href);
 // Leave is opened from My Attendance, not the menu (owner, 14 Dec 2026).
-const HOME = ['Home', 'My Attendance', 'Workday notes'];
+const HOME = ['Home', 'My Attendance'];
 const OPS = ['My work', 'Tickets', 'Kanban Board', 'Projects', 'Calendar'];
 const HRMS_OFF = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
 const ADMIN_TAIL = ['Users & Roles', 'Departments', 'Activity log'];
@@ -57,10 +57,10 @@ const HR_INTEL = ['People', 'Attendance', 'Assets'];
 
 describe('switches off: the old links stay until their switch, now grouped by section', () => {
   const expected: Record<string, Record<string, string[]>> = {
-    SUPER_ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
-    ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset register', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
+    SUPER_ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
+    ADMIN: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Attendance Console', 'Attendance reviews', 'Asset forms', ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
     // An HR employee never had Attendance Console, so neither it nor Attendance reviews; Insights as before.
-    HR: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Asset register', 'Asset forms', 'Departments'], 'OPERATIONS': OPS, 'INTELLIGENCE': ['Insights'] },
+    HR: { 'HOME': HOME, 'WORKFORCE': [...HRMS_OFF, 'Import sheet', 'Asset forms', 'Departments'], 'OPERATIONS': OPS, 'INTELLIGENCE': ['Insights'] },
     MANAGER: { 'HOME': HOME, 'WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Departments', 'Activity log'], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
     TEAM_LEAD: { 'HOME': HOME, 'WORKFORCE': ['Attendance Console', 'Attendance reviews', 'Activity log'], 'OPERATIONS': OPS, 'INTELLIGENCE': OLD_INTELLIGENCE },
     EMPLOYEE: { 'HOME': HOME, 'OPERATIONS': OPS },
@@ -74,7 +74,7 @@ describe('switches off: the old links stay until their switch, now grouped by se
 });
 
 describe('switches on: the v3 tree, retired pages gone, nothing listed twice', () => {
-  const home = [...HOME, 'My assets'];
+  const home = [...HOME, 'Request to HR'];
   const expected: Record<string, Record<string, string[]>> = {
     SUPER_ADMIN: { 'HOME': home, 'WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': HR_INTEL },
     ADMIN: { 'HOME': home, 'WORKFORCE': [...HR_ON, ...ADMIN_TAIL], 'OPERATIONS': OPS, 'INTELLIGENCE': HR_INTEL },
@@ -97,10 +97,10 @@ describe('switches on: the v3 tree, retired pages gone, nothing listed twice', (
     }
   });
 
-  it('the old Asset register stays until the Assets switch retires it', () => {
+  it('the old Asset register is gone, whatever the Assets switch says', () => {
     const access = { ...ON, tabs: { people: true, attendance: true, assets: false }, retireInventory: false };
-    expect(view(input('ADMIN', access))['WORKFORCE']).toEqual(expect.arrayContaining(['Asset register', 'Asset forms']));
-    expect(hrefsOf(input('ADMIN', access))).toContain('/assets');
+    expect(view(input('ADMIN', access))['WORKFORCE']).toEqual(expect.arrayContaining(['Asset forms']));
+    expect(hrefsOf(input('ADMIN', access))).not.toContain('/assets');
   });
 
   it('each HR Management page is listed only when the person may open it; its old link stays until then', () => {
@@ -204,7 +204,7 @@ describe('sectionForPath: the section that opens for a page', () => {
   it.each([
     ['/sales-crm', '', 'business'], ['/sales-crm/clients/abc', '', 'business'], ['/sales-crm/analytics/reports/x', '', 'business'],
     ['/hrms', '', 'workforce'], ['/attendance/reviews', '', 'workforce'], ['/attendance/payroll', '', 'workforce'], ['/profile/resignation', '', 'workforce'], ['/attendance/mobile-punch/h1', '', 'workforce'],
-    ['/asset-forms/f1', '', 'workforce'], ['/assets', '', 'workforce'], ['/users/u1/profile', '', 'workforce'], ['/departments/d1', '', 'workforce'], ['/teams/t1', '', 'workforce'], ['/admin/approvals', '', 'workforce'],
+    ['/asset-forms/f1', '', 'workforce'], ['/users/u1/profile', '', 'workforce'], ['/departments/d1', '', 'workforce'], ['/teams/t1', '', 'workforce'], ['/admin/approvals', '', 'workforce'],
     ['/analytics/hr/people', '#directory', 'workforce'], ['/analytics/hr/attendance', '#daily', 'workforce'], ['/analytics/hr/assets', '#register', 'workforce'],
     ['/tickets/new', '', 'operations'], ['/projects/p1', '', 'operations'],
     ['/analytics/hr/people', '', 'intelligence'], ['/analytics/hr/attendance', '#analytics', 'intelligence'], ['/analytics/work/tickets', '', 'intelligence'], ['/analytics/team', '', 'intelligence'], ['/team', '', 'intelligence'], ['/reports', '', 'intelligence'],
@@ -248,7 +248,7 @@ const v2Links = (i: SidebarGroupsInput) => {
   const { isAdmin, isTeamLead } = roleFlags(i.role);
   const hrOrAdmin = i.isHR || isAdmin;
   const added = [
-    '/workday-notes', '/calendar',
+    '/calendar',
     ...(isAdmin ? ['/admin/approvals', '/admin/activity'] : []),
     ...(hrOrAdmin ? ['/asset-forms', '/attendance/import'] : []),
     ...(isTeamLead ? ['/attendance/reviews'] : []),

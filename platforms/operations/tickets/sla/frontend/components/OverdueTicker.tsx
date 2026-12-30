@@ -38,7 +38,7 @@ export function TimingTicker({ ticket, showLabel = false, className = '' }: Timi
   const badge = budget ? workBudgetBadge(ticket, now) : null;
   if (badge) {
     // Flat icons and DESIGN.md colours (Kanban redesign, 2026-11-25): red only when over.
-    const color = badge.tone === 'over' ? 'text-[#C25555] font-semibold' : badge.tone === 'running' ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]';
+    const color = badge.tone === 'over' ? 'text-[var(--nm-red,#C25555)] font-semibold' : badge.tone === 'running' ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]';
     return (
       <span className={`inline-flex items-center gap-1 text-xs font-medium ${color} ${className}`} title={badge.tooltip}>
         <Clock size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
@@ -52,7 +52,7 @@ export function TimingTicker({ ticket, showLabel = false, className = '' }: Timi
   // Blocked state — amber pill, no timer
   if (state.phase === 'blocked') {
     return (
-      <span className={`inline-flex items-center gap-1 text-xs font-semibold text-[#8F2F2F] ${className}`}>
+      <span className={`inline-flex items-center gap-1 text-xs font-semibold text-[var(--nm-red,#8F2F2F)] ${className}`}>
         <Ban size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
         <span>Blocked</span>
       </span>

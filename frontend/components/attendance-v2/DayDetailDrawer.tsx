@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Camera, MapPin, Clock3, BarChart3, FileText, ImageIcon, Activity, ShieldCheck, Gift, Plane, ChevronDown, type LucideIcon } from 'lucide-react';
 import { V2DrawerShell } from './V2DrawerShell';
@@ -177,15 +177,15 @@ function Badges({ day }: { day: MyAttendanceDayV2 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
-        style={{ background: day.outcome === 'PRESENT' && !day.isInProgress ? '#00A04A' : status.tint, color: day.outcome === 'PRESENT' && !day.isInProgress ? '#FFFFFF' : status.color }}
+        className={`${s.dayBadge} inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold`}
+        style={{ '--badge-tone': status.color, background: day.outcome === 'PRESENT' && !day.isInProgress ? '#00A04A' : status.tint, color: day.outcome === 'PRESENT' && !day.isInProgress ? '#FFFFFF' : status.color } as CSSProperties}
       >
         <span aria-hidden="true">{status.glyph}</span>
         {status.label}
       </span>
       {/* The state badge is skipped when it would repeat the status ("Needs review" twice). */}
       {stateLabel && stateLabel !== status.label ? (
-        <span className="rounded-full px-2.5 py-1 text-xs" style={{ background: day.evaluationState === 'FINALIZED' ? '#E0FBEA' : '#F0F7FF', color: day.evaluationState === 'FINALIZED' ? '#008B41' : '#2666C4' }}>
+        <span className={`${s.dayBadge} rounded-full px-2.5 py-1 text-xs`} style={{ '--badge-tone': day.evaluationState === 'FINALIZED' ? '#008B41' : '#6F7F94', background: day.evaluationState === 'FINALIZED' ? '#E0FBEA' : '#F0F7FF', color: day.evaluationState === 'FINALIZED' ? '#008B41' : '#2666C4' } as CSSProperties}>
           {stateLabel}
         </span>
       ) : null}
@@ -195,11 +195,11 @@ function Badges({ day }: { day: MyAttendanceDayV2 }) {
         return (
           <span
             key={m}
-            className="rounded-full px-2.5 py-0.5 text-xs font-medium"
+            className={`${s.dayBadge} rounded-full px-2.5 py-0.5 text-xs font-medium`}
             style={
               tone
-                ? { background: tone.tint, color: tone.color }
-                : { border: '1px solid #E4E7EC', color: '#52525B' }
+                ? { '--badge-tone': tone.color, background: tone.tint, color: tone.color } as CSSProperties
+                : { '--badge-tone': '#6F7F94', border: '1px solid var(--nm-line, #E4E7EC)', color: '#52525B' } as CSSProperties
             }
           >
             {modifierLabel(m)}
@@ -246,7 +246,7 @@ export function DaySummary({ day }: { day: MyAttendanceDayV2 }) {
               <li
                 key={code}
                 className="rounded-lg border p-3 text-xs"
-                style={{ background: copy.actionable ? '#FFFBEB' : '#F8FAFC', borderColor: copy.actionable ? '#F59E0B' : '#CBD5E1' }}
+                style={{ background: copy.actionable ? 'var(--nm-yellow-bg, #FFFBEB)' : 'var(--nm-inn, #F8FAFC)', borderColor: copy.actionable ? 'var(--nm-yellow-line, #F59E0B)' : 'var(--nm-line, #CBD5E1)' }}
               >
                 <p className="apex-text font-semibold">{copy.title}</p>
                 <p className="apex-text-muted mt-0.5">{copy.detail}</p>
@@ -557,7 +557,7 @@ function Unavailable({ children }: { children: React.ReactNode }) {
     <p
       role="alert"
       className="rounded-lg border p-3 text-sm"
-      style={{ background: '#FEF4F1', borderColor: '#F2C7BB', color: '#7F1D1D' }}
+      style={{ background: 'var(--nm-red-bg, #FEF4F1)', borderColor: 'var(--nm-red-line, #F2C7BB)', color: 'var(--nm-red, #7F1D1D)' }}
     >
       {children}
     </p>

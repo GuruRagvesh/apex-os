@@ -515,9 +515,8 @@ export default function ProjectDetailPage() {
         {/* LEFT */}
         <div className="min-w-0 space-y-4">
           <Box>
-            <BoxHead title="Overview">
-              <ToneBadge tone={health} title={health.hint} />
-            </BoxHead>
+            {/* Health shows once, in the Details box (owner, 28 Dec 2026). */}
+            <BoxHead title="Overview" />
             {project.description && (
               <p className="m-0 mt-3 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere] whitespace-pre-line">{project.description}</p>
             )}
@@ -615,7 +614,7 @@ export default function ProjectDetailPage() {
                       type="button"
                       onClick={() => handleRemoveMember(m)}
                       disabled={removeMemberMutation.isPending}
-                      className={cn(ICON_BTN, 'hover:text-[#B91C1C]')}
+                      className={cn(ICON_BTN, 'hover:text-[var(--nm-red,#B91C1C)]')}
                       aria-label={`Remove ${m.user?.name ?? 'member'}`}
                       title="Remove member"
                     >

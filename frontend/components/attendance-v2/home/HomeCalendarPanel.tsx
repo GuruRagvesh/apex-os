@@ -52,7 +52,7 @@ const ATTENDANCE_LEGEND = [
   { label: 'Needs review', color: '#6F7F94' },
   { label: 'Working (today)', color: '#18468B' },
 ] as const;
-type AttendanceFilter = typeof ATTENDANCE_LEGEND[number]['label'] | AttendanceKpiFilter;
+type AttendanceColour = typeof ATTENDANCE_LEGEND[number]['label'];
 
 type PersonAttendanceDay = {
   date: string;
@@ -194,7 +194,9 @@ export function HomeCalendarPanel() {
   const isIntern = normalizedRole === 'INTERN';
   const canViewTeamAttendance = ['TEAM_LEAD', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(normalizedRole);
   const [selectedPersonId, setSelectedPersonId] = useState(userId);
-  const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter | null>(null);
+  const [attendanceFilter, setAttendanceFilter] = useState<AttendanceKpiFilter | null>(null);
+  /** Colours unticked in the Colours list: their days fade. */
+  const [hiddenColours, setHiddenColours] = useState<ReadonlySet<AttendanceColour>>(() => new Set());
   const [month, setMonth] = useState(() => monthOf(today));
   const [popup, setPopup] = useState<{ date: string; anchor: HTMLElement } | null>(null);
   const [correctionDate, setCorrectionDate] = useState<string | null>(null);
@@ -254,10 +256,13 @@ export function HomeCalendarPanel() {
     const set = new Set([month, monthOf(today), shiftMonth(monthOf(today), -1)]);
     return Array.from(set);
   }, [month, today]);
+  // The month on screen loads first; the others wait until it is in.
+  const shownMonthDone = useQuery({ queryKey: ['my-attendance-v2', month], queryFn: () => getMyAttendanceV2(month), staleTime: 60_000, retry: shouldRetryTransientQuery, retryDelay: transientQueryRetryDelay }).status !== 'pending';
   const attendance = useQueries({
     queries: months.map((m) => ({
       queryKey: ['my-attendance-v2', m],
       queryFn: () => getMyAttendanceV2(m),
+      enabled: m === month || shownMonthDone,
       staleTime: 60_000,
       retry: shouldRetryTransientQuery,
       retryDelay: transientQueryRetryDelay,
@@ -332,6 +337,7 @@ export function HomeCalendarPanel() {
   const selectAttendanceKpi = (filter: AttendanceKpiFilter) => {
     const selecting = attendanceFilter !== filter;
     setAttendanceFilter(selecting ? filter : null);
+    setHiddenColours(new Set());
     setPopup(null);
     if (selecting) requestAnimationFrame(() => calendarCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
@@ -340,7 +346,7 @@ export function HomeCalendarPanel() {
     <section className={s.panel} aria-label="Attendance">
       <div ref={calendarCardRef} className={`${s.card} ${s.calendar}`}>
         <header className={s.header}>
-          {/* Title row holds the title only; filters and actions go on the row under it (DESIGN.md 7). */}
+          {/* Title, filters and Leave Analysis share one line; they wrap only when there is no room (canvas board 23I, owner 29 Dec 2026). */}
           <h2 className={s.title}>Attendance</h2>
           {canViewTeamAttendance && <AttendancePersonFilter
             currentUser={{ id: userId, name: userName, role: normalizedRole.replaceAll('_', ' '), photo: userPhoto }}
@@ -353,6 +359,7 @@ export function HomeCalendarPanel() {
           <div className={s.monthControls}>
             <MonthPickerControl selected={month} today={today} maxMonth={latestCalendarMonth} onSelect={(value) => { setMonth(value); setPopup(null); }} />
           </div>
+          <AttendanceColourFilter hidden={hiddenColours} onChange={(next) => { setHiddenColours(next); setAttendanceFilter(null); setPopup(null); }} />
           <button
             type="button"
             className={s.leaveAnalysisHeaderButton}
@@ -365,20 +372,6 @@ export function HomeCalendarPanel() {
         </header>
 
         <div className={s.attendanceCalendarLayout}>
-          <aside className={s.attendanceLegend} aria-label="Attendance colour guide">
-              {ATTENDANCE_LEGEND.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  aria-pressed={attendanceFilter === item.label}
-                  onClick={() => { setAttendanceFilter(attendanceFilter === item.label ? null : item.label); setPopup(null); }}
-                >
-                  <i style={{ background: item.color }} aria-hidden="true" />{item.label}
-                </button>
-              ))}
-              {attendanceFilter && <button type="button" className={s.clearFilter} onClick={() => setAttendanceFilter(null)}>Clear filter</button>}
-          </aside>
-
           <div className={s.calendarMain}>
             {activeMonthLoading ? (
               <div className={s.skeleton}>Loading your calendar…</div>
@@ -389,6 +382,7 @@ export function HomeCalendarPanel() {
                 month={month}
                 today={today}
                 attendanceFilter={attendanceFilter}
+                hiddenColours={hiddenColours}
                 selected={popup?.date ?? null}
                 attendanceByDate={activeAttendanceByDate}
                 punches={viewingAnotherPerson ? new Map() : punches}
@@ -672,13 +666,60 @@ function MonthPickerControl({ selected, today, maxMonth, onSelect }: { selected:
 
 // ── Calendar grid ────────────────────────────────────────────────────────────
 
+/** The colour guide as a filter list, like the timeline's Colours: an unticked colour fades its days. */
+function AttendanceColourFilter({ hidden, onChange }: { hidden: ReadonlySet<AttendanceColour>; onChange: (hidden: Set<AttendanceColour>) => void }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const closeOutside = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener('keydown', closeOnKey);
+    window.addEventListener('mousedown', closeOutside);
+    return () => {
+      window.removeEventListener('keydown', closeOnKey);
+      window.removeEventListener('mousedown', closeOutside);
+    };
+  }, [open]);
+  const shown = ATTENDANCE_LEGEND.length - hidden.size;
+  const toggle = (label: AttendanceColour) => {
+    const next = new Set(hidden);
+    if (!next.delete(label)) next.add(label);
+    onChange(next);
+  };
+  return (
+    <div ref={wrapRef} className={s.colourFilter}>
+      <button type="button" className={s.monthPicker} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <span className={s.monthPickerLabel}>Colours</span>
+        <span>{hidden.size ? `${shown} of ${ATTENDANCE_LEGEND.length}` : 'All'}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open && <div className={s.colourList} role="group" aria-label="Attendance colours">
+        {ATTENDANCE_LEGEND.map((item) => (
+          <label key={item.label}>
+            <input type="checkbox" checked={!hidden.has(item.label)} onChange={() => toggle(item.label)} />
+            <i style={{ background: `color-mix(in srgb, ${item.color} var(--nm-dot, 100%), #FFFFFF)` }} aria-hidden="true" />{item.label}
+          </label>
+        ))}
+        <div className={s.colourListFoot}>
+          <button type="button" disabled={!shown} onClick={() => onChange(new Set(ATTENDANCE_LEGEND.map((item) => item.label)))}>Clear all</button>
+          <button type="button" disabled={!hidden.size} onClick={() => onChange(new Set())}>Show all</button>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
 function CalendarGrid({
-  month, today, attendanceFilter, selected, attendanceByDate, punches, showPunchPhotos, emphasizeNeedsReview, onOpen,
+  month, today, attendanceFilter, hiddenColours, selected, attendanceByDate, punches, showPunchPhotos, emphasizeNeedsReview, onOpen,
   leaveRange, onSelectLeaveRange, birthdaysByDate, anniversariesByDate = new Map(),
 }: {
   month: string;
   today: string;
-  attendanceFilter: AttendanceFilter | null;
+  attendanceFilter: AttendanceKpiFilter | null;
+  hiddenColours: ReadonlySet<string>;
   selected: string | null;
   attendanceByDate: Map<string, MyAttendanceDayV2>;
   punches: Map<string, { in: OwnPunchEvidence | null; out: OwnPunchEvidence | null }>;
@@ -745,7 +786,7 @@ function CalendarGrid({
           const needsReview = day?.evaluationState === 'NEEDS_REVIEW' || day?.outcome === 'UNRESOLVED';
           if (needsReview && emphasizeNeedsReview) cls.push(s.needsReviewPulse);
           const matchesFilter = !!attendanceFilter && !!day && matchesHomeAttendanceFilter(day, attendanceFilter);
-          if (attendanceFilter && !matchesFilter) cls.push(s.dimmedDay);
+          if ((attendanceFilter && !matchesFilter) || (status && hiddenColours.has(status.kind))) cls.push(s.dimmedDay);
           if (matchesFilter) cls.push(s.highlightedDay);
           const birthdayLabel = birthdayNames.length > 0 ? `Birthday: ${birthdayNames.join(', ')}` : null;
           if (birthdayLabel) cls.push(birthdayDayClasses(date === today || selected === date || matchesFilter || inLeaveRange));
@@ -868,7 +909,7 @@ function softHyphenate(label: string): string {
   return label.split(' ').map((word) => SOFT_HYPHENS[word] ?? word).join(' ');
 }
 
-function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceFilter): boolean {
+function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceKpiFilter): boolean {
   // Calendar policy exists before an attendance result does. Fixed weekly offs
   // and published holidays must therefore participate in the filter even on a
   // future date (where outcome correctly remains null).
@@ -878,20 +919,6 @@ function matchesHomeAttendanceFilter(day: MyAttendanceDayV2, filter: AttendanceF
   if (filter === 'Total present days') return isAttendedDay(day);
   if (filter === 'Less working hours') return isShortWorkingHoursDay(day);
   if (filter === 'Total absent days') return isAbsentDay(day);
-  if (filter === 'Needs review') return day.evaluationState === 'NEEDS_REVIEW' || effectiveOutcome === 'UNRESOLVED';
-  if (filter === 'Late / Short hours') return lateOrShort;
-  if (filter === 'Regularized') return day.modifiers.includes('REGULARIZED');
-  // Present means the person attended. Late, short-hours and half-day remain
-  // present facts, but retain their own orange/purple cell colours when this
-  // filter highlights them.
-  if (filter === 'Present') return !['ABSENT', 'LEAVE', 'LWP'].includes(effectiveOutcome ?? '')
-    && (['PRESENT', 'HALF_DAY'].includes(effectiveOutcome ?? '') || lateOrShort);
-  if (filter === 'No show') return !day.isInProgress && ['ABSENT', 'LWP'].includes(effectiveOutcome ?? '');
-  if (filter === 'Approved leave') return !day.isInProgress && effectiveOutcome === 'LEAVE';
-  if (filter === 'Working (today)') return day.isInProgress;
-  if (filter === 'Half day') return effectiveOutcome === 'HALF_DAY';
-  if (filter === 'Holiday') return effectiveOutcome === 'HOLIDAY';
-  if (filter === 'Weekly off') return effectiveOutcome === 'WEEKLY_OFF';
   return false;
 }
 
@@ -1144,7 +1171,7 @@ function AttendanceKpiScore({ current, averageBreakMinutes, monthLabel: selected
   monthDays: MyAttendanceDayV2[];
   monthLoading: boolean;
   monthFailed: boolean;
-  selectedMetric: AttendanceFilter | null;
+  selectedMetric: AttendanceKpiFilter | null;
   onSelectMetric: (filter: AttendanceKpiFilter) => void;
 }) {
   const completedDays = monthDays.filter((day) => !day.isFuture && !day.isInProgress);
@@ -1182,7 +1209,7 @@ function AttendanceSide({ monthLabel: selectedMonthLabel, monthDays, monthLoadin
   byDate: Map<string, MyAttendanceDayV2>;
   metricsOverride?: ReturnType<typeof attendanceWeek>;
   averageBreakMinutes: number | null;
-  selectedMetric: AttendanceFilter | null;
+  selectedMetric: AttendanceKpiFilter | null;
   onSelectMetric: (filter: AttendanceKpiFilter) => void;
 }) {
   // Self and hierarchy views use the same selected-month window. Previously
@@ -1345,7 +1372,7 @@ function DayPopup({
           <div className={s.popupEyebrow}>Attendance details</div>
           <div className={s.popupTitle}>{title}</div>
           <div className={s.popupPerson}>{personName}</div>
-          {status && <div className={s.popupStatus} style={{ color: status.color, background: `color-mix(in srgb, ${status.color} 10%, #FFFFFF)` }}><i style={{ background: status.color }} />{status.label}</div>}
+          {status && <div className={s.popupStatus} style={{ color: `color-mix(in srgb, ${status.color} var(--nm-word, 100%), var(--nm-white, #FFFFFF))`, background: `color-mix(in srgb, ${status.color} var(--nm-pill, 10%), var(--nm-box, #FFFFFF))` }}><i style={{ background: status.color }} />{status.label}</div>}
           {date === localToday() && personMetrics?.currentStatus && <div className={s.liveDayStatus}><i />{personMetrics.currentStatus.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (character) => character.toUpperCase())}</div>}
         </div>
         <button type="button" className={s.popupClose} onClick={onClose} aria-label="Close"><X size={16} /></button>

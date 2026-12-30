@@ -51,6 +51,7 @@ describe('F financial year (April to March)', () => {
   it('F4. the overview carries the year of the REQUESTED month, built from that one definition', async () => {
     const prisma: any = { workSession: { findMany: jest.fn().mockResolvedValue([]) }, dailyAttendance: { findMany: jest.fn().mockResolvedValue([]) } };
     const evaluator: any = { evaluate: jest.fn().mockResolvedValue(unofficial()) };
+    evaluator.forDateRange = () => evaluator;
     const svc = new MyAttendanceV2Service(prisma, tva(), evaluator);
     const feb = await svc.overview('u1', '2027-02');
     expect(feb.financialYear.label).toBe('2026-2027');
@@ -130,6 +131,7 @@ describe('R recovered historical days in My Attendance', () => {
       dailyAttendance: { findMany: jest.fn().mockResolvedValue([{ ...recovered('2026-04-02'), date: new Date('2026-04-02T00:00:00.000Z') }, { ...recovered('2026-04-03'), date: new Date('2026-04-03T00:00:00.000Z') }]) },
     };
     const evaluator: any = { evaluate: jest.fn().mockResolvedValue(unofficial()) };
+    evaluator.forDateRange = () => evaluator;
     const svc = new MyAttendanceV2Service(prisma, tva(), evaluator);
     const out = await svc.overview('u1', '2026-04');
 
@@ -151,6 +153,7 @@ describe('R recovered historical days in My Attendance', () => {
       dailyAttendance: { findMany: jest.fn().mockResolvedValue([{ ...recovered('2026-05-04'), date: new Date('2026-05-04T00:00:00.000Z') }]) },
     };
     const evaluator: any = { evaluate: jest.fn() };
+    evaluator.forDateRange = () => evaluator;
     const day = await new MyAttendanceV2Service(prisma, tva(), evaluator).day('u1', '2026-05-04');
     expect(day.outcome).toBe('PRESENT');
     expect(evaluator.evaluate).not.toHaveBeenCalled();

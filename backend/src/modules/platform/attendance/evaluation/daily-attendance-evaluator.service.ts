@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common'
 import { dayPunches, sessionEvidenceOn, sessionTimes } from './day-punches';
 import { createHash } from 'crypto';
 import type { DailyAttendanceStatus } from '@prisma/client';
+import { monthReads, readingThrough } from './month-reads';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import {
@@ -137,6 +138,20 @@ export class DailyAttendanceEvaluatorService {
     });
     ruled.sourceFingerprint = this.fingerprint(ruled);
     return ruled;
+  }
+
+  /**
+   * This evaluator for one person over a range of days, reading each table once
+   * instead of once per day. Same rules, same answers. For reading only, and
+   * for one request: it does not see changes made after it is created.
+   */
+  forDateRange(userId: string, from: string, to: string): Pick<DailyAttendanceEvaluatorService, 'evaluate'> {
+    const prisma = monthReads(this.prisma, userId, from, to);
+    return readingThrough(this as DailyAttendanceEvaluatorService, {
+      prisma,
+      dailyContext: this.dailyContext.readingFrom(prisma),
+      leaveFacts: readingThrough(this.leaveFacts, { prisma }),
+    });
   }
 
   /** Seconds after midnight, company time. */

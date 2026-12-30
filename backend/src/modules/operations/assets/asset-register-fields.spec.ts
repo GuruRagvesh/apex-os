@@ -32,12 +32,15 @@ describe('register fields (brand, model, serial, specs, warranty, condition, ent
     expect(() => readRegisterFields({ warrantyEndsOn: '2027-02-28T10:00:00Z' })).toThrow('yyyy-MM-dd');
   });
 
-  it('takes the entity from the fixed Company list, exactly as labelled', () => {
+  it('keeps one spelling for the companies Apex knows, and takes any other rental company as typed', () => {
     for (const e of ['Company', 'VRN', 'Dot & Dash']) expect(readRegisterFields({ entityName: e }).entityName).toBe(e);
     expect(readRegisterFields({ entityName: ' VRN ' }).entityName).toBe('VRN');
     expect(readRegisterFields({ entityName: '' }).entityName).toBeNull();
     expect(readRegisterFields({ entityName: null }).entityName).toBeNull();
-    for (const bad of ['company', 'DAD', 'Dot and Dash', 'Other Co', 42]) expect(() => readRegisterFields({ entityName: bad })).toThrow('entityName must be one of Company, VRN, Dot & Dash');
+    expect(readRegisterFields({ entityName: 'dot & dash' }).entityName).toBe('Dot & Dash');
+    expect(readRegisterFields({ entityName: ' Rentex  Ltd ' }).entityName).toBe('Rentex Ltd');
+    expect(() => readRegisterFields({ entityName: 'x'.repeat(61) })).toThrow('at most 60');
+    expect(() => readRegisterFields({ entityName: 42 })).toThrow('entityName must be');
   });
 
   it('takes the condition from the fixed list, in any case', () => {

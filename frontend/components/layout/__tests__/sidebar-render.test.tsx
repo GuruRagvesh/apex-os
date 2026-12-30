@@ -117,7 +117,7 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   expect(within(intelligence).getAllByRole('link', { hidden: true }).map((a) => a.textContent)).toEqual(['People', 'Attendance', 'Assets']);
   expect(screen.queryByRole('link', { name: 'Attendance Console', hidden: true })).not.toBeInTheDocument();
   // APEX HOME is closed here (one section open at a time); the count is still on My assets.
-  expect(within(screen.getByRole('link', { name: /My assets/, hidden: true })).getByText('2')).toBeInTheDocument();
+  expect(within(screen.getByRole('link', { name: /Request to HR/, hidden: true })).getByText('2')).toBeInTheDocument();
 });
 
 it('HR on /hrms?section=employees: WORKFORCE open with Employees highlighted', () => {

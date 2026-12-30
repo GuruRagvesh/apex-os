@@ -14,6 +14,7 @@ import { CONDITIONS, DASH, Dialog, ENTITIES, Field, Foot, NOT_RECORDED, RETIRE_C
 
 const err = (e: unknown, fallback = 'Could not save. Try again.') => httpMessage(e) ?? fallback;
 const NEW_TYPE = '__new__';
+const OTHER_ENTITY = '__other__';
 
 /** Field for a drop-down: the same look as Field, but a <div> instead of a <label>, so picking an option in the
  *  open list cannot re-click the trigger. The drop-down carries the field name as its aria-label. */
@@ -93,12 +94,14 @@ function serialList(text: string, count: number): string[] | null | string {
  * entity; the server keeps the older brandModel / modelNumber / specification
  * columns filled from them. New type: name and ID prefix, as Inventory.
  */
-export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void; /** Dev fixture only: the type Add opens with (the real page opens with none). */ initialTypeId?: string }) {
+export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: { row?: RegisterAssetRow; types: AssetsRegisterData['types']; onClose: () => void; onDone: (msg: string) => void; /** The type Add opens with (New asset forms, when none is spare); none on the Assets page. */ initialTypeId?: string }) {
   const edit = !!row;
   const [f, setF] = useState<FormState>(() => formOf(row, edit ? '' : initialTypeId));
   const [specs, setSpecs] = useState<AssetSpecs>(() => ({ ...(row?.specs ?? {}) }));
   const [typeName, setTypeName] = useState('');
   const [prefix, setPrefix] = useState('');
+  // Another rental company, typed by hand (also how a saved one opens).
+  const [otherEntity, setOtherEntity] = useState(() => !!formOf(row).entityName && !ENTITIES.some((n) => n === formOf(row).entityName));
   const [busy, setBusy] = useState(false);
   const [e, setE] = useState('');
   // Add only: how many identical items (1–50), each with its own automatic Asset ID; serials one per line.
@@ -120,6 +123,7 @@ export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: 
     if (isNew && prefix && !/^[A-Za-z]{1,6}$/.test(prefix)) return setE('The ID prefix is 1 to 6 letters, like L or TAB.');
     if (!edit && (!/^\d+$/.test(qty.trim()) || qtyNum < 1 || qtyNum > BULK_MAX)) return setE(`How many is a whole number from 1 to ${BULK_MAX}.`);
     if (many && isNew && !prefix) return setE('Add the ID prefix to add more than one.');
+    if (otherEntity && !f.entityName.trim()) return setE('Type the company name.');
     const serials = many ? serialList(serialLines, qtyNum) : null;
     if (typeof serials === 'string') return setE(serials);
     setBusy(true);
@@ -132,6 +136,7 @@ export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: 
             .filter((k) => k !== 'assetCode' && String(f[k] ?? '').trim() !== String(before[k] ?? '').trim())
             .map((k) => [k, String(f[k]).trim() === '' ? null : String(f[k]).trim()]),
         );
+        if (isNew) { delete changed.assetTypeId; changed.assetTypeName = typeName.trim(); if (prefix.trim()) changed.codePrefix = prefix.trim(); }
         if (hasSpecs && !sameSpecs(specs, row!.specs)) changed.specs = specsOf(specs);
         if (!Object.keys(changed).length) return onClose();
         await assetsApi.editAsset(row!.id, changed as Partial<AssetFields>);
@@ -168,7 +173,7 @@ export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: 
           <Select aria-label="Type" value={f.assetTypeId} onChange={set('assetTypeId')}>
             <option value="">Choose a type</option>
             {types.map((t) => <option key={t.id} value={t.id}>{t.label}{t.codePrefix ? ` (${t.codePrefix}-)` : ''}</option>)}
-            {!edit && <option value={NEW_TYPE}>+ New type</option>}
+            <option value={NEW_TYPE}>+ New type</option>
           </Select>
         </PickField>
         {!edit && (
@@ -218,11 +223,14 @@ export function AssetFormDialog({ row, types, onClose, onDone, initialTypeId }: 
           </Field>
         )}
         <PickField label="Entity">
-          <Select aria-label="Entity" title="The company that owns or rents it." value={f.entityName} onChange={set('entityName')}>
+          <Select aria-label="Entity" title="The company that owns or rents it." value={otherEntity ? OTHER_ENTITY : f.entityName}
+            onChange={(x) => { const other = x.target.value === OTHER_ENTITY; setOtherEntity(other); setF({ ...f, entityName: other ? '' : x.target.value }); }}>
             <option value="">{NOT_RECORDED}</option>
             {ENTITIES.map((n) => <option key={n} value={n}>{n}</option>)}
+            <option value={OTHER_ENTITY}>Other company</option>
           </Select>
         </PickField>
+        {otherEntity && <Field label="Company name" required><input value={f.entityName} maxLength={60} onChange={set('entityName')} placeholder="e.g. Rentex" /></Field>}
         <Field label={rented ? 'Date rented' : 'Date bought'}><input type="date" value={f.acquisitionDate} max={todayIso()} onChange={set('acquisitionDate')} /></Field>
         <Field label="Warranty ends"><input type="date" value={f.warrantyEndsOn} onChange={set('warrantyEndsOn')} /></Field>
         <PickField label="Condition">

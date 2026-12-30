@@ -18,6 +18,7 @@ import {
   registerCsv,
   registerRows,
   safeCell,
+  requestForm,
   stateOf,
   type AllocIn,
   type AssetIn,
@@ -263,7 +264,7 @@ describe('requests and movements', () => {
       filters: {},
       requests: [
         { ...base, id: 'w', code: 'AR-W', kind: 'ASSET_REQUEST', status: 'SUBMITTED', decision: null },
-        { ...base, id: 't1', code: 'AR-T1', kind: 'GIVE_TO_COLLEAGUE', status: 'ACCEPTED', decision: 'ACCEPTED', transferTo: 'Bilal' },
+        { ...base, id: 't1', code: 'AR-T1', kind: 'GIVE_TO_COLLEAGUE', status: 'ACCEPTED', decision: 'ACCEPTED', transferTo: 'Bilal', transferForms: ['HANDOVER', 'ASSIGN'] },
         { ...base, id: 't2', code: 'AR-T2', kind: 'GIVE_TO_COLLEAGUE', status: 'ACCEPTED', decision: 'ACCEPTED', transferTo: 'Bilal', readyOn: '2026-12-02' },
         { ...base, id: 't3', code: 'AR-T3', kind: 'GIVE_TO_COLLEAGUE', status: 'COMPLETED', decision: 'ACCEPTED', transferTo: null, readyOn: '2026-12-02', handedOverOn: '2026-12-03' },
         { ...base, id: 'l1', code: 'AR-L1', kind: 'LOST_OR_STOLEN', status: 'COMPLETED', decision: 'ACCEPTED', lostOn: '2026-11-30', lostPlace: 'Client office' },
@@ -276,7 +277,8 @@ describe('requests and movements', () => {
     const by = new Map(d.requests.map((r) => [r.code, r]));
     expect(['AR-W', 'AR-T1', 'AR-T2', 'AR-T3', 'AR-L1', 'AR-C1', 'AR-N1', 'AR-G1'].map((c) => [c, by.get(c)!.kindLabel, by.get(c)!.next])).toEqual([
       ['AR-W', 'New item', 'decide'],
-      ['AR-T1', 'Give to a colleague', 'ready'],
+      // Its two forms move it, so no Ready button; it still counts as to hand over.
+      ['AR-T1', 'Give to a colleague', null],
       ['AR-T2', 'Give to a colleague', 'handover'],
       ['AR-T3', 'Give to a colleague', null],
       ['AR-L1', 'Lost or stolen', null],
@@ -284,6 +286,7 @@ describe('requests and movements', () => {
       ['AR-N1', 'New item', null],
       ['AR-G1', 'New item', null],
     ]);
+    expect(by.get('AR-T1')!.form).toEqual({ kind: 'send', purposes: ['HANDOVER', 'ASSIGN'], together: true });
     expect(by.get('AR-T1')).toMatchObject({ transferTo: 'Bilal', readyOn: null, handedOverOn: null });
     // A colleague who is gone shows as not recorded, never a made-up name.
     expect(by.get('AR-T3')!.transferTo).toBeNull();
@@ -310,6 +313,12 @@ describe('requests and movements', () => {
     expect(by.get('AR-M2')).toMatchObject({ next: 'decide', waitingForManager: null });
     expect(by.get('AR-R1')).toMatchObject({ kindLabel: 'Repair or damage', next: 'decide' });
     expect(d.counts.waiting).toBe(2);
+  });
+  it('a form went out without an item: Form opens that form until it is done, then sends the next one', () => {
+    const row = (status: string, stillToGive: boolean) => requestForm({ kind: 'ASSET_REQUEST', status: 'ACCEPTED', decision: 'ACCEPTED', ticketId: 't', employeeId: 'p1', formPurposes: ['ASSIGN'], linkedForm: { id: 'form-1', code: 'AF-7', status }, stillToGive } as any).kind;
+    expect(row('SENT', true)).toBe('open');
+    expect(row('COMPLETED', true)).toBe('send');
+    expect(row('COMPLETED', false)).toBe('open');
   });
   it('the Form button per row: open the linked form, send one when it fits, or say why not', () => {
     const base = { employeeId: 'p1', employeeName: 'Asha', department: null, items: 'Laptop', reason: 'x', raisedOn: '2026-12-01', ticketId: 't' };

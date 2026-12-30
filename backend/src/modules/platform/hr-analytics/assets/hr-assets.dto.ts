@@ -1,6 +1,6 @@
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
-import { ASSET_ENTITIES } from '../../../operations/assets/asset-register-fields';
+import { ENTITY_MAX } from '../../../operations/assets/asset-register-fields';
 import { AGE_FILTERS, OWNERSHIP_FILTERS, STATUS_FILTERS, WARRANTY_FILTERS } from './hr-assets.compute';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -34,7 +34,8 @@ export class AssetsFilterDto {
 
   /** The company (entity) on the item, or "none" for not recorded. */
   @IsOptional()
-  @IsIn([...ASSET_ENTITIES, 'none'], { message: `entity must be one of ${ASSET_ENTITIES.join(', ')} or none` })
+  @IsString()
+  @MaxLength(ENTITY_MAX)
   entity?: string;
 
   /** Brand and model as written (any case), or "none" for not recorded. */

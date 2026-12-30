@@ -1,6 +1,6 @@
 /* Birthday day on the Home calendar (owner, 6 Dec 2026): formal, not childish.
    Only the birthday day gets a ring, in four darker colours, still (no animation).
-   Two plain outline icons in flat colours (7 Dec): balloons top right, a blue gift with a red bow bottom right. */
+   Two plain outline icons in flat colours (7 Dec): balloons top right, a blue gift with a red bow beside them. */
 
 .ringInside {
   border-color: transparent !important;
@@ -13,7 +13,7 @@
   z-index: 0;
   padding: 2px;
   border-radius: inherit;
-  background: conic-gradient(from 200deg, #1D4ED8, #0F8A63, #B7791F, #C2410C, #1D4ED8);
+  background: var(--nm-bday-ring, conic-gradient(from 200deg, #1D4ED8, #0F8A63, #B7791F, #C2410C, #1D4ED8)); /* night: two pale colours */
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -31,9 +31,10 @@
   right: 6px;
   z-index: 1;
   pointer-events: none;
+  filter: var(--nm-bday-art, none);
 }
 .balloons { top: 4px; width: 24px; height: 28px; }
-.gift { bottom: 6px; width: 16px; height: 16px; } /* smaller (10 Dec) so it no longer clashes with the punch times */
+.gift { top: 11px; right: 32px; width: 16px; height: 16px; } /* beside the balloons (owner, 29 Dec 2026) */
 
 /* Keep the status dot clear of the balloons; labels and punch times are short enough to stay clear on their own. */
 .ring > div:first-of-type { padding-right: 26px; }
@@ -43,7 +44,7 @@
 
 @media (max-width: 640px) {
   .balloons { width: 16px; height: 19px; right: 3px; top: 3px; }
-  .gift { width: 13px; height: 13px; right: 3px; bottom: 3px; }
+  .gift { width: 12px; height: 12px; right: 20px; top: 8px; }
   .ring > div:first-of-type { padding-right: 16px; }
   .ring span:has(> [aria-label^="Punch in"]) { padding-right: 12px; }
 }
