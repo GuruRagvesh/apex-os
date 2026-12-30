@@ -212,11 +212,14 @@ export function DroppableColumn({
   getNextStatus,
   canMoveCard,
   heading,
+  laneTitle = (key) => key,
   newTicketHref,
 }: {
   col: { key: string; title: string };
   /** A board by something other than status says its own lane title. */
   heading?: string;
+  /** What the move buttons call a lane, when its key is not readable. */
+  laneTitle?: (key: string) => string;
   newTicketHref?: string;
   tickets: any[];
   pendingIds: Set<string>;
@@ -273,7 +276,7 @@ export function DroppableColumn({
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMovePrev(ticket.id); }}
                     className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${getPrevStatus(col.key)}`}
+                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getPrevStatus(col.key)!)}`}
                   >
                     ← Back
                   </button>
@@ -283,7 +286,7 @@ export function DroppableColumn({
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMoveNext(ticket.id); }}
                     className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${getNextStatus(col.key)}`}
+                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getNextStatus(col.key)!)}`}
                   >
                     Move →
                   </button>

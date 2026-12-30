@@ -86,7 +86,7 @@ describe('board', () => {
     const lane = (name: string) => within(screen.getByRole('list', { name: `${name} tickets` }));
     expect(lane('Open').getByText('Ticket a')).toBeTruthy();
     expect(lane('Done').getByText('Ticket b')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to IN_PROGRESS' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to In progress' }));
     await waitFor(() => expect(mockApi.patch.mock.calls[0]).toEqual(['/tickets/a/status', expect.objectContaining({ status: 'IN_PROGRESS' })]));
   });
 
@@ -96,7 +96,7 @@ describe('board', () => {
     await open('board');
     fireEvent.click(screen.getByRole('tab', { name: 'By stage' }));
     await screen.findByRole('heading', { name: 'Design' });
-    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to s1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to Design' }));
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith('/projects/p1/tickets/a/stage', { stageId: 's1' }));
   });
 

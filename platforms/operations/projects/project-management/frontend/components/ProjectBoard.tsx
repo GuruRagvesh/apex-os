@@ -88,6 +88,7 @@ export function ProjectBoard({ projectId, tickets, user, canEdit, readOnly, newT
                     key={lane.key}
                     col={lane}
                     heading={lane.heading}
+                    laneTitle={(key) => lanes.find((l) => l.key === key)?.title ?? key}
                     newTicketHref={newTicketHref}
                     tickets={onBoard.filter((t) => laneOf(t) === lane.key)}
                     pendingIds={new Set(Object.keys(moved))}

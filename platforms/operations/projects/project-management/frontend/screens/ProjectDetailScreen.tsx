@@ -523,7 +523,7 @@ export default function ProjectDetailPage() {
 
       {linking && space && <LinkClientDialog projectId={id} space={space} onClose={() => setLinking(false)} onSaved={() => { setLinking(false); invalidateProject(); }} />}
 
-      <div role="tablist" aria-label="Project sections" className="inv-chips">
+      <div role="tablist" aria-label="Project sections" className="inv-chips flex-wrap">
         {TABS.map(([key, label]) => (
           <button key={key} type="button" role="tab" id={`project-tab-${key}`} aria-controls="project-tab-panel" aria-selected={tab === key} className="inv-chip" onClick={() => openTab(key)}>{label}</button>
         ))}
