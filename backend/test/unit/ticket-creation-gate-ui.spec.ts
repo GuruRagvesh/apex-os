@@ -119,7 +119,7 @@ describe('every creation control goes through the gate', () => {
   const ENTRY_POINTS: Array<[string, RegExp]> = [
     ['frontend/app/(dashboard)/(operations)/tickets/page.tsx', /<CreateTicketLink className="apex-btn-new-ticket">/],
     ['platforms/operations/tickets/lifecycle/frontend/screens/KanbanScreen.tsx', /<CreateTicketLink className="apex-btn-new-ticket">/],
-    ['platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx', /<CreateTicketLink href=\{`\/tickets\/new\?projectId=/],
+    ['platforms/operations/projects/project-management/frontend/screens/ProjectDetailScreen.tsx', /<CreateTicketLink href=\{newTicketHref\}/],
     ['platforms/intelligence/dashboard/overview/frontend/components/QuickActionStrip.tsx', /a\.url === '\/tickets\/new' && !ticketGate\.allowed/],
     ['platforms/intelligence/dashboard/overview/frontend/screens/WorkspaceSection.tsx', /onClick=\{\(\) => \{ if \(ticketGate\.allowed\) router\.push\('\/tickets\/new'\); \}\}/],
     ['frontend/app/(dashboard)/layout.tsx', /\.\.\.\(!ticketGate\.allowed \? \[\] : \[\{\s*id: 'new-ticket'/],

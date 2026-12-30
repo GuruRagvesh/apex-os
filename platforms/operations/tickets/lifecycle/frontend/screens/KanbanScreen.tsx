@@ -66,7 +66,7 @@ const timeOf = (value: string) => new Date(value).toLocaleTimeString([], { hour:
 // ─── Static card UI (also used for DragOverlay) ───────────────────────────────
 // Redesign (canvas page 12, 2026-11-25): one thin border for every card; Overdue, Blocked
 // and Read only are said in words; Done cards look completed; no emoji, no SLA bar.
-function CardContent({ ticket, isPending, canMove = true, canDrag = canMove }: { ticket: any; isPending?: boolean; canMove?: boolean; canDrag?: boolean }) {
+export function CardContent({ ticket, isPending, canMove = true, canDrag = canMove }: { ticket: any; isPending?: boolean; canMove?: boolean; canDrag?: boolean }) {
   const isDone = ticket.status === 'DONE' || ticket.status === 'CLOSED';
   // Due date is plain text in the text colour (owner, 2026-11-25); lateness shows in the timing line.
   return (
@@ -202,7 +202,7 @@ function DraggableCard({ ticket, columnKey, isPending, canMove }: { ticket: any;
 }
 
 // ─── Droppable column ─────────────────────────────────────────────────────────
-function DroppableColumn({
+export function DroppableColumn({
   col,
   tickets,
   pendingIds,
@@ -211,8 +211,16 @@ function DroppableColumn({
   getPrevStatus,
   getNextStatus,
   canMoveCard,
+  heading,
+  laneTitle = (key) => key,
+  newTicketHref,
 }: {
-  col: typeof KANBAN_COLUMNS[number];
+  col: { key: string; title: string };
+  /** A board by something other than status says its own lane title. */
+  heading?: string;
+  /** What the move buttons call a lane, when its key is not readable. */
+  laneTitle?: (key: string) => string;
+  newTicketHref?: string;
   tickets: any[];
   pendingIds: Set<string>;
   onMovePrev: (id: string) => void;
@@ -239,7 +247,7 @@ function DroppableColumn({
       {/* Lane title as a status badge (owner, 2026-11-25): Open grey, In progress blue,
           Under review yellow, Done green — tinted fill, light border; count in a white pill */}
       <div className="mb-3 flex items-center justify-between gap-2 px-1">
-        <h2 className="m-0 flex items-center"><TicketStatusBadge status={col.key} /></h2>
+        <h2 className="m-0 flex items-center">{heading ? <span className="text-[14px] font-bold text-[var(--text-primary)] [overflow-wrap:anywhere]">{heading}</span> : <TicketStatusBadge status={col.key} />}</h2>
         <span
           className="inline-flex h-6 min-w-6 items-center justify-center rounded-full border px-2 text-[12px] font-bold tabular-nums"
           style={{ borderColor: 'var(--border-primary)', backgroundColor: 'var(--surface-card)', color: 'var(--accent)' }}
@@ -268,7 +276,7 @@ function DroppableColumn({
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMovePrev(ticket.id); }}
                     className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${getPrevStatus(col.key)}`}
+                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getPrevStatus(col.key)!)}`}
                   >
                     ← Back
                   </button>
@@ -278,7 +286,7 @@ function DroppableColumn({
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onMoveNext(ticket.id); }}
                     className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${getNextStatus(col.key)}`}
+                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getNextStatus(col.key)!)}`}
                   >
                     Move →
                   </button>
@@ -299,7 +307,7 @@ function DroppableColumn({
           >
             <p className="m-0 text-[14px]" style={{ color: 'var(--text-secondary)' }}>{isOver ? 'Drop here' : 'No tickets here'}</p>
             {!isOver && (
-              <CreateTicketLink className="inline-flex items-center gap-1 text-[14px] font-semibold hover:underline" style={{ color: 'var(--accent)' }} onClick={(e) => e.stopPropagation()}>
+              <CreateTicketLink href={newTicketHref} className="inline-flex items-center gap-1 text-[14px] font-semibold hover:underline" style={{ color: 'var(--accent)' }} onClick={(e) => e.stopPropagation()}>
                 <Plus size={16} strokeWidth={1.8} aria-hidden="true" /> New ticket
               </CreateTicketLink>
             )}

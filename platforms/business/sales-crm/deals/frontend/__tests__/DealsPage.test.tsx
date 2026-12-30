@@ -10,13 +10,14 @@ const mockList = jest.fn();
 const mockUpdate = jest.fn();
 let mockActions: string[] = ["deals.work"];
 let mockUserId = "u1";
+let mockRole = "EMPLOYEE";
 jest.mock("@apex/sales-crm-shared/api", () => ({
   salesCrmDealsApi: { list: (...a: unknown[]) => mockList(...a), update: (...a: unknown[]) => mockUpdate(...a) },
   useSalesCrmAccess: (selector: (state: any) => unknown) => selector({ entitlement: { actions: mockActions } }),
 }));
 jest.mock("@apex/sales-crm-shared", () => ({
   ...jest.requireActual("@apex/sales-crm-shared"),
-  useAuth: () => ({ user: { id: mockUserId, name: `User ${mockUserId}`, role: "EMPLOYEE" } }),
+  useAuth: () => ({ user: { id: mockUserId, name: `User ${mockUserId}`, role: mockRole } }),
 }));
 jest.mock("@apex/shared-utilities/use-debounce", () => ({ useDebounce: (value: unknown) => value }));
 
@@ -39,6 +40,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockActions = ["deals.work"];
   mockUserId = "u1";
+  mockRole = "EMPLOYEE";
   mockList.mockResolvedValue(page([makeDeal(), makeDeal({ id: "d2", leadId: "l2", stage: "Won", value: null, access: { canEdit: false, canViewMoney: false }, lead: { id: "l2", company: "Globex", stage: "Level 5", ownerId: "u9", ownerName: "Pia Peer" } })]));
 });
 
@@ -62,6 +64,19 @@ describe("Deals page (the real package, not the planned pane)", () => {
     const cards = dealRows();
     expect(within(cards[0]).getByRole("button", { name: "Edit deal" })).toBeInTheDocument();
     expect(within(cards[1]).queryByRole("button", { name: "Edit deal" })).not.toBeInTheDocument();
+  });
+
+  it("a won deal starts a project, only for a person who may create projects and see clients", async () => {
+    mockRole = "MANAGER";
+    mockActions = ["deals.work", "clients.view"];
+    const { unmount } = renderWithQuery(<DealsPage />);
+    await screen.findByText("Globex");
+    expect(screen.getAllByRole("link", { name: "Start project" }).map((a) => a.getAttribute("href"))).toEqual(["/projects?create=1&deal=d2"]);
+    unmount();
+    mockRole = "EMPLOYEE";
+    renderWithQuery(<DealsPage />);
+    await screen.findByText("Globex");
+    expect(screen.queryByRole("link", { name: "Start project" })).not.toBeInTheDocument();
   });
 
   it("without deals.work it shows a forbidden panel and asks the server for nothing", () => {

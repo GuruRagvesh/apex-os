@@ -4,7 +4,7 @@ import { Select } from "@apex/shared-ui";
 import { useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, type DealRecord } from "@apex/sales-crm-shared";
+import { CrmHero, ErrorPanel, ForbiddenPanel, LoadingSkeleton, classifyCrmError, useAuth, Role, type DealRecord } from "@apex/sales-crm-shared";
 import { salesCrmDealsApi, useSalesCrmAccess } from "@apex/sales-crm-shared/api";
 import { formatDate } from "@apex/sales-crm-shared/lib/crm-format";
 import { useDebounce } from "@apex/shared-utilities/use-debounce";
@@ -17,6 +17,8 @@ import ui from "@apex/sales-crm-shared/styles/primitives.module.css";
 const PAGE_SIZE = 25;
 /** Company, Stage, Value, Payment, Status, Expected close, Action: the empty-result row spans all of them. */
 const DEAL_COLUMN_COUNT = 7;
+/** Who may create a project (POST /projects checks it again). */
+const PROJECT_CREATORS: string[] = [Role.SUPERADMIN, Role.ADMIN, Role.MANAGER, Role.TL];
 
 /**
  * The Deals page (`/sales-crm/deals`, `deals.work`): the deals of the leads the person's record scope reaches, newest first,
@@ -26,13 +28,14 @@ const DEAL_COLUMN_COUNT = 7;
 export default function DealsPage() {
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  return <DealsContent key={userId} userId={userId} />;
+  return <DealsContent key={userId} userId={userId} canCreateProject={PROJECT_CREATORS.includes(user?.role ?? "")} />;
 }
 
-function DealsContent({ userId }: { userId: string }) {
+function DealsContent({ userId, canCreateProject }: { userId: string; canCreateProject: boolean }) {
   const qc = useQueryClient();
   const actions = useSalesCrmAccess((state) => state.entitlement?.actions) ?? [];
   const canView = actions.includes("deals.work");
+  const canStartProject = canCreateProject && actions.includes("clients.view");
   const [search, setSearch] = useSalesCrmShellSearch("/sales-crm/deals");
   const [stage, setStage] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
@@ -152,6 +155,7 @@ function DealsContent({ userId }: { userId: string }) {
                     <td>
                       <div className={styles["deal-actions"]}>
                         <Link className={styles["deal-link"]} href={`/sales-crm/leads?leadId=${encodeURIComponent(item.leadId)}`}>Open lead</Link>
+                        {canStartProject && item.stage === "Won" && <Link className={styles["deal-link"]} href={`/projects?create=1&deal=${encodeURIComponent(item.id)}`}>Start project</Link>}
                         {item.access.canEdit && <button type="button" className={`${ui["ui-btn"]} ${ui["ui-btn-secondary"]}`} onClick={() => { setNotice(""); setEditingId(item.id); }}>Edit deal</button>}
                       </div>
                     </td>

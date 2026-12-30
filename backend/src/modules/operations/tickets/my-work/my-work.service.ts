@@ -6,6 +6,7 @@ import { TicketAccessService } from '../../../../common/services/ticket-access.s
 import { notExcludedDepartmentWhere } from '../../../../common/analytics/excluded-departments';
 import { isAdminRole } from '../../../../common/services/view-scope';
 import { companyDay, dueState, isDueThisWeek, isLate } from '../../../../common/tickets/ticket-due';
+import { ACTIVITY_SELECT, lastActivityAt } from '../../../../common/tickets/ticket-activity';
 import { assertBusinessDate } from '../../../platform/insights/insights-period';
 import { nthWorkingDayAfter, resolveWorkingCalendar } from '../../../core/users/transitions/fnf/working-calendar';
 import { TicketsService } from '../tickets.service';
@@ -13,7 +14,6 @@ import { Box, boxOf, HIGH_PRIORITIES, PLAN_LIMIT_DAYS, planningSince, URGENT_WOR
 
 const DAY_MS = 86_400_000;
 const MAX_REASON = 1000;
-const latest = { take: 1, select: { createdAt: true }, orderBy: { createdAt: 'desc' } } as const;
 
 /** What a box needs to know about a ticket: its facts, and when anyone last did something on it. */
 const FACTS = {
@@ -24,19 +24,10 @@ const FACTS = {
 const WORK_SELECT = {
   ...FACTS, type: true, createdById: true,
   assignees: { select: { userId: true } },
-  history: { take: 1, select: { changedAt: true }, orderBy: { changedAt: 'desc' } },
-  comments: latest,
-  attachments: latest,
+  ...ACTIVITY_SELECT,
   requests: { where: { status: 'PENDING' }, select: { id: true, kind: true, requestedById: true } },
-  timeLogs: { take: 1, select: { startedAt: true, endedAt: true }, orderBy: { startedAt: 'desc' } },
 } satisfies Prisma.TicketSelect;
 type WorkRow = Prisma.TicketGetPayload<{ select: typeof WORK_SELECT }>;
-
-function lastActivityAt(t: WorkRow, now: Date): Date {
-  const log = t.timeLogs[0];
-  const times = [t.createdAt, t.history[0]?.changedAt, t.comments[0]?.createdAt, t.attachments[0]?.createdAt, log && (log.endedAt ?? now)];
-  return new Date(Math.max(...times.map((d) => d?.getTime() ?? 0)));
-}
 
 /** Whether the project has a client decides the box; which client it is never leaves the server. */
 const publicProject = (p: WorkRow['project']) => p && { id: p.id, projectId: p.projectId, name: p.name };
