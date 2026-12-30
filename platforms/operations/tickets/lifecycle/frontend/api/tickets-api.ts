@@ -33,6 +33,10 @@ export const ticketsApi = {
   getOne: (id: string) => r(api.get(`/tickets/${id}`)),
   create: (data: any) => r(api.post('/tickets', data)),
   update: (id: string, data: any) => r(api.put(`/tickets/${id}`, data)),
+  /** The projects the caller may move tickets into. */
+  getMoveProjects: () => r(api.get('/tickets/move-projects')),
+  /** Moves several tickets into one project; answers what moved and what did not, with the reason. */
+  moveToProject: (ticketIds: string[], projectId: string) => r(api.post('/tickets/move-to-project', { ticketIds, projectId })),
   updateStatus: (id: string, status: string) => r(api.patch(`/tickets/${id}/status`, { status })),
   assign: (id: string, assignedToId: string) => r(api.patch(`/tickets/${id}/assign`, { assignedToId })),
   approve: (id: string, ratings?: any) => r(api.patch(`/tickets/${id}/approve`, ratings)),

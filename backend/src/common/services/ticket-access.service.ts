@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Priority, TicketCategory, TicketStatus } from '@prisma/client';
+import { Priority, ProjectStatus, TicketCategory, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
@@ -255,6 +255,21 @@ export class TicketAccessService {
     });
     if (!allowed) throw new ForbiddenException('You do not have permission to view this ticket');
     return this.prisma.ticket.findUnique({ where: { id: existing.id }, include });
+  }
+
+  /**
+   * The projects a person may move tickets into: every project their Projects
+   * page lists, plus the projects of their own department (an employee's
+   * Projects page lists only the ones they are a member of). Archived and
+   * cancelled projects take no more tickets.
+   */
+  async moveProjectWhere(user: any): Promise<any> {
+    const own = await this.access.projectWhereForUser(user);
+    const everything = Object.keys(own).length === 0;
+    const scope = everything || !user.departmentId || viewDepartmentOf(user)
+      ? own
+      : { OR: [own, { departmentId: user.departmentId }] };
+    return this.andWhere(scope, { status: { notIn: [ProjectStatus.ARCHIVED, ProjectStatus.CANCELLED] } });
   }
 
   async canViewTicket(user: any, ticketId: string): Promise<boolean> {

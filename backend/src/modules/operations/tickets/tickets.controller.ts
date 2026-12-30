@@ -164,6 +164,14 @@ export class TicketsController {
     return this.ticketsService.getAssignablePeople(user);
   }
 
+  // The projects the Tickets page's "Move to" pop-up offers this caller.
+  // Static route: must stay above @Get(':id').
+  @Get('move-projects')
+  @Header('Cache-Control', 'no-store')
+  getMoveProjects(@CurrentUser() user: any) {
+    return this.ticketsService.getMoveProjects(user);
+  }
+
   // The caller's own running clock (employee work or review) and its ticket.
   // Static route: must stay above @Get(':id').
   @Get('active-timer')
@@ -206,6 +214,13 @@ export class TicketsController {
   @Post('bulk')
   createBulk(@Body() body: { tickets: any[] }, @CurrentUser() user: any) {
     return this.ticketsService.createBulk(body?.tickets ?? [], user.id, user);
+  }
+
+  // Move several tickets into one project. Every role may call it; the service
+  // checks each ticket and the project against the caller's own access.
+  @Post('move-to-project')
+  moveToProject(@Body() body: { ticketIds?: unknown; projectId?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.moveToProject(body?.ticketIds, body?.projectId, user);
   }
 
   // Parse + validate an uploaded .xlsx and return a per-row preview. Creates nothing —

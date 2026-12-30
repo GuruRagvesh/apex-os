@@ -122,6 +122,7 @@ const FIELD_LABELS: Record<string, string> = {
   assignedToId: 'assignee',
   priority: 'priority',
   title: 'title',
+  project: 'project',
 };
 
 const STATUS_DISPLAY: Record<string, string> = {
