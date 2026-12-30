@@ -1112,7 +1112,7 @@ function SlaSection({ canEdit = true }: { canEdit?: boolean }) {
       {!canEdit && <p className="apex-card p-4 text-sm" role="status" style={{ color: 'var(--text-secondary)' }}>These are the current SLA hours. Publishing a new policy needs an effective date, impact check and historical-ticket safeguards; edits are not enabled yet.</p>}
       <div className={cardCls}>
         <h3 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Execution SLA — Response Hours</h3>
-        <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Max hours before a ticket is overdue (SLA age timer), by priority.</p>
+        <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Hours allowed for the work, by priority. Used for the SLA % and on-time figures; a ticket is overdue only when its due date has passed.</p>
         <div className="grid grid-cols-2 gap-4">
           {(Object.entries(sla) as [keyof typeof sla, number][]).map(([priority, hours]) => (
             <div key={priority}>

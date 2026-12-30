@@ -2,13 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TVAService } from './tva.service';
+import { dueDayEnd, dueState, isLate } from '../tickets/ticket-due';
 
 type SlaMap = Record<string, number>;
 
 export type TicketTimingState = {
   timerType: 'none' | 'scheduled' | 'execution' | 'review' | 'blocked' | 'completed' | 'cancelled';
   label: string;
+  /** Late by the shared rule (common/tickets/ticket-due.ts): the due date, not this timer. */
   isOverdue: boolean;
+  /** In review for longer than the review SLA. The reviewer is late, not the ticket. */
+  reviewLate: boolean;
   dueAt: Date | null;
   remainingMs: number;
   overdueMs: number;
@@ -52,7 +56,7 @@ export class TicketTimingService {
     now = this.tva.now(),
   ): T & Record<string, any> {
     const timing = this.getTimingState(ticket, config, now);
-    const overdueMinutes = Math.max(0, Math.floor(timing.overdueMs / 60_000));
+    const overdueMinutes = timing.isOverdue ? Math.floor(timing.overdueMs / 60_000) : 0;
     const legacyOverdue = this.formatOverdue(overdueMinutes);
 
     return {
@@ -69,11 +73,32 @@ export class TicketTimingService {
     };
   }
 
+  /**
+   * The running timer, with lateness decided by the shared rule. A late ticket
+   * reports how long ago its due day ended; the timer passing its own deadline
+   * never makes a ticket late.
+   */
   getTimingState(
     ticket: Record<string, any>,
     config: { execution: SlaMap; review: SlaMap },
     now = this.tva.now(),
   ): TicketTimingState {
+    const timer = this.runningTimer(ticket, config, now);
+    // Late and stale are one answer here, so the last activity does not matter.
+    const { state, dueDay } = dueState({ status: ticket.status, dueDate: this.asDate(ticket.dueDate), isBlocked: !!ticket.isBlocked, lastActivityAt: now }, now);
+    if (dueDay && isLate(state) && !ticket.cancelledAt) {
+      const dueAt = dueDayEnd(dueDay);
+      return { ...timer, isOverdue: true, reviewLate: false, dueAt, remainingMs: 0, overdueMs: now.getTime() - dueAt.getTime(), displayColor: 'red', progressPercent: 100 };
+    }
+    const reviewLate = timer.timerType === 'review' && timer.overdueMs > 0;
+    return { ...timer, isOverdue: false, reviewLate, overdueMs: reviewLate ? timer.overdueMs : 0 };
+  }
+
+  private runningTimer(
+    ticket: Record<string, any>,
+    config: { execution: SlaMap; review: SlaMap },
+    now: Date,
+  ): Omit<TicketTimingState, 'reviewLate'> {
     const status = ticket.status as TicketStatus;
     const priority = String(ticket.priority ?? 'MEDIUM');
 
@@ -226,7 +251,7 @@ export class TicketTimingService {
     now: Date;
     responsibleRole: string | null;
     reason: string;
-  }): TicketTimingState {
+  }): Omit<TicketTimingState, 'reviewLate'> {
     const { timerType, label, dueAt, startAt, now, responsibleRole, reason } = input;
     if (!dueAt) {
       return {
@@ -264,7 +289,7 @@ export class TicketTimingService {
     };
   }
 
-  private completed(timerType: 'completed' | 'cancelled', reason: string): TicketTimingState {
+  private completed(timerType: 'completed' | 'cancelled', reason: string): Omit<TicketTimingState, 'reviewLate'> {
     return {
       timerType,
       label: timerType === 'completed' ? 'Completed' : 'Closed',

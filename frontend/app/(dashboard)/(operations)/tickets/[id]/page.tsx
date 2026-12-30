@@ -1125,9 +1125,7 @@ export default function TicketDetailPage() {
   const due = ticket.dueDate ? new Date(ticket.dueDate) : null;
   const overdue = Boolean(ticket.isOverdue);
   const ageText = ticket.timers ? hm(ticket.timers.totalTicketSeconds) : null;
-  const lateMinutes = timing.isOverdue
-    ? timing.overdueMinutes
-    : due ? Math.max(0, Math.floor((Date.now() - due.getTime()) / 60000)) : 0;
+  const lateMinutes = ticket.overdueMinutes ?? 0;
   const estimateText = ticket.estimatedMinutes
     ? (ticket.estimatedMinutes < 60
       ? `${ticket.estimatedMinutes} min`
@@ -1224,9 +1222,9 @@ export default function TicketDetailPage() {
       }
       if (dueCountdownText(timing)) {
         detailCells.push({
-          key: 'countdown', label: timing.isOverdue ? 'Overdue' : 'Due in',
-          value: timing.isOverdue ? timing.countdownLabel : dueCountdownText(timing)!.replace(/^Due in /, ''),
-          danger: timing.isOverdue,
+          key: 'countdown', label: timing.isOverdue ? 'Overdue' : timing.reviewLate ? 'Review' : 'Due in',
+          value: timing.isOverdue || timing.reviewLate ? timing.countdownLabel : dueCountdownText(timing)!.replace(/^Due in /, ''),
+          danger: timing.isOverdue || timing.reviewLate,
         });
       }
     }

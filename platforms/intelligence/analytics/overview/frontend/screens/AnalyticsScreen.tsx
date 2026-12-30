@@ -385,7 +385,7 @@ export default function AnalyticsScreen() {
               <LegacyStatCard label="Total Tickets" value={total} sub="All statuses, all time" trend={createdTrend} />
               <LegacyStatCard label="Resolved" value={resolved} sub="Done + Closed, all time" trend={resolvedTrend} />
               <LegacyStatCard label="Resolution Rate" value={`${resRate}%`} sub="Resolved ÷ total" />
-              <LegacyStatCard label="Overdue" value={stats.overdueTickets ?? 0} sub="Open work past its due time now" />
+              <LegacyStatCard label="Overdue" value={stats.overdueTickets ?? 0} sub="Open work past its due date now" />
             </div>
           )}
           {(createdTrend !== undefined || resolvedTrend !== undefined) && (
@@ -795,7 +795,7 @@ export default function AnalyticsScreen() {
                     <MetricCard
                       label="Overdue Tickets"
                       value={(managerMetrics as any).overdueTickets ?? 0}
-                      sub="Past execution due date, not yet done"
+                      sub="Open work past its due date"
                       icon={<AlertTriangle size={16} />}
                       color={(managerMetrics as any).overdueTickets > 0 ? 'red' : 'slate'}
                     />
@@ -936,7 +936,7 @@ export default function AnalyticsScreen() {
                   The SLA is a wall-clock deadline: the execution due time set on the ticket (or start time plus
                   its estimate, its due date, or the priority SLA hours, in that order). A ticket is on time when it
                   was first submitted for review (or completed) by then. Productive work time is reported separately
-                  on the Productivity tab and does not decide SLA. Open tickets past due right now:{' '}
+                  on the Productivity tab and does not decide SLA. Open tickets past their due date right now:{' '}
                   <strong>{(slaAnalytics as any).currentlyOverdue ?? 0}</strong>.
                 </p>
               </div>

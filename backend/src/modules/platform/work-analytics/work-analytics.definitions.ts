@@ -88,7 +88,8 @@ export function ticketBucket(row: WorkTicketRow): TicketBucket | null {
 
 /**
  * Overdue: the single server rule, TicketTimingService.getTimingState(...).isOverdue
- * (src/common/services/ticket-timing.service.ts). It is not repeated here. It
+ * which follows the shared late rule (src/common/tickets/ticket-due.ts): open
+ * or in progress, past the due date, blocked included, reviews not. It
  * can be judged only "now": there is no overdue history.
  */
 export const OVERDUE_RULE = 'TicketTimingService.getTimingState(ticket).isOverdue, judged now';

@@ -3630,7 +3630,6 @@ export class TicketsService {
       this.prisma.ticket.count({ where: blockedScope }),
     ]);
     const slaConfig = await this.ticketTiming.getSlaConfig();
-    // Blocked tickets are NOT counted as overdue while the flag is set
     const overdue = overdueCandidates.filter((ticket) => this.ticketTiming.getTimingState(ticket, slaConfig).isOverdue).length;
 
     return { total, byStatus, byCategory, byPriority, overdue, unassigned, blocked };
@@ -3696,13 +3695,12 @@ export class TicketsService {
     let blocked = 0;
 
     for (const ticket of candidates) {
-      if (ticket.isBlocked) {
-        blocked++;
-        continue; // blocked tickets are NOT counted as overdue or dueSoon
-      }
       const timing = this.ticketTiming.getTimingState(ticket, slaConfig);
-      if (timing.isOverdue) {
-        overdue++;
+      if (timing.isOverdue) overdue++;
+      if (ticket.isBlocked) {
+        blocked++; // late counts too, but its timer is paused: never due soon
+      } else if (timing.isOverdue) {
+        continue;
       } else if (timing.timerType === 'review') {
         if (timing.remainingMs <= 0) reviewAgeing++;
         else if (timing.remainingMs <= DUE_SOON_MS) dueSoon++;

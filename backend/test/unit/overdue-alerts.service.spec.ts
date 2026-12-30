@@ -22,7 +22,7 @@ describe('OverdueAlertsService', () => {
   }
 
   /** Each ticket's overdue state, keyed by ticket id: how long ago it went overdue, or null if on time. */
-  function setup(rows: any[], overdueHoursAgo: Record<string, number | null>, opts: { workingDays?: (date: string) => boolean } = {}) {
+  function setup(rows: any[], overdueHoursAgo: Record<string, number | null>, opts: { workingDays?: (date: string) => boolean; now?: Date } = {}) {
     sentKeys = [];
     prisma = {
       ticket: { findMany: jest.fn().mockResolvedValue(rows) },
@@ -36,8 +36,8 @@ describe('OverdueAlertsService', () => {
       getTimingState: jest.fn((t: any) => {
         const hours = overdueHoursAgo[t.id];
         return hours == null
-          ? { isOverdue: false, dueAt: new Date(NOW.getTime() + HOUR) }
-          : { isOverdue: true, dueAt: new Date(NOW.getTime() - hours * HOUR) };
+          ? { isOverdue: false, reviewLate: false, dueAt: new Date(NOW.getTime() + HOUR) }
+          : { isOverdue: t.status !== TicketStatus.REVIEW, reviewLate: t.status === TicketStatus.REVIEW, dueAt: new Date(NOW.getTime() - hours * HOUR) };
       }),
     };
     notifications = {
@@ -50,7 +50,7 @@ describe('OverdueAlertsService', () => {
     const working = opts.workingDays ?? ((date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 0);
     calendar = { resolveBusinessDay: jest.fn(async (date: string) => ({ expectedCompanyWorkingDay: working(date) })) };
     timeline = { findProfileOn: jest.fn().mockResolvedValue({ assignedHolidayCalendarId: 'hc', assignedWeeklyOffPolicyId: 'wo' }) };
-    const tva = { now: () => NOW, companyTimezone: () => 'Asia/Kolkata' };
+    const tva = { now: () => opts.now ?? NOW, companyTimezone: () => 'Asia/Kolkata' };
     service = new OverdueAlertsService(prisma, timing, tva as any, notifications, tickets, calendar, timeline);
   }
 
@@ -68,6 +68,13 @@ describe('OverdueAlertsService', () => {
         type: NotificationType.WARNING,
         link: '/tickets/t1',
       }));
+    });
+
+    it('holds late work until 09:00 company time: a due day ends at midnight', async () => {
+      const night = new Date('2026-11-24T18:45:00.000Z'); // 00:15 IST
+      setup([ticket()], { t1: 0 }, { now: night });
+      await service.checkOverdueTickets();
+      expect(notifications.sendNotification).not.toHaveBeenCalled();
     });
 
     it('tells only the reviewers when a review goes overdue, never the person whose work is waiting', async () => {

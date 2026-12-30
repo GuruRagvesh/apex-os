@@ -1650,7 +1650,7 @@
       "area": "backend-common",
       "kind": "helper",
       "path": "backend/src/common/tickets/ticket-due.ts",
-      "line": 30,
+      "line": 33,
       "exports": [
         "dueState",
         "isLate",
@@ -1671,7 +1671,7 @@
       "need": "numbers",
       "summary": "The one rule for late, stale, no due date, due this week and accepted tickets.",
       "howToUse": "`dueState({ status, dueDate, isBlocked, lastActivityAt }, now).state`, `isLate(state)`, `isDueThisWeek(ticket, now)`, `isAccepted(ticket)`.",
-      "limits": "Uses the due date, never the running deadline. The ticket list and analytics still use TicketTimingService until one later PR switches them; never write a third rule.",
+      "limits": "Uses the due date, never the running deadline. TicketTimingService answers isOverdue from it for the ticket list, dashboards and analytics; never write a second rule.",
       "duplicateFamily": "Late tickets",
       "lastVerifiedCommit": "f1322a08598f5715c236d389690d7c1c339e7279"
     },

@@ -251,8 +251,8 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
     const { data } = await get<TicketsAnalyticsData>(ADM, 'analytics');
     expect(data.kpis.waitingForReview).toEqual({ total: 2, overTwoDays: 1, oldestDays: 3 });
     expect(data.kpis.selfApproved).toEqual({ value: 50, numerator: 1, denominator: 2 });
-    // TicketTimingService: O1 is past its due date; O3 and O4 are past the 24-hour review SLA (MEDIUM).
-    expect(data.kpis.overdueNow).toEqual({ total: 3, people: 3 });
+    // O1 is past its due date. O3 and O4 wait for review, so they are never overdue.
+    expect(data.kpis.overdueNow).toEqual({ total: 1, people: 1 });
     expect(data.kpis.general.numerator).toBe(1);
     expect(data.kpis.longTimers).toMatchObject({ count: 1, people: 1 });
     expect(data.charts.waitingByReviewer.find((r) => r.includesOwnWork)?.reviewer).toBe('Person e3');
@@ -269,9 +269,7 @@ describe('WP2 Work and Productivity -> Tickets (real PostgreSQL)', () => {
   it('attention: overdue, review over 2 days, long timer and a workday with no ticket timer today', async () => {
     const { data } = await get<TicketsAttentionData>(ADM, 'attention');
     expect(data.rows.map((r) => [r.kind, r.ticket?.id ?? r.person])).toEqual([
-      ['overdue', 'O3'], // most days late first
       ['overdue', 'O1'],
-      ['overdue', 'O4'],
       ['review', 'O3'],
       ['longTimer', 'O3'],
       ['noTicketWork', 'Person e3'],

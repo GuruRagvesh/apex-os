@@ -5,6 +5,7 @@ import { AccessPolicyService } from '../../../common/services/access-policy.serv
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { ROLES } from '../../../shared/constants/roles';
 import { NotificationEventService } from '../notifications/notification-event.service';
+import { dueState, isLate } from '../../../common/tickets/ticket-due';
 
 const VALID_STAGE_STATUSES = ['PLANNED', 'ACTIVE', 'COMPLETED', 'SKIPPED'] as const;
 const VALID_MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'] as const;
@@ -61,7 +62,7 @@ export class ProjectsService {
           teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
           members: { include: { user: { select: { id: true, name: true, avatar: true } } } },
           tickets: {
-            select: { id: true, status: true, dueDate: true, executionDueAt: true, reviewDueAt: true, submittedAt: true }
+            select: { id: true, status: true, dueDate: true, isBlocked: true }
           },
           _count: { select: { tickets: true, members: true } },
         },
@@ -70,7 +71,13 @@ export class ProjectsService {
         take: limit,
       }),
     ]);
-    return { projects, total, page, limit, totalPages: Math.ceil(total / limit) };
+    return { projects: projects.map((p) => ({ ...p, tickets: this.withLate(p.tickets) })), total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  /** The project's late count and health read this flag: the shared late rule, decided on the server. */
+  private withLate<T extends { status: string; dueDate: Date | null; isBlocked: boolean }>(tickets: T[]) {
+    const now = new Date();
+    return tickets.map((t) => ({ ...t, isOverdue: isLate(dueState({ ...t, lastActivityAt: now }, now).state) }));
   }
 
   async findOne(id: string, user?: any) {
@@ -102,7 +109,7 @@ export class ProjectsService {
     const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
     const progress = total > 0 ? Math.round((done / total) * 100) : 0;
 
-    return { ...project, progress, ticketStats: { total, done, open: total - done } };
+    return { ...project, tickets: this.withLate(tickets), progress, ticketStats: { total, done, open: total - done } };
   }
 
   async create(body: any, user: any) {

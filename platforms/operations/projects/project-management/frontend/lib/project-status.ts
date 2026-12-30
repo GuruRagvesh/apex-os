@@ -62,11 +62,8 @@ export function projectTicketCounts(tickets: any[]) {
   const done = tickets.filter(isResolved).length;
   const active = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const review = tickets.filter((t: any) => t.status === 'REVIEW').length;
-  const overdue = tickets.filter((t: any) => {
-    if (isResolved(t)) return false;
-    const deadline = t.executionDueAt || t.dueDate;
-    return deadline && new Date(deadline) < new Date();
-  }).length;
+  // Decided by the server (the shared late rule), as on the ticket list.
+  const overdue = tickets.filter((t: any) => t.isOverdue).length;
   return { total, done, active, review, overdue };
 }
 
