@@ -18,19 +18,19 @@ import { TicketLedgerService } from '../../src/modules/operations/tickets/ticket
 import { MOVE_STATUS_MAX, TicketsService } from '../../src/modules/operations/tickets/tickets.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
 
-const D1 = 'd-t23-one';
-const D2 = 'd-t23-two';
-const ADM = 'u-t23-admin';
-const TL = 'u-t23-lead';
-const E = 'u-t23-employee';
-const E2 = 'u-t23-employee-2';
-const EX = 'u-t23-employee-other';
-const MG = 'u-t23-manager';
+const D1 = 'd-t24-one';
+const D2 = 'd-t24-two';
+const ADM = 'u-t24-admin';
+const TL = 'u-t24-lead';
+const E = 'u-t24-employee';
+const E2 = 'u-t24-employee-2';
+const EX = 'u-t24-employee-other';
+const MG = 'u-t24-manager';
 const ROLE_OF: Record<string, string> = { [ADM]: 'ADMIN', [MG]: 'MANAGER', [TL]: 'TEAM_LEAD', [E]: 'EMPLOYEE', [E2]: 'EMPLOYEE', [EX]: 'INTERN' };
 const DEPT_OF: Record<string, string> = { [ADM]: D2, [MG]: D1, [TL]: D1, [E]: D1, [E2]: D1, [EX]: D2 };
 const actor = (id: string) => ({ id, role: { name: ROLE_OF[id] }, departmentId: DEPT_OF[id] });
 
-describe('T23 move selected tickets to a status (PostgreSQL)', () => {
+describe('T24 move selected tickets to a status (PostgreSQL)', () => {
   let prisma: PrismaService;
   let tickets: TicketsService;
 
@@ -58,12 +58,12 @@ describe('T23 move selected tickets to a status (PostgreSQL)', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe('TRUNCATE TABLE tickets, projects, users, roles, departments RESTART IDENTITY CASCADE');
-    await prisma.department.createMany({ data: [{ id: D1, name: 'T23 One' }, { id: D2, name: 'T23 Two' }] as any });
+    await prisma.department.createMany({ data: [{ id: D1, name: 'T24 One' }, { id: D2, name: 'T24 Two' }] as any });
     for (const [name, level] of [['ADMIN', 1], ['MANAGER', 2], ['TEAM_LEAD', 3], ['EMPLOYEE', 4], ['INTERN', 5]] as const) {
-      await prisma.role.create({ data: { id: `r-t23-${name}`, name, level } as any });
+      await prisma.role.create({ data: { id: `r-t24-${name}`, name, level } as any });
     }
     for (const id of Object.keys(ROLE_OF)) {
-      await prisma.user.create({ data: { id, roleId: `r-t23-${ROLE_OF[id]}`, name: id, departmentId: DEPT_OF[id], email: `${id}@integration.invalid`, password: 'x' } as any });
+      await prisma.user.create({ data: { id, roleId: `r-t24-${ROLE_OF[id]}`, name: id, departmentId: DEPT_OF[id], email: `${id}@integration.invalid`, password: 'x' } as any });
     }
   });
 
