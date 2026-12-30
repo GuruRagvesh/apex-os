@@ -39,8 +39,9 @@ describe('Team Insights overdue phase selection', () => {
     ...overrides,
   });
 
-  it('uses the execution deadline while a ticket is open or in progress', () => {
-    expect(ticketOverduePhase(ticket(), new Date('2026-10-23T12:00:00.000Z'))).toBe('EXECUTION');
+  it('uses the due date, not the running deadline, while a ticket is open or in progress', () => {
+    expect(ticketOverduePhase(ticket(), new Date('2026-10-23T12:00:00.000Z'))).toBeNull();
+    expect(ticketOverduePhase(ticket(), new Date('2026-11-01T12:00:00.000Z'))).toBe('EXECUTION');
   });
 
   it('uses the review deadline only after the ticket enters review', () => {

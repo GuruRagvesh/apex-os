@@ -358,22 +358,22 @@ describe('Blocked Ticket — TicketsService', () => {
 
   // ── getSlaRiskCategories ────────────────────────────────────────────────────
 
-  it('getSlaRiskCategories excludes blocked tickets from overdue count', async () => {
-    const past = new Date(Date.now() - 99_999_999);
-    const future = new Date(Date.now() + 99_999_999);
+  it('getSlaRiskCategories counts blocked tickets past their due date as overdue too', async () => {
+    const past = new Date(Date.now() - 3 * 86_400_000);
+    const future = new Date(Date.now() + 3 * 86_400_000);
 
     mockPrisma.ticket.findMany.mockResolvedValue([
-      // overdue (not blocked)
-      makeActiveTicket({ id: 't1', isBlocked: false, actualStartAt: past, executionDueAt: past }),
-      // blocked (should NOT count as overdue)
-      makeActiveTicket({ id: 't2', isBlocked: true, blockedAt: past, actualStartAt: past, executionDueAt: past }),
-      // normal (not overdue)
-      makeActiveTicket({ id: 't3', isBlocked: false, actualStartAt: past, executionDueAt: future }),
+      // past the due date
+      makeActiveTicket({ id: 't1', isBlocked: false, actualStartAt: past, dueDate: past }),
+      // past the due date and blocked: both
+      makeActiveTicket({ id: 't2', isBlocked: true, blockedAt: past, actualStartAt: past, dueDate: past }),
+      // only the running deadline has passed: not overdue
+      makeActiveTicket({ id: 't3', isBlocked: false, actualStartAt: past, executionDueAt: past, dueDate: future }),
     ]);
     mockPrisma.ticket.count.mockResolvedValue(0); // unassigned = 0
 
     const result = await service.getSlaRiskCategories();
-    expect(result.overdue).toBe(1);  // only t1
+    expect(result.overdue).toBe(2);  // t1 and t2
     expect(result.blocked).toBe(1);  // t2
     expect(result.total).toBe(3);
   });

@@ -4,6 +4,7 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+import { dueState, isLate } from '../../../common/tickets/ticket-due';
 import { TVAService } from '../../../common/services/tva.service';
 import { LeaveBalanceService } from '../../operations/leave/leave-balance.service';
 import { BusinessCalendarService } from '../attendance/calendar/business-calendar.service';
@@ -131,8 +132,7 @@ export function ticketOverduePhase(ticket: any, asOf: Date): 'EXECUTION' | 'REVI
     return due && due < asOf ? 'REVIEW' : null;
   }
   if (status === TicketStatus.OPEN || status === TicketStatus.IN_PROGRESS) {
-    const due = ticket.executionDueAt ?? ticket.dueDate;
-    return due && due < asOf ? 'EXECUTION' : null;
+    return isLate(dueState({ status, dueDate: ticket.dueDate, isBlocked: !!ticket.isBlocked, lastActivityAt: asOf }, asOf).state) ? 'EXECUTION' : null;
   }
   return null;
 }
@@ -986,7 +986,8 @@ export class TeamInsightsService {
         const completedAt = ticketCompletionAt(ticket);
         return completedAt && completedAt >= range.start && completedAt < range.end;
       }).length,
-      overdue: new Set([...executionOverdueIds, ...reviewOverdueIds]).size,
+      // A slow review is counted on its own (reviewOverdue), never as a late ticket.
+      overdue: executionOverdueIds.size,
       sentForReview: new Set(reviewStarts.map((row) => row.ticketId)).size,
       executionOverdue: executionOverdueIds.size,
       reviewOverdue: reviewOverdueIds.size,
@@ -1057,7 +1058,7 @@ export class TeamInsightsService {
         return status != null && ACTIVE_TICKET_STATUSES.includes(status);
       }).length;
       const overdue = mine.filter((ticket) => {
-        return ticketOverduePhase(ticket, asOf) != null;
+        return ticketOverduePhase(ticket, asOf) === 'EXECUTION';
       }).length;
       const allDone = project.tickets.filter((ticket) => inPeriod(ticket) && completedInPeriod(ticket)).length;
       const inferredDepartments = [...new Map(project.tickets

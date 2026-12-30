@@ -110,14 +110,14 @@ function DueCell({ ticket, isDone }: { ticket: any; isDone: boolean }) {
       text = 'Blocked';
     } else {
       text = dueCountdownText(state);
-      late = state.isOverdue;
+      late = state.isOverdue || state.reviewLate;
       tooltip = 'Time until the due time. It keeps running during breaks; add an estimate to track work time left.';
     }
   }
 
   const flaggedOverdue = !!ticket.isOverdue;
   const sla = !isDone && typeof ticket.slaPercent === 'number' ? Math.min(ticket.slaPercent, 100) : null;
-  const slaLate = sla !== null && (flaggedOverdue || sla >= 100);
+  const slaLate = sla !== null && flaggedOverdue;
 
   if (!text && !flaggedOverdue && sla === null) return null;
 

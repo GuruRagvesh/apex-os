@@ -1,4 +1,4 @@
-import { formatInTimeZone } from 'date-fns-tz';
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { COMPANY_CRON_TIMEZONE } from '../constants/company-time.constants';
 import { addDays } from '../../modules/platform/insights/insights-period';
 
@@ -7,8 +7,8 @@ import { addDays } from '../../modules/platform/insights/insights-period';
  * Never write a second one.
  *
  * It reads the due date (the commitment), never the running deadline
- * (executionDueAt), so it differs from TicketTimingService, which the ticket
- * list and analytics still use until they are switched to this file.
+ * (executionDueAt). TicketTimingService answers "overdue" from here, so the
+ * ticket list, dashboards and analytics all follow it.
  */
 
 const OPEN_STATUSES = ['OPEN', 'IN_PROGRESS'];
@@ -26,6 +26,9 @@ export interface DueInput {
 export type DueState = 'NOT_APPLICABLE' | 'NO_DUE_DATE' | 'ON_TIME' | 'LATE' | 'STALE';
 
 export const companyDay = (at: Date) => formatInTimeZone(at, COMPANY_CRON_TIMEZONE, 'yyyy-MM-dd');
+
+/** The midnight after the due day, in company time: from here on the ticket is late. */
+export const dueDayEnd = (dueDay: string) => fromZonedTime(`${addDays(dueDay, 1)}T00:00:00`, COMPANY_CRON_TIMEZONE);
 
 export function dueState(t: DueInput, now: Date): { state: DueState; blocked: boolean; dueDay: string | null } {
   const dueDay = t.dueDate ? companyDay(t.dueDate) : null;
