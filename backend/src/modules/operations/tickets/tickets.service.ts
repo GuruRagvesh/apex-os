@@ -238,6 +238,9 @@ type UpdateOptions = {
   bypassAssetStages?: boolean;
 };
 
+/** Tickets moved into a project in one request. */
+export const MOVE_TICKETS_MAX = 200;
+
 @Injectable()
 export class TicketsService {
   private readonly logger = new Logger(TicketsService.name);
@@ -1975,6 +1978,91 @@ export class TicketsService {
     );
     await this.runAfterCommit(afterCommit);
     return this.addSla(ticket);
+  }
+
+  /** The projects the caller may move tickets into, by name. */
+  async getMoveProjects(user: any) {
+    return this.prisma.project.findMany({
+      where: await this.ticketAccess.moveProjectWhere(user),
+      select: { id: true, projectId: true, name: true, status: true, department: { select: { id: true, name: true } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  /**
+   * Move several tickets into one project. A ticket has one project, so one that
+   * is already in another project leaves it, and its stage (which belongs to the
+   * old project) is cleared. The rules are those of editing the ticket; a ticket
+   * the caller may not edit is left as it is and returned with the reason, and
+   * the others still move.
+   */
+  async moveToProject(rawIds: unknown, rawProjectId: unknown, user: any) {
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.some((id) => typeof id !== 'string' || !id)) {
+      throw new BadRequestException('Select at least one ticket to move.');
+    }
+    if (typeof rawProjectId !== 'string' || !rawProjectId) throw new BadRequestException('Select a project.');
+    const ids = [...new Set(rawIds as string[])];
+    if (ids.length > MOVE_TICKETS_MAX) throw new BadRequestException(`Move at most ${MOVE_TICKETS_MAX} tickets at a time.`);
+
+    const project = await this.prisma.project.findFirst({
+      where: this.andWhere({ id: rawProjectId }, await this.ticketAccess.moveProjectWhere(user)),
+      select: { id: true, projectId: true, name: true },
+    });
+    if (!project) throw new ForbiddenException('You cannot move tickets into this project.');
+
+    // Only tickets the caller can see are read; any other id is reported without details.
+    const visible = await this.prisma.ticket.findMany({
+      where: this.andWhere({ id: { in: ids } }, await this.ticketAccess.buildTicketWhereForUser({}, user)),
+      include: { assignees: true, project: { select: { projectId: true, name: true } } },
+    });
+    const byId = new Map(visible.map((t) => [t.id, t]));
+    const label = (p: { projectId: string; name: string }) => `${p.projectId} · ${p.name}`;
+
+    const moved: string[] = [];
+    const alreadyThere: string[] = [];
+    const notMoved: Array<{ id: string; ticketId: string | null; title: string | null; reason: string }> = [];
+    for (const id of ids) {
+      const ticket = byId.get(id);
+      if (!ticket) {
+        notMoved.push({ id, ticketId: null, title: null, reason: 'This ticket is not available to you.' });
+        continue;
+      }
+      if (ticket.projectId === project.id) { alreadyThere.push(id); continue; }
+      const skip = (reason: string) => notMoved.push({ id, ticketId: ticket.ticketId, title: ticket.title, reason });
+      if (ticket.status === TicketStatus.CLOSED) { skip('Closed tickets cannot be changed.'); continue; }
+      try {
+        await this.ticketAccess.assertCanUpdateTicket(user, ticket, { projectId: project.id });
+      } catch (e) {
+        if (!(e instanceof ForbiddenException)) throw e;
+        skip(e.message);
+        continue;
+      }
+      const done = await this.prisma.$transaction(async (tx) => {
+        // Written only if the ticket is still as it was checked above.
+        const { count } = await tx.ticket.updateMany({
+          where: { id, status: ticket.status, projectId: ticket.projectId },
+          data: { projectId: project.id, projectStageId: null },
+        });
+        if (count === 0) return false;
+        await tx.ticketHistory.create({
+          data: { ticketId: id, field: 'project', oldValue: ticket.project ? label(ticket.project) : null, newValue: label(project), changedById: user.id },
+        });
+        await tx.activityLog.create({
+          data: {
+            userId: user.id, action: 'TICKET_UPDATED', entityType: 'TICKET', entityId: id,
+            details: { ticketId: ticket.ticketId, project: project.projectId, previousProject: ticket.project?.projectId ?? null },
+          },
+        });
+        return true;
+      });
+      if (!done) { skip('This ticket changed while you were moving it. Please try again.'); continue; }
+      moved.push(id);
+      await this.runAfterCommit([() => this.eventLogger.log({
+        actorId: user.id, entityType: 'Ticket', entityId: id, action: OperationalAction.TICKET_UPDATED,
+        metadata: { ticketId: ticket.ticketId, fields: ['projectId'], project: project.projectId },
+      })]);
+    }
+    return { project, moved: moved.length, alreadyThere: alreadyThere.length, notMoved };
   }
 
   /**
