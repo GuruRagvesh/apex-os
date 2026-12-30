@@ -182,6 +182,15 @@ export const ticketsApi = {
   },
 };
 
+/** What an assignee can ask the team lead: hand over, cancel, or move a late date. */
+export type TicketRequestKind = 'REASSIGN' | 'CANCEL' | 'DUE_DATE';
+export interface TicketRequestToDecide {
+  id: string; kind: TicketRequestKind; reason: string; createdAt: string;
+  /** yyyy-MM-dd, for DUE_DATE. */
+  proposedDay: string | null;
+  requestedBy: { id: string; name: string };
+  ticket: { id: string; ticketId: string; title: string; priority: string; dueDay: string | null };
+}
 export type MyWorkBox = 'DO_NOW' | 'PLAN' | 'HAND_OVER' | 'DROP' | 'WAITING';
 export interface MyWorkDue {
   state: 'NOT_APPLICABLE' | 'NO_DUE_DATE' | 'ON_TIME' | 'LATE' | 'STALE';
@@ -194,6 +203,8 @@ export interface MyWorkTicket {
   project: { id: string; projectId: string; name: string } | null;
   due: MyWorkDue;
   canDrop: boolean;
+  /** What the caller has asked for and is still waiting on. */
+  requests: Array<{ id: string; kind: TicketRequestKind }>;
 }
 export interface MyWork {
   today: string;
@@ -203,7 +214,7 @@ export interface MyWork {
 export interface CompanyStale {
   count: number;
   limitDays: number;
-  tickets: Array<Omit<MyWorkTicket, 'status' | 'reworkCount' | 'canDrop'> & { waitingDays: number; assignee: { id: string; name: string } | null }>;
+  tickets: Array<Omit<MyWorkTicket, 'status' | 'reworkCount' | 'canDrop' | 'requests'> & { waitingDays: number; assignee: { id: string; name: string } | null }>;
 }
 
 /** My work: the caller's own open tickets in four boxes, and the admins' one company figure. */
@@ -212,6 +223,10 @@ export const myWorkApi = {
   companyStale: () => r<CompanyStale>(api.get('/my-work/company-stale')),
   planDate: (id: string, dueDate: string) => r(api.patch(`/tickets/${id}/plan-date`, { dueDate })),
   drop: (id: string, reason: string) => r(api.post(`/tickets/${id}/drop`, { reason })),
+  ask: (id: string, body: { kind: TicketRequestKind; reason: string; dueDate?: string }) => r(api.post(`/tickets/${id}/requests`, body)),
+  withdraw: (requestId: string) => r(api.post(`/ticket-requests/${requestId}/withdraw`)),
+  toDecide: () => r<{ requests: TicketRequestToDecide[] }>(api.get('/ticket-requests')),
+  decide: (requestId: string, body: { approve: boolean; note?: string; assigneeId?: string }) => r(api.post(`/ticket-requests/${requestId}/decide`, body)),
 };
 
 /** Personal reusable Create Ticket presets. Ownership always comes from JWT. */

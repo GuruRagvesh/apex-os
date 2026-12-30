@@ -1047,7 +1047,7 @@ export default function TicketDetailPage() {
       title: ticket.title,
       description: ticket.description ?? '',
       priority: ticket.priority,
-      dueDate: ticket.dueDate ? new Date(ticket.dueDate).toISOString().split('T')[0] : '',
+      dueDate: ticket.dueDate ? formatCompanyDate(new Date(ticket.dueDate), 'yyyy-MM-dd') : '',
       estimatedMinutes: ticket.estimatedMinutes ? String(ticket.estimatedMinutes) : '',
     });
     setEditing(true);

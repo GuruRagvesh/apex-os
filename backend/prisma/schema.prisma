@@ -228,6 +228,14 @@ model User {
   invitations                          UserInvitation[]
   attendanceAliases                    PersonAlias[]
 
+  projectNotes ProjectNote[]
+  projectFiles ProjectFile[]
+  todoItems    TodoItem[]
+
+  ticketRequestsMade     TicketRequest[] @relation("TicketRequestRequester")
+  ticketRequestsProposed TicketRequest[] @relation("TicketRequestProposedAssignee")
+  ticketRequestsDecided  TicketRequest[] @relation("TicketRequestDecider")
+
   @@index([departmentId])
   @@index([roleId])
   @@index([isActive])
@@ -366,6 +374,16 @@ model Project {
   tickets             Ticket[]
   teamAssignments     ProjectTeamAssignment[]
 
+  clientId String?
+  dealId   String?
+  client   SalesCrmClient? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  deal     Deal?           @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  notes    ProjectNote[]
+  files    ProjectFile[]
+  todos    TodoItem[]
+
+  @@index([clientId])
+  @@index([dealId])
   @@index([departmentId])
   @@index([status])
   @@index([createdAt])
@@ -498,6 +516,11 @@ model Ticket {
   taskSubtype            TaskSubtype?     @relation(fields: [taskSubtypeId], references: [id])
   taskType               TaskType?        @relation(fields: [taskTypeId], references: [id])
   meeting                Meeting?         @relation("MeetingTicket")
+
+  todoItems TodoItem[]
+
+  firstDueDate DateTime?
+  requests     TicketRequest[]
 
   @@index([departmentId])
   @@index([assignedToId])
@@ -2621,6 +2644,8 @@ model Deal {
   migrationBatchId  String?
   wonBy             User?                   @relation("SalesDealWinner", fields: [wonById], references: [id], onDelete: SetNull)
   migrationBatch    SalesCrmMigrationBatch? @relation(fields: [migrationBatchId], references: [id], onDelete: SetNull)
+
+  projects Project[]
 
   @@index([leadId])
   @@index([requirementId])
@@ -5620,6 +5645,8 @@ model SalesCrmClient {
   leads                 Lead[]
   requirements          Requirement[]
 
+  projects Project[]
+
   @@index([archivedAt])
   @@index([ownerId])
   @@index([migrationBatchId])
@@ -6200,4 +6227,107 @@ model CelebrationWish {
   @@unique([kind, businessDate, celebrantId, senderId])
   @@index([celebrantId, businessDate])
   @@map("celebration_wishes")
+}
+
+enum ProjectNoteKind {
+  NOTE
+  DECISION
+}
+
+enum TodoStatus {
+  OPEN
+  DONE
+  CANCELLED
+}
+
+model ProjectNote {
+  id        String          @id @default(cuid())
+  projectId String
+  authorId  String
+  kind      ProjectNoteKind @default(NOTE)
+  body      String
+  pinned    Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author    User            @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@map("project_notes")
+}
+
+model ProjectFile {
+  id           String   @id @default(cuid())
+  projectId    String
+  uploadedById String
+  filename     String
+  url          String
+  size         Int
+  mimeType     String
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@map("project_files")
+}
+
+model TodoItem {
+  id           String     @id @default(cuid())
+  userId       String
+  title        String
+  notes        String?
+  dueAt        DateTime?
+  important    Boolean    @default(false)
+  status       TodoStatus @default(OPEN)
+  cancelReason String?
+  ticketId     String?
+  projectId    String?
+  createdAt    DateTime   @default(now())
+  doneAt       DateTime?
+  user         User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ticket       Ticket?    @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  project      Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, dueAt])
+  @@index([ticketId])
+  @@index([projectId])
+  @@map("todo_items")
+}
+
+enum TicketRequestKind {
+  REASSIGN
+  CANCEL
+  DUE_DATE
+}
+
+enum TicketRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+model TicketRequest {
+  id                 String              @id @default(cuid())
+  ticketId           String
+  kind               TicketRequestKind
+  status             TicketRequestStatus @default(PENDING)
+  requestedById      String
+  reason             String
+  proposedAssigneeId String?
+  proposedDueDate    DateTime?
+  decidedById        String?
+  decidedAt          DateTime?
+  decisionNote       String?
+  createdAt          DateTime            @default(now())
+  ticket             Ticket              @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  requestedBy        User                @relation("TicketRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  proposedAssignee   User?               @relation("TicketRequestProposedAssignee", fields: [proposedAssigneeId], references: [id], onDelete: SetNull)
+  decidedBy          User?               @relation("TicketRequestDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, status])
+  @@index([status, createdAt])
+  @@index([requestedById])
+  @@map("ticket_requests")
 }

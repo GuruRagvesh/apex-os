@@ -16,15 +16,17 @@ const get = api.get as jest.Mock;
 const patch = api.patch as jest.Mock;
 const post = api.post as jest.Mock;
 const item = (id: string, over: object = {}) => ({
-  id, ticketId: `TKT-${id}`, title: `Ticket ${id}`, status: 'OPEN', priority: 'MEDIUM', reworkCount: 0, project: null, canDrop: false,
+  id, ticketId: `TKT-${id}`, title: `Ticket ${id}`, status: 'OPEN', priority: 'MEDIUM', reworkCount: 0, project: null, canDrop: false, requests: [],
   due: { state: 'ON_TIME', blocked: false, dueDay: '2027-01-20' }, ...over,
 });
 const EMPTY = { DO_NOW: [], PLAN: [], HAND_OVER: [], DROP: [], WAITING: [] };
 const answer = (boxes: object, counts: object = {}) => ({
   today: '2026-12-30', urgentUntil: '2027-01-01', boxes: { ...EMPTY, ...boxes }, counts: { late: 0, stale: 0, noDueDate: 0, dueThisWeek: 0, ...counts },
 });
+const PEOPLE = [{ id: 'u2', name: 'Asha Example' }, { id: 'u3', name: 'Ravi Example' }];
 let mine: unknown;
 let stale: unknown;
+let toDecide: unknown[];
 
 const open = async () => {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MyWorkPage /></QueryClientProvider>);
@@ -34,9 +36,9 @@ const box = (name: RegExp) => within(screen.getByRole('region', { name }));
 
 beforeEach(() => {
   mockUser.role = 'EMPLOYEE';
-  mine = answer({}); stale = { count: 0, limitDays: 14, tickets: [] };
+  mine = answer({}); stale = { count: 0, limitDays: 14, tickets: [] }; toDecide = [];
   get.mockReset(); patch.mockReset(); post.mockReset();
-  get.mockImplementation(async (url: string) => (url === '/my-work' ? mine : stale));
+  get.mockImplementation(async (url: string) => (url === '/my-work' ? mine : url === '/ticket-requests' ? { requests: toDecide } : url === '/tickets/assignable-people' ? PEOPLE : stale));
 });
 
 describe('My work page', () => {
@@ -96,6 +98,90 @@ describe('My work page', () => {
     fireEvent.change(dialog.getByLabelText('Why is it not needed?'), { target: { value: 'Already done elsewhere' } });
     fireEvent.click(confirm);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/tickets/mine/drop', { reason: 'Already done elsewhere' }));
+  });
+
+  it.each([
+    ['HAND_OVER', /Hand over/, 'Ask to hand over TKT-x', 'REASSIGN'],
+    ['DROP', /Drop/, 'Ask to cancel TKT-x', 'CANCEL'],
+  ])('asks the team lead from %s, with a reason', async (key, name, button, kind) => {
+    mine = answer({ [key]: [item('x')] });
+    post.mockResolvedValue({});
+    await open();
+    fireEvent.click(box(name).getByRole('button', { name: button }));
+    const dialog = within(screen.getByRole('dialog'));
+    const send = dialog.getByRole('button', { name: 'Send request' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText('Why?'), { target: { value: ' Another job came first ' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/tickets/x/requests', { kind, reason: 'Another job came first' }));
+  });
+
+  it('asks for a new date on a late ticket only, and needs the date', async () => {
+    mine = answer({ DO_NOW: [item('late', { due: { state: 'LATE', blocked: false, dueDay: '2026-12-28' } }), item('soon')] });
+    post.mockResolvedValue({});
+    await open();
+    expect(box(/Do now/).queryByRole('button', { name: 'Ask for a new date for TKT-soon' })).toBeNull();
+    fireEvent.click(box(/Do now/).getByRole('button', { name: 'Ask for a new date for TKT-late' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Why?'), { target: { value: 'Waiting for parts' } });
+    expect((dialog.getByRole('button', { name: 'Send request' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText('New date'), { target: { value: '2027-01-11' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/tickets/late/requests', { kind: 'DUE_DATE', reason: 'Waiting for parts', dueDate: '2027-01-11' }));
+  });
+
+  it('shows a waiting request instead of asking again, and takes it back', async () => {
+    mine = answer({ DROP: [item('x', { requests: [{ id: 'r1', kind: 'CANCEL' }] })] });
+    post.mockResolvedValue({});
+    await open();
+    expect(box(/Drop/).getByText('Asked to cancel')).toBeTruthy();
+    expect(box(/Drop/).queryByRole('button', { name: 'Ask to cancel TKT-x' })).toBeNull();
+    fireEvent.click(box(/Drop/).getByRole('button', { name: 'Take back the request on TKT-x' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/ticket-requests/r1/withdraw'));
+  });
+
+  describe('requests to decide', () => {
+    const ask = (over: object = {}) => ({
+      id: 'r1', kind: 'REASSIGN', reason: 'Another job came first', createdAt: '2026-12-30T06:00:00.000Z', proposedDay: null,
+      requestedBy: { id: 'u2', name: 'Asha Example' }, ticket: { id: 'x', ticketId: 'TKT-x', title: 'Ticket x', priority: 'LOW', dueDay: '2026-12-31' }, ...over,
+    });
+
+    it('are never loaded for an employee', async () => {
+      toDecide = [ask()];
+      await open();
+      expect(get).not.toHaveBeenCalledWith('/ticket-requests');
+    });
+
+    it('let a team lead hand the ticket to someone else than the asker', async () => {
+      mockUser.role = 'TEAM_LEAD'; toDecide = [ask()];
+      post.mockResolvedValue({});
+      await open();
+      const region = within(await screen.findByRole('region', { name: /Requests for you/ }));
+      expect(region.getByText(/Asha Example asks to hand over/)).toBeTruthy();
+      expect(region.getByText(/Another job came first/)).toBeTruthy();
+      fireEvent.click(region.getByRole('button', { name: 'Approve the request on TKT-x' }));
+      const dialog = within(screen.getByRole('dialog'));
+      await dialog.findByRole('option', { name: 'Ravi Example' });
+      expect(dialog.queryByRole('option', { name: 'Asha Example' })).toBeNull();
+      expect((dialog.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(dialog.getByLabelText('Give it to'), { target: { value: 'u3' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/ticket-requests/r1/decide', { approve: true, assigneeId: 'u3' }));
+    });
+
+    it('need a reason to be declined', async () => {
+      mockUser.role = 'TEAM_LEAD'; toDecide = [ask({ kind: 'DUE_DATE', proposedDay: '2027-01-11' })];
+      post.mockResolvedValue({});
+      await open();
+      const region = within(await screen.findByRole('region', { name: /Requests for you/ }));
+      expect(region.getByText(/asks to move the date to 11 Jan 2027/)).toBeTruthy();
+      fireEvent.click(region.getByRole('button', { name: 'Decline the request on TKT-x' }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect((dialog.getByRole('button', { name: 'Decline' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(dialog.getByLabelText('Why do you decline?'), { target: { value: 'Too late' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Decline' }));
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/ticket-requests/r1/decide', { approve: false, note: 'Too late' }));
+    });
   });
 
   it('shows the company figure to admins only, and never asks for it otherwise', async () => {
