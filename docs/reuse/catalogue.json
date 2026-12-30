@@ -3572,6 +3572,7 @@
       "backend/src/modules/operations/team/team.service.ts#TeamService",
       "backend/src/modules/operations/team/teams.service.ts#TeamsService",
       "backend/src/modules/operations/tickets/my-work/my-work.service.ts#MyWorkService",
+      "backend/src/modules/operations/tickets/my-work/ticket-requests.service.ts#TicketRequestsService",
       "backend/src/modules/operations/tickets/ticket-import.service.ts#TicketImportService",
       "backend/src/modules/operations/tickets/ticket-ledger.service.ts#LEDGER_OWNER_TYPES",
       "backend/src/modules/operations/tickets/ticket-ledger.service.ts#LEDGER_PAUSE_REASONS",
