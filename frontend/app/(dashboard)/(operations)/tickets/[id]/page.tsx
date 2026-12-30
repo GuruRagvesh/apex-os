@@ -27,6 +27,7 @@ import { WORKDAY_TODAY_QUERY_KEY } from '@apex/operations-tickets-lifecycle/shar
 import { useSocket } from '@/hooks/useSocket';
 import { LinkifiedText } from '@apex/operations-tickets-lifecycle/components/linkified-text';
 import { buildTicketEditPayload } from '@apex/operations-tickets-lifecycle/shared/ticket-edit-payload';
+import { formatCompanyDate } from '@/lib/company-date';
 import toast from 'react-hot-toast';
 import { useTicketBackOrigin } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
 import {
@@ -123,6 +124,7 @@ const FIELD_LABELS: Record<string, string> = {
   priority: 'priority',
   title: 'title',
   project: 'project',
+  dueDate: 'due date',
 };
 
 const STATUS_DISPLAY: Record<string, string> = {
@@ -140,6 +142,7 @@ function assigneeLabelFor(type: string): string {
 function humanValue(field: string, value: string | null) {
   if (!value) return 'none';
   if (field === 'status') return STATUS_DISPLAY[value] ?? value;
+  if (field === 'dueDate') return formatCompanyDate(new Date(value), 'd MMM yyyy');
   return value;
 }
 

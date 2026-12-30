@@ -1645,6 +1645,37 @@
       "lastVerifiedCommit": "9113a5b9bc2c8c674f1ac266493ee3360fb739c8"
     },
     {
+      "id": "ticket-due",
+      "name": "dueState, isLate, isDueThisWeek, isAccepted, companyDay",
+      "area": "backend-common",
+      "kind": "helper",
+      "path": "backend/src/common/tickets/ticket-due.ts",
+      "line": 30,
+      "exports": [
+        "dueState",
+        "isLate",
+        "isDueThisWeek",
+        "isAccepted",
+        "companyDay"
+      ],
+      "reuseLevel": "IMPORT",
+      "usedByCount": 2,
+      "testImporters": 1,
+      "usedByExamples": [
+        "backend/src/modules/operations/tickets/my-work/my-work.service.ts",
+        "backend/src/modules/operations/tickets/my-work/my-work.rules.ts"
+      ],
+      "tests": [
+        "backend/test/unit/ticket-due.spec.ts"
+      ],
+      "need": "numbers",
+      "summary": "The one rule for late, stale, no due date, due this week and accepted tickets.",
+      "howToUse": "`dueState({ status, dueDate, isBlocked, lastActivityAt }, now).state`, `isLate(state)`, `isDueThisWeek(ticket, now)`, `isAccepted(ticket)`.",
+      "limits": "Uses the due date, never the running deadline. The ticket list and analytics still use TicketTimingService until one later PR switches them; never write a third rule.",
+      "duplicateFamily": "Late tickets",
+      "lastVerifiedCommit": "f1322a08598f5715c236d389690d7c1c339e7279"
+    },
+    {
       "id": "period-helpers",
       "name": "addDays, businessDateOf, assertBusinessDate, monthPeriod, financialYearPeriod, reportingWeek, daysBetween",
       "area": "backend-modules",
@@ -3057,6 +3088,7 @@
       "platforms/operations/projects/project-management/frontend/screens/project-ui.tsx#Spinner",
       "platforms/operations/projects/project-management/frontend/screens/project-ui.tsx#TEXTAREA",
       "platforms/operations/projects/project-management/frontend/screens/project-ui.tsx#ToneBadge",
+      "platforms/operations/tickets/lifecycle/frontend/api/tickets-api.ts#myWorkApi",
       "platforms/operations/tickets/lifecycle/frontend/api/tickets-api.ts#ticketTemplatesApi",
       "platforms/operations/tickets/lifecycle/frontend/api/tickets-api.ts#ticketsApi",
       "platforms/operations/tickets/lifecycle/frontend/components/ticket-creation-gate.tsx#CreateTicketLink",
@@ -3437,6 +3469,7 @@
       "backend/src/modules/core/users/transitions/exit/separation.service.ts#SeparationService",
       "backend/src/modules/core/users/transitions/fnf/fnf.service.ts#FnfService",
       "backend/src/modules/core/users/transitions/fnf/working-calendar.ts#calendarFromBasis",
+      "backend/src/modules/core/users/transitions/fnf/working-calendar.ts#nthWorkingDayAfter",
       "backend/src/modules/core/users/transitions/fnf/working-calendar.ts#resolveWorkingCalendar",
       "backend/src/modules/core/users/transitions/request-keys.ts#claimKey",
       "backend/src/modules/core/users/transitions/request-keys.ts#findKey",
@@ -3538,6 +3571,7 @@
       "backend/src/modules/operations/team/dto/update-team.dto.ts#UpdateTeamDto",
       "backend/src/modules/operations/team/team.service.ts#TeamService",
       "backend/src/modules/operations/team/teams.service.ts#TeamsService",
+      "backend/src/modules/operations/tickets/my-work/my-work.service.ts#MyWorkService",
       "backend/src/modules/operations/tickets/ticket-import.service.ts#TicketImportService",
       "backend/src/modules/operations/tickets/ticket-ledger.service.ts#LEDGER_OWNER_TYPES",
       "backend/src/modules/operations/tickets/ticket-ledger.service.ts#LEDGER_PAUSE_REASONS",

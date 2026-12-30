@@ -47,8 +47,8 @@ describe('sidebar with the HR Management switches off', () => {
   });
 
   it('exact menu for an employee and a team lead', () => {
-    expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/settings']);
-    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/team', '/analytics', '/attendance/admin', '/settings']);
+    expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/my-work', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/settings']);
+    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/my-work', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/team', '/analytics', '/attendance/admin', '/settings']);
   });
 
   // Owner, 9 Dec 2026: My Team comes back while HR Management is off, and retires with the other old pages.

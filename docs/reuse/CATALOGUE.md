@@ -110,6 +110,7 @@ Counts are files outside tests that import the part (the highest count among an 
 
 - [shared-definitions](#shared-definitions) — Metric rules shared by the dashboards: percent (null when the denominator is 0), long-running timers, tracked hours, group labels. `IMPORT`, used by 12
 - [attendance-day](#attendance-day) — Classifies a stored attendance day (present, absent, leave, holiday…). `IMPORT`, used by 3
+- [ticket-due](#ticket-due) — The one rule for late, stale, no due date, due this week and accepted tickets. `IMPORT`, used by 2
 - [work-definitions](#work-definitions) — Work and Productivity metric rules: counted tickets, buckets, tracked seconds, rates, review flags. `IMPORT`, used by 1
 - [attendance-rules](#attendance-rules) — The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts). `IMPORT`, used by 8
 
@@ -1081,6 +1082,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** IMPORT
 - **Tests:** `backend/test/unit/insights-attendance-day.spec.ts`, `backend/test/unit/insights-attendance-dashboard.spec.ts`, `backend/test/integration-pg/i2c-insights-leave-attendance-parity.int-spec.ts`
 - **Limits and duplicates:** Used by HR attendance and Insights. hr-attendance.compute.ts has its own dayCodeOf and dailyStatus.
+
+<a id="ticket-due"></a>
+#### ticket-due: dueState, isLate, isDueThisWeek, isAccepted, companyDay
+
+- **What:** The one rule for late, stale, no due date, due this week and accepted tickets.
+- **Where:** `backend/src/common/tickets/ticket-due.ts:30`; exports `dueState`, `isLate`, `isDueThisWeek`, `isAccepted`, `companyDay`
+- **How to use:** `dueState({ status, dueDate, isBlocked, lastActivityAt }, now).state`, `isLate(state)`, `isDueThisWeek(ticket, now)`, `isAccepted(ticket)`.
+- **Used by:** 2 files, `backend/src/modules/operations/tickets/my-work/my-work.service.ts`, `backend/src/modules/operations/tickets/my-work/my-work.rules.ts` (plus 1 test file)
+- **Reuse level:** IMPORT
+- **Tests:** `backend/test/unit/ticket-due.spec.ts`
+- **Limits and duplicates:** Uses the due date, never the running deadline. The ticket list and analytics still use TicketTimingService until one later PR switches them; never write a third rule.
 
 <a id="work-definitions"></a>
 #### work-definitions: isCountedTicket, ticketBucket, trackedSeconds, rateOf, needsReview
