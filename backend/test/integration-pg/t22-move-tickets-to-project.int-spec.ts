@@ -92,39 +92,35 @@ describe('T22 move selected tickets to a project (PostgreSQL)', () => {
     await ticket('1', { status: 'IN_PROGRESS' });
     await ticket('2', { projectId: 'p-b', projectStageId: 's-b' });
     await ticket('3', { projectId: 'p-a' });
-    await ticket('4', { status: 'REVIEW' });
-    await ticket('5', { status: 'DONE' });
-    const res = await tickets.moveToProject(['1', '2', '3', '1', '4', '5'], 'p-a', actor(E));
-    expect(res).toEqual({ project: { id: 'p-a', projectId: 'PRJ-A', name: 'Alpha' }, moved: 4, alreadyThere: 1, notMoved: [] });
+    const res = await tickets.moveToProject(['1', '2', '3', '1'], 'p-a', actor(E));
+    expect(res).toEqual({ project: { id: 'p-a', projectId: 'PRJ-A', name: 'Alpha' }, moved: 2, alreadyThere: 1, notMoved: [] });
     expect(await stored('1')).toEqual({ projectId: 'p-a', projectStageId: null, status: 'IN_PROGRESS' });
     expect(await stored('2')).toEqual({ projectId: 'p-a', projectStageId: null, status: 'OPEN' });
-    expect(await stored('4')).toEqual({ projectId: 'p-a', projectStageId: null, status: 'REVIEW' });
-    expect(await stored('5')).toEqual({ projectId: 'p-a', projectStageId: null, status: 'DONE' });
     const history = await prisma.ticketHistory.findMany({ orderBy: { ticketId: 'asc' }, select: { ticketId: true, field: true, oldValue: true, newValue: true, changedById: true } });
     expect(history).toEqual([
       { ticketId: '1', field: 'project', oldValue: null, newValue: 'PRJ-A · Alpha', changedById: E },
       { ticketId: '2', field: 'project', oldValue: 'PRJ-B · Beta', newValue: 'PRJ-A · Alpha', changedById: E },
-      { ticketId: '4', field: 'project', oldValue: null, newValue: 'PRJ-A · Alpha', changedById: E },
-      { ticketId: '5', field: 'project', oldValue: null, newValue: 'PRJ-A · Alpha', changedById: E },
     ]);
   });
 
   it('moves what it may and says why the rest stayed', async () => {
     await ticket('ok');
     await ticket('closed', { status: 'CLOSED' });
+    await ticket('done', { status: 'DONE' });
     await ticket('pool', { assignedToId: null });
     await ticket('hidden', { departmentId: D2, assignedToId: EX, createdById: EX });
-    const res = await tickets.moveToProject(['ok', 'closed', 'pool', 'hidden', 'nope'], 'p-a', actor(E));
+    const res = await tickets.moveToProject(['ok', 'closed', 'done', 'pool', 'hidden', 'nope'], 'p-a', actor(E));
     expect(res.moved).toBe(1);
     expect(res.notMoved).toEqual([
       { id: 'closed', ticketId: 'TKT-closed', title: 'Ticket closed', reason: 'Closed tickets cannot be changed.' },
+      { id: 'done', ticketId: 'TKT-done', title: 'Ticket done', reason: 'Employees cannot edit tickets after submission' },
       { id: 'pool', ticketId: 'TKT-pool', title: 'Ticket pool', reason: 'Only the assignee, reporter, or scoped lead/manager can update this ticket' },
       { id: 'hidden', ticketId: null, title: null, reason: 'This ticket is not available to you.' },
       { id: 'nope', ticketId: null, title: null, reason: 'This ticket is not available to you.' },
     ]);
-    for (const id of ['closed', 'pool', 'hidden']) expect((await stored(id)).projectId).toBeNull();
-    // Their Team Lead may file the unassigned one.
-    expect((await tickets.moveToProject(['pool'], 'p-a', actor(TL))).moved).toBe(1);
+    for (const id of ['closed', 'done', 'pool', 'hidden']) expect((await stored(id)).projectId).toBeNull();
+    // Their Team Lead may file the finished one and the unassigned one.
+    expect((await tickets.moveToProject(['done', 'pool'], 'p-a', actor(TL))).moved).toBe(2);
   });
 
   it('refuses a project outside the person\'s list, an archived one, and an empty or oversized selection', async () => {
