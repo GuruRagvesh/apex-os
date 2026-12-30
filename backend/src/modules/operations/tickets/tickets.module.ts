@@ -9,11 +9,13 @@ import { TicketLedgerService } from './ticket-ledger.service';
 import { TicketImportService } from './ticket-import.service';
 import { TicketTemplatesController } from './ticket-templates.controller';
 import { TicketTemplatesService } from './ticket-templates.service';
+import { MyWorkController } from './my-work/my-work.controller';
+import { MyWorkService } from './my-work/my-work.service';
 
 @Module({
   imports: [GatewayModule, EmailModule, NotificationsModule, UploadsModule],
-  providers: [TicketsService, TicketLedgerService, TicketImportService, TicketTemplatesService],
-  controllers: [TicketsController, TicketTemplatesController],
+  providers: [TicketsService, TicketLedgerService, TicketImportService, TicketTemplatesService, MyWorkService],
+  controllers: [TicketsController, TicketTemplatesController, MyWorkController],
   exports: [TicketsService, TicketLedgerService],
 })
 export class TicketsModule {}

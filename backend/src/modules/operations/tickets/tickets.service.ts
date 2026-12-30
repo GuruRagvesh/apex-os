@@ -2316,14 +2316,15 @@ export class TicketsService {
     }
 
     // Track history for changed fields
-    const trackedFields = ['status', 'assignedToId', 'priority', 'title'];
+    const trackedFields = ['status', 'assignedToId', 'priority', 'title', 'dueDate'];
+    const historyValue = (v: unknown) => (v == null || v === '' ? null : v instanceof Date ? v.toISOString() : String(v));
     const historyEntries = trackedFields
-      .filter((f) => data[f] !== undefined && String(data[f]) !== String(existing[f]))
+      .filter((f) => data[f] !== undefined && historyValue(data[f]) !== historyValue(existing[f]))
       .map((f) => ({
         ticketId: ticketDbId,
         field: f,
-        oldValue: existing[f] != null ? String(existing[f]) : null,
-        newValue: data[f] != null ? String(data[f]) : null,
+        oldValue: historyValue(existing[f]),
+        newValue: historyValue(data[f]),
         changedById: userId,
       }));
 
@@ -2679,6 +2680,19 @@ export class TicketsService {
   }
   async updateStatus(id: string, status: TicketStatus, userId: string, user?: any) {
     return this.update(id, { status }, userId, user);
+  }
+
+  /** Closes a ticket the caller may cancel, with the reason as a comment in the same transaction. */
+  async drop(id: string, reason: string, user: any) {
+    const prepared = await this.prepareUpdate(id, { status: TicketStatus.CLOSED }, user.id, user);
+    const afterCommit: AfterCommit = [];
+    const closed = await this.prisma.$transaction(async (tx) => {
+      const ticket = await this.commitUpdate(tx, prepared, user.id, undefined, afterCommit);
+      await tx.comment.create({ data: { ticketId: prepared.ticketDbId, authorId: user.id, content: `[DROPPED] ${reason}` } });
+      return ticket;
+    }, TIMER_TRANSACTION);
+    await this.runAfterCommit(afterCommit);
+    return this.addSla(closed);
   }
 
   async blockTicket(id: string, reason: string, userId: string, user?: any) {
