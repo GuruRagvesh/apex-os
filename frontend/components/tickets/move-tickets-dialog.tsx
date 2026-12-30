@@ -103,7 +103,7 @@ export function MoveTicketsDialog({ tickets, onMoved, onClose }: {
         </p>
       )}
       {projects && shown.length === 0 && (
-        <p className="m-0 text-[14px] text-[var(--text-secondary)]">{projects.length === 0 ? 'There are no projects in your department yet.' : 'No project matches your search.'}</p>
+        <p className="m-0 text-[14px] text-[var(--text-secondary)]">{projects.length === 0 ? 'There is no project for you to choose yet. A project is listed here when it belongs to your department or you are a member of it.' : 'No project matches your search.'}</p>
       )}
       {shown.length > 0 && (
         <div role="radiogroup" aria-label="Projects" className="max-h-[320px] space-y-2 overflow-y-auto">

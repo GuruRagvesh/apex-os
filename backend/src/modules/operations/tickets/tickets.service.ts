@@ -1992,9 +1992,10 @@ export class TicketsService {
   /**
    * Move several tickets into one project. A ticket has one project, so one that
    * is already in another project leaves it, and its stage (which belongs to the
-   * old project) is cleared. The rules are those of editing the ticket; a ticket
-   * the caller may not edit is left as it is and returned with the reason, and
-   * the others still move.
+   * old project) is cleared. Anyone who may edit the ticket may move it, also
+   * while it is in review or done; only a closed one stays. A
+   * ticket the caller may not move is left as it is and returned with the reason,
+   * and the others still move.
    */
   async moveToProject(rawIds: unknown, rawProjectId: unknown, user: any) {
     if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.some((id) => typeof id !== 'string' || !id)) {
@@ -2031,7 +2032,9 @@ export class TicketsService {
       const skip = (reason: string) => notMoved.push({ id, ticketId: ticket.ticketId, title: ticket.title, reason });
       if (ticket.status === TicketStatus.CLOSED) { skip('Closed tickets cannot be changed.'); continue; }
       try {
-        await this.ticketAccess.assertCanUpdateTicket(user, ticket, { projectId: project.id });
+        // Without `updates`: who may change the ticket, but not the rule that an employee's
+        // submitted ticket is locked. Filing it under a project leaves the work as submitted.
+        await this.ticketAccess.assertCanUpdateTicket(user, ticket);
       } catch (e) {
         if (!(e instanceof ForbiddenException)) throw e;
         skip(e.message);
