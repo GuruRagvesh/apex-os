@@ -181,6 +181,7 @@ export const HANDLERS: Handler[] = [
 
   // Private Create Ticket presets. They describe nothing that happened, so they are not history.
   { key: 'QuickTicketTemplate.ownerUserId', model: 'QuickTicketTemplate', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own private templates: archived in the workbook, then deleted.' },
+  { key: 'TodoItem.userId', model: 'TodoItem', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'To-dos', note: 'The person\'s own to-dos: archived in the workbook, then deleted.' },
   { key: 'QuickTicketTemplatePreference.ownerUserId', model: 'QuickTicketTemplatePreference', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own Quick Tag display preference.' },
 
   // Imported asset rows may hold either the application user id or employee code.
@@ -247,6 +248,11 @@ export const HANDLERS: Handler[] = [
   { key: 'Meeting.decidedById', model: 'Meeting', field: 'decidedById', fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Meetings Decided', note: 'The meeting and its approval outcome stay; the reference to who decided it is cleared.' },
   { key: 'Meeting.counterpartyId', model: 'Meeting', field: 'counterpartyId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Meeting Counterparties', note: 'Historical meeting stays; the required person-met-with reference moves to the Deleted account principal.' },
   { key: 'Comment.authorId', model: 'Comment', field: 'authorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Comments', note: 'Text kept.' },
+  { key: 'TicketRequest.requestedById', model: 'TicketRequest', field: 'requestedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Ticket Requests', note: 'The request stays on the shared ticket.' },
+  { key: 'TicketRequest.proposedAssigneeId', model: 'TicketRequest', field: 'proposedAssigneeId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Ticket Requests', note: 'Who a handed-over ticket went to.' },
+  { key: 'TicketRequest.decidedById', model: 'TicketRequest', field: 'decidedById', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Ticket Requests', note: 'The decision stays; who made it is cleared.' },
+  { key: 'ProjectNote.authorId', model: 'ProjectNote', field: 'authorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Project Notes', note: 'Text kept.' },
+  { key: 'ProjectFile.uploadedById', model: 'ProjectFile', field: 'uploadedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Project Files', note: 'The file stays with the project.' },
   { key: 'TicketHistory.changedById', model: 'TicketHistory', field: 'changedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Ticket History', note: 'Shared audit.' },
   { key: 'OperationalEvent.actorId', model: 'OperationalEvent', field: 'actorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Events By User', note: 'Exact identifiers scrubbed from JSON separately.' },
   { key: 'AssetAuditEvent.actorName', model: 'AssetAuditEvent', field: 'actorName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ actorId: u.id }), history: true, sheet: 'Asset Audit', note: 'Asset audit history stays while the actor name is anonymized.' },
@@ -495,6 +501,7 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
     || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
     || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
     || /^SalesCrmLegacyAuditLog\./.test(k)
+    || /^(TicketRequest|ProjectNote|ProjectFile|TodoItem)\./.test(k)
     || [
       'Requirement.createdById',
       'Requirement.transferredById',

@@ -19,7 +19,7 @@ const latest = { take: 1, select: { createdAt: true }, orderBy: { createdAt: 'de
 const FACTS = {
   id: true, ticketId: true, title: true, status: true, priority: true, dueDate: true, isBlocked: true,
   reworkCount: true, createdAt: true, assignedToId: true,
-  project: { select: { id: true, projectId: true, name: true } },
+  project: { select: { id: true, projectId: true, name: true, clientId: true } },
 } satisfies Prisma.TicketSelect;
 const WORK_SELECT = {
   ...FACTS, type: true, createdById: true,
@@ -27,6 +27,7 @@ const WORK_SELECT = {
   history: { take: 1, select: { changedAt: true }, orderBy: { changedAt: 'desc' } },
   comments: latest,
   attachments: latest,
+  requests: { where: { status: 'PENDING' }, select: { id: true, kind: true, requestedById: true } },
   timeLogs: { take: 1, select: { startedAt: true, endedAt: true }, orderBy: { startedAt: 'desc' } },
 } satisfies Prisma.TicketSelect;
 type WorkRow = Prisma.TicketGetPayload<{ select: typeof WORK_SELECT }>;
@@ -36,6 +37,9 @@ function lastActivityAt(t: WorkRow, now: Date): Date {
   const times = [t.createdAt, t.history[0]?.changedAt, t.comments[0]?.createdAt, t.attachments[0]?.createdAt, log && (log.endedAt ?? now)];
   return new Date(Math.max(...times.map((d) => d?.getTime() ?? 0)));
 }
+
+/** Whether the project has a client decides the box; which client it is never leaves the server. */
+const publicProject = (p: WorkRow['project']) => p && { id: p.id, projectId: p.projectId, name: p.name };
 
 /** Meeting tickets are records of meetings, not work to sort (as on the Kanban board). */
 const NOT_A_MEETING = { meeting: { is: null } } satisfies Prisma.TicketWhereInput;
@@ -64,7 +68,7 @@ export class MyWorkService {
     // Earliest due date first, then the oldest; no due date last.
     rows.sort((a, b) => (a.dueDate?.getTime() ?? Infinity) - (b.dueDate?.getTime() ?? Infinity) || a.createdAt.getTime() - b.createdAt.getTime());
     const items = await Promise.all(rows.map(async (row) => {
-      const facts = { ...row, lastActivityAt: lastActivityAt(row, now) };
+      const facts = { ...row, hasClient: !!row.project?.clientId, lastActivityAt: lastActivityAt(row, now) };
       const box = boxOf(facts, now, urgentUntil);
       const due = dueState(facts, now);
       if (due.state === 'LATE') counts.late += 1;
@@ -73,7 +77,8 @@ export class MyWorkService {
       if (isDueThisWeek(facts, now)) counts.dueThisWeek += 1;
       return {
         box, due,
-        id: row.id, ticketId: row.ticketId, title: row.title, status: row.status, priority: row.priority, reworkCount: row.reworkCount, project: row.project,
+        id: row.id, ticketId: row.ticketId, title: row.title, status: row.status, priority: row.priority, reworkCount: row.reworkCount, project: publicProject(row.project),
+        requests: row.requests.filter((r) => r.requestedById === user.id).map(({ id, kind }) => ({ id, kind })),
         canDrop: box === 'DROP' && (await this.ticketAccess.viewerCanClose(user, row)),
       };
     }));
@@ -111,7 +116,7 @@ export class MyWorkService {
       where: {
         AND: [
           await this.ticketAccess.buildTicketWhereForUser({}, user),
-          { OR: [{ priority: { in: HIGH_PRIORITIES as any } }, { reworkCount: { gt: 0 } }] },
+          { OR: [{ priority: { in: HIGH_PRIORITIES as any } }, { reworkCount: { gt: 0 } }, { project: { is: { clientId: { not: null } } } }] },
           { status: { in: [TicketStatus.OPEN, TicketStatus.IN_PROGRESS] }, createdAt: { lt: new Date(now.getTime() - PLAN_LIMIT_DAYS * DAY_MS) }, ...NOT_A_MEETING },
           { assignedTo: { is: notExcludedDepartmentWhere() } },
         ],
@@ -129,10 +134,10 @@ export class MyWorkService {
       .map((r) => ({ r, since: planningSince(r) }))
       // Late is urgent whether or not it is stale, so the last activity does not matter here.
       .filter(({ r, since }) => now.getTime() - since.getTime() > PLAN_LIMIT_DAYS * DAY_MS
-        && boxOf({ ...r, lastActivityAt: now }, now, urgentUntil.get(r.assignedToId as string) as string) === 'PLAN')
+        && boxOf({ ...r, hasClient: !!r.project?.clientId, lastActivityAt: now }, now, urgentUntil.get(r.assignedToId as string) as string) === 'PLAN')
       .sort((a, b) => a.since.getTime() - b.since.getTime())
       .map(({ r, since }) => ({
-        id: r.id, ticketId: r.ticketId, title: r.title, priority: r.priority, project: r.project, assignee: r.assignedTo,
+        id: r.id, ticketId: r.ticketId, title: r.title, priority: r.priority, project: publicProject(r.project), assignee: r.assignedTo,
         due: dueState({ ...r, lastActivityAt: now }, now), waitingDays: Math.floor((now.getTime() - since.getTime()) / DAY_MS),
       }));
     return { count: tickets.length, limitDays: PLAN_LIMIT_DAYS, tickets };

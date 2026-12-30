@@ -8,4 +8,4 @@
 // consumers never load the authenticated client.
 
 export { ticketsApi, ticketTemplatesApi, myWorkApi } from './tickets-api';
-export type { CompanyStale, MyWork, MyWorkBox, MyWorkDue, MyWorkTicket } from './tickets-api';
+export type { CompanyStale, MyWork, MyWorkBox, MyWorkDue, MyWorkTicket, TicketRequestKind, TicketRequestToDecide } from './tickets-api';

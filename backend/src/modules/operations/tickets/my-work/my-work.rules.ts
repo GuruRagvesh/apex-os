@@ -11,10 +11,12 @@ const PRIORITY_ORDER = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 export interface WorkTicket extends DueInput {
   priority: string;
   reworkCount: number;
+  /** The ticket's project is linked to a client. */
+  hasClient: boolean;
 }
 
 /** Decided by the ticket's facts only: nobody marks their own work important. */
-export const isImportant = (t: Pick<WorkTicket, 'priority' | 'reworkCount'>) => HIGH_PRIORITIES.includes(t.priority) || t.reworkCount > 0;
+export const isImportant = (t: Pick<WorkTicket, 'priority' | 'reworkCount' | 'hasClient'>) => HIGH_PRIORITIES.includes(t.priority) || t.reworkCount > 0 || t.hasClient;
 
 /** `urgentUntil`: the last company day that counts as urgent (today plus two working days). */
 export function boxOf(t: WorkTicket, now: Date, urgentUntil: string): Box {

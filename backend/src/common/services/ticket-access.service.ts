@@ -229,6 +229,21 @@ export class TicketAccessService {
     }
   }
 
+  /**
+   * Who decides a request on a ticket, and may move a late ticket's date: an
+   * admin, or a team lead or manager of the assignee's department. The lead of
+   * the department that asked for the ticket sees it, but does not decide.
+   * Never the assignee, unless they are an admin.
+   */
+  async canDecideRequest(user: any, ticket: { id: string; assignedToId: string | null }): Promise<boolean> {
+    if (!user) return false;
+    if (this.access.isAdmin(user)) return true;
+    if (![ROLES.MANAGER, ROLES.TEAM_LEAD].includes(this.access.roleName(user) as any)) return false;
+    if (ticket.assignedToId === user.id) return false;
+    if (!ticket.assignedToId) return this.isTicketInUserScope(user, ticket);
+    return (await this.prisma.user.count({ where: { id: ticket.assignedToId, departmentId: { in: await this.assignableDepartmentIds(user) } } })) > 0;
+  }
+
   async buildTicketWhereForUser(filters: any = {}, user?: any): Promise<any> {
     const filterWhere = await this.buildFilterWhere(filters);
     // Top-bar department: the page's locked department filter would match only
