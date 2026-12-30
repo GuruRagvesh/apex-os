@@ -187,6 +187,38 @@ export const ticketsApi = {
   },
 };
 
+export type MyWorkBox = 'DO_NOW' | 'PLAN' | 'HAND_OVER' | 'DROP' | 'WAITING';
+export interface MyWorkDue {
+  state: 'NOT_APPLICABLE' | 'NO_DUE_DATE' | 'ON_TIME' | 'LATE' | 'STALE';
+  blocked: boolean;
+  /** yyyy-MM-dd in company time. */
+  dueDay: string | null;
+}
+export interface MyWorkTicket {
+  id: string; ticketId: string; title: string; status: string; priority: string; reworkCount: number;
+  project: { id: string; projectId: string; name: string } | null;
+  due: MyWorkDue;
+  canDrop: boolean;
+}
+export interface MyWork {
+  today: string;
+  boxes: Record<MyWorkBox, MyWorkTicket[]>;
+  counts: { late: number; stale: number; noDueDate: number; dueThisWeek: number };
+}
+export interface CompanyStale {
+  count: number;
+  limitDays: number;
+  tickets: Array<Omit<MyWorkTicket, 'status' | 'reworkCount' | 'canDrop'> & { waitingDays: number; assignee: { id: string; name: string } | null }>;
+}
+
+/** My work: the caller's own open tickets in four boxes, and the admins' one company figure. */
+export const myWorkApi = {
+  mine: () => r<MyWork>(api.get('/my-work')),
+  companyStale: () => r<CompanyStale>(api.get('/my-work/company-stale')),
+  planDate: (id: string, dueDate: string) => r(api.patch(`/tickets/${id}/plan-date`, { dueDate })),
+  drop: (id: string, reason: string) => r(api.post(`/tickets/${id}/drop`, { reason })),
+};
+
 /** Personal reusable Create Ticket presets. Ownership always comes from JWT. */
 export const ticketTemplatesApi = {
   list: () => r(api.get('/ticket-templates')),

@@ -44,7 +44,7 @@ const input = (who: string, hrAccess: HrAccess | undefined, crm: typeof CRM_ALL 
 const hrefsOf = (i: SidebarGroupsInput) => visibleLinks(sidebarGroups(i).groups).map((l) => l.href);
 // Leave is opened from My Attendance, not the menu (owner, 14 Dec 2026).
 const HOME = ['Home', 'My Attendance', 'Workday notes'];
-const OPS = ['Tickets', 'Kanban Board', 'Projects', 'Calendar'];
+const OPS = ['My work', 'Tickets', 'Kanban Board', 'Projects', 'Calendar'];
 const HRMS_OFF = ['Employees', 'Onboarding', 'Offboarding', 'HR approvals', 'Leave management'];
 const ADMIN_TAIL = ['Users & Roles', 'Departments', 'Activity log'];
 // My Team is back while HR Management is off (owner, 9 Dec 2026).

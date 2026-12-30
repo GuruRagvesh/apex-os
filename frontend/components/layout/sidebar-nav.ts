@@ -6,7 +6,7 @@
 // see hr-nav.ts) and HR Management / My assets appear. Leave is never retired.
 import {
   ArrowLeftRight, BarChart3, BriefcaseBusiness, Building2, ChartPie, Clock, House, IdCard, Workflow, CalendarCheck, CalendarDays, CalendarOff, ClipboardCheck, ClipboardList, Database,
-  DoorOpen, FileText, FolderKanban, GitBranch, GraduationCap, Handshake, History, Kanban, LayoutDashboard,
+  DoorOpen, FileText, FolderKanban, GitBranch, GraduationCap, Handshake, History, Kanban, ListTodo, LayoutDashboard,
   NotebookPen, Package, Settings, ShieldCheck, Target, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { CRM_ROUTES, canOpenRoute, type CrmEntitlementLike } from '@apex/sales-crm-shell/crm-routes';
@@ -25,6 +25,7 @@ export interface SidebarItem {
 
 export const BASE_NAV: SidebarItem[] = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+  { href: '/my-work', label: 'My work', icon: ListTodo },
   { href: '/tickets', label: 'Tickets', icon: Ticket },
   { href: '/kanban', label: 'Kanban Board', icon: Kanban },
   { href: '/projects', label: 'Projects', icon: FolderKanban },
@@ -283,6 +284,7 @@ export function sidebarGroups(input: SidebarGroupsInput): { groups: SidebarGroup
 
   // APEX OPERATIONS: everyone.
   const operations: SidebarEntry[] = [
+    { href: '/my-work', label: 'My work', icon: ListTodo },
     { href: '/tickets', label: 'Tickets', icon: Ticket },
     { href: '/kanban', label: 'Kanban Board', icon: Kanban },
     { href: '/projects', label: 'Projects', icon: FolderKanban },
@@ -365,7 +367,7 @@ const SECTION_PATHS: Array<[string, SidebarGroupId]> = [
   ['/hrms', 'workforce'], ['/attendance/reviews', 'workforce'], ['/attendance/import', 'workforce'], ['/attendance/payroll', 'workforce'],
   ['/users/transfers', 'workforce'], ['/users/clearance', 'workforce'], ['/profile/resignation', 'workforce'], ['/attendance/mobile-punch', 'workforce'],
   ['/attendance/admin', 'workforce'], ['/insights', 'intelligence'], ['/analytics', 'intelligence'],
-  ['/tickets', 'operations'], ['/kanban', 'operations'], ['/projects', 'operations'], ['/calendar', 'operations'], ['/assets', 'workforce'], ['/asset-forms', 'workforce'],
+  ['/my-work', 'operations'], ['/tickets', 'operations'], ['/kanban', 'operations'], ['/projects', 'operations'], ['/calendar', 'operations'], ['/assets', 'workforce'], ['/asset-forms', 'workforce'],
   ['/analytics/hr', 'intelligence'], ['/analytics/work', 'intelligence'], ['/analytics/team', 'intelligence'], ['/team', 'intelligence'], ['/reports', 'intelligence'],
   ['/dashboard', 'home'], ['/attendance', 'home'], ['/leave', 'home'], ['/workday-notes', 'home'], ['/my-assets', 'home'], ['/users', 'workforce'],
   ['/departments', 'workforce'], ['/teams', 'workforce'], ['/admin', 'workforce'], ['/settings', 'home'], ['/profile', 'home'],

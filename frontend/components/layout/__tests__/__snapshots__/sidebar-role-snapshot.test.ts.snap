@@ -14,6 +14,7 @@ exports[`sidebar snapshot per role ADMIN switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -41,6 +42,7 @@ exports[`sidebar snapshot per role ADMIN switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -63,6 +65,7 @@ exports[`sidebar snapshot per role EMPLOYEE switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -83,6 +86,7 @@ exports[`sidebar snapshot per role EMPLOYEE switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -107,6 +111,7 @@ exports[`sidebar snapshot per role HR (employee with the HR flag) switches off 1
   ],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -130,6 +135,7 @@ exports[`sidebar snapshot per role HR (employee with the HR flag) switches on 1`
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -153,6 +159,7 @@ exports[`sidebar snapshot per role INTERN switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -173,6 +180,7 @@ exports[`sidebar snapshot per role INTERN switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -198,6 +206,7 @@ exports[`sidebar snapshot per role MANAGER switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -223,6 +232,7 @@ exports[`sidebar snapshot per role MANAGER switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -253,6 +263,7 @@ exports[`sidebar snapshot per role SUPER_ADMIN switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -280,6 +291,7 @@ exports[`sidebar snapshot per role SUPER_ADMIN switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -305,6 +317,7 @@ exports[`sidebar snapshot per role TEAM_LEAD switches off 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
@@ -329,6 +342,7 @@ exports[`sidebar snapshot per role TEAM_LEAD switches on 1`] = `
   "hr": [],
   "main": [
     "Home -> /dashboard",
+    "My work -> /my-work",
     "Tickets -> /tickets",
     "Kanban Board -> /kanban",
     "Projects -> /projects",
