@@ -205,10 +205,10 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
     const done = (at: Date) => ({ status: 'DONE', actualCompletedAt: at, closedAt: at, resolvedAt: at });
     await prisma.ticket.createMany({
       data: [
-        ticket('K1', 'P1', E1, { status: 'IN_PROGRESS', actualStartAt: ist('2026-11-17'), executionDueAt: ist('2026-11-18', '09:00') }),
+        ticket('K1', 'P1', E1, { status: 'IN_PROGRESS', dueDate: ist('2026-11-18', '09:00'), actualStartAt: ist('2026-11-17'), executionDueAt: ist('2026-11-18', '09:00') }),
         ticket('K2', 'P1', E1, { status: 'OPEN', dueDate: ist('2026-11-25', '12:00') }),
         ticket('K3', 'P1', MGR, done(ist('2026-11-16', '10:00'))),
-        ticket('K6', 'P1', SYS, { status: 'IN_PROGRESS', actualStartAt: ist('2026-11-17'), executionDueAt: ist('2026-11-18') }),
+        ticket('K6', 'P1', SYS, { status: 'IN_PROGRESS', dueDate: ist('2026-11-18'), actualStartAt: ist('2026-11-17'), executionDueAt: ist('2026-11-18') }),
         ticket('K7', 'P2', E2, { status: 'REVIEW', submittedAt: ist('2026-11-19', '08:00'), reviewStartedAt: ist('2026-11-19', '08:00'), reviewDueAt: ist('2026-11-20', '10:00') }),
         ticket('K9', 'P3', E1, { status: 'IN_PROGRESS', isBlocked: true, blockedAt: ist('2026-11-16'), actualStartAt: ist('2026-11-03'), executionDueAt: ist('2026-11-17') }),
         ticket('K11', 'P4', E2, { status: 'OPEN', dueDate: ist('2026-11-18', '12:00') }),
@@ -298,13 +298,11 @@ describe('I5N insights Accounts and Projects Night Blue dashboard (PostgreSQL)',
        AND l."startedAt" >= ${istStart(from)} AND l."startedAt" < ${istStart(nextDay(until))}`;
   const running = (projects: string) =>
     `FROM projects p WHERE ${projects} AND p.status::text = 'ACTIVE' AND (p."startDate" IS NULL OR p."startDate" <= DATE '2026-11-19')`;
-  // Behind: planned end passed, or an open, not paused ticket past its due time (the seed carries every due time on the ticket).
+  // Behind: planned end passed, or an open ticket (paused ones too, never one in review) whose due day is over.
   const behind = `AND (p."endDate" < DATE '2026-11-19' OR EXISTS (
       SELECT 1 FROM tickets k LEFT JOIN users o ON o.id = k."assignedToId"
-      WHERE k."projectId" = p.id AND COALESCE(o."isSystemAccount", false) = false AND k."isBlocked" = false
-        AND ((k.status::text = 'IN_PROGRESS' AND k."executionDueAt" < ${NOW_SQL})
-          OR (k.status::text = 'OPEN' AND k."dueDate" < ${NOW_SQL})
-          OR (k.status::text = 'REVIEW' AND k."reviewDueAt" < ${NOW_SQL}))))`;
+      WHERE k."projectId" = p.id AND COALESCE(o."isSystemAccount", false) = false
+        AND k.status::text IN ('OPEN', 'IN_PROGRESS') AND k."dueDate" < ${istStart('2026-11-19')}))`;
 
   interface Case {
     name: string;
