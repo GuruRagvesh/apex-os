@@ -31,7 +31,7 @@ import {
 } from '../../shared/kanban-card-interaction';
 import { TimingTicker } from '@apex/operations-tickets-sla/components/OverdueTicker';
 import { SkeletonKanbanColumn } from '@apex/shared-ui/components/skeleton';
-import { Plus, Clock, AlertTriangle, Loader2, Search, X, RefreshCw, Ban, Lock, Check, Info } from 'lucide-react';
+import { Plus, Clock, AlertTriangle, Loader2, Search, X, RefreshCw, Ban, Lock, Check, Info, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { CreateTicketLink } from '../components/ticket-creation-gate';
 import {
@@ -60,7 +60,7 @@ const OVERDUE_RED = 'var(--nm-red, #C25555)';
 const DONE_TINT = 'rgba(108,192,139,.08)';
 const DONE_LINE = 'rgba(108,192,139,.45)';
 const TAG = 'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-semibold';
-const MOVE_BTN = 'flex-1 inline-flex h-8 items-center justify-center rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)]';
+const MOVE_BTN = 'inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-[12px] border border-[var(--accent)] bg-[var(--surface-card)] px-2 text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-subtle)] max-lg:min-h-[44px]';
 const timeOf = (value: string) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 // ─── Static card UI (also used for DragOverlay) ───────────────────────────────
@@ -201,32 +201,45 @@ function DraggableCard({ ticket, columnKey, isPending, canMove }: { ticket: any;
   );
 }
 
+// ─── "Move to…" menu ──────────────────────────────────────────────────────────
+/** Moves a card without dragging. It opens inside the card's own row, so the scrolling lane never cuts it off. */
+function MoveTo({ ticket, lanes, onMove }: { ticket: any; lanes: ReadonlyArray<{ key: string; title: string }>; onMove: (to: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="mt-1.5" onKeyDown={(e) => { if (open && e.key === 'Escape') { setOpen(false); opener.current?.focus(); } }}>
+      <button ref={opener} type="button" className={MOVE_BTN} aria-expanded={open} aria-label={`Move ${ticket.ticketId} to another lane`} onClick={() => setOpen(!open)}>
+        Move to… <ChevronDown size={14} aria-hidden="true" className={cn(open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div role="group" aria-label={`Move ${ticket.ticketId} to`} className="mt-1.5 grid gap-1.5">
+          {lanes.map((lane) => <button key={lane.key} type="button" className={MOVE_BTN} onClick={() => { setOpen(false); onMove(lane.key); }}>{lane.title}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Droppable column ─────────────────────────────────────────────────────────
 export function DroppableColumn({
   col,
   tickets,
   pendingIds,
-  onMovePrev,
-  onMoveNext,
-  getPrevStatus,
-  getNextStatus,
+  lanes,
+  onMove,
   canMoveCard,
   heading,
-  laneTitle = (key) => key,
   newTicketHref,
 }: {
   col: { key: string; title: string };
   /** A board by something other than status says its own lane title. */
   heading?: string;
-  /** What the move buttons call a lane, when its key is not readable. */
-  laneTitle?: (key: string) => string;
   newTicketHref?: string;
   tickets: any[];
   pendingIds: Set<string>;
-  onMovePrev: (id: string) => void;
-  onMoveNext: (id: string) => void;
-  getPrevStatus: (key: string) => string | null;
-  getNextStatus: (key: string) => string | null;
+  /** Every lane of the board: the ones a card can move to. */
+  lanes: ReadonlyArray<{ key: string; title: string }>;
+  onMove: (id: string, to: string) => void;
   canMoveCard: (ticket: any) => boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: col.key });
@@ -259,39 +272,17 @@ export function DroppableColumn({
 
       <div className="space-y-2.5 overflow-y-auto p-0.5 pr-1 max-h-[calc(100vh-18rem)]" role="list" aria-label={`${col.title} tickets`} data-kanban-lane={col.key}>
         {tickets.map((ticket) => (
-          <div key={ticket.id} className="group relative" role="listitem">
+          <div key={ticket.id} className="relative" role="listitem">
             <DraggableCard
               ticket={ticket}
               columnKey={col.key}
               isPending={pendingIds.has(ticket.id)}
               canMove={canMoveCard(ticket)}
             />
-            {/* Fallback move buttons for non-drag interactions. They sit outside the
-                card wrapper, so pressing one never opens the ticket. REVIEW cards
-                have none: review is decided on the ticket page. */}
+            {/* It sits outside the card wrapper, so using it never opens the ticket. REVIEW
+                cards have none: review is decided on the ticket page. */}
             {!pendingIds.has(ticket.id) && canMoveFromKanbanLane(col.key, canMoveCard(ticket)) && (
-              <div className="flex max-h-0 gap-1.5 overflow-hidden opacity-0 transition-all group-hover:mt-1.5 group-hover:max-h-10 group-hover:opacity-100 group-focus-within:mt-1.5 group-focus-within:max-h-10 group-focus-within:opacity-100">
-                {getPrevStatus(col.key) && (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onMovePrev(ticket.id); }}
-                    className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getPrevStatus(col.key)!)}`}
-                  >
-                    ← Back
-                  </button>
-                )}
-                {getNextStatus(col.key) && (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onMoveNext(ticket.id); }}
-                    className={MOVE_BTN}
-                    aria-label={`Move ${ticket.ticketId} to ${laneTitle(getNextStatus(col.key)!)}`}
-                  >
-                    Move →
-                  </button>
-                )}
-              </div>
+              <MoveTo ticket={ticket} lanes={lanes.filter((lane) => lane.key !== col.key)} onMove={(to) => onMove(ticket.id, to)} />
             )}
           </div>
         ))}
@@ -402,16 +393,6 @@ export default function KanbanScreen() {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
   );
-
-  const getNextStatus = (current: string) => {
-    const idx = KANBAN_COLUMNS.findIndex((c) => c.key === current);
-    return idx < KANBAN_COLUMNS.length - 1 ? KANBAN_COLUMNS[idx + 1].key : null;
-  };
-
-  const getPrevStatus = (current: string) => {
-    const idx = KANBAN_COLUMNS.findIndex((c) => c.key === current);
-    return idx > 0 ? KANBAN_COLUMNS[idx - 1].key : null;
-  };
 
   const moveTicket = (ticketId: string, fromColumn: string, toColumn: string) => {
     if (fromColumn === toColumn) return;
@@ -659,17 +640,9 @@ export default function KanbanScreen() {
                     col={col}
                     tickets={localKanban[col.key] ?? []}
                     pendingIds={pendingIds}
-                    getPrevStatus={getPrevStatus}
-                    getNextStatus={getNextStatus}
+                    lanes={KANBAN_COLUMNS}
                     canMoveCard={canMoveCard}
-                    onMovePrev={(id) => {
-                      const prev = getPrevStatus(col.key);
-                      if (prev) moveTicket(id, col.key, prev);
-                    }}
-                    onMoveNext={(id) => {
-                      const next = getNextStatus(col.key);
-                      if (next) moveTicket(id, col.key, next);
-                    }}
+                    onMove={(id, to) => moveTicket(id, col.key, to)}
                   />
                 </section>
               ))}

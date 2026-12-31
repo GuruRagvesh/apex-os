@@ -57,7 +57,6 @@ export function ProjectBoard({ projectId, tickets, user, canEdit, readOnly, newT
     setMoved((m) => ({ ...m, [id]: to }));
     move.mutate({ id, to });
   };
-  const beside = (key: string, step: number) => lanes[lanes.findIndex((l) => l.key === key) + step]?.key ?? null;
 
   return (
     <Box>
@@ -88,15 +87,12 @@ export function ProjectBoard({ projectId, tickets, user, canEdit, readOnly, newT
                     key={lane.key}
                     col={lane}
                     heading={lane.heading}
-                    laneTitle={(key) => lanes.find((l) => l.key === key)?.title ?? key}
                     newTicketHref={newTicketHref}
                     tickets={onBoard.filter((t) => laneOf(t) === lane.key)}
                     pendingIds={new Set(Object.keys(moved))}
                     canMoveCard={canMove}
-                    getPrevStatus={(key) => beside(key, -1)}
-                    getNextStatus={(key) => beside(key, 1)}
-                    onMovePrev={(id) => go(id, beside(lane.key, -1) ?? undefined)}
-                    onMoveNext={(id) => go(id, beside(lane.key, 1) ?? undefined)}
+                    lanes={lanes}
+                    onMove={go}
                   />
                 ))}
               </div>

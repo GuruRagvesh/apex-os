@@ -2,7 +2,7 @@
 //
 // A card opens its ticket on a plain click or Enter. A REVIEW card is decided
 // only on the ticket page (Start Review, Approve, Send Back, View Only and the
-// attachment evidence), so the board offers no generic drag, Back or Move for
+// attachment evidence), so the board offers no generic drag or "Move to…" for
 // it. These are UI affordances only: the backend remains the authority on
 // every transition and refuses review moves without a recorded decision.
 
@@ -16,7 +16,7 @@ export function isKanbanLaneLocked(columnKey: string | null | undefined): boolea
   return !!columnKey && KANBAN_LOCKED_LANES.includes(columnKey);
 }
 
-/** Whether the board may move a card out of this lane (drag or Back/Move). */
+/** Whether the board may move a card out of this lane (drag or "Move to…"). */
 export function canMoveFromKanbanLane(columnKey: string | null | undefined, canMoveCard: boolean): boolean {
   return canMoveCard && !isKanbanLaneLocked(columnKey);
 }

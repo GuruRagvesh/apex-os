@@ -28,7 +28,7 @@ describe('Phase 6B Kanban QC guardrails', () => {
     expect(src).toContain('overflow-x-auto pb-3 snap-x snap-mandatory');
     expect(src).toContain('grid grid-cols-4 gap-4 min-w-[64rem]'); // 2026-11-25: four lanes fit at 1440px with the sidebar open
     expect(src).toContain('space-y-2.5 overflow-y-auto');
-    expect(src).toContain('group-focus-within:opacity-100');
+    expect(src).toContain('<MoveTo');
   });
 
   it('wires a debounced search into the scoped Kanban API request', () => {
