@@ -86,7 +86,11 @@ describe('board', () => {
     const lane = (name: string) => within(screen.getByRole('list', { name: `${name} tickets` }));
     expect(lane('Open').getByText('Ticket a')).toBeTruthy();
     expect(lane('Done').getByText('Ticket b')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to In progress' }));
+    expect(screen.queryByRole('button', { name: 'In progress' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to another lane' }));
+    const menu = within(screen.getByRole('group', { name: 'Move TKT-a to' }));
+    expect(menu.getAllByRole('button').map((b) => b.textContent)).toEqual(['In progress', 'Under review', 'Done']);
+    fireEvent.click(menu.getByRole('button', { name: 'In progress' }));
     await waitFor(() => expect(mockApi.patch.mock.calls[0]).toEqual(['/tickets/a/status', expect.objectContaining({ status: 'IN_PROGRESS' })]));
   });
 
@@ -96,8 +100,26 @@ describe('board', () => {
     await open('board');
     fireEvent.click(screen.getByRole('tab', { name: 'By stage' }));
     await screen.findByRole('heading', { name: 'Design' });
-    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to Design' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move TKT-a to another lane' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Design' }));
     await waitFor(() => expect(mockApi.patch).toHaveBeenCalledWith('/projects/p1/tickets/a/stage', { stageId: 's1' }));
+  });
+
+  it('Escape closes the move menu without moving', async () => {
+    project.tickets = [ticket('a', { assignedToId: 'u1' })];
+    await open('board');
+    const opener = screen.getByRole('button', { name: 'Move TKT-a to another lane' });
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Done' }), { key: 'Escape' });
+    expect(opener.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(opener);
+    expect(mockApi.patch).not.toHaveBeenCalled();
+  });
+
+  it('a ticket in review has no move menu: it is decided on its own page', async () => {
+    project.tickets = [ticket('a', { assignedToId: 'u1', status: 'REVIEW' })];
+    await open('board');
+    expect(screen.queryByRole('button', { name: /Move TKT-a/ })).toBeNull();
   });
 
   it('offers no move on somebody else\'s ticket', async () => {
