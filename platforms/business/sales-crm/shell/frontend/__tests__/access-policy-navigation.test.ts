@@ -12,7 +12,7 @@ const ADMIN = ["dashboard.reports.view", "crm.workspace.open", "leads.view", "re
 
 describe("approved access policy: sidebar modules derived from actions", () => {
   it("Managers open Deals, and Settings for its Database tab", () => {
-    expect(open(MANAGER)).toEqual(["Sales Dashboard", "Leads", "Requirement Sourcing", "Clients", "Trainers", "Deals", "Sales Reports", "Database", "Settings"]);
+    expect(open(MANAGER)).toEqual(["Sales Dashboard", "Leads", "Client journey", "Requirement Sourcing", "Clients", "Trainers", "Deals", "Sales Reports", "Database", "Settings"]);
     expect(MANAGER).not.toContain("crm.settings.manage");
     expect(MANAGER).not.toContain("crm.access.admin");
   });

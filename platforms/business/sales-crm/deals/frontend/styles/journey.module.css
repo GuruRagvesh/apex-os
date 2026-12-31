@@ -1,0 +1,40 @@
+/* Client journey board. The table, panel and pager come from deals.module.css; this file adds the stage cells, the phone cards and the timeline. */
+
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-items: end; }
+.legend { margin: 0; padding: var(--space-3) var(--space-4); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.board th:first-child { width: 22%; }
+.board td { vertical-align: top; }
+.cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.current { background: var(--color-primary-soft); }
+.open { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.open:hover { text-decoration: underline; }
+.open:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+/* Red: the owner's limit for the stage has passed. */
+.stuck { display: inline-flex; padding: 2px var(--space-2); border-radius: var(--radius-full, 999px); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--text-xs); font-weight: 700; }
+
+.detail { display: flex; flex-direction: column; gap: var(--space-4); }
+.detail p, .next h3 { margin: 0; }
+.next { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-background-alt, var(--color-surface)); }
+.next h3 { font-size: var(--text-sm); color: var(--color-text-secondary); }
+.next-text { font-weight: 700; overflow-wrap: anywhere; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { position: relative; padding: 0 0 var(--space-4) var(--space-5, 20px); border-left: 2px solid var(--color-border); overflow-wrap: anywhere; }
+.timeline li:last-child { padding-bottom: 0; }
+.timeline li::before { content: ""; position: absolute; left: -6px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-surface); border: 2px solid var(--color-border-strong, var(--color-border)); box-sizing: border-box; }
+.timeline .milestone::before { background: var(--color-primary); border-color: var(--color-primary); }
+
+@media (min-width: 640px) {
+  .filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+}
+/* Phones and tablets: each client is a card, each stage a line in it. */
+@media (max-width: 1023px) {
+  .board { display: block; min-width: 0; }
+  .board thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .board tbody { display: block; }
+  .board tr { display: block; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }
+  .board td { display: block; border: 0; padding: var(--space-1) var(--space-4); }
+  .board td[data-label] { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-2); }
+  .board td[data-label]::before { content: attr(data-label); color: var(--color-text-secondary); }
+  .cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
+  .open { min-height: 44px; }
+}

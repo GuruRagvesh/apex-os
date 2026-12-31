@@ -26,6 +26,7 @@ export { salesCrmClientsApi } from './sales-crm-clients-api';
 export { salesCrmTrainersApi } from './sales-crm-trainers-api';
 export { salesCrmRequirementsApi } from './sales-crm-requirements-api';
 export { salesCrmDealsApi } from './sales-crm-deals-api';
+export { salesCrmJourneyApi } from './sales-crm-journey-api';
 export { salesCrmDashboardApi } from './sales-crm-dashboard-api';
 export { salesCrmTeamDashboardApi } from './sales-crm-team-dashboard-api';
 export type { TeamFilterParams, TeamPanelId, ResolvedRange, TeamFilterOptions, PersonRow as TeamPersonRow, KpiCard as TeamKpiCard, TeamDashboardResponse, TeamRecordsResponse, TeamRecordsMeasure, ReportDefinition as AnalyticsReportDefinition, ReportResponse as AnalyticsReportResponse, DirectoryItem as AnalyticsDirectoryItem, DirectoryPreferences as AnalyticsDirectoryPreferences, DirectoryResponse as AnalyticsDirectoryResponse, DirectoryPreferenceChange as AnalyticsDirectoryPreferenceChange } from './sales-crm-team-dashboard-api';

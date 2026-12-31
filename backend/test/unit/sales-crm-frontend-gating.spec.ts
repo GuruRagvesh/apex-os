@@ -29,8 +29,8 @@ describe('Sales CRM navigation from the backend entitlement', () => {
   it('workspace without functions opens only the dashboard and Sales Reports (for everyone since 23 Dec 2026)', () => {
     expect(open(withFunctions([]))).toEqual(['Sales Dashboard', 'Sales Reports']);
   });
-  it('Pre-Sales sees Leads, Requirements, Clients, Sales Reports, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals', () => {
-    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Sales Reports', 'Database', 'Settings']);
+  it('Pre-Sales sees Leads, Client journey, Requirements, Clients, Sales Reports, Database and Settings (for its Database tab, owner 2026-12-14), but not Deals', () => {
+    expect(open(withFunctions(['PRE_SALES']))).toEqual(['Sales Dashboard', 'Leads', 'Client journey', 'Requirement Sourcing', 'Clients', 'Sales Reports', 'Database', 'Settings']);
   });
   it('Sourcing alone does not see Leads', () => {
     const labels = open(withFunctions(['SOURCING']));
@@ -60,13 +60,14 @@ describe('Sales CRM navigation from the backend entitlement', () => {
     expect(routeForPath('/sales-crm')?.href).toBe('/sales-crm/dashboard');
     expect(routeForPath('/sales-crm/leads/abc')?.href).toBe('/sales-crm/leads');
     expect(routeForPath('/sales-crm/requirements-sourcing/r1')?.href).toBe('/sales-crm/requirements-sourcing');
-    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Clients', 'Trainers', 'Deals', 'Sales Reports', 'Database', 'Settings']);
+    expect(CRM_ROUTES.filter((r) => r.migrated).map((r) => r.label)).toEqual(['Sales Dashboard', 'Leads', 'Client journey', 'Requirement Sourcing', 'Clients', 'Trainers', 'Deals', 'Sales Reports', 'Database', 'Settings']);
   });
-  it('Sales Dashboard, Leads, Requirement Sourcing, Deals, Clients, Trainers, Sales Reports, Database and Settings are live without any flag (Sales Reports, then Analytics and Reports, since #274); the other pages are still unmigrated', () => {
+  it('Sales Dashboard, Leads, Client journey, Requirement Sourcing, Deals, Clients, Trainers, Sales Reports, Database and Settings are live without any flag (Sales Reports, then Analytics and Reports, since #274); the other pages are still unmigrated', () => {
     const before = process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
     try {
       delete process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED;
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Leads')!)).toBe(true);
+      expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Client journey')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Database')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Clients')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Trainers')!)).toBe(true);
@@ -75,7 +76,7 @@ describe('Sales CRM navigation from the backend entitlement', () => {
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Dashboard')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Settings')!)).toBe(true);
       expect(isRouteLive(CRM_ROUTES.find((r) => r.label === 'Sales Reports')!)).toBe(true);
-      expect(CRM_ROUTES.filter((r) => !['Sales Dashboard', 'Leads', 'Requirement Sourcing', 'Deals', 'Clients', 'Trainers', 'Sales Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
+      expect(CRM_ROUTES.filter((r) => !['Sales Dashboard', 'Leads', 'Client journey', 'Requirement Sourcing', 'Deals', 'Clients', 'Trainers', 'Sales Reports', 'Database', 'Settings'].includes(r.label)).some(isRouteLive)).toBe(false);
     } finally {
       if (before !== undefined) process.env.NEXT_PUBLIC_SALES_CRM_LEADS_BACKEND_ENABLED = before;
     }

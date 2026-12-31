@@ -6,10 +6,10 @@ import { CalendarDays, Check, Send, Trash2, X } from 'lucide-react';
 import { myWorkApi, ticketsApi, type MyWorkTicket, type TicketRequestKind, type TicketRequestToDecide } from '@apex/operations-tickets-lifecycle/api';
 import { PeoplePopup, peopleBtn } from '@apex/shared-ui';
 
-const FIELD = 'w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 text-[14px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-ring)]';
-const LABEL = 'mb-1.5 block text-[14px] font-semibold text-[var(--text-primary)]';
+export const FIELD = 'w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-3 text-[14px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:shadow-[0_0_0_3px_var(--accent-ring)]';
+export const LABEL = 'mb-1.5 block text-[14px] font-semibold text-[var(--text-primary)]';
 
-function Failure({ error, fallback }: { error: unknown; fallback: string }) {
+export function Failure({ error, fallback }: { error: unknown; fallback: string }) {
   if (!error) return null;
   return <p role="alert" className="m-0 text-[14px] font-semibold text-[#B91C1C] dark:text-[#FCA5A5]">{(error as { message?: string }).message || fallback}</p>;
 }
