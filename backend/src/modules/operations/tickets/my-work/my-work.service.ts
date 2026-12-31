@@ -145,7 +145,7 @@ export class MyWorkService {
   }
 
   /** The last day that counts as urgent, on the person's own working calendar. */
-  private async urgentUntil(userId: string, now: Date): Promise<string> {
+  async urgentUntil(userId: string, now: Date): Promise<string> {
     const today = companyDay(now);
     return nthWorkingDayAfter(await resolveWorkingCalendar(this.prisma, userId, today, now), today, URGENT_WORKING_DAYS);
   }

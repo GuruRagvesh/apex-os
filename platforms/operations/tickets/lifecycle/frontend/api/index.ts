@@ -7,5 +7,5 @@
 // Deliberately separate from the component root barrel so presentation-only
 // consumers never load the authenticated client.
 
-export { ticketsApi, ticketTemplatesApi, myWorkApi } from './tickets-api';
-export type { CompanyStale, MyWork, MyWorkBox, MyWorkDue, MyWorkTicket, TicketRequestKind, TicketRequestToDecide } from './tickets-api';
+export { ticketsApi, ticketTemplatesApi, myWorkApi, todosApi } from './tickets-api';
+export type { CompanyStale, MyTodo, MyWork, MyWorkBox, MyWorkDue, MyWorkTicket, TicketRequestKind, TicketRequestToDecide, TodoInput } from './tickets-api';
