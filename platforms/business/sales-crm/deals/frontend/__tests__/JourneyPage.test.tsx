@@ -37,10 +37,10 @@ describe("client journey board", () => {
     expect((await cells("Client slow")).slice(0, 8)).toEqual(["Client slowOwner: Omar Owner", "1 Dec 20262 days", "3 Dec 202627 daysStuck", "—", "—", "—", "—", "—"]);
   });
 
-  it("says one day, and today for less than a day", async () => {
-    mockList.mockResolvedValue(board([row("a", [["2026-12-29T06:30:00.000Z", 1], ["2026-12-30T06:30:00.000Z", 0]])]));
+  it("says one day, Today for a stage just begun, and Same day for one passed at once", async () => {
+    mockList.mockResolvedValue(board([row("a", [["2026-12-29T06:30:00.000Z", 1], ["2026-12-30T06:30:00.000Z", 0], ["2026-12-30T07:30:00.000Z", 0]])]));
     open();
-    expect((await cells("Client a")).slice(1, 3)).toEqual(["29 Dec 20261 day", "30 Dec 2026Today"]);
+    expect((await cells("Client a")).slice(1, 4)).toEqual(["29 Dec 20261 day", "30 Dec 2026Same day", "30 Dec 2026Today"]);
   });
 
   it("names how it ended, and a reached stage without a date still counts as reached", async () => {

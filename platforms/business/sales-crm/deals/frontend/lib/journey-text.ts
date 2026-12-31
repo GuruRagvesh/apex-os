@@ -14,7 +14,7 @@ export const JOURNEY_STAGES: ReadonlyArray<{ key: JourneyStage; label: string }>
 export const stageLabel = (key: string) => JOURNEY_STAGES.find((stage) => stage.key === key)?.label;
 /** A date that was never recorded is a dash, never a guess. */
 export const dateText = (value: string | null) => (value ? formatDate(value) : "—");
-export const daysText = (days: number) => (days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`);
+export const daysText = (days: number) => (days === 1 ? "1 day" : `${days} days`);
 
 /** Log entry types come as words ("Call") or codes ("STATUS_CHANGED"). */
 export function eventTitle(event: { kind: string; title: string; note: string | null }): string {

@@ -24,14 +24,14 @@ export default function JourneyPage() {
   return <JourneyBoard key={userId} userId={userId} />;
 }
 
-function StageCell({ cell, stuck }: { cell: JourneyCell; stuck: boolean }) {
+function StageCell({ cell, current, stuck }: { cell: JourneyCell; current: boolean; stuck: boolean }) {
   if (!cell.reached) return <span className={deal["deal-muted"]}>—</span>;
   return (
     <>
       {(cell.label || !cell.enteredAt) && <strong>{cell.label ?? stageLabel(cell.stage)}</strong>}
       <span>{dateText(cell.enteredAt)}</span>
-      {cell.days !== null && <span className={deal["deal-muted"]}>{daysText(cell.days)}</span>}
-      {stuck && <span className={styles.stuck}>Stuck</span>}
+      {cell.days !== null && <span className={deal["deal-muted"]}>{cell.days > 0 ? daysText(cell.days) : current ? "Today" : "Same day"}</span>}
+      {stuck && current && <span className={styles.stuck}>Stuck</span>}
     </>
   );
 }
@@ -129,7 +129,7 @@ function JourneyBoard({ userId }: { userId: string }) {
                       </td>
                       {row.stages.map((cell) => (
                         <td role="cell" key={cell.stage} data-label={stageLabel(cell.stage)} className={cell.stage === row.current ? styles.current : undefined}>
-                          <div className={styles.cell}><StageCell cell={cell} stuck={row.stuck && cell.stage === row.current} /></div>
+                          <div className={styles.cell}><StageCell cell={cell} current={cell.stage === row.current} stuck={row.stuck} /></div>
                         </td>
                       ))}
                     </tr>
