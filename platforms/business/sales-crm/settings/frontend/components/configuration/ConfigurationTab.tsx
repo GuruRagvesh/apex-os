@@ -109,7 +109,7 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         </div>
       </fieldset>
 
-      <p className={`${ui["ui-notice"]} ${ui["ui-notice-info"]}`}>Reference only: not yet enforced. These settings are recorded for your team; Sales CRM workflows do not apply them yet.</p>
+      <p className={`${ui["ui-notice"]} ${ui["ui-notice-info"]}`}>Reference only: not yet enforced. The settings below are recorded for your team; Sales CRM workflows do not apply them yet.</p>
       {data.defaultedKeys.length > 0 && <p className={`${ui["ui-notice"]} ${ui["ui-notice-warning"]}`}>Some stored values were not valid and show their default: {data.defaultedKeys.join(", ")}.</p>}
       <SavedNotice message={notice} />
       {failure && !isStale(failure) && (

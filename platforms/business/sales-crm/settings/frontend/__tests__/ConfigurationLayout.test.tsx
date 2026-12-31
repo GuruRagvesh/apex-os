@@ -154,7 +154,7 @@ describe("Advanced Configuration: duplicate rules rows align", () => {
 describe("Advanced Configuration: behaviour is unchanged", () => {
   it("keeps the Reference only banner, the defaults and the version line", async () => {
     renderTab();
-    expect(await screen.findByText(/Reference only: not yet enforced\. These settings are recorded for your team; Sales CRM workflows do not apply them yet\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Reference only: not yet enforced\. The settings below are recorded for your team; Sales CRM workflows do not apply them yet\./)).toBeInTheDocument();
     expect(screen.getByLabelText("Follow-up (hours)")).toHaveValue(24);
     expect(screen.getByLabelText("Sourcing (hours)")).toHaveValue(48);
     expect(screen.getByLabelText("Tax rate (%)")).toHaveValue(18);
