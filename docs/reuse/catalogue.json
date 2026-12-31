@@ -3359,6 +3359,7 @@
       "backend/src/modules/business/sales-crm/dashboard/team-dashboard-rules.ts#isManualActivity",
       "backend/src/modules/business/sales-crm/dashboard/team-dashboard-rules.ts#sourcesOf",
       "backend/src/modules/business/sales-crm/dashboard/team-dashboard.service.ts#TeamDashboardService",
+      "backend/src/modules/business/sales-crm/deals/deal-view.ts#canSeePayments",
       "backend/src/modules/business/sales-crm/deals/deal-view.ts#canViewDealMoney",
       "backend/src/modules/business/sales-crm/deals/deal.constants.ts#DEAL_PAYMENT_STATUSES",
       "backend/src/modules/business/sales-crm/deals/deal.constants.ts#DEAL_STAGES",

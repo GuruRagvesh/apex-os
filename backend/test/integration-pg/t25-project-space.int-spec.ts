@@ -83,6 +83,7 @@ describe('T25 project space (PostgreSQL)', () => {
       await prisma.user.create({ data: { id, roleId: `r-t25-${ROLE_OF[id]}`, name: id, departmentId: DEPT_OF[id], email: `${id}@integration.invalid`, password: 'x' } as any });
     }
     for (const id of [ADM, SM, SE, SE2]) await prisma.salesCrmMember.create({ data: { userId: id, state: 'ACTIVE' } as any });
+    await prisma.salesCrmAccessProfile.create({ data: { userId: SE, mode: 'GRANT', createdById: ADM, updatedById: ADM, functions: { create: [{ function: 'SALES' }] } } as any });
     for (const id of ['c1', 'c2']) await prisma.salesCrmClient.create({ data: { id, companyName: `Example Client ${id}`, normalizedCompanyName: `example client ${id}` } });
     await prisma.lead.create({ data: { id: 'l1', company: 'Example Client c1', poc: 'Person One', email: '', ownerId: SE, departmentId: DS, companyId: 'c1', createdById: SE } as any });
     const deal = (id: string, data: object = {}) => prisma.deal.create({ data: { id, leadId: 'l1', stage: 'Won', wonAt: day('2026-12-18'), value: 125000, valueNext: 125000, paymentStatus: 'Partial', ...data } as any });
@@ -120,6 +121,14 @@ describe('T25 project space (PostgreSQL)', () => {
         expect((await space.overview('p1', actor(who))).deal).toEqual({ id: 'won', stage: 'Won', wonAt: day('2026-12-18'), value: 125000, paymentStatus: 'Partial', leadId: 'l1' });
       }
       expect((await space.overview('p1', actor(SE2))).deal).toBeNull();
+    });
+
+    it('Pre-Sales sees the won deal of their own lead without its value or payment', async () => {
+      await linkDeal();
+      await prisma.salesCrmAccessProfile.update({ where: { userId: SE }, data: { functions: { deleteMany: {}, create: [{ function: 'PRE_SALES' }] } } as any });
+      const { deal } = await space.overview('p1', actor(SE));
+      expect(deal).toMatchObject({ id: 'won', stage: 'Won', value: null });
+      expect(deal).not.toHaveProperty('paymentStatus');
     });
 
     it('the project list and detail never carry the client or deal ids', async () => {

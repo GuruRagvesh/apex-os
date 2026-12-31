@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SALES_CRM_TIMEZONE } from '../common/sales-crm-errors';
-import { canViewDealMoney } from '../deals/deal-view';
+import { canSeePayments, canViewDealMoney } from '../deals/deal-view';
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
 import { containsSensitiveText } from '../leads/lead-response.mapper';
 import { PLACEHOLDER_BY_KEY, PlaceholderSensitivity } from '../templates/template-catalog';
@@ -17,7 +17,7 @@ import { crmDisplayName } from '../common/sales-crm-person';
  *
  *  - contact values (email, phone, alternate_phone, whatsapp_number, owner_email) need `canViewContact` on the lead;
  *  - `sender_email` is classified contact but is the viewer's own address, so it is always theirs to see;
- *  - `deal_value` needs `deals.amount.view` or lead ownership (`canViewDealMoney`, WP-14);
+ *  - `payment_status` needs `canSeePayments`; `deal_value` needs that and `canViewDealMoney` (WP-14), so owning the lead is not enough;
  *  - `requirement_title` comes only from requirements inside the viewer's requirement scope (WP-12 rule); one outside
  *    it is treated as absent, so its existence is not revealed;
  *  - `latest_note` skips notes the viewer would see redacted (contact text without Admin/owner);
@@ -128,9 +128,11 @@ export class CommunicationRenderContextService {
     set('sender_email', sender?.email);
     set('follow_up_date', formatDate(input.followupDueAt ?? lead.nextFollowUpAt));
     set('current_date', formatDate(input.now ?? new Date()));
-    set('payment_status', deal?.paymentStatus);
+    const seesPayments = canSeePayments(viewer);
+    if (need.has('payment_status') && !seesPayments) { hidden.push('payment_status'); values.payment_status = HIDDEN_VALUE; }
+    else set('payment_status', deal?.paymentStatus);
     if (need.has('deal_value')) {
-      if (!canViewDealMoney(lead, viewer)) { hidden.push('deal_value'); values.deal_value = HIDDEN_VALUE; }
+      if (!seesPayments || !canViewDealMoney(lead, viewer)) { hidden.push('deal_value'); values.deal_value = HIDDEN_VALUE; }
       else set('deal_value', deal ? moneyFormat.format(Number(deal.valueNext ?? deal.value ?? 0)) : '');
     }
     if (need.has('requirement_title') || need.has('latest_note')) {

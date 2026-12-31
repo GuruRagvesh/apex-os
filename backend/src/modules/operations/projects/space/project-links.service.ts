@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { SalesAccessService } from '../../../../common/services/sales-access.service';
 import { SalesCrmAuthorizationService } from '../../../business/sales-crm/access/sales-crm-authorization.service';
-import { canViewDealMoney } from '../../../business/sales-crm/deals/deal-view';
+import { canSeePayments, canViewDealMoney } from '../../../business/sales-crm/deals/deal-view';
 
 const DEAL_SELECT = {
   id: true, stage: true, wonAt: true, value: true, valueNext: true, paymentStatus: true, leadId: true,
@@ -17,7 +17,7 @@ export interface ProjectLinks { clientId: string | null; dealId: string | null }
 /**
  * The client and the won deal behind a project. Sales CRM rules decide who sees
  * a deal: workspace access, and the deal's lead inside the person's own record
- * scope. Money follows the Deals page (canViewDealMoney).
+ * scope. Value and payment also need deal access (canSeePayments).
  */
 @Injectable()
 export class ProjectLinksService {
@@ -50,13 +50,16 @@ export class ProjectLinksService {
       this.salesUser(user),
     ]);
     const deal = links.dealId ? await this.findDeal(links.dealId, seller) : null;
+    const seesPayments = canSeePayments(seller);
     // The id opens the client in Sales CRM, so only a person who can open it gets it.
     const opensClient = seller.salesCrmEntitlement.actions.includes('clients.view') && !client?.archivedAt;
     return {
       client: client && { id: opensClient ? client.id : null, name: client.companyName },
       deal: deal && {
-        id: deal.id, stage: deal.stage, wonAt: deal.wonAt, leadId: deal.leadId, paymentStatus: deal.paymentStatus,
-        value: canViewDealMoney(deal.lead, seller) ? Number(deal.valueNext) : null,
+        id: deal.id, stage: deal.stage, wonAt: deal.wonAt, leadId: deal.leadId,
+        // Left out, not null: null means nobody recorded one.
+        ...(seesPayments ? { paymentStatus: deal.paymentStatus } : {}),
+        value: seesPayments && canViewDealMoney(deal.lead, seller) ? Number(deal.valueNext) : null,
       },
     };
   }
