@@ -22,7 +22,7 @@ function rule(selector: string): string {
 }
 
 const editable = () => ({
-  sla_profile_sharing: 24, sla_req_response: 48, sla_follow_up: 24, sla_payment_follow_up: 72, sla_sourcing: 48,
+  sla_profile_sharing: 24, sla_req_response: 48, sla_follow_up: 24, sla_payment_follow_up: 72, sla_sourcing: 48, journey_stuck_days: { follow_up: 3, proposal: 7 },
   sla_rules: [],
   duplicate_rules: [
     { id: "dr-1", collection: "leads", fields: ["email"], action: "reject" },
@@ -154,7 +154,7 @@ describe("Advanced Configuration: duplicate rules rows align", () => {
 describe("Advanced Configuration: behaviour is unchanged", () => {
   it("keeps the Reference only banner, the defaults and the version line", async () => {
     renderTab();
-    expect(await screen.findByText(/Reference only: not yet enforced\. These settings are recorded for your team; Sales CRM workflows do not apply them yet\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Reference only: not yet enforced\. The settings below are recorded for your team; Sales CRM workflows do not apply them yet\./)).toBeInTheDocument();
     expect(screen.getByLabelText("Follow-up (hours)")).toHaveValue(24);
     expect(screen.getByLabelText("Sourcing (hours)")).toHaveValue(48);
     expect(screen.getByLabelText("Tax rate (%)")).toHaveValue(18);
@@ -191,6 +191,15 @@ describe("Advanced Configuration: behaviour is unchanged", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(screen.getByRole("dialog", { name: "Save CRM configuration" })).toBeInTheDocument();
     for (const mutation of mutations()) expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("saves the client journey limits, which are in use, next to the reference settings", async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await user.clear(await screen.findByLabelText("Stuck in Proposal after (days)"));
+    await user.type(screen.getByLabelText("Stuck in Proposal after (days)"), "10");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(within(screen.getByRole("dialog", { name: "Save CRM configuration" })).getByText(/journey_stuck_days/)).toBeInTheDocument();
   });
 
   it("does not change the configuration defaults or the field list", () => {

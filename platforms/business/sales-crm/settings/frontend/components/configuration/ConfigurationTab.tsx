@@ -97,7 +97,19 @@ export default function ConfigurationTab({ userId }: { userId: string }) {
         </div>
       </header>
 
-      <p className={`${ui["ui-notice"]} ${ui["ui-notice-info"]}`}>Reference only: not yet enforced. These settings are recorded for your team; Sales CRM workflows do not apply them yet.</p>
+      <fieldset className={styles["wp18-fieldset"]} disabled={busy}>
+        <legend className={styles["wp18-legend"]}>Client journey: days before a client is stuck</legend>
+        <div className={styles["wp18-sla-grid"]}>
+          {([["follow_up", "Stuck in Follow-up"], ["proposal", "Stuck in Proposal"]] as const).map(([key, label]) => (
+            <div key={key} className={`${ui["ui-form-group"]} ${styles["wp18-field"]}`}>
+              <label className={ui["ui-label"]} htmlFor={`journey-${key}`}>{label} after (days)</label>
+              <input id={`journey-${key}`} type="number" min={1} max={365} className={ui["ui-input"]} value={draft.journey_stuck_days[key]} onChange={(event) => set("journey_stuck_days", { ...draft.journey_stuck_days, [key]: Number(event.target.value) })} />
+            </div>
+          ))}
+        </div>
+      </fieldset>
+
+      <p className={`${ui["ui-notice"]} ${ui["ui-notice-info"]}`}>Reference only: not yet enforced. The settings below are recorded for your team; Sales CRM workflows do not apply them yet.</p>
       {data.defaultedKeys.length > 0 && <p className={`${ui["ui-notice"]} ${ui["ui-notice-warning"]}`}>Some stored values were not valid and show their default: {data.defaultedKeys.join(", ")}.</p>}
       <SavedNotice message={notice} />
       {failure && !isStale(failure) && (

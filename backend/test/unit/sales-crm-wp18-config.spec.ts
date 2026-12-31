@@ -48,6 +48,8 @@ const SOURCE_DEFAULTS = {
   sla_follow_up: 24,
   sla_payment_follow_up: 72,
   sla_sourcing: 48,
+  // Added by Apex for the client journey board (Phase 3); not in the source CRM.
+  journey_stuck_days: { follow_up: 3, proposal: 7 },
   sla_rules: [],
   duplicate_rules: [
     { id: 'dr-1', collection: 'leads', fields: ['email'], action: 'reject' },
@@ -129,6 +131,8 @@ describe('WP-18 configuration: per-key validation', () => {
     ['an empty proposal template', { proposal_templates: [''] }, 'config.proposal_templates[0]'],
     ['an invoice prefix over 10', { invoice_settings: { ...SOURCE_DEFAULTS.invoice_settings, prefix: 'x'.repeat(11) } }, 'config.invoice_settings.prefix'],
     ['an invoice number of 0', { invoice_settings: { ...SOURCE_DEFAULTS.invoice_settings, next_number: 0 } }, 'config.invoice_settings.next_number'],
+    ['a stuck limit of 0 days', { journey_stuck_days: { follow_up: 0, proposal: 7 } }, 'config.journey_stuck_days.follow_up'],
+    ['a stuck limit missing', { journey_stuck_days: { follow_up: 3 } }, 'config.journey_stuck_days.proposal'],
     ['a tax rate above 100', { invoice_settings: { ...SOURCE_DEFAULTS.invoice_settings, tax_rate: 101 } }, 'config.invoice_settings.tax_rate'],
     ['a bad currency', { invoice_settings: { ...SOURCE_DEFAULTS.invoice_settings, currency: 'RUPEE' } }, 'config.invoice_settings.currency'],
     ['invoice settings missing a field', { invoice_settings: { prefix: 'INV-' } }, 'config.invoice_settings.next_number'],

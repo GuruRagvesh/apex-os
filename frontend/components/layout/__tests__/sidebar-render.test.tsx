@@ -109,7 +109,7 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   show();
   expect(groupHeaders()).toEqual(['HOME', 'BUSINESS', 'WORKFORCE', 'OPERATIONS', 'INTELLIGENCE']);
   const business = document.getElementById(screen.getByRole('button', { name: 'BUSINESS' }).getAttribute('aria-controls')!)!;
-  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Clients']);
+  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Client journey', 'Clients']);
   expect(within(business).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page');
   // One section open at a time: only Business (the current page's section).
   expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['BUSINESS', 'Pipeline']); // Pipeline holds the current page

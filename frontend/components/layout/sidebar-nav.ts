@@ -7,7 +7,7 @@
 import {
   ArrowLeftRight, BarChart3, BriefcaseBusiness, Building2, ChartPie, Clock, House, IdCard, Workflow, CalendarCheck, CalendarDays, CalendarOff, ClipboardCheck, ClipboardList, Database,
   DoorOpen, FileText, FolderKanban, GitBranch, GraduationCap, Handshake, History, Kanban, ListTodo, LayoutDashboard,
-  Package, Settings, ShieldCheck, Target, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
+  Package, Settings, ShieldCheck, Target, Route, Ticket, Upload, UserMinus, UserPlus, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { CRM_ROUTES, canOpenRoute, type CrmEntitlementLike } from '@apex/sales-crm-shell/crm-routes';
 import { SHOW_TRANSFERS_AND_EXIT } from '@/components/transitions/feature';
@@ -165,6 +165,7 @@ const heading = (key: string, label: string, icon: LucideIcon, children: Sidebar
 const CRM_ICONS: Record<string, LucideIcon> = {
   '/sales-crm/dashboard': LayoutDashboard,
   '/sales-crm/leads': Target,
+  '/sales-crm/journey': Route,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/clients': Building2,
   '/sales-crm/trainers': GraduationCap,

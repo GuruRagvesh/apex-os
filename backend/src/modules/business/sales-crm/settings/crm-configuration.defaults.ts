@@ -7,7 +7,7 @@ import { REQUIREMENT_STATUSES } from '../requirements/requirement.constants';
  *
  * Three groups of keys:
  *  - EDITABLE: reference settings a manager may change. Nothing in Apex enforces them yet (D4), so the UI labels them
- *    "Reference only: not yet enforced".
+ *    "Reference only: not yet enforced". One is in use: `journey_stuck_days` drives "Stuck" on the client journey board.
  *  - READ_ONLY: vocabularies that Apex workflows own. They are always served from the Apex constants (or, for service
  *    lines, the master data) and a write that includes them is refused.
  *  - RETIRED: `role_permissions` was role-name authorisation; it is never returned and never accepted.
@@ -20,6 +20,7 @@ export const SLA_KEYS = ['sla_profile_sharing', 'sla_req_response', 'sla_follow_
 
 export const EDITABLE_CONFIG_KEYS = [
   ...SLA_KEYS,
+  'journey_stuck_days',
   'sla_rules',
   'duplicate_rules',
   'follow_up_rules',
@@ -52,6 +53,7 @@ export function defaultEditableConfig(): EditableConfig {
     sla_follow_up: 24,
     sla_payment_follow_up: 72,
     sla_sourcing: 48,
+    journey_stuck_days: { follow_up: 3, proposal: 7 },
     sla_rules: [],
     duplicate_rules: [
       { id: 'dr-1', collection: 'leads', fields: ['email'], action: 'reject' },

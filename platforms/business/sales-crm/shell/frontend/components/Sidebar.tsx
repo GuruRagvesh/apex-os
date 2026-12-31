@@ -19,7 +19,7 @@ import { CRM_ROUTES, canOpenRoute, isRouteLive, seesUnmigratedPreview, type CrmE
 import {
   LayoutDashboard,
   BarChart3,
-  Target,
+  Target, Route,
   ClipboardList,
   Handshake,
   Building2,
@@ -37,6 +37,7 @@ const ICONS: Record<string, typeof LayoutDashboard> = {
   '/sales-crm/dashboard': LayoutDashboard,
   '/sales-crm/analytics': BarChart3,
   '/sales-crm/leads': Target,
+  '/sales-crm/journey': Route,
   '/sales-crm/requirements-sourcing': ClipboardList,
   '/sales-crm/deals': Handshake,
   '/sales-crm/clients': Building2,

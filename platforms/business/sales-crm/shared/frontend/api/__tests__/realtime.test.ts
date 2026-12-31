@@ -120,12 +120,12 @@ describe('F-U7 coalescing and active-only refetch', () => {
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS - 1);
     expect(spy).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
-    expect(spy).toHaveBeenCalledTimes(4); // leads, lead, dashboard, team-dashboard
+    expect(spy).toHaveBeenCalledTimes(5); // leads, lead, journey, dashboard, team-dashboard
     for (const [filters] of spy.mock.calls) expect(filters).toMatchObject({ queryKey: ['sales-crm'], refetchType: 'active' });
     // a later burst is a new window
     h.realtime.applySalesCrmRealtime(envelope(['dashboard']));
     jest.advanceTimersByTime(SALES_CRM_COALESCE_MS);
-    expect(spy).toHaveBeenCalledTimes(6);
+    expect(spy).toHaveBeenCalledTimes(7);
     h.stop();
   });
 
@@ -214,11 +214,11 @@ describe('topics', () => {
 
   it('known topics map as the plan says', () => {
     expect(SALES_CRM_TOPIC_RESOURCES).toMatchObject({
-      leads: ['leads', 'lead'], 'lead-owners': ['lead-owners'], followups: ['followups'],
-      deals: ['deals'], clients: ['clients', 'client', 'client-contacts'], trainers: ['trainers', 'trainer'], dashboard: ['dashboard', 'team-dashboard'],
+      leads: ['leads', 'lead', 'journey'], 'lead-owners': ['lead-owners'], followups: ['followups', 'journey'],
+      deals: ['deals', 'journey'], clients: ['clients', 'client', 'client-contacts'], trainers: ['trainers', 'trainer'], dashboard: ['dashboard', 'team-dashboard'],
       analytics: ['analytics'], settings: ['settings', 'lead-columns'], audit: ['audit'],
     });
-    expect(SALES_CRM_TOPIC_RESOURCES.requirements).toEqual(['requirements', 'client-requirements', 'trainer-requirements']);
+    expect(SALES_CRM_TOPIC_RESOURCES.requirements).toEqual(['requirements', 'client-requirements', 'trainer-requirements', 'journey']);
   });
 
   it('database and communications tell the screens through a window event with no detail; access re-reads the entitlement once', () => {
