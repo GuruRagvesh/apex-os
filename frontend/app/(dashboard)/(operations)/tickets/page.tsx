@@ -16,7 +16,9 @@ import { Plus, Search, RefreshCw, Download, Clock, UserRound, X, ChevronLeft, Ch
 import styles from './tickets-list.module.css';
 import { CreatedRangeFilter, rangesFromFilter, serializeDateRanges } from '@apex/shared-ui';
 import Link from 'next/link';
-import { MoveTicketsDialog, ticketCount, type MoveTicketsResult } from '@/components/tickets/move-tickets-dialog';
+import { ticketCount, type MoveTicketsResult } from '@/components/tickets/move-tickets-dialog';
+import { MoveToDialog } from '@/components/tickets/move-to-dialog';
+import { SelectAllBar } from '@/components/tickets/select-all-bar';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getCompanyTodayStart, getCompanyTodayEnd } from '@/lib/company-date';
@@ -237,6 +239,29 @@ export default function TicketsPage() {
     else byId[ticket.id] = ticket;
     return { scope: selectionScope, byId };
   });
+  const pageIds: string[] = tickets.map((t: any) => t.id);
+  const pageTicked = pageIds.length > 0 && pageIds.every((id) => selected[id]);
+  const setTickets = (list: any[], keep = true) => setTicks({
+    scope: selectionScope,
+    byId: { ...(keep ? selected : {}), ...Object.fromEntries(list.map((t) => [t.id, t])) },
+  });
+  const [selectingAll, setSelectingAll] = useState(false);
+  /** Every ticket the filters list, on all pages (ids only). */
+  const selectEveryPage = async () => {
+    setSelectingAll(true);
+    try {
+      const all = await (ticketsApi.getSelectIds({ ...effectiveFilters, ...extraFilters, search: debouncedSearch }) as unknown as Promise<{ tickets: any[] }>);
+      setTickets(all.tickets, false);
+    } catch (e: any) {
+      toast.error(e?.message || 'The tickets could not be selected. Please try again.');
+    } finally {
+      setSelectingAll(false);
+    }
+  };
+  const ticketsChangedStatus = (moved: number, label: string) => {
+    refreshTicketLists();
+    if (moved > 0) toast.success(`${ticketCount(moved)} moved to ${label}`);
+  };
   const ticketsMoved = (result: MoveTicketsResult) => {
     stopSelecting();
     refreshTicketLists();
@@ -289,7 +314,7 @@ export default function TicketsPage() {
               onClick={() => setMoving(true)}
               className="apex-btn-new-ticket"
               style={{ backgroundColor: 'var(--apex-brand, #18468B)', borderColor: 'var(--apex-brand, #18468B)', color: '#FFFFFF' }}
-              title="Move the selected tickets to a project"
+              title="Move the selected tickets"
             >
               <FolderInput size={16} strokeWidth={1.8} />
               Move to ({selectedTickets.length})
@@ -300,7 +325,7 @@ export default function TicketsPage() {
               onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
               aria-pressed={selecting}
               className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] px-4 text-[14px] font-semibold text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
-              title={selecting ? 'Stop selecting tickets' : 'Select tickets to move to a project'}
+              title={selecting ? 'Stop selecting tickets' : 'Select tickets to move'}
             >
               <SquareCheck size={16} strokeWidth={1.8} />
               Select
@@ -445,6 +470,19 @@ export default function TicketsPage() {
         }])}
       />
 
+      {selecting && (
+        <SelectAllBar
+          count={selectedTickets.length}
+          total={total}
+          pageCount={pageIds.length}
+          pageTicked={pageTicked}
+          busy={selectingAll || debouncedSearch !== search}
+          onTickPage={() => setTickets(tickets)}
+          onTickEverything={selectEveryPage}
+          onClear={() => setTicks({ scope: '', byId: {} })}
+        />
+      )}
+
       <section className="rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] sm:p-5">
         {/* Tickets table */}
         <div>
@@ -522,7 +560,20 @@ export default function TicketsPage() {
         )}
       </section>
 
-      {moving && <MoveTicketsDialog tickets={selectedTickets} onMoved={ticketsMoved} onClose={() => setMoving(false)} />}
+      {moving && (
+        <MoveToDialog
+          tickets={selectedTickets}
+          canMoveStatus={canFilterByAssignee}
+          onProjectMoved={ticketsMoved}
+          onStatusMoved={ticketsChangedStatus}
+          onDeselect={(ids) => setTicks((current) => ({
+            ...current,
+            byId: Object.fromEntries(Object.entries(current.byId).filter(([id]) => !ids.includes(id))),
+          }))}
+          onDone={stopSelecting}
+          onClose={() => setMoving(false)}
+        />
+      )}
     </div>
   );
 }

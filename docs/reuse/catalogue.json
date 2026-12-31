@@ -2827,6 +2827,7 @@
       "frontend/components/settings/settings-ui.tsx#btnOutline",
       "frontend/components/settings/settings-ui.tsx#btnPrimary",
       "frontend/components/settings/settings-ui.tsx#btnSmall",
+      "frontend/components/tickets/move-tickets-dialog.tsx#ticketCount",
       "frontend/components/transitions/feature.ts#SHOW_TRANSFERS_AND_EXIT",
       "frontend/components/transitions/transitions-api.ts#messageFor",
       "frontend/components/transitions/transitions-api.ts#newKey",

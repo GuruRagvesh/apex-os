@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException, ConflictException, HttpException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -14,6 +14,7 @@ import { ActiveWorkdayPolicyService } from '../../../common/services/active-work
 import { TVAService } from '../../../common/services/tva.service';
 import { TicketLedgerService, LEDGER_PAUSE_REASONS, LEDGER_STAGES, LEDGER_OWNER_TYPES, LEDGER_SOURCES } from './ticket-ledger.service';
 import { TicketImportService } from './ticket-import.service';
+import { ROLES } from '../../../shared/constants/roles';
 import { viewDepartmentOf, viewDepartmentPeopleWhere } from '../../../common/services/view-scope';
 
 function isUUID(str: string): boolean {
@@ -251,10 +252,19 @@ type UpdateOptions = {
   reworkEstimatedMinutes?: number | null;
   /** A system change allowed on an asset ticket's status (archiving its assignee closes it). */
   bypassAssetStages?: boolean;
+  /** Saved as a comment on the ticket in the same transaction (moving selected tickets to a status). */
+  note?: string;
 };
 
 /** Tickets moved into a project in one request. */
 export const MOVE_TICKETS_MAX = 200;
+
+/** Tickets checked or moved to a status in one request; the page sends larger selections in parts. */
+export const MOVE_STATUS_MAX = 100;
+export const MOVE_NOTE_MAX = 2000;
+const MOVE_NOT_VISIBLE = 'This ticket is not available to you.';
+const MOVE_STATUS_WORDS: Record<string, string> = { OPEN: 'Open', IN_PROGRESS: 'In progress', REVIEW: 'Under review', DONE: 'Done' };
+const MOVE_STATUS_ROLES: string[] = [ROLES.TEAM_LEAD, ROLES.MANAGER, ROLES.ADMIN, ROLES.SUPER_ADMIN];
 
 @Injectable()
 export class TicketsService {
@@ -752,18 +762,7 @@ export class TicketsService {
     const needsTimingFilter = query.overdue === true || query.overdue === 'true' || query.risk === 'overdue' || query.filter === 'overdue';
 
     if (needsTimingFilter) {
-      // Decide "overdue" from the timing fields alone, then load full details
-      // only for the page shown. Loading every open ticket with all its
-      // relations ran the API out of memory (512MB) on a few hundred tickets.
-      const candidates = await this.prisma.ticket.findMany({
-        where: this.andWhere(where, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.DONE, TicketStatus.CLOSED] } }),
-        select: TICKET_TIMING_SELECT,
-        orderBy,
-      });
-      const slaConfig = await this.ticketTiming.getSlaConfig();
-      const overdueIds = candidates
-        .filter((ticket) => this.ticketTiming.getTimingState(ticket, slaConfig).isOverdue)
-        .map((ticket) => ticket.id);
+      const overdueIds = await this.overdueTicketIds(where, orderBy);
       const pageIds = overdueIds.slice(skip, skip + limit);
       const pageRows = pageIds.length
         ? await this.prisma.ticket.findMany({ where: { id: { in: pageIds } }, include: this.includeOptions })
@@ -783,21 +782,7 @@ export class TicketsService {
     // its destination on the same authority rule instead of showing every
     // REVIEW ticket the viewer can merely see.
     if (query.filter === 'actionable-review' || query.filter === 'personal-review') {
-      const candidates = await this.prisma.ticket.findMany({
-        where: this.andWhere(where, { status: TicketStatus.REVIEW }),
-        include: this.includeOptions,
-        orderBy,
-      });
-      const matching: typeof candidates = [];
-      if (query.filter === 'personal-review') {
-        matching.push(...candidates.filter((ticket) => ticket.assignedToId === user?.id || ticket.createdById === user?.id || ticket.assignees.some((assignee) => assignee.userId === user?.id)));
-      } else {
-        for (let index = 0; index < candidates.length; index += 20) {
-          const batch = candidates.slice(index, index + 20);
-          const allowed = await Promise.all(batch.map((ticket) => this.ticketAccess.viewerCanApprove(user, ticket)));
-          for (let item = 0; item < batch.length; item++) if (allowed[item]) matching.push(batch[item]);
-        }
-      }
+      const matching = await this.reviewFilterTickets(query.filter, where, orderBy, user);
       return {
         tickets: await this.addSlaMany(matching.slice(skip, skip + limit)),
         total: matching.length,
@@ -825,6 +810,57 @@ export class TicketsService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  /**
+   * Decides "overdue" from the timing fields alone; the caller then loads full
+   * details only for the page shown. Loading every open ticket with all its
+   * relations ran the API out of memory (512MB) on a few hundred tickets.
+   */
+  private async overdueTicketIds(where: any, orderBy: Prisma.TicketOrderByWithRelationInput[]): Promise<string[]> {
+    const candidates = await this.prisma.ticket.findMany({
+      where: this.andWhere(where, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.DONE, TicketStatus.CLOSED] } }),
+      select: TICKET_TIMING_SELECT,
+      orderBy,
+    });
+    const slaConfig = await this.ticketTiming.getSlaConfig();
+    return candidates
+      .filter((ticket) => this.ticketTiming.getTimingState(ticket, slaConfig).isOverdue)
+      .map((ticket) => ticket.id);
+  }
+
+  private async reviewFilterTickets(filter: string, where: any, orderBy: Prisma.TicketOrderByWithRelationInput[], user?: any) {
+    const candidates = await this.prisma.ticket.findMany({
+      where: this.andWhere(where, { status: TicketStatus.REVIEW }),
+      include: this.includeOptions,
+      orderBy,
+    });
+    if (filter === 'personal-review') {
+      return candidates.filter((ticket) => ticket.assignedToId === user?.id || ticket.createdById === user?.id || ticket.assignees.some((assignee) => assignee.userId === user?.id));
+    }
+    const matching: typeof candidates = [];
+    for (let index = 0; index < candidates.length; index += 20) {
+      const batch = candidates.slice(index, index + 20);
+      const allowed = await Promise.all(batch.map((ticket) => this.ticketAccess.viewerCanApprove(user, ticket)));
+      for (let item = 0; item < batch.length; item++) if (allowed[item]) matching.push(batch[item]);
+    }
+    return matching;
+  }
+
+  /** "Select all" on the Tickets page: every ticket the same filters list for this caller, on all pages, ids only. */
+  async selectAllIds(query: any, user: any): Promise<{ tickets: Array<{ id: string; projectId: string | null }> }> {
+    const where = await this.ticketAccess.buildTicketWhereForUser(query, user);
+    const isTrue = (v: unknown) => v === true || v === 'true';
+    if (isTrue(query.blocked) || isTrue(query.isBlocked)) (where as any).isBlocked = true;
+    if (isTrue(query.overdue) || query.risk === 'overdue' || query.filter === 'overdue') {
+      const ids = await this.overdueTicketIds(where, TICKET_LIST_ORDER);
+      return { tickets: await this.prisma.ticket.findMany({ where: { id: { in: ids } }, select: { id: true, projectId: true } }) };
+    }
+    if (query.filter === 'actionable-review' || query.filter === 'personal-review') {
+      const rows = await this.reviewFilterTickets(query.filter, where, TICKET_LIST_ORDER, user);
+      return { tickets: rows.map((t) => ({ id: t.id, projectId: t.projectId })) };
+    }
+    return { tickets: await this.prisma.ticket.findMany({ where, select: { id: true, projectId: true }, orderBy: TICKET_LIST_ORDER }) };
   }
 
   async findOne(id: string, user?: any) {
@@ -2087,6 +2123,141 @@ export class TicketsService {
   }
 
   /**
+   * Checks a selection before it moves to a status: one row per ticket the
+   * caller can see, with the person, whether it is overdue, and why it cannot
+   * move (null when it can). `openFirst` marks an Open ticket on its way to
+   * Under review, which must go to In progress first. Writes nothing.
+   */
+  async checkStatusMove(rawIds: unknown, rawStatus: unknown, user: any) {
+    const { ids, status } = this.parseStatusMove(rawIds, rawStatus, user);
+    const { tickets, reasonOf } = await this.loadStatusMove(ids, status, user);
+    const slaConfig = await this.ticketTiming.getSlaConfig();
+    const rows: any[] = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      rows.push(...await Promise.all(ids.slice(i, i + 10).map(async (id) => {
+        const t = tickets.get(id);
+        if (!t) return { id, ticketId: null, title: null, status: null, person: null, overdue: false, openFirst: false, reason: MOVE_NOT_VISIBLE };
+        const openFirst = status === TicketStatus.REVIEW && t.status === TicketStatus.OPEN;
+        return {
+          id, ticketId: t.ticketId, title: t.title, status: t.status,
+          person: t.assignedTo ? { id: t.assignedTo.id, name: t.assignedTo.name } : null,
+          overdue: this.ticketTiming.getTimingState(t, slaConfig).isOverdue,
+          openFirst,
+          reason: openFirst ? null : await reasonOf(t),
+        };
+      })));
+    }
+    return { tickets: rows };
+  }
+
+  /**
+   * Moves a selection to In progress, Under review or Done, one ticket at a
+   * time through the same update() and approve() a single ticket uses, so every
+   * existing rule, timer change, history row and notification stays. Two
+   * differences, both for Under review → Done (owner, 30 Dec 2026): Start Review
+   * is not needed and no star ratings are given; the note is the decision's
+   * comment. The note is required for every move to Done.
+   */
+  async moveToStatus(rawIds: unknown, rawStatus: unknown, rawNote: unknown, user: any) {
+    const { ids, status } = this.parseStatusMove(rawIds, rawStatus, user);
+    if (rawNote !== undefined && rawNote !== null && typeof rawNote !== 'string') throw new BadRequestException('The note must be text.');
+    const note = (rawNote as string | undefined)?.trim() || undefined;
+    if (status === TicketStatus.DONE && !note) throw new BadRequestException('Write a note before moving tickets to Done.');
+    if (note && note.length > MOVE_NOTE_MAX) throw new BadRequestException(`Keep the note under ${MOVE_NOTE_MAX} characters.`);
+
+    const { tickets, reasonOf } = await this.loadStatusMove(ids, status, user);
+    const moved: string[] = [];
+    const notMoved: Array<{ id: string; ticketId: string | null; title: string | null; reason: string }> = [];
+    for (const id of ids) {
+      const t = tickets.get(id);
+      const skip = (reason: string) => notMoved.push({ id, ticketId: t?.ticketId ?? null, title: t?.title ?? null, reason });
+      if (!t) { skip(MOVE_NOT_VISIBLE); continue; }
+      const reason = await reasonOf(t);
+      if (reason) { skip(reason); continue; }
+      try {
+        if (status === TicketStatus.DONE && t.status === TicketStatus.REVIEW) {
+          await this.approve(id, user.id, user, { ratingComment: note }, { note, withoutReviewTimer: true });
+        } else {
+          await this.update(id, { status }, user.id, user, { note });
+        }
+        moved.push(id);
+      } catch (e: any) {
+        // One ticket that fails never hides what happened to the others.
+        if (e instanceof HttpException) {
+          const body: any = e.getResponse();
+          const message = typeof body === 'string' ? body : body?.message;
+          skip(Array.isArray(message) ? message.join(' ') : message || e.message);
+        } else {
+          this.logger.error(`Moving ticket ${t.ticketId} to ${status} failed: ${e?.message}`);
+          skip('This ticket could not be moved. Please try again.');
+        }
+      }
+    }
+    return { moved, notMoved };
+  }
+
+  private parseStatusMove(rawIds: unknown, rawStatus: unknown, user: any) {
+    const role = typeof user?.role === 'string' ? user.role : user?.role?.name;
+    if (!MOVE_STATUS_ROLES.includes(role)) {
+      throw new ForbiddenException('Only Team Leads, Managers and Admins can move selected tickets to a status.');
+    }
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.some((id) => typeof id !== 'string' || !id)) {
+      throw new BadRequestException('Select at least one ticket to move.');
+    }
+    const ids = [...new Set(rawIds as string[])];
+    if (ids.length > MOVE_STATUS_MAX) throw new BadRequestException(`Move at most ${MOVE_STATUS_MAX} tickets at a time.`);
+    const targets: string[] = [TicketStatus.IN_PROGRESS, TicketStatus.REVIEW, TicketStatus.DONE];
+    if (typeof rawStatus !== 'string' || !targets.includes(rawStatus)) {
+      throw new BadRequestException('Choose In progress, Under review or Done.');
+    }
+    return { ids, status: rawStatus as TicketStatus };
+  }
+
+  /** The visible tickets of a selection, and why each one cannot move to `status` (null when it can). */
+  private async loadStatusMove(ids: string[], status: TicketStatus, user: any) {
+    const rows = await this.prisma.ticket.findMany({
+      where: this.andWhere({ id: { in: ids } }, await this.ticketAccess.buildTicketWhereForUser({}, user)),
+      include: { assignees: true, assignedTo: { select: { id: true, name: true } } },
+    });
+    const found = rows.map((t) => t.id);
+    const [assetRequests, claims, actor] = await Promise.all([
+      this.prisma.assetRequest.findMany({ where: { ticketId: { in: found } }, select: { ticketId: true } }),
+      this.prisma.reviewCycleLog.findMany({ where: { ticketId: { in: found }, decision: null, reviewerId: { not: null } }, select: { ticketId: true, reviewerId: true } }),
+      this.prisma.user.findUnique({ where: { id: user.id }, select: { currentStatus: true } }),
+    ]);
+    const assetTickets = new Set(assetRequests.map((r) => r.ticketId));
+    const claimedByOther = new Set(claims.filter((c) => c.reviewerId !== user.id).map((c) => c.ticketId));
+    const resting = ['ON_BREAK', 'LOGGED_OUT'].includes(String(actor?.currentStatus));
+
+    const reasonOf = async (t: (typeof rows)[number]): Promise<string | null> => {
+      if (t.status === TicketStatus.CLOSED) return 'Closed tickets cannot be changed.';
+      if (t.status === TicketStatus.PENDING_APPROVAL) return 'This ticket is still waiting for approval.';
+      if (t.status === status) return `Already ${MOVE_STATUS_WORDS[status]}.`;
+      if (status === TicketStatus.IN_PROGRESS && t.status !== TicketStatus.OPEN) return 'Only Open tickets can be moved to In progress here.';
+      if (status === TicketStatus.REVIEW && t.status !== TicketStatus.IN_PROGRESS) {
+        return t.status === TicketStatus.OPEN ? 'Move this ticket to In progress first.' : 'Only In progress tickets can be moved to Under review.';
+      }
+      if (assetTickets.has(t.id)) return 'Asset tickets move through their stages by themselves.';
+      if (status === TicketStatus.IN_PROGRESS && !t.assignedToId) return 'Assign a primary owner before moving this ticket to In progress.';
+      if (resting && status !== TicketStatus.IN_PROGRESS) return 'Resume your work before moving tickets to Under review or Done.';
+      try {
+        await this.ticketAccess.assertCanTransitionTicket(user, t, status);
+      } catch (e) {
+        if (e instanceof HttpException) return e.message;
+        throw e;
+      }
+      if (t.status === TicketStatus.REVIEW) {
+        if (t.type === 'QUERY' && t.createdById !== user.id) return 'Only the Query creator can approve a Query.';
+        if (t.type === 'HELP' && t.createdById !== user.id) return 'Only the Help requester can approve a Help ticket.';
+        if (!(await this.ticketAccess.viewerCanApprove(user, t))) return 'You cannot approve this ticket.';
+        if (claimedByOther.has(t.id)) return 'Another reviewer has already started reviewing this ticket.';
+      }
+      return null;
+    };
+    return { tickets: new Map(rows.map((t) => [t.id, t])), reasonOf };
+  }
+
+  /**
    * Validation, access checks and field derivation for update(). Reads only:
    * every write happens in commitUpdate(), inside one transaction with the
    * timer change it requires.
@@ -2491,6 +2662,13 @@ export class TicketsService {
 
     if (historyEntries.length > 0) {
       await tx.ticketHistory.createMany({ data: historyEntries });
+    }
+
+    if (opts?.note) {
+      const to = MOVE_STATUS_WORDS[String(data.status)];
+      await tx.comment.create({
+        data: { ticketId: ticket.id, authorId: userId, content: to ? `Note on move to ${to}: ${opts.note}` : opts.note },
+      });
     }
 
     // Entering REVIEW opens the review cycle now (submission time), so the
@@ -3083,12 +3261,13 @@ export class TicketsService {
    * 409, never a second decision), then stop any running reviewer clock so the
    * cycle freezes its final reviewer seconds.
    */
-  private async lockReviewForDecision(tx: Prisma.TransactionClient, ticketId: string, userId: string, user?: any) {
+  private async lockReviewForDecision(tx: Prisma.TransactionClient, ticketId: string, userId: string, user?: any, withoutReviewTimer = false) {
     const locked = await this.lockTicketRow(tx, ticketId);
     if (locked.status !== TicketStatus.REVIEW) throw new ConflictException(REVIEW_ERRORS.ALREADY_DECIDED);
     await this.assertReviewAuthorityLocked(tx, ticketId, userId, user);
-    // Reviewer-hierarchy decisions need the decider's own running review.
-    if (reviewTimerRequired(locked)) await this.assertReviewTimerRunning(tx, ticketId, userId);
+    // Reviewer-hierarchy decisions need the decider's own running review, except
+    // when a lead moves selected tickets to Done (see moveToStatus).
+    if (!withoutReviewTimer && reviewTimerRequired(locked)) await this.assertReviewTimerRunning(tx, ticketId, userId);
     const stopped = await this.ticketLedger.endActiveLogsForTicket(ticketId, LEDGER_PAUSE_REASONS.REVIEW_DECISION, undefined, tx);
     return { locked, reviewersStopped: stopped.userIds };
   }
@@ -3349,7 +3528,7 @@ export class TicketsService {
     employeePerformanceRating?: number;
     employeeAttitudeRating?: number;
     ratingComment?: string;
-  }) {
+  }, bulk?: { note?: string; withoutReviewTimer?: boolean }) {
     const ticket = user
       ? await this.ticketAccess.findAccessibleTicket(id, user, { createdBy: { select: { id: true, name: true } }, assignees: true })
       : await this.prisma.ticket.findFirst({
@@ -3397,7 +3576,7 @@ export class TicketsService {
 
     // suppressCompletionNotification=true: the update skips its generic "Ticket resolved"
     // notification so we can send a more specific "Ticket approved" message here instead.
-    const opts: UpdateOptions = { suppressCompletionNotification: true, reviewDecisionRecorded: true };
+    const opts: UpdateOptions = { suppressCompletionNotification: true, reviewDecisionRecorded: true, note: bulk?.note };
     const prepared = await this.prepareUpdate(ticket.id, { status: TicketStatus.DONE }, userId, user, opts);
 
     // The review decision, the move to DONE and the timer stop commit together:
@@ -3405,7 +3584,7 @@ export class TicketsService {
     // decision never survives a transition that failed.
     const afterCommit: AfterCommit = [];
     const updated = await this.prisma.$transaction(async (tx) => {
-      const { reviewersStopped } = await this.lockReviewForDecision(tx, ticket.id, userId, user);
+      const { reviewersStopped } = await this.lockReviewForDecision(tx, ticket.id, userId, user, bulk?.withoutReviewTimer);
       await this.persistReviewDecision(ticket, 'APPROVED', userId, effectiveRatings, tx);
       const done = await this.commitUpdate(tx, prepared, userId, opts, afterCommit);
       await this.resumeAfterReviewFor(reviewersStopped, tx);

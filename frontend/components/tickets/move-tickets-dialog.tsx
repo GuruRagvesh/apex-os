@@ -22,7 +22,23 @@ interface MoveProject {
 }
 
 export const ticketCount = (n: number) => `${n} ticket${n === 1 ? '' : 's'}`;
+export const inParts = <T,>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 const statusWords = (s: string) => ({ ON_HOLD: 'On hold', COMPLETED: 'Completed' }[s] ?? '');
+
+/** The tickets that did not (or will not) move, each with its reason. */
+export function StayedTickets({ tickets }: { tickets: MoveTicketsResult['notMoved'] }) {
+  return (
+    <ul className="m-0 max-h-[240px] list-none space-y-2 overflow-y-auto p-0">
+      {tickets.map((t) => (
+        <li key={t.id} className="rounded-[12px] border border-[var(--border-primary)] px-3 py-2 text-[14px] leading-5">
+          {t.ticketId && <span className="block font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{t.ticketId} · {t.title}</span>}
+          <span className="text-[var(--text-secondary)]">{t.reason}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * "Move to": pick one project for the selected tickets, then Confirm.
@@ -45,7 +61,19 @@ export function MoveTicketsDialog({ tickets, onMoved, onClose }: {
     queryFn: () => ticketsApi.getMoveProjects() as unknown as Promise<MoveProject[]>,
   });
   const move = useMutation({
-    mutationFn: () => ticketsApi.moveToProject(chosen.map((t) => t.id), projectId) as unknown as Promise<MoveTicketsResult>,
+    // The server takes 200 tickets a request; a larger selection goes in parts.
+    mutationFn: async () => {
+      const parts: MoveTicketsResult[] = [];
+      for (const ids of inParts(chosen.map((t) => t.id), 200)) {
+        parts.push(await (ticketsApi.moveToProject(ids, projectId) as unknown as Promise<MoveTicketsResult>));
+      }
+      return {
+        project: parts[0].project,
+        moved: parts.reduce((n, p) => n + p.moved, 0),
+        alreadyThere: parts.reduce((n, p) => n + p.alreadyThere, 0),
+        notMoved: parts.flatMap((p) => p.notMoved),
+      };
+    },
     onSuccess: (res) => {
       onMoved(res);
       if (res.notMoved.length > 0) setResult(res);
@@ -70,14 +98,7 @@ export function MoveTicketsDialog({ tickets, onMoved, onClose }: {
         <p className="m-0 text-[14px] leading-5 text-[var(--text-primary)]">
           {ticketCount(result.moved)} moved to {result.project.name}. {ticketCount(result.notMoved.length)} stayed where {result.notMoved.length === 1 ? 'it was' : 'they were'}:
         </p>
-        <ul className="m-0 list-none space-y-2 p-0">
-          {result.notMoved.map((t) => (
-            <li key={t.id} className="rounded-[12px] border border-[var(--border-primary)] px-3 py-2 text-[14px] leading-5">
-              {t.ticketId && <span className="block font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{t.ticketId} · {t.title}</span>}
-              <span className="text-[var(--text-secondary)]">{t.reason}</span>
-            </li>
-          ))}
-        </ul>
+        <StayedTickets tickets={result.notMoved} />
       </PeoplePopup>
     );
   }
