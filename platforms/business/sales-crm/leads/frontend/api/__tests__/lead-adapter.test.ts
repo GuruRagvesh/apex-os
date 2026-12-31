@@ -53,6 +53,7 @@ describe("lead adapter: server response to screen shape", () => {
     expect(lead.requirements[0]).toMatchObject({ title: "Need", fulfillmentOwner: "Sam" });
     expect(lead.deals[0]).toMatchObject({ value: 500, status: "Closed" });
     expect(lead.deals[1]).toMatchObject({ value: null, status: "Active" }); // hidden money stays hidden, never 0
+    expect(lead.deals[1].paymentStatus).toBeNull(); // hidden payment stays hidden, never "Pending"
   });
 });
 

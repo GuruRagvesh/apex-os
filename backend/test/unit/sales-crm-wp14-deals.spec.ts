@@ -84,7 +84,7 @@ describe('WP-14 deal money redaction (the server is the authority)', () => {
   });
 
   it('migration columns and the attribution department and team never leave the server; the Float and the Decimal are not exposed', () => {
-    const view = toDealView(deal, lead, crmUser('u1'), policy);
+    const view = toDealView(deal, lead, crmUser('u1', { actions: ['deals.work'] }), policy);
     for (const key of ['valueNext', 'legacyId', 'legacyWonById', 'migrationBatchId', 'wonByDepartmentId', 'wonByTeamId']) expect(view).not.toHaveProperty(key);
     expect(view).toMatchObject({ id: 'd1', stage: 'Won', paymentStatus: 'Paid', status: 'Closed', wonById: 'u9', access: { canEdit: true, canViewMoney: true } });
     expect(JSON.stringify(toDealView(deal, lead, crmUser('u2', { actions: ['deals.work'] }), policy))).not.toMatch(/12500|12\.5/);

@@ -1,4 +1,5 @@
 import { toActivityView, toFollowupView, toLeadDetailView, toLeadView, toNoteView } from '../../src/modules/business/sales-crm/leads/lead-response.mapper';
+import { FUNCTION_ACTIONS } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { admin, crmUser, leadPolicy, leadRow } from '../helpers/sales-crm-wp09-fixtures';
 
 const policy = leadPolicy();
@@ -76,6 +77,33 @@ describe('WP-09 contact redaction (D09-7) and lead views', () => {
       const note = { id: 'n1', body: 'mail asha@acme.test' };
       expect(toNoteView(note, lead, crmUser('u9'), policy).body).toBe('******');
       expect(toNoteView(note, lead, crmUser('u1'), policy).body).toBe('mail asha@acme.test');
+    });
+  });
+
+  describe('payment status and deal value in the lead\'s entries', () => {
+    const preSales = crmUser('u1', { actions: [...FUNCTION_ACTIONS.PRE_SALES] }); // owns the lead
+    const log = [
+      { id: 'a1', activityType: 'Deal Updated', comment: 'Deal details updated', message: 'Payment status: Paid' },
+      { id: 'a2', activityType: 'Deal Updated', comment: 'Payment status: Partial', message: null },
+      { id: 'a3', activityType: 'Email', comment: 'Reminder of 125000', message: 'Now Partial', containsSensitiveData: true, stageDetails: { placeholdersUsed: ['company_name', 'deal_value'] } },
+      { id: 'a4', activityType: 'Email', comment: 'Reminder', message: 'Now Partial', containsSensitiveData: true, stageDetails: { placeholdersUsed: ['payment_status'] } },
+      { id: 'a5', activityType: 'Call', comment: 'Asked for dates', message: 'Call back', stageDetails: { placeholdersUsed: ['company_name'] } },
+    ];
+    const detail = (viewer: any) => toLeadDetailView(leadRow({ activities: log, deals: [{ id: 'd1', stage: 'Won', paymentStatus: 'Paid', valueNext: 125000 }] }), viewer, policy) as any;
+
+    it('Pre-Sales gets none of it, even on their own lead, and keeps the rest of the log', () => {
+      const view = detail(preSales);
+      expect(JSON.stringify(view.activities)).not.toMatch(/Paid|Partial|125000/);
+      expect(view.deals[0]).toMatchObject({ stage: 'Won', paymentStatus: null });
+      expect(view.activities.map((a: any) => a.id)).toEqual(['a1', 'a2', 'a3', 'a4', 'a5']);
+      expect(view.activities[0]).toMatchObject({ comment: 'Deal details updated', message: '******' });
+      expect(view.activities[4]).toMatchObject(log[4]);
+    });
+
+    it.each(['deals.work', 'deals.amount.view'])('%s keeps it', (action) => {
+      const view = detail(crmUser('u1', { actions: ['leads.view', action] }));
+      expect(view.activities).toMatchObject(log);
+      expect(view.deals[0].paymentStatus).toBe('Paid');
     });
   });
 

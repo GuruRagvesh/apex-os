@@ -215,7 +215,8 @@ describe('WP-19 R5 dispatch with templates', () => {
     expect(k.followups).toHaveLength(0);
     // The data is supplied on the lead; the same key now succeeds (it was never consumed).
     deals.push({ status: 'Active', valueNext: 120000, paymentStatus: 'Pending' });
-    const retried = await k.service.dispatch('l1', body, composer(), KEY);
+    const seller = crmUser('u1', { actions: ['leads.view', 'leads.activity.create', 'deals.work'] });
+    const retried = await k.service.dispatch('l1', body, seller, KEY);
     expect(retried).toMatchObject({ idempotentReplay: false, record: { body: 'Deal value: ₹1,20,000 (Pending).' } });
     expect(k.activities).toHaveLength(1);
   });
