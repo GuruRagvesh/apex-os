@@ -62,6 +62,7 @@ function JourneyBoard({ userId }: { userId: string }) {
 
   const data = query.data;
   const failure = query.isError ? classifyCrmError(query.error) : null;
+  const columns = JOURNEY_STAGES.filter((item) => item.key !== "PAID" || data?.showsPayment);
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
   const trigger = `${ui["ui-select"]} max-lg:min-h-[44px]`;
 
@@ -89,7 +90,7 @@ function JourneyBoard({ userId }: { userId: string }) {
               <label className={ui["ui-label"]} htmlFor="journey-stage">Stage</label>
               <Select id="journey-stage" aria-label="Stage" className="w-full" triggerClassName={trigger} value={stage} onChange={(e) => setStage(e.target.value)}>
                 <option value="">All stages</option>
-                {JOURNEY_STAGES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                {columns.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
               </Select>
             </div>
           </div>
@@ -115,11 +116,11 @@ function JourneyBoard({ userId }: { userId: string }) {
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">Client</th>
-                    {JOURNEY_STAGES.map((item) => <th role="columnheader" key={item.key} scope="col">{item.label}</th>)}
+                    {columns.map((item) => <th role="columnheader" key={item.key} scope="col">{item.label}</th>)}
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {data.items.length === 0 && <tr role="row"><td role="cell" colSpan={JOURNEY_STAGES.length + 1} className={deal["deal-empty"]}>No clients match this view.</td></tr>}
+                  {data.items.length === 0 && <tr role="row"><td role="cell" colSpan={columns.length + 1} className={deal["deal-empty"]}>No clients match this view.</td></tr>}
                   {data.items.map((row) => (
                     <tr role="row" key={`${row.kind}-${row.id}`}>
                       <td role="cell" className={styles.client}>

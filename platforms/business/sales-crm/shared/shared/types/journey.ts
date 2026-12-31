@@ -36,6 +36,8 @@ export interface JourneyPageResult {
   pageSize: number;
   stuck: number;
   limits: { follow_up: number; proposal: number };
+  /** False: the person may not see payments, and no row has a PAID stage. */
+  showsPayment: boolean;
   truncated: boolean;
 }
 

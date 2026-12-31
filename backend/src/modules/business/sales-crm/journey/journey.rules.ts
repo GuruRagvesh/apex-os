@@ -21,6 +21,8 @@ export interface JourneyFacts {
   /** The day the linked project was created. */
   projectAt: Date | null;
   paidAt: Date | null;
+  /** False for a person who may not know whether a deal was paid: the PAID stage is then left out altogether. */
+  showsPayment: boolean;
 }
 
 export interface StageCell { stage: JourneyStage; reached: boolean; enteredAt: Date | null; days: number | null; label: string | null }
@@ -49,7 +51,7 @@ export function journeyOf(facts: JourneyFacts, limits: StuckLimits, now: Date): 
     cell('PROPOSAL', !!deal, deal?.createdAt),
     cell('OUTCOME', !!outcome, outcomeAt, outcome?.stage ?? null),
     cell('DELIVERY', !!facts.projectAt, facts.projectAt),
-    cell('PAID', deal?.paymentStatus === 'Paid', facts.paidAt),
+    ...(facts.showsPayment ? [cell('PAID', deal?.paymentStatus === 'Paid', facts.paidAt)] : []),
   ];
   const reached = stages.filter((s) => s.reached);
   const current = reached[reached.length - 1] ?? stages[0];

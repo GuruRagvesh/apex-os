@@ -91,7 +91,7 @@ export class JourneyService {
     const waiting = (row: JourneyRow) => row.stages.find((s) => s.stage === row.current)?.days ?? -1;
     shown.sort((a, b) => Number(b.stuck) - Number(a.stuck) || waiting(b) - waiting(a) || a.id.localeCompare(b.id));
     const from = (query.page - 1) * query.pageSize;
-    return { items: shown.slice(from, from + query.pageSize), total: shown.length, page: query.page, pageSize: query.pageSize, stuck: matching.filter((row) => row.stuck).length, limits, truncated };
+    return { items: shown.slice(from, from + query.pageSize), total: shown.length, page: query.page, pageSize: query.pageSize, stuck: matching.filter((row) => row.stuck).length, limits, showsPayment: this.seesPayments(user), truncated };
   }
 
   async detail(kind: JourneyKind, id: string, user: any) {
@@ -135,6 +135,11 @@ export class JourneyService {
     return ['requirements.manage', 'sourcing.work', 'delivery.work'].some((action) => hasAction(user, action));
   }
 
+  /** Whether a deal was paid: for people who work on deals or may see their amounts. Pre-Sales does neither. */
+  private seesPayments(user: any): boolean {
+    return hasAction(user, 'deals.work') || hasAction(user, 'deals.amount.view');
+  }
+
   private async load(user: any, limits: StuckLimits, filter: { lead: Prisma.LeadWhereInput; requirement?: Prisma.RequirementWhereInput }) {
     const scope: Prisma.LeadWhereInput = await this.access.buildLeadWhereForUser({}, user);
     const [leads, alone] = await Promise.all([
@@ -168,13 +173,14 @@ export class JourneyService {
     for (const entry of payments) paymentsOf.set(entry.leadId, [...(paymentsOf.get(entry.leadId) ?? []), entry]);
 
     const now = this.tva.now();
+    const showsPayment = this.seesPayments(user);
     const leadRow = (lead: LeadRow, requirement: RequirementRow | null, deals: DealRow[]): JourneyRow => {
       const deal = leadingDeal(deals);
       const project = deal ? projectOf.get(deal.id) : undefined;
       return {
         kind: requirement ? 'requirement' : 'lead', id: requirement?.id ?? lead.id, leadId: lead.id, company: lead.company, title: requirement?.title ?? null,
         owner: lead.owner, partial: false, project: project && mayOpen.has(project.id) ? { id: project.id, name: project.name } : null,
-        ...journeyOf({ lead, firstFollowUpAt: followUpAt.get(lead.id) ?? null, requirement, deal, projectAt: project?.createdAt ?? null, paidAt: paidSince(paymentsOf.get(lead.id) ?? []) }, limits, now),
+        ...journeyOf({ lead, firstFollowUpAt: followUpAt.get(lead.id) ?? null, requirement, deal, projectAt: project?.createdAt ?? null, paidAt: paidSince(paymentsOf.get(lead.id) ?? []), showsPayment }, limits, now),
       };
     };
     const rows = leads.flatMap((lead) => {
@@ -188,7 +194,7 @@ export class JourneyService {
       rows.push({
         kind: 'requirement', id: requirement.id, leadId: requirement.leadId, company: requirement.client?.companyName ?? requirement.lead?.company ?? null, title: requirement.title,
         owner: requirement.owner, partial: requirement.leadId !== null, project: null,
-        ...journeyOf({ lead: null, firstFollowUpAt: null, requirement, deal: null, projectAt: null, paidAt: null }, limits, now),
+        ...journeyOf({ lead: null, firstFollowUpAt: null, requirement, deal: null, projectAt: null, paidAt: null, showsPayment }, limits, now),
       });
     }
     return { rows, truncated };

@@ -5,7 +5,7 @@ const NOW = new Date('2026-12-30T06:30:00.000Z');
 const LIMITS = { follow_up: 3, proposal: 7 };
 const day = (d: string) => new Date(`2026-12-${d}T06:30:00.000Z`);
 const facts = (data: Partial<JourneyFacts> = {}): JourneyFacts => ({
-  lead: { createdAt: day('01'), leadStage: 'Level 1' }, firstFollowUpAt: null, requirement: null, deal: null, projectAt: null, paidAt: null, ...data,
+  lead: { createdAt: day('01'), leadStage: 'Level 1' }, firstFollowUpAt: null, requirement: null, deal: null, projectAt: null, paidAt: null, showsPayment: true, ...data,
 });
 const deal = (data: object = {}) => ({ createdAt: day('10'), stage: 'Proposal Sent', wonAt: null, lostAt: null, paymentStatus: 'Pending', ...data });
 const run = (data?: Partial<JourneyFacts>) => journeyOf(facts(data), LIMITS, NOW);

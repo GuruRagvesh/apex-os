@@ -130,6 +130,24 @@ describe('T26 client journey (PostgreSQL)', () => {
     expect(JSON.stringify([await journey.list(query(), who), await journey.detail('lead', 'l1', who)])).not.toMatch(/125000|"value/);
   });
 
+  it('Pre-Sales gets the journey without the deal\'s value or payment status; Sales sees the payment', async () => {
+    await prisma.salesCrmAccessProfile.update({ where: { userId: SE2 }, data: { functions: { deleteMany: {}, create: [{ function: 'PRE_SALES' }] } } as any });
+    for (const [id, ownerId] of [['pre', SE2], ['sales', SE]]) {
+      await lead(id, { ownerId }); await deal(`d-${id}`, id, { stage: 'Won', wonAt: day('15'), paymentStatus: 'Paid' });
+      await prisma.leadActivity.create({ data: { leadId: id, activityType: 'Deal Updated', comment: 'Deal details updated', message: 'Payment status: Paid', occurredAt: day('20'), createdById: ADM } });
+    }
+    const who = await actor(SE2);
+    expect(who.salesCrmEntitlement.actions).toEqual(expect.arrayContaining(['leads.view']));
+    const [list, detail] = [await journey.list(query(), who), await journey.detail('lead', 'pre', who)];
+    expect(list).toMatchObject({ showsPayment: false, items: [{ id: 'pre', current: 'OUTCOME' }] });
+    expect(JSON.stringify([list, detail])).not.toMatch(/"PAID"|Payment status|paymentStatus|125000|"value/);
+    expect((await journey.list(query({ stage: 'PAID' }), who)).total).toBe(0);
+
+    const sales = await journey.list(query(), await actor(SE));
+    expect(sales).toMatchObject({ showsPayment: true, items: [{ id: 'sales', current: 'PAID' }] });
+    expect(stage(sales.items[0], 'PAID').enteredAt).toEqual(day('20'));
+  });
+
   it('a project in a department the person cannot see gives its date, not its name', async () => {
     await lead('l1'); await deal('d1', 'l1', { stage: 'Won', wonAt: day('15') });
     await prisma.project.create({ data: { id: 'p1', projectId: 'PRJ-T26-1', name: 'Hidden rollout', departmentId: DO, dealId: 'd1', createdAt: day('17') } as any });

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { chooseOption } from "@apex/shared-ui/testing/select-helpers";
+import { chooseOption, optionLabels } from "@apex/shared-ui/testing/select-helpers";
 import JourneyPage from "../screens/JourneyPage";
 
 const mockList = jest.fn();
@@ -20,7 +20,7 @@ const row = (id: string, dates: Array<[string | null, number | null]>, over: Rec
   current: STAGES[dates.length - 1],
   stages: STAGES.map((stage, i) => ({ stage, reached: i < dates.length, enteredAt: dates[i]?.[0] ?? null, days: dates[i]?.[1] ?? null, label: null })), ...over,
 });
-const board = (items: any[], over = {}) => ({ items, total: items.length, page: 1, pageSize: 25, stuck: items.filter((r) => r.stuck).length, limits: { follow_up: 3, proposal: 7 }, truncated: false, ...over });
+const board = (items: any[], over = {}) => ({ items, total: items.length, page: 1, pageSize: 25, stuck: items.filter((r) => r.stuck).length, limits: { follow_up: 3, proposal: 7 }, showsPayment: true, truncated: false, ...over });
 const slow = row("slow", [["2026-12-01T06:30:00.000Z", 2], ["2026-12-03T06:30:00.000Z", 27]], { stuck: true });
 const open = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><JourneyPage /></QueryClientProvider>);
 const cells = async (name: string) => within((await screen.findByRole("button", { name })).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
@@ -59,6 +59,15 @@ describe("client journey board", () => {
     await waitFor(() => expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ show: "stuck", page: 1 }), expect.anything()));
     chooseOption("Stage", "Proposal");
     await waitFor(() => expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ show: "stuck", stage: "PROPOSAL" }), expect.anything()));
+  });
+
+  it("has no Paid column or filter for a person who may not see payments", async () => {
+    mockList.mockResolvedValue(board([{ ...slow, stages: slow.stages.filter((s) => s.stage !== "PAID") }], { showsPayment: false }));
+    open();
+    expect(await cells("Client slow")).toHaveLength(7);
+    expect(screen.queryByRole("columnheader", { name: "Paid" })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Delivery" })).toBeInTheDocument();
+    expect(optionLabels("Stage")).toEqual(["All stages", "Lead", "Follow-up", "Requirement", "Proposal", "Won/Lost", "Delivery"]);
   });
 
   it("says when not every client could be checked", async () => {
