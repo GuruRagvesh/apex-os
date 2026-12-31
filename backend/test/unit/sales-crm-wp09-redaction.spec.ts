@@ -94,7 +94,7 @@ describe('WP-09 contact redaction (D09-7) and lead views', () => {
     it('Pre-Sales gets none of it, even on their own lead, and keeps the rest of the log', () => {
       const view = detail(preSales);
       expect(JSON.stringify(view.activities)).not.toMatch(/Paid|Partial|125000/);
-      expect(view.deals[0]).toMatchObject({ stage: 'Won', paymentStatus: null });
+      expect(view.deals[0]).toMatchObject({ stage: 'Won', paymentStatus: null, value: null, access: { canViewMoney: false } });
       expect(view.activities.map((a: any) => a.id)).toEqual(['a1', 'a2', 'a3', 'a4', 'a5']);
       expect(view.activities[0]).toMatchObject({ comment: 'Deal details updated', message: '******' });
       expect(view.activities[4]).toMatchObject(log[4]);

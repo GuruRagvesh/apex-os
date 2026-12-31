@@ -23,7 +23,7 @@ const money = (value: number) => new Prisma.Decimal(value.toFixed(2));
  * Deals (WP-14), ported from the standalone CRM's `addDeal` / `updateDeal` and its "load every lead" Deals page.
  *
  * - The list is the deals of the leads the caller's record scope reaches (never "all leads, then filter"), paged, with money
- *   `null` unless the caller has `deals.amount.view` or owns the lead.
+ *   `null` unless the caller has `deals.amount.view`, or `deals.work` and owns the lead.
  * - Create and update need the lead's owner or an admin (a former owner is read-only) and the `deals.work` action.
  * - Money is dual-written: the Float `value` and the Decimal `value_next` always change together, and reads use `value_next`
  *   (WP-06 expand, WP-14 switch, WP-23 contract). Changing the amount needs money visibility.

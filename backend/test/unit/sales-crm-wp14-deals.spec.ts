@@ -7,6 +7,9 @@ import * as request from 'supertest';
 import { JwtAuthGuard } from '../../src/shared/guards/jwt-auth.guard';
 import { SALES_CRM_REQUIREMENTS, SalesCrmAccessGuard } from '../../src/modules/business/sales-crm/access/sales-crm-access.guard';
 import { DEAL_PAYMENT_STATUSES, DEAL_STAGES, DEAL_STATUSES } from '../../src/modules/business/sales-crm/deals/deal.constants';
+import { FUNCTION_ACTIONS } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
+import { DashboardService } from '../../src/modules/business/sales-crm/dashboard/dashboard.service';
+import { Prisma } from '@prisma/client';
 import { canViewDealMoney, toDealRowView, toDealView } from '../../src/modules/business/sales-crm/deals/deal-view';
 import { DealsController } from '../../src/modules/business/sales-crm/deals/deals.controller';
 import { DealsService } from '../../src/modules/business/sales-crm/deals/deals.service';
@@ -72,8 +75,8 @@ describe('WP-14 deal money redaction (the server is the authority)', () => {
   const deal = { id: 'd1', leadId: 'l1', stage: 'Won', value: 12.5, valueNext: { toString: () => '12500.00' }, paymentStatus: 'Paid', status: 'Closed', legacyId: 'L', legacyWonById: 'x', migrationBatchId: 'b', wonByDepartmentId: 'dep', wonByTeamId: 't', wonById: 'u9' };
   const lead = { id: 'l1', ownerId: 'u1', company: 'Acme' };
 
-  it('the lead owner and anyone with deals.amount.view see the amount, read from value_next, never the Float', () => {
-    expect(toDealView(deal, lead, crmUser('u1'), policy).value).toBe(12500);
+  it('a lead owner who works on deals and anyone with deals.amount.view see the amount, read from value_next, never the Float', () => {
+    expect(toDealView(deal, lead, crmUser('u1', { actions: ['deals.work'] }), policy).value).toBe(12500);
     expect(toDealView(deal, lead, crmUser('u2', { actions: ['deals.amount.view'] }), policy).value).toBe(12500);
   });
 
@@ -81,6 +84,21 @@ describe('WP-14 deal money redaction (the server is the authority)', () => {
     expect(toDealView(deal, lead, crmUser('u2', { actions: ['deals.work', 'leads.view'] }), policy).value).toBeNull();
     expect(toDealView(deal, lead, crmUser('u3', { role: 'MANAGER', actions: ['deals.work'] }), policy).value).toBeNull();
     expect(canViewDealMoney(lead, undefined)).toBe(false);
+  });
+
+  it('Pre-Sales sees no deal value on their own lead: not in the deal, not in the dashboard figures', async () => {
+    const summaryFor = async (actions: readonly string[]) => {
+      const user = crmUser('u1', { actions: [...actions] });
+      const prisma: any = {
+        lead: { findMany: jest.fn(async () => [{ id: 'l1', ownerId: 'u1', owner: null, company: 'Acme', poc: 'Asha', leadStage: 'Level 4', createdAt: new Date() }]) },
+        deal: { findMany: jest.fn(async () => ['Won', 'Negotiation'].map((stage) => ({ id: stage, leadId: 'l1', stage, valueNext: new Prisma.Decimal(12500), wonAt: new Date(), lead: { ownerId: 'u1' } }))) },
+        requirement: { findMany: jest.fn(async () => []) },
+      };
+      const summary = await new DashboardService(prisma, { buildLeadWhereForUser: async () => ({ ownerId: 'u1' }) } as any).summary({ mode: 'personal', dateRange: 'all' } as any, user);
+      return JSON.stringify([summary, toDealView(deal, lead, user, policy)]);
+    };
+    expect(await summaryFor(FUNCTION_ACTIONS.PRE_SALES)).not.toContain('12500');
+    expect((await summaryFor(FUNCTION_ACTIONS.SALES)).split('12500').length).toBeGreaterThan(3);
   });
 
   it('migration columns and the attribution department and team never leave the server; the Float and the Decimal are not exposed', () => {
