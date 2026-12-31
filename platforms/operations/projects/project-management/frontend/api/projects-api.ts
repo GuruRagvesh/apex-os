@@ -19,8 +19,8 @@ import { api, unwrap as r } from '@apex/shared-auth';
 interface Person { id: string; name: string }
 export interface ProjectSpace {
   client: { id: string | null; name: string } | null;
-  /** Null for everyone who may not see the deal, whether or not there is one. */
-  deal: { id: string; leadId: string; stage: string; wonAt: string | null; paymentStatus: string | null; value: number | null } | null;
+  /** Null for everyone who may not see the deal, whether or not there is one. `paymentStatus` is absent when hidden, null when nobody recorded one. */
+  deal: { id: string; leadId: string; stage: string; wonAt: string | null; paymentStatus?: string | null; value: number | null } | null;
   canEdit: boolean;
   canLink: boolean;
   numbers: Record<'dueThisWeek' | 'late' | 'stale' | 'noDueDate' | 'sentBack' | 'waitingForDecision' | 'accepted', number>;

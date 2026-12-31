@@ -13,6 +13,7 @@ import { RequirementAccessPolicy } from '../requirements/requirement-access.poli
 import { CrmConfigurationService } from '../settings/crm-configuration.service';
 import { JourneyListQueryDto } from './journey.dto';
 import { ENDED_DEAL_STAGES, ENDED_LEAD_STAGES, Journey, journeyOf, paidSince, PAYMENT_LOG_PREFIX, StuckLimits } from './journey.rules';
+import { canSeePayments } from '../deals/deal-view';
 
 // shortcut: rows are built in memory because "stuck" and "days" are computed. The most recently changed 5,000 leads
 // (and 5,000 requirements without a visible lead) are read, and the answer says when there were more.
@@ -91,7 +92,7 @@ export class JourneyService {
     const waiting = (row: JourneyRow) => row.stages.find((s) => s.stage === row.current)?.days ?? -1;
     shown.sort((a, b) => Number(b.stuck) - Number(a.stuck) || waiting(b) - waiting(a) || a.id.localeCompare(b.id));
     const from = (query.page - 1) * query.pageSize;
-    return { items: shown.slice(from, from + query.pageSize), total: shown.length, page: query.page, pageSize: query.pageSize, stuck: matching.filter((row) => row.stuck).length, limits, showsPayment: this.seesPayments(user), truncated };
+    return { items: shown.slice(from, from + query.pageSize), total: shown.length, page: query.page, pageSize: query.pageSize, stuck: matching.filter((row) => row.stuck).length, limits, showsPayment: canSeePayments(user), truncated };
   }
 
   async detail(kind: JourneyKind, id: string, user: any) {
@@ -135,11 +136,6 @@ export class JourneyService {
     return ['requirements.manage', 'sourcing.work', 'delivery.work'].some((action) => hasAction(user, action));
   }
 
-  /** Whether a deal was paid: for people who work on deals or may see their amounts. Pre-Sales does neither. */
-  private seesPayments(user: any): boolean {
-    return hasAction(user, 'deals.work') || hasAction(user, 'deals.amount.view');
-  }
-
   private async load(user: any, limits: StuckLimits, filter: { lead: Prisma.LeadWhereInput; requirement?: Prisma.RequirementWhereInput }) {
     const scope: Prisma.LeadWhereInput = await this.access.buildLeadWhereForUser({}, user);
     const [leads, alone] = await Promise.all([
@@ -173,7 +169,7 @@ export class JourneyService {
     for (const entry of payments) paymentsOf.set(entry.leadId, [...(paymentsOf.get(entry.leadId) ?? []), entry]);
 
     const now = this.tva.now();
-    const showsPayment = this.seesPayments(user);
+    const showsPayment = canSeePayments(user);
     const leadRow = (lead: LeadRow, requirement: RequirementRow | null, deals: DealRow[]): JourneyRow => {
       const deal = leadingDeal(deals);
       const project = deal ? projectOf.get(deal.id) : undefined;

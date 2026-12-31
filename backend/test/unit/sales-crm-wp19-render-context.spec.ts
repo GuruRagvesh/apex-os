@@ -1,3 +1,4 @@
+import { FUNCTION_ACTIONS } from '../../src/modules/business/sales-crm/access/sales-crm-access.constants';
 import { HIDDEN_VALUE, MEETING_LINK_UNAVAILABLE, formatDate } from '../../src/modules/business/sales-crm/communications/communication-render-context.service';
 import { TEMPLATE_PLACEHOLDERS } from '../../src/modules/business/sales-crm/templates/template-catalog';
 import { communicationsKit } from '../helpers/sales-crm-wp19-fixtures';
@@ -24,7 +25,7 @@ const build = (k: ReturnType<typeof kit>, viewer: any, keys = ALL, more: Record<
 
 describe('WP-19 render context: owner sees everything except the meeting link', () => {
   it('fills all 21 placeholders from Apex data; meeting_link is unavailable, nothing hidden', async () => {
-    const ctx = await build(kit(), crmUser('u1', { actions: ['leads.activity.create'] }));
+    const ctx = await build(kit(), crmUser('u1', { actions: ['leads.activity.create', 'deals.work'] }));
     expect(ctx.hidden).toEqual([]);
     expect(ctx.unavailable).toEqual(['meeting_link']);
     expect(ctx.values).toMatchObject({
@@ -50,11 +51,11 @@ describe('WP-19 render context: owner sees everything except the meeting link', 
 describe('WP-19 render context: contact, money and scope visibility', () => {
   const CONTACT = ['email', 'phone', 'alternate_phone', 'whatsapp_number', 'owner_email'];
 
-  it('a non-owner without contact visibility gets [Hidden] for every contact key and for deal_value; raw values never appear', async () => {
+  it('a non-owner without contact visibility gets [Hidden] for every contact key and for deal details; raw values never appear', async () => {
     const viewer = crmUser('u7', { actions: ['leads.activity.create'] });
     const ctx = await build(kit(), viewer);
-    expect(ctx.hidden).toEqual([...CONTACT, 'deal_value'].sort((a, b) => ALL.indexOf(a) - ALL.indexOf(b)));
-    for (const key of [...CONTACT, 'deal_value']) expect(ctx.values[key]).toBe(HIDDEN_VALUE);
+    expect(ctx.hidden).toEqual([...CONTACT, 'deal_value', 'payment_status'].sort((a, b) => ALL.indexOf(a) - ALL.indexOf(b)));
+    for (const key of [...CONTACT, 'deal_value', 'payment_status']) expect(ctx.values[key]).toBe(HIDDEN_VALUE);
     expect(JSON.stringify(ctx)).not.toMatch(/asha@acme|90000|919000000009|uma@apex|1,50,000/);
     // sender_email is the viewer's own address (classified contact, but theirs).
     expect(ctx.values.sender_email).toBe('vik@apex.test');
@@ -62,7 +63,7 @@ describe('WP-19 render context: contact, money and scope visibility', () => {
 
   it('leads.contact.view reveals contact keys only; deals.amount.view reveals money only', async () => {
     const contact = await build(kit(), crmUser('u7', { actions: ['leads.contact.view'] }));
-    expect(contact.hidden).toEqual(['deal_value']);
+    expect(contact.hidden).toEqual(['deal_value', 'payment_status']);
     expect(contact.values.email).toBe('asha@acme.test');
     const money = await build(kit(), crmUser('u7', { actions: ['deals.amount.view'] }));
     expect(money.hidden).toEqual(CONTACT);
@@ -71,14 +72,23 @@ describe('WP-19 render context: contact, money and scope visibility', () => {
 
   it('a former owner with a live grant sees contact (existing rule) but not money', async () => {
     const ctx = await build(kit(), crmUser('u7'), ALL, { lead: { accessGrants: [{ userId: 'u7', revokedAt: null }] } });
-    expect(ctx.hidden).toEqual(['deal_value']);
+    expect(ctx.hidden).toEqual(['deal_value', 'payment_status']);
   });
 
   it('admin sees contact; money follows deals.amount.view, not the role name', async () => {
     const withMoney = await build(kit(), { ...admin('a1'), salesCrmEntitlement: { actions: ['deals.amount.view'] } });
     expect(withMoney.hidden).toEqual([]);
     const withoutMoney = await build(kit(), { ...admin('a1'), salesCrmEntitlement: { actions: [] } });
-    expect(withoutMoney.hidden).toEqual(['deal_value']);
+    expect(withoutMoney.hidden).toEqual(['deal_value', 'payment_status']);
+  });
+
+  it('Pre-Sales gets neither the value nor the payment status, even on their own lead; deals.work alone gives the payment status', async () => {
+    const preSales = await build(kit(), crmUser('u1', { actions: [...FUNCTION_ACTIONS.PRE_SALES] }));
+    expect(preSales.hidden).toEqual(['deal_value', 'payment_status']);
+    expect(JSON.stringify(preSales)).not.toMatch(/1,50,000|Pending/);
+    const seller = await build(kit(), crmUser('u7', { actions: ['leads.contact.view', 'deals.work'] }));
+    expect(seller.hidden).toEqual(['deal_value']);
+    expect(seller.values.payment_status).toBe('Pending');
   });
 
   it('requirement_title is limited to the viewer\'s requirement scope; one outside it is absent, not "hidden"', async () => {
@@ -98,7 +108,7 @@ describe('WP-19 render context: contact, money and scope visibility', () => {
 
   it('empty values are reported as empty (rendered later as the WP-18 [Label] fallback)', async () => {
     const k = kit({ deals: [], requirements: [] });
-    const ctx = await build(k, crmUser('u1'), ['deal_value', 'payment_status', 'service_interest'], { lead: { serviceInterest: null } });
+    const ctx = await build(k, crmUser('u1', { actions: ['deals.work'] }), ['deal_value', 'payment_status', 'service_interest'], { lead: { serviceInterest: null } });
     expect(ctx.empty).toEqual(['deal_value', 'payment_status', 'service_interest']);
   });
 

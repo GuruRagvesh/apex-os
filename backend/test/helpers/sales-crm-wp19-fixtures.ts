@@ -110,7 +110,7 @@ export function communicationsKit(options: KitOptions = {}) {
     load: jest.fn(async () => ({
       user: { id: 'u1', roleName: 'EMPLOYEE', departmentId: null, isActive: options.actorActive ?? true, crmMember: true, departmentDefaultAccess: false, currentEmploymentPeriodId: null },
       // A revocation is modelled as an explicit DENY profile.
-      profile: actions.includes('leads.activity.create') ? profile('GRANT', ['PRE_SALES']) : profile('DENY', []),
+      profile: actions.includes('leads.activity.create') ? profile('GRANT', [actions.includes('deals.work') ? 'SALES' : 'PRE_SALES']) : profile('DENY', []),
       ctx: { managedDepartmentIds: [], ledTeamIds: [] },
     })),
     now: () => new Date(),

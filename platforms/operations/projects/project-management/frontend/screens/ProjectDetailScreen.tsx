@@ -284,7 +284,7 @@ export default function ProjectDetailPage() {
   if (space?.deal) {
     detailCells.push({ key: 'deal', label: 'Deal', value: <Link href={`/sales-crm/leads?leadId=${space.deal.leadId}`} className="text-[var(--accent)] hover:underline">{space.deal.stage}{space.deal.wonAt ? ` ${formatDate(space.deal.wonAt)}` : ''}</Link> });
     detailCells.push({ key: 'deal-value', label: 'Deal value', value: space.deal.value === null ? 'Hidden' : money.format(space.deal.value) });
-    detailCells.push({ key: 'deal-paid', label: 'Payment', value: space.deal.paymentStatus ?? 'Not recorded' });
+    detailCells.push({ key: 'deal-paid', label: 'Payment', value: space.deal.paymentStatus === undefined ? 'Hidden' : space.deal.paymentStatus ?? 'Not recorded' });
   }
   detailCells.push({ key: 'dept', label: 'Department', value: project.department?.name ?? 'No department' });
   detailCells.push({ key: 'health', label: 'Health', value: <ToneBadge tone={health} title={health.hint} /> });

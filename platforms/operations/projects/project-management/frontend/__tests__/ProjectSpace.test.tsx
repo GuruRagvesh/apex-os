@@ -58,6 +58,13 @@ describe('overview', () => {
     expect(screen.getByText('Late', { selector: 'dt' }).nextElementSibling?.textContent).toBe('—');
   });
 
+  it('says Hidden, not "Not recorded", for the value and payment a person may not see', async () => {
+    answers.space = { client: { id: 'c1', name: 'Example Client' }, deal: { id: 'd1', leadId: 'l1', stage: 'Won', wonAt: null, value: null }, canEdit: false, canLink: false, numbers: NUMBERS };
+    await open();
+    expect(await screen.findAllByText('Hidden')).toHaveLength(2);
+    expect(screen.queryByText('Not recorded')).toBeNull();
+  });
+
   it('shows the deal to a person who may see it, and links a won deal', async () => {
     answers.space = { client: { id: 'c1', name: 'Example Client' }, deal: { id: 'd1', leadId: 'l1', stage: 'Won', wonAt: '2026-12-18T10:00:00Z', paymentStatus: null, value: 125000 }, canEdit: true, canLink: true, numbers: NUMBERS };
     answers['link-options'] = { clients: [], deals: [] };
