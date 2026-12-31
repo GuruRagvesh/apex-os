@@ -33,6 +33,7 @@ export type { AuditAction, AuditCollection, AuditLogRecord } from './types/audit
 export type * from './types/clients-trainers';
 export type * from './types/requirements';
 export type * from './types/deals';
+export type * from './types/journey';
 export type * from './types/dashboard';
 export type * from './types/analytics';
 export type * from './types/dashboard-sections';

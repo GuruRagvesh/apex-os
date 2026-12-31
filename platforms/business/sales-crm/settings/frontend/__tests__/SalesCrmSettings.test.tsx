@@ -44,7 +44,7 @@ const MANAGE = ["crm.workspace.open", "crm.settings.manage"];
 const AUDIT = ["crm.workspace.open", "crm.audit.view"];
 const entitlement = (actions: string[]) => ({ hasWorkspaceAccess: true, actions });
 const editable = () => ({
-  sla_profile_sharing: 24, sla_req_response: 48, sla_follow_up: 24, sla_payment_follow_up: 72, sla_sourcing: 48,
+  sla_profile_sharing: 24, sla_req_response: 48, sla_follow_up: 24, sla_payment_follow_up: 72, sla_sourcing: 48, journey_stuck_days: { follow_up: 3, proposal: 7 },
   sla_rules: [], duplicate_rules: [{ id: "dr-1", collection: "leads", fields: ["email"], action: "reject" }], follow_up_rules: [], notification_rules: [], import_mappings: [],
   form_templates: [], proposal_templates: [], invoice_settings: { prefix: "INV-", next_number: 1001, tax_rate: 18, currency: "INR", payment_terms: "Net 30" },
 });
