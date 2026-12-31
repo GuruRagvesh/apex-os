@@ -2,12 +2,12 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Trash2 } from 'lucide-react';
-import { myWorkApi, type MyWorkBox, type MyWorkDue, type MyWorkTicket } from '@apex/operations-tickets-lifecycle/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, Send, Trash2 } from 'lucide-react';
+import { myWorkApi, type MyWorkBox, type MyWorkDue, type MyWorkTicket, type TicketRequestKind, type TicketRequestToDecide } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
 import { peopleBtn, TicketPriority, TicketsHero, TicketStatus, TicketTag, type HeroTone } from '@apex/shared-ui';
-import { DropDialog, PlanDateDialog } from '@/components/my-work/my-work-dialogs';
+import { AskDialog, DecideDialog, DropDialog, PlanDateDialog } from '@/components/my-work/my-work-dialogs';
 import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartment';
 import { useSocket } from '@/hooks/useSocket';
 import { formatCompanyDate } from '@/lib/company-date';
@@ -29,6 +29,9 @@ const BOXES: Array<{ key: Exclude<MyWorkBox, 'WAITING'>; title: string; about: s
   { key: 'HAND_OVER', title: 'Hand over', about: 'Late or due soon, but not important.', empty: 'Nothing to hand over.' },
   { key: 'DROP', title: 'Drop', about: 'Not important and not due soon. Is it still needed?', empty: 'Nothing to drop.' },
 ];
+
+const ASK_LABEL: Record<TicketRequestKind, string> = { REASSIGN: 'Ask to hand over', CANCEL: 'Ask to cancel', DUE_DATE: 'Ask for a new date' };
+const ASKED: Record<TicketRequestKind, string> = { REASSIGN: 'Asked to hand over', CANCEL: 'Asked to cancel', DUE_DATE: 'Asked for a new date' };
 
 const dayText = (day: string, today: string) => formatCompanyDate(new Date(`${day}T06:30:00.000Z`), day.slice(0, 4) === today.slice(0, 4) ? 'd MMM' : 'd MMM yyyy');
 
@@ -82,6 +85,36 @@ function Panel({ id, title, count, about, empty, children }: { id: string; title
   );
 }
 
+/** Team leads, managers and admins: what their people have asked and they decide. Hidden while nothing waits. */
+function RequestsToDecide({ today, onDecide }: { today: string; onDecide: (request: TicketRequestToDecide, approve: boolean) => void }) {
+  const { data, isError } = useQuery({ queryKey: ['tickets', 'requests-to-decide'], queryFn: myWorkApi.toDecide });
+  if (isError) return <p role="alert" className="m-0 text-[14px] text-[var(--text-primary)]">The requests waiting for you could not be loaded.</p>;
+  if (!data?.requests.length) return null;
+  const asks = (r: TicketRequestToDecide) => (r.kind === 'REASSIGN' ? 'asks to hand over' : r.kind === 'CANCEL' ? 'asks to cancel' : `asks to move the date to ${r.proposedDay ? dayText(r.proposedDay, today) : '—'}`);
+  return (
+    <Panel id="mw-requests" title="Requests for you" count={data.requests.length} about="Your people ask, you decide. Oldest first." empty="">
+      {data.requests.map((r) => (
+        <li key={r.id} className="flex items-start gap-3 border-t border-[var(--border-primary)] py-3 first:border-t-0 max-sm:flex-col">
+          <div className="min-w-0 flex-1 max-sm:w-full">
+            <p className="m-0 text-[14px] leading-5 text-[var(--text-primary)]">{r.requestedBy.name} {asks(r)}</p>
+            <Link href={`/tickets/${r.ticket.id}`} className="block text-[14px] font-semibold leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere] hover:text-[var(--accent-text)] hover:underline">{r.ticket.title}</Link>
+            <p className="m-0 mt-1 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">“{r.reason}”</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] leading-4 text-[var(--text-secondary)]">
+              <span>{r.ticket.ticketId}</span>
+              <span>{r.ticket.dueDay ? `Due date ${dayText(r.ticket.dueDay, today)}` : 'No due date'}</span>
+              <TicketPriority priority={r.ticket.priority} />
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <button type="button" aria-label={`Approve the request on ${r.ticket.ticketId}`} className={`${peopleBtn.primary} ${peopleBtn.small}`} onClick={() => onDecide(r, true)}>Approve</button>
+            <button type="button" aria-label={`Decline the request on ${r.ticket.ticketId}`} className={`${peopleBtn.outline} ${peopleBtn.small}`} onClick={() => onDecide(r, false)}>Decline</button>
+          </div>
+        </li>
+      ))}
+    </Panel>
+  );
+}
+
 /** Owner and admins: one company figure. Tickets, longest wait first; people are never ranked. */
 function CompanyStale({ today }: { today: string }) {
   const department = useActiveViewDepartmentName();
@@ -101,13 +134,15 @@ export default function MyWorkPage() {
   const userRole = useAuthStore((s) => s.user)?.role as string | { name?: string } | undefined;
   const role = typeof userRole === 'string' ? userRole : userRole?.name ?? '';
   const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
-  const canReassign = isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD';
-  const [dialog, setDialog] = useState<{ kind: 'date' | 'drop'; ticket: MyWorkTicket } | null>(null);
+  const decides = isAdmin || role === 'MANAGER' || role === 'TEAM_LEAD';
+  const [dialog, setDialog] = useState<{ kind: 'date' | 'drop' | TicketRequestKind; ticket: MyWorkTicket } | null>(null);
+  const [deciding, setDeciding] = useState<{ request: TicketRequestToDecide; approve: boolean } | null>(null);
   const { data, isError, refetch } = useQuery({ queryKey: ['tickets', 'my-work'], queryFn: myWorkApi.mine });
 
   const refresh = () => { qc.invalidateQueries({ queryKey: ['tickets'] }); };
   useSocket({ onTicketCreated: refresh, onTicketStatusChanged: refresh });
-  const close = () => setDialog(null);
+  const withdraw = useMutation({ mutationFn: myWorkApi.withdraw, onSettled: refresh });
+  const close = () => { setDialog(null); setDeciding(null); };
   const done = () => { close(); refresh(); };
 
   const action = (key: MyWorkBox, ticket: MyWorkTicket) => {
@@ -118,12 +153,28 @@ export default function MyWorkPage() {
     if (key === 'DROP' && ticket.canDrop) {
       return <button type="button" aria-label={`Drop ${ticket.ticketId}`} className={`${peopleBtn.softDanger} ${peopleBtn.small}`} onClick={() => setDialog({ kind: 'drop', ticket })}><Trash2 size={14} aria-hidden="true" />Drop</button>;
     }
-    return null;
+    const kinds: TicketRequestKind[] = [];
+    if (key === 'HAND_OVER' && !decides) kinds.push('REASSIGN');
+    if (key === 'DROP') kinds.push('CANCEL');
+    // An admin changes a late date on the ticket itself.
+    if ((ticket.due.state === 'LATE' || ticket.due.state === 'STALE') && !isAdmin) kinds.push('DUE_DATE');
+    const open = kinds.filter((kind) => !ticket.requests.some((r) => r.kind === kind));
+    if (!open.length && !ticket.requests.length) return null;
+    return (
+      <div className="flex shrink-0 flex-col items-end gap-2 max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
+        {ticket.requests.map((r) => (
+          <span key={r.id} className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+            <span>{ASKED[r.kind]}</span>
+            <button type="button" aria-label={`Take back the request on ${ticket.ticketId}`} disabled={withdraw.isPending} className="font-semibold text-[var(--accent-text)] underline" onClick={() => withdraw.mutate(r.id)}>Take back</button>
+          </span>
+        ))}
+        {open.map((kind) => (
+          <button key={kind} type="button" aria-label={`${ASK_LABEL[kind]}${kind === 'DUE_DATE' ? ' for' : ''} ${ticket.ticketId}`} className={`${peopleBtn.outline} ${peopleBtn.small}`} onClick={() => setDialog({ kind, ticket })}><Send size={14} aria-hidden="true" />{ASK_LABEL[kind]}</button>
+        ))}
+      </div>
+    );
   };
-  const help: Partial<Record<MyWorkBox, string>> = {
-    HAND_OVER: canReassign ? ' Open a ticket to give it to someone else.' : ' Ask your team lead to give these to someone else.',
-    DROP: data?.boxes.DROP.some((t) => !t.canDrop) ? ' Where there is no Drop button, ask the person who gave you the ticket.' : '',
-  };
+  const help: Partial<Record<MyWorkBox, string>> = { HAND_OVER: decides ? ' Open a ticket to give it to someone else.' : '' };
 
   return (
     <div className={`apex-tickets apex-green-section ${styles.root} space-y-5`}>
@@ -141,6 +192,7 @@ export default function MyWorkPage() {
 
       {data && (
         <>
+          {decides && <RequestsToDecide today={data.today} onDecide={(request, approve) => setDeciding({ request, approve })} />}
           <div className="grid items-start gap-5 lg:grid-cols-2">
             {BOXES.map((b) => (
               <Panel key={b.key} id={`mw-${b.key}`} title={b.title} count={data.boxes[b.key].length} about={`${b.about}${help[b.key] ?? ''}`} empty={b.empty}>
@@ -157,6 +209,8 @@ export default function MyWorkPage() {
 
       {dialog?.kind === 'date' && data && <PlanDateDialog ticket={dialog.ticket} today={data.today} onDone={done} onClose={close} />}
       {dialog?.kind === 'drop' && <DropDialog ticket={dialog.ticket} onDone={done} onClose={close} />}
+      {dialog && dialog.kind !== 'date' && dialog.kind !== 'drop' && data && <AskDialog kind={dialog.kind} ticket={dialog.ticket} today={data.today} onDone={done} onClose={close} />}
+      {deciding && <DecideDialog request={deciding.request} approve={deciding.approve} onDone={done} onClose={close} />}
     </div>
   );
 }

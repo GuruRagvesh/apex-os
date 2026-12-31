@@ -2,7 +2,7 @@
 
 import { BackButton, SearchableSelect, Select, usePageCrumbs, useConfirmDialog, TicketPriority, TicketTag, avatarBackground } from '@apex/shared-ui';
 import { useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '@apex/core-users/api';
 import { projectsApi } from '../api';
@@ -12,11 +12,16 @@ import { useAuthStore } from '@apex/core-identity';
 import {
   PROJECT_HEALTH_TONE, PROJECT_STATUS_LABELS, projectHealthKey, projectStatusTone, projectTicketCounts,
 } from '../lib/project-status';
-import { formatRelativeTime } from '@apex/shared-utilities';
-import { cn, formatDate } from '@apex/shared-utilities';
+import { cn, formatDate, formatRelativeTime } from '@apex/shared-utilities';
 import { Edit3, Trash2, UserPlus, X, Archive, RotateCcw, Plus, Search, Check } from 'lucide-react';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import Link from 'next/link';
+import { LinkClientDialog } from '../components/LinkClientDialog';
+import { ProjectBoard } from '../components/ProjectBoard';
+import { ProjectFiles } from '../components/ProjectFiles';
+import { ProjectNotes } from '../components/ProjectNotes';
+import { ProjectNumbers } from '../components/ProjectNumbers';
+import { ProjectTimeline } from '../components/ProjectTimeline';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import toast from 'react-hot-toast';
 import { TicketRow, TicketTableHeader } from '@apex/operations-tickets-lifecycle/components/ticket-row';
@@ -27,26 +32,11 @@ import {
 } from './project-ui';
 
 const MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'];
+const TABS = [
+  ['overview', 'Overview'], ['board', 'Board'], ['timeline', 'Timeline'], ['notes', 'Notes and decisions'], ['files', 'Files'], ['people', 'People'],
+] as const;
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const memberRoleLabel = (r: string) => r.charAt(0) + r.slice(1).toLowerCase();
-
-function describeEvent(ev: any): string {
-  const sub = ev.metadata?.action;
-  if (ev.action === 'PROJECT_UPDATED' && sub === 'ARCHIVED') return 'archived the project';
-  if (ev.action === 'PROJECT_UPDATED' && sub === 'RESTORED') return 'restored the project';
-  if (ev.action === 'PROJECT_UPDATED' && sub === 'STAGE_CREATED') return `added stage "${ev.metadata?.stageName ?? ''}"`;
-  if (ev.action === 'PROJECT_UPDATED' && sub === 'STAGE_DELETED') return `removed stage "${ev.metadata?.stageName ?? ''}"`;
-  return String(ev.action ?? '').toLowerCase().replace(/_/g, ' ');
-}
-
-/** Small count tile inside the Overview box. */
-function CountTile({ label, value, danger }: { label: string; value: number; danger?: boolean }) {
-  return (
-    <div className="min-w-0 rounded-[14px] border border-[var(--border-primary)] bg-[var(--bg-tertiary)] px-3 py-2.5">
-      <div className={cn(LABEL_CAPS, 'truncate')}>{label}</div>
-      <div className="mt-0.5 text-[16px] font-bold leading-6 tabular-nums" style={{ color: danger ? OVERDUE_RED : 'var(--text-primary)' }}>{value}</div>
-    </div>
-  );
-}
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -59,6 +49,13 @@ export default function ProjectDetailPage() {
   const canDelete = ['ADMIN', 'SUPER_ADMIN'].includes(roleName);
   // Archive/restore is Manager+ (the API also checks the department scope).
   const canArchive = ['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(roleName);
+  // The tab lives in the URL, so Back and a reload return to it.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const wanted = searchParams.get('tab');
+  const tab = TABS.find(([key]) => key === wanted)?.[0] ?? 'overview';
+  const openTab = (key: string) => router.replace(key === 'overview' ? pathname : `${pathname}?tab=${key}`, { scroll: false });
+  const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     name: '', description: '', status: '', priority: '', departmentId: '', endDate: '',
@@ -79,12 +76,13 @@ export default function ProjectDetailPage() {
     retry: (count, err: any) => ![403, 404].includes(err?.status ?? err?.statusCode) && count < 1,
   });
 
-  // The project's own activity endpoint (project events and its tickets'
-  // events). It used to filter the newest 250 events of the whole company in
-  // the browser, so older project activity vanished.
-  const { data: projectEvents = [], isLoading: isEventsLoading, isError: isEventsError, refetch: refetchEvents } = useQuery({
+  // Client, deal and the project's own numbers, already cut to what this person may see.
+  const { data: space, isError: isSpaceError } = useQuery({ queryKey: ['project-space', id], queryFn: () => projectsApi.getSpace(id), enabled: Boolean(project) });
+
+  // Only the newest event, for "Last activity"; the Timeline tab reads the rest.
+  const { data: projectEvents = [] } = useQuery({
     queryKey: ['project-activity', id],
-    queryFn: () => projectsApi.getActivity(id, 50) as Promise<any[]>,
+    queryFn: () => projectsApi.getActivity(id, 1) as Promise<any[]>,
     enabled: Boolean(project),
     staleTime: 30000,
   });
@@ -103,6 +101,8 @@ export default function ProjectDetailPage() {
   const invalidateProject = () => {
     qc.invalidateQueries({ queryKey: ['project', id] });
     qc.invalidateQueries({ queryKey: ['project-activity', id] });
+    qc.invalidateQueries({ queryKey: ['project-space', id] });
+    qc.invalidateQueries({ queryKey: ['project-timeline', id] });
     qc.invalidateQueries({ queryKey: ['projects'] });
   };
 
@@ -258,13 +258,12 @@ export default function ProjectDetailPage() {
             )
           : 0));
 
+  const archived = project.status === 'ARCHIVED';
+  const newTicketHref = `/tickets/new?projectId=${project.id}&projectName=${encodeURIComponent(project.name)}&from=${encodeURIComponent(`/projects/${project.id}`)}`;
   const tickets = project.tickets || [];
   const counts = projectTicketCounts(tickets);
   const totalTickets = counts.total;
   const doneTickets = counts.done;
-  const activeCount = counts.active;
-  const reviewCount = counts.review;
-  const overdueCount = counts.overdue;
   const health = PROJECT_HEALTH_TONE[projectHealthKey(counts, progress)];
 
   // Last activity (owner, 2026-11-25): the newest of the project's own update, any of its
@@ -276,6 +275,17 @@ export default function ProjectDetailPage() {
 
   const detailCells: DetailCell[] = [];
   // Department, Health, Created and Last activity show for every project (owner, 2026-11-25).
+  const owners = (project.members ?? []).filter((m: any) => m.role === 'OWNER').map((m: any) => m.user?.name).filter(Boolean);
+  detailCells.push({
+    key: 'client', label: 'Client',
+    value: space?.client ? (space.client.id ? <Link href={`/sales-crm/clients/${space.client.id}`} className="text-[var(--accent)] hover:underline">{space.client.name}</Link> : space.client.name) : '—',
+  });
+  detailCells.push({ key: 'owner', label: 'Owner', value: owners.join(', ') || '—' });
+  if (space?.deal) {
+    detailCells.push({ key: 'deal', label: 'Deal', value: <Link href={`/sales-crm/leads?leadId=${space.deal.leadId}`} className="text-[var(--accent)] hover:underline">{space.deal.stage}{space.deal.wonAt ? ` ${formatDate(space.deal.wonAt)}` : ''}</Link> });
+    detailCells.push({ key: 'deal-value', label: 'Deal value', value: space.deal.value === null ? 'Hidden' : money.format(space.deal.value) });
+    detailCells.push({ key: 'deal-paid', label: 'Payment', value: space.deal.paymentStatus ?? 'Not recorded' });
+  }
   detailCells.push({ key: 'dept', label: 'Department', value: project.department?.name ?? 'No department' });
   detailCells.push({ key: 'health', label: 'Health', value: <ToneBadge tone={health} title={health.hint} /> });
   detailCells.push({ key: 'created', label: 'Created', value: project.createdAt ? formatDate(project.createdAt) : '—' });
@@ -288,8 +298,8 @@ export default function ProjectDetailPage() {
       return <span title={lastActivity.toLocaleString()}>{ago && ago !== day ? `${day} · ${ago}` : day}</span>;
     })() : '—',
   });
-  if (project.startDate) detailCells.push({ key: 'start', label: 'Start date', value: formatDate(project.startDate) });
-  if (project.endDate) detailCells.push({ key: 'end', label: 'End date', value: formatDate(project.endDate), danger: new Date(project.endDate) < new Date() });
+  detailCells.push({ key: 'start', label: 'Start date', value: project.startDate ? formatDate(project.startDate) : '—' });
+  detailCells.push({ key: 'end', label: 'End date', value: project.endDate ? formatDate(project.endDate) : '—' });
   if (project.teamAssignments?.length > 0 || project.outputTargetMinutes) {
     detailCells.push({
       key: 'minutes',
@@ -511,8 +521,17 @@ export default function ProjectDetailPage() {
         </Popup>
       )}
 
+      {linking && space && <LinkClientDialog projectId={id} space={space} onClose={() => setLinking(false)} onSaved={() => { setLinking(false); invalidateProject(); }} />}
+
+      <div role="tablist" aria-label="Project sections" className="inv-chips flex-wrap">
+        {TABS.map(([key, label]) => (
+          <button key={key} type="button" role="tab" id={`project-tab-${key}`} aria-controls="project-tab-panel" aria-selected={tab === key} className="inv-chip" onClick={() => openTab(key)}>{label}</button>
+        ))}
+      </div>
+
+      <div id="project-tab-panel" role="tabpanel" aria-labelledby={`project-tab-${tab}`} className="min-w-0">
+      {tab === 'overview' && (
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,1fr)]">
-        {/* LEFT */}
         <div className="min-w-0 space-y-4">
           <Box>
             {/* Health shows once, in the Details box (owner, 28 Dec 2026). */}
@@ -520,12 +539,8 @@ export default function ProjectDetailPage() {
             {project.description && (
               <p className="m-0 mt-3 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere] whitespace-pre-line">{project.description}</p>
             )}
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <CountTile label="Active" value={activeCount} />
-              <CountTile label="In review" value={reviewCount} />
-              <CountTile label="Overdue" value={overdueCount} danger={overdueCount > 0} />
-              <CountTile label="Completed" value={doneTickets} />
-            </div>
+            <ProjectNumbers numbers={space?.numbers} />
+            {isSpaceError && <p role="alert" className="m-0 mt-2 text-[12px] text-[var(--text-secondary)]">The numbers and the client could not be loaded.</p>}
             <div className="mt-4 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className={LABEL_CAPS}>Progress</span>
@@ -543,7 +558,7 @@ export default function ProjectDetailPage() {
 
           <Box>
             <BoxHead title={<>Tickets <CountPill n={project.tickets?.length || 0} /></>}>
-              <CreateTicketLink href={`/tickets/new?projectId=${project.id}&projectName=${encodeURIComponent(project.name)}&from=${encodeURIComponent(`/projects/${project.id}`)}`} className={cn(BTN_PRIMARY, BTN_SM)}>
+              <CreateTicketLink href={newTicketHref} className={cn(BTN_PRIMARY, BTN_SM)}>
                 <Plus size={16} strokeWidth={1.8} /> Add ticket
               </CreateTicketLink>
             </BoxHead>
@@ -569,101 +584,73 @@ export default function ProjectDetailPage() {
           </Box>
         </div>
 
-        {/* RIGHT */}
         <div className="min-w-0 space-y-4">
           <Box>
-            <BoxHead title="Details" />
+            <BoxHead title="Details">
+              {space?.canLink && !archived && (
+                <button type="button" onClick={() => setLinking(true)} className={cn(BTN_OUTLINE, BTN_SM)}>Link to client and deal</button>
+              )}
+            </BoxHead>
             <div className="mt-3">
               <DetailsGrid cells={detailCells} />
             </div>
           </Box>
-
-          <Box>
-            <BoxHead title={<>Team <CountPill n={project.members?.length || 0} /></>}>
-              {canEdit && (
-                <button type="button" onClick={() => setShowAddMember(true)} className={cn(BTN_OUTLINE, BTN_SM)}>
-                  <UserPlus size={16} strokeWidth={1.8} /> Add member
-                </button>
-              )}
-            </BoxHead>
-            <div className="mt-3 space-y-3">
-              {project.members?.map((m: any) => (
-                <div key={m.id} className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Avatar name={m.user?.name} size={32} />
-                    <div className="min-w-0">
-                      <p className="m-0 truncate text-[14px] font-semibold text-[var(--text-primary)]">{m.user?.name}</p>
-                      {canEdit ? (
-                        <Select
-                          className="mt-0.5 w-fit max-w-full"
-                          triggerClassName="h-8 max-w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-2 text-[12px] text-[var(--text-primary)]"
-                          value={m.role}
-                          onChange={(e) => memberRoleMutation.mutate({ userId: m.userId, role: e.target.value })}
-                          disabled={memberRoleMutation.isPending}
-                          aria-label={`Project role for ${m.user?.name ?? 'member'}`}
-                        >
-                          {(MEMBER_ROLES.includes(m.role) ? MEMBER_ROLES : [...MEMBER_ROLES, m.role]).map((r) => <option key={r} value={r}>{memberRoleLabel(r)}</option>)}
-                        </Select>
-                      ) : (
-                        <p className="m-0 text-[12px] text-[var(--text-secondary)]">{m.user?.role?.name} · {memberRoleLabel(m.role ?? '')}</p>
-                      )}
-                    </div>
-                  </div>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMember(m)}
-                      disabled={removeMemberMutation.isPending}
-                      className={cn(ICON_BTN, 'hover:text-[var(--nm-red,#B91C1C)]')}
-                      aria-label={`Remove ${m.user?.name ?? 'member'}`}
-                      title="Remove member"
+        </div>
+      </div>
+      )}
+      {tab === 'board' && <ProjectBoard projectId={project.id} tickets={tickets} user={user} canEdit={space?.canEdit ?? false} readOnly={archived} newTicketHref={newTicketHref} />}
+      {tab === 'timeline' && <ProjectTimeline projectId={project.id} />}
+      {tab === 'notes' && <ProjectNotes projectId={project.id} readOnly={archived} />}
+      {tab === 'files' && <ProjectFiles projectId={project.id} readOnly={archived} />}
+      {tab === 'people' && (
+      <Box>
+        <BoxHead title={<>People <CountPill n={project.members?.length || 0} /></>}>
+          {canEdit && (
+            <button type="button" onClick={() => setShowAddMember(true)} className={cn(BTN_OUTLINE, BTN_SM)}>
+              <UserPlus size={16} strokeWidth={1.8} /> Add member
+            </button>
+          )}
+        </BoxHead>
+        <div className="mt-3 space-y-3">
+          {project.members?.map((m: any) => (
+            <div key={m.id} className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Avatar name={m.user?.name} size={32} />
+                <div className="min-w-0">
+                  <p className="m-0 truncate text-[14px] font-semibold text-[var(--text-primary)]">{m.user?.name}</p>
+                  {canEdit ? (
+                    <Select
+                      className="mt-0.5 w-fit max-w-full"
+                      triggerClassName="h-8 max-w-full rounded-[12px] border border-[var(--border-primary)] bg-[var(--surface-card)] px-2 text-[12px] text-[var(--text-primary)]"
+                      value={m.role}
+                      onChange={(e) => memberRoleMutation.mutate({ userId: m.userId, role: e.target.value })}
+                      disabled={memberRoleMutation.isPending}
+                      aria-label={`Project role for ${m.user?.name ?? 'member'}`}
                     >
-                      <X size={16} strokeWidth={1.8} />
-                    </button>
+                      {(MEMBER_ROLES.includes(m.role) ? MEMBER_ROLES : [...MEMBER_ROLES, m.role]).map((r) => <option key={r} value={r}>{memberRoleLabel(r)}</option>)}
+                    </Select>
+                  ) : (
+                    <p className="m-0 text-[12px] text-[var(--text-secondary)]">{m.user?.role?.name} · {memberRoleLabel(m.role ?? '')}</p>
                   )}
                 </div>
-              ))}
-            </div>
-          </Box>
-
-          <Box>
-            <BoxHead title="Activity" />
-            <div className="mt-3">
-              {isEventsLoading ? (
-                <p className="m-0 py-4 text-center text-[12px] text-[var(--text-secondary)]">Loading activity…</p>
-              ) : isEventsError ? (
-                <div className="py-4 text-center">
-                  <p className="m-0 mb-2 text-[12px] font-semibold" style={{ color: OVERDUE_RED }}>Project activity unavailable</p>
-                  <button type="button" onClick={() => refetchEvents()} className={BTN_TEXT}>Retry</button>
-                </div>
-              ) : projectEvents.length > 0 ? (
-                <div className="max-h-[350px] space-y-3.5 overflow-y-auto pr-1">
-                  {projectEvents.slice(0, 15).map((ev: any, i: number) => (
-                    <div key={ev.id ?? i} className="flex items-start gap-2.5">
-                      <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-white" style={{ background: ev.actor?.avatar ? avatarBackground(ev.actor.avatar) : 'var(--accent)' }}>
-                        {(ev.actor?.name ?? '?').charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="m-0 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                          <strong className="font-semibold text-[var(--text-primary)]">{ev.actor?.name ?? 'Someone'}</strong>{' '}
-                          {describeEvent(ev)}
-                          {ev.entityType === 'Ticket' && ev.metadata?.ticketId && (
-                            <Link href={`/tickets/${ev.entityId}`} className="ml-1 font-semibold text-[var(--accent)] hover:underline">
-                              [{ev.metadata.ticketId}]
-                            </Link>
-                          )}
-                        </p>
-                        <span className="text-[12px] text-[var(--text-secondary)]">{formatRelativeTime(ev.timestamp)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="m-0 py-4 text-center text-[12px] text-[var(--text-secondary)]">No recent activity on this project</p>
+              </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveMember(m)}
+                  disabled={removeMemberMutation.isPending}
+                  className={cn(ICON_BTN, 'hover:text-[var(--nm-red,#B91C1C)]')}
+                  aria-label={`Remove ${m.user?.name ?? 'member'}`}
+                  title="Remove member"
+                >
+                  <X size={16} strokeWidth={1.8} />
+                </button>
               )}
             </div>
-          </Box>
+          ))}
         </div>
+      </Box>
+      )}
       </div>
     </div>
   );

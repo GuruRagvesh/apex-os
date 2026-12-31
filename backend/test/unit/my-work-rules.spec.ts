@@ -4,7 +4,7 @@ import { boxOf, planningSince, PlanningInput, WorkTicket } from '../../src/modul
 const NOW = new Date('2026-12-30T06:30:00.000Z');
 const URGENT_UNTIL = '2027-01-01';
 const t = (over: Partial<WorkTicket> = {}): WorkTicket => ({
-  status: 'OPEN', dueDate: new Date('2027-01-20T13:00:00.000Z'), isBlocked: false, lastActivityAt: NOW, priority: 'MEDIUM', reworkCount: 0, ...over,
+  status: 'OPEN', dueDate: new Date('2027-01-20T13:00:00.000Z'), isBlocked: false, lastActivityAt: NOW, priority: 'MEDIUM', reworkCount: 0, hasClient: false, ...over,
 });
 const soon = { dueDate: new Date('2027-01-01T13:00:00.000Z') };
 

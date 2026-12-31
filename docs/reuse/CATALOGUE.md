@@ -1087,12 +1087,12 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### ticket-due: dueState, isLate, isDueThisWeek, isAccepted, companyDay
 
 - **What:** The one rule for late, stale, no due date, due this week and accepted tickets.
-- **Where:** `backend/src/common/tickets/ticket-due.ts:30`; exports `dueState`, `isLate`, `isDueThisWeek`, `isAccepted`, `companyDay`
+- **Where:** `backend/src/common/tickets/ticket-due.ts:33`; exports `dueState`, `isLate`, `isDueThisWeek`, `isAccepted`, `companyDay`
 - **How to use:** `dueState({ status, dueDate, isBlocked, lastActivityAt }, now).state`, `isLate(state)`, `isDueThisWeek(ticket, now)`, `isAccepted(ticket)`.
 - **Used by:** 2 files, `backend/src/modules/operations/tickets/my-work/my-work.service.ts`, `backend/src/modules/operations/tickets/my-work/my-work.rules.ts` (plus 1 test file)
 - **Reuse level:** IMPORT
 - **Tests:** `backend/test/unit/ticket-due.spec.ts`
-- **Limits and duplicates:** Uses the due date, never the running deadline. The ticket list and analytics still use TicketTimingService until one later PR switches them; never write a third rule.
+- **Limits and duplicates:** Uses the due date, never the running deadline. TicketTimingService answers isOverdue from it for the ticket list, dashboards and analytics; never write a second rule.
 
 <a id="work-definitions"></a>
 #### work-definitions: isCountedTicket, ticketBucket, trackedSeconds, rateOf, needsReview

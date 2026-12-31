@@ -34,12 +34,21 @@ export class UploadsService {
    * file through discardStoredFile() if that write fails.
    */
   async storeTicketFile(ticketId: string, file: { originalname: string; mimetype: string; size: number; buffer: Buffer }) {
+    return this.store(`apex/tickets/${ticketId}`, file);
+  }
+
+  /** The same storage for a file of a project; ProjectSpaceService writes its row. */
+  async storeProjectFile(projectId: string, file: { originalname: string; mimetype: string; size: number; buffer: Buffer }) {
+    return this.store(`apex/projects/${projectId}`, file);
+  }
+
+  private async store(folder: string, file: { mimetype: string; buffer: Buffer }) {
     let url = '';
 
     if (this.configured) {
       const result = await new Promise<any>((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
-          { folder: `apex/tickets/${ticketId}`, resource_type: 'auto', type: 'authenticated' },
+          { folder, resource_type: 'auto', type: 'authenticated' },
           (err, result) => (err ? reject(err) : resolve(result)),
         );
         stream.end(file.buffer);

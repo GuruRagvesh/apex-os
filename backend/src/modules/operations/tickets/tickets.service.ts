@@ -9,6 +9,7 @@ import { EventLoggerService, OperationalAction } from '../../../common/services/
 import { TicketAccessService, createdFilterRanges } from '../../../common/services/ticket-access.service';
 import { HierarchyApprovalService } from '../../../common/services/hierarchy-approval.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
+import { companyDay, dueState, isLate } from '../../../common/tickets/ticket-due';
 import { ActiveWorkdayPolicyService } from '../../../common/services/active-workday-policy.service';
 import { TVAService } from '../../../common/services/tva.service';
 import { TicketLedgerService, LEDGER_PAUSE_REASONS, LEDGER_STAGES, LEDGER_OWNER_TYPES, LEDGER_SOURCES } from './ticket-ledger.service';
@@ -1294,6 +1295,8 @@ export class TicketsService {
     for (const field of ['dueDate', 'scheduledFor', 'scheduleEndDate']) {
       if (data[field]) data[field] = this.normalizeDateInput(data[field])?.toISOString();
     }
+    // The first committed due date: stored once, here or when a date is first set. Never taken from the body.
+    data.firstDueDate = data.dueDate || null;
     for (const field of ['scheduledStartAt', 'scheduledEndAt', 'actualStartAt', 'actualCompletedAt']) {
       if (data[field]) data[field] = this.normalizeDateInput(data[field]);
     }
@@ -2110,6 +2113,7 @@ export class TicketsService {
     for (const field of ['dueDate', 'scheduledFor', 'scheduleEndDate']) {
       if (data[field]) data[field] = this.normalizeDateInput(data[field])?.toISOString();
     }
+    delete data.firstDueDate;
     for (const field of ['scheduledStartAt', 'scheduledEndAt', 'actualStartAt', 'actualCompletedAt']) {
       if (data[field]) data[field] = this.normalizeDateInput(data[field]);
     }
@@ -2127,6 +2131,18 @@ export class TicketsService {
 
     if (existing.status === TicketStatus.CLOSED) {
       throw new BadRequestException('Cannot modify a closed ticket');
+    }
+
+    if (data.dueDate !== undefined) {
+      const day = (d: Date | string | null) => (d ? companyDay(new Date(d)) : null);
+      const now = this.tva.now();
+      // A ticket in review counts as open here: submitting a late ticket must not free its date.
+      const status = existing.status === TicketStatus.REVIEW ? TicketStatus.OPEN : existing.status;
+      const late = isLate(dueState({ ...existing, status, lastActivityAt: now }, now).state);
+      if (late && user && day(data.dueDate) !== day(existing.dueDate) && !(await this.ticketAccess.canDecideRequest(user, existing))) {
+        throw new ConflictException('This ticket is late. Ask your team lead for a new date from My work.');
+      }
+      if (data.dueDate && !existing.dueDate && !existing.firstDueDate) data.firstDueDate = data.dueDate;
     }
 
     // An asset ticket (a Help ticket to HR with asset details) follows its own stages:
@@ -2700,13 +2716,13 @@ export class TicketsService {
     return this.update(id, { status }, userId, user);
   }
 
-  /** Closes a ticket the caller may cancel, with the reason as a comment in the same transaction. */
-  async drop(id: string, reason: string, user: any) {
+  /** Closes a ticket the caller may cancel, with the reason as a comment (by `authorId`) in the same transaction. */
+  async drop(id: string, reason: string, user: any, authorId: string = user.id) {
     const prepared = await this.prepareUpdate(id, { status: TicketStatus.CLOSED }, user.id, user);
     const afterCommit: AfterCommit = [];
     const closed = await this.prisma.$transaction(async (tx) => {
       const ticket = await this.commitUpdate(tx, prepared, user.id, undefined, afterCommit);
-      await tx.comment.create({ data: { ticketId: prepared.ticketDbId, authorId: user.id, content: `[DROPPED] ${reason}` } });
+      await tx.comment.create({ data: { ticketId: prepared.ticketDbId, authorId, content: `[DROPPED] ${reason}` } });
       return ticket;
     }, TIMER_TRANSACTION);
     await this.runAfterCommit(afterCommit);
@@ -3659,7 +3675,6 @@ export class TicketsService {
       this.prisma.ticket.count({ where: blockedScope }),
     ]);
     const slaConfig = await this.ticketTiming.getSlaConfig();
-    // Blocked tickets are NOT counted as overdue while the flag is set
     const overdue = overdueCandidates.filter((ticket) => this.ticketTiming.getTimingState(ticket, slaConfig).isOverdue).length;
 
     return { total, byStatus, byCategory, byPriority, overdue, unassigned, blocked };
@@ -3725,13 +3740,12 @@ export class TicketsService {
     let blocked = 0;
 
     for (const ticket of candidates) {
-      if (ticket.isBlocked) {
-        blocked++;
-        continue; // blocked tickets are NOT counted as overdue or dueSoon
-      }
       const timing = this.ticketTiming.getTimingState(ticket, slaConfig);
-      if (timing.isOverdue) {
-        overdue++;
+      if (timing.isOverdue) overdue++;
+      if (ticket.isBlocked) {
+        blocked++; // late counts too, but its timer is paused: never due soon
+      } else if (timing.isOverdue) {
+        continue;
       } else if (timing.timerType === 'review') {
         if (timing.remainingMs <= 0) reviewAgeing++;
         else if (timing.remainingMs <= DUE_SOON_MS) dueSoon++;

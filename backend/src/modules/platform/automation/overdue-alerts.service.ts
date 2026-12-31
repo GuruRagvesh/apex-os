@@ -13,6 +13,8 @@ import { EmployeeTimelineService } from '../attendance/timeline/employee-timelin
 
 /** A ticket that went overdue longer ago than this gets no single alert: the weekly summary covers it. */
 export const FRESH_OVERDUE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Late work is announced from this company-time hour, like the weekly summary. */
+const ALERT_FROM_HOUR = 9;
 export const OVERDUE_EVENT_KEY = 'overdueTicket';
 export const OVERDUE_SUMMARY_ENTITY = 'OVERDUE_SUMMARY';
 
@@ -91,10 +93,10 @@ export class OverdueAlertsService {
     const overdue: OverdueTicket[] = [];
     for (const ticket of rows) {
       const timing = this.ticketTiming.getTimingState(ticket, config);
-      if (!timing.isOverdue || !timing.dueAt) continue;
+      const stage = ticket.status === TicketStatus.REVIEW ? 'review' : 'work';
+      if (!(stage === 'review' ? timing.reviewLate : timing.isOverdue) || !timing.dueAt) continue;
       const dueAt = new Date(timing.dueAt);
       if (freshOnly && now.getTime() - dueAt.getTime() > FRESH_OVERDUE_WINDOW_MS) continue;
-      const stage = ticket.status === TicketStatus.REVIEW ? 'review' : 'work';
       const recipients = stage === 'review'
         ? await this.tickets.resolveReviewNotificationRecipients(ticket)
         : ticket.assignedToId ? [ticket.assignedToId] : [];
@@ -107,7 +109,9 @@ export class OverdueAlertsService {
   @Cron('*/15 * * * *', { name: 'overdue-ticket-alerts', timeZone: COMPANY_CRON_TIMEZONE })
   async checkOverdueTickets() {
     const now = this.tva.now();
-    const overdue = await this.findOverdueTickets(now, true);
+    // A due day ends at midnight; people are told in the morning, not at night.
+    const morning = Number(formatInTimeZone(now, this.tva.companyTimezone(), 'H')) >= ALERT_FROM_HOUR;
+    const overdue = (await this.findOverdueTickets(now, true)).filter((o) => o.stage === 'review' || morning);
 
     const pending = overdue.flatMap((o) => o.recipients.map((userId) => ({
       userId,
@@ -130,7 +134,7 @@ export class OverdueAlertsService {
       try {
         await this.notifications.sendNotification(userId, OVERDUE_EVENT_KEY, {
           title: `${review ? 'Review overdue' : 'Ticket overdue'}: ${o.ticket.ticketId}`,
-          message: review ? `${o.ticket.title} is waiting for your review` : `${o.ticket.title} is past its due time`,
+          message: review ? `${o.ticket.title} is waiting for your review` : `${o.ticket.title} is past its due date`,
           type: NotificationType.WARNING,
           link: `/tickets/${o.ticket.id}`,
           entityId: o.ticket.id,

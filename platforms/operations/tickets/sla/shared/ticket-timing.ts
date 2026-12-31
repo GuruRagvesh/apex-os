@@ -23,7 +23,10 @@ export interface TicketTimingState {
   dueAt: Date | null;
   /** Milliseconds until due (negative = overdue). */
   msUntilDue: number | null;
+  /** Past the due date (the shared late rule, decided by the server). */
   isOverdue: boolean;
+  /** In review longer than the review SLA: the reviewer is late, not the ticket. */
+  reviewLate: boolean;
   overdueMinutes: number;
   overdueDisplay: string | null;
   overdueSeverity: 'green' | 'yellow' | 'orange' | 'deep-orange' | 'red' | null;
@@ -38,6 +41,7 @@ const DONE_STATE: TicketTimingState = {
   dueAt: null,
   msUntilDue: null,
   isOverdue: false,
+  reviewLate: false,
   overdueMinutes: 0,
   overdueDisplay: null,
   overdueSeverity: null,
@@ -88,6 +92,7 @@ export function computeClientTimingState(ticket: Record<string, any>): TicketTim
       dueAt: null,
       msUntilDue: null,
       isOverdue: false,
+      reviewLate: false,
       overdueMinutes: 0,
       overdueDisplay: null,
       overdueSeverity: 'orange',
@@ -103,17 +108,23 @@ export function computeClientTimingState(ticket: Record<string, any>): TicketTim
   const msUntilDue = backendTiming.remainingMs ? backendTiming.remainingMs : (backendTiming.overdueMs ? -backendTiming.overdueMs : 0);
   const diffMinutes = Math.max(0, Math.floor((backendTiming.overdueMs ?? 0) / 60_000));
   const isOverdue = !!backendTiming.isOverdue;
+  const reviewLate = !isOverdue && !!backendTiming.reviewLate;
+  // The timer ran out but the due date has not passed: not late, and nothing left to count down.
+  if (!isOverdue && !reviewLate && msUntilDue <= 0) return DONE_STATE;
 
   return {
     phase,
     dueAt,
     msUntilDue,
     isOverdue,
+    reviewLate,
     overdueMinutes: isOverdue ? diffMinutes : 0,
     overdueDisplay: isOverdue ? `${formatDuration(diffMinutes)} overdue` : null,
-    overdueSeverity: isOverdue ? severityFromMinutes(diffMinutes) : urgencyFromMsLeft(msUntilDue),
+    overdueSeverity: isOverdue || reviewLate ? severityFromMinutes(diffMinutes) : urgencyFromMsLeft(msUntilDue),
     countdownLabel: isOverdue
       ? `${formatDuration(diffMinutes)} overdue`
+      : reviewLate
+      ? `Review ${formatDuration(diffMinutes)} late`
       : `${formatDuration(Math.floor(msUntilDue / 60_000))} left`,
     label: backendTiming.label ?? null,
   };
@@ -127,7 +138,7 @@ export function computeClientTimingState(ticket: Record<string, any>): TicketTim
  */
 export function dueCountdownText(state: TicketTimingState): string | null {
   if (!state.countdownLabel || state.phase === 'blocked') return null;
-  if (state.isOverdue) return state.countdownLabel;
+  if (state.isOverdue || state.reviewLate) return state.countdownLabel;
   return `Due in ${formatDuration(Math.max(0, Math.floor((state.msUntilDue ?? 0) / 60_000)))}`;
 }
 
