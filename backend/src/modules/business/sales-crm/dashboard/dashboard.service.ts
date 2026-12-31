@@ -8,7 +8,6 @@ import {
   DashFollowup,
   DashLead,
   DashRequirement,
-  MoneyRule,
   computeActionBoard,
   computeNeedsAttention,
   computeOwnerPerformance,
@@ -20,6 +19,7 @@ import { rangeStart, timezoneOf } from './dashboard-time';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { DashboardQueryDto } from './dto/dashboard-query.dto';
 import { crmDisplayName } from '../common/sales-crm-person';
+import { dealMoneyRule } from '../deals/deal-view';
 
 const LEAD_SELECT = { id: true, ownerId: true, company: true, poc: true, leadStage: true, createdAt: true, owner: { select: { name: true, salesCrmMember: { select: { displayName: true } } } } } as const;
 const LEAD_ORDER: Prisma.LeadOrderByWithRelationInput[] = [{ createdAt: 'asc' }, { id: 'asc' }];
@@ -32,7 +32,7 @@ const LEAD_ORDER: Prisma.LeadOrderByWithRelationInput[] = [{ createdAt: 'asc' },
  *   not counted (a grant is a read-only view, not work the person owns).
  * - Every endpoint is a fixed number of bounded queries (leads, deals, requirements, open follow-ups, leads without
  *   activity, audit rows), joined to the caller's scope in SQL; nothing loops queries per lead.
- * - Deal money is `value_next`, shown only with `deals.amount.view` or for leads the person owns; a figure that includes a
+ * - Deal money is `value_next`, shown only with `deals.amount.view` or for leads the person owns and may work deals on; a figure that includes a
  *   hidden deal is `null`.
  * - It writes nothing: no audit, activity, event or notification.
  */
@@ -49,7 +49,7 @@ export class DashboardService {
     const start = rangeStart(query.dateRange, timezone, now);
     const where = await this.leadWhere(query.mode, user, { start });
     const [leads, deals, requirements] = await Promise.all([this.leads(where), this.deals(where), this.requirements(where)]);
-    return { ...computeSummary({ leads, deals, requirements, rule: this.moneyRule(user), now }), meta: this.meta(query, timezone, start) };
+    return { ...computeSummary({ leads, deals, requirements, rule: dealMoneyRule(user), now }), meta: this.meta(query, timezone, start) };
   }
 
   async actionBoard(query: DashboardQueryDto, user: any) {
@@ -148,11 +148,6 @@ export class DashboardService {
 
   private isNoRecords(where: any): boolean {
     return Array.isArray(where?.id?.in) && where.id.in.length === 0;
-  }
-
-  private moneyRule(user: any): MoneyRule {
-    const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    return { canViewAll: actions.includes('deals.amount.view'), actorId: user.id };
   }
 
   private meta(query: DashboardQueryDto, timezone: string, start: Date | undefined) {

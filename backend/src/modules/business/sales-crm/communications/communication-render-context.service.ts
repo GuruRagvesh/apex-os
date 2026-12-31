@@ -17,7 +17,7 @@ import { crmDisplayName } from '../common/sales-crm-person';
  *
  *  - contact values (email, phone, alternate_phone, whatsapp_number, owner_email) need `canViewContact` on the lead;
  *  - `sender_email` is classified contact but is the viewer's own address, so it is always theirs to see;
- *  - `payment_status` needs `canSeePayments`; `deal_value` needs that and `canViewDealMoney` (WP-14), so owning the lead is not enough;
+ *  - `payment_status` needs `canSeePayments`; `deal_value` needs `canViewDealMoney` (WP-14);
  *  - `requirement_title` comes only from requirements inside the viewer's requirement scope (WP-12 rule); one outside
  *    it is treated as absent, so its existence is not revealed;
  *  - `latest_note` skips notes the viewer would see redacted (contact text without Admin/owner);
@@ -128,11 +128,10 @@ export class CommunicationRenderContextService {
     set('sender_email', sender?.email);
     set('follow_up_date', formatDate(input.followupDueAt ?? lead.nextFollowUpAt));
     set('current_date', formatDate(input.now ?? new Date()));
-    const seesPayments = canSeePayments(viewer);
-    if (need.has('payment_status') && !seesPayments) { hidden.push('payment_status'); values.payment_status = HIDDEN_VALUE; }
+    if (need.has('payment_status') && !canSeePayments(viewer)) { hidden.push('payment_status'); values.payment_status = HIDDEN_VALUE; }
     else set('payment_status', deal?.paymentStatus);
     if (need.has('deal_value')) {
-      if (!seesPayments || !canViewDealMoney(lead, viewer)) { hidden.push('deal_value'); values.deal_value = HIDDEN_VALUE; }
+      if (!canViewDealMoney(lead, viewer)) { hidden.push('deal_value'); values.deal_value = HIDDEN_VALUE; }
       else set('deal_value', deal ? moneyFormat.format(Number(deal.valueNext ?? deal.value ?? 0)) : '');
     }
     if (need.has('requirement_title') || need.has('latest_note')) {

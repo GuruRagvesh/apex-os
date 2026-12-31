@@ -5,7 +5,6 @@ import { ResolvedCrmScope, SalesAccessService, narrowToReporting, overdueFollowu
 import { LEAD_INACTIVE_STAGES, LEAD_KPI_FILTERS } from '../leads/lead-kpis';
 import { CRM_ACTIVE_MEMBER_WHERE } from '../access/sales-crm-access.constants';
 import { LeadAccessPolicy } from '../leads/lead-access.policy';
-import { MoneyRule } from '../dashboard/dashboard-formulas';
 import { ANALYTICS_STAGES, HIGH_SCORE_THRESHOLD, ANALYTICS_SYSTEM_ACTIVITY_TYPES, LEAD_CREATED_ACTIVITY_TYPES } from './analytics.constants';
 import { classifyFollowup, completedFollowupId, informationAddedCount, normalizedCompanyKey, percentage } from './analytics-metrics';
 import {
@@ -40,6 +39,7 @@ import { AActivity, ADeal, AFollowup, ALead, ARequirement, AnalyticsPerson } fro
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 import { crmDisplayName } from '../common/sales-crm-person';
 import { LeadOwnerEligibilityService } from '../leads/lead-owner-eligibility.service';
+import { dealMoneyRule } from '../deals/deal-view';
 
 /** The people a caller may list, narrowed by the reporting hierarchy (never a peer or a senior). */
 function withReportingPeople(where: Prisma.UserWhereInput, user: any, peerTeam: readonly string[] = []): Prisma.UserWhereInput {
@@ -90,7 +90,7 @@ interface SnapshotOptions {
  *
  * - Authority is the `analytics.view` entitlement and record scope is the entitlement's scope (company, department,
  *   team, own); nothing is decided from a role name. Former-owner grants are not counted.
- * - Deal money is `value_next`, visible only with `deals.amount.view` or on leads the person owns; a figure that
+ * - Deal money is `value_next`, visible only with `deals.amount.view` or on leads the person owns and may work deals on; a figure that
  *   includes a hidden deal is `null`.
  * - It writes nothing: no audit, activity, event or notification (the export is the only writer and lives elsewhere).
  * - Every view is a fixed number of bounded queries: lead columns, then each child set read once with only the rows and
@@ -153,7 +153,7 @@ export class AnalyticsService {
   async overview(query: AnalyticsQueryDto, user: any) {
     const { leads, period, periods, now } = await this.snapshot(query, user, { activities: 'overview', info: true, followups: 'completed', requirements: true, deals: true });
     const creationActors = await this.creationActors(leads, period);
-    return computeOverview({ leads, period, periods, now, rule: this.moneyRule(user), filters: query, creationActors, employeeId: query.employeeId ?? null });
+    return computeOverview({ leads, period, periods, now, rule: dealMoneyRule(user), filters: query, creationActors, employeeId: query.employeeId ?? null });
   }
 
   async managers(query: AnalyticsQueryDto, user: any, options: { granularity?: 'day' | 'week' | 'month'; leadsWithNoTask?: number } = {}) {
@@ -220,7 +220,7 @@ export class AnalyticsService {
     const wonDeals: ManagerWonDeal[] = wonRows.map((row) => ({ deal: { id: row.id, leadId: row.leadId, leadOwnerId: row.lead.ownerId, stage: row.stage, status: row.status, amount: row.valueNext, wonAt: row.wonAt }, person: person(row.wonById) }));
     // Leads scored 80 or more with an engagement activity in the period are read in the same parallel batch as the work rows, so no lead's activity list is loaded.
     const creationActors = await this.creationActors(leads, period);
-    return computeManagers({ leads, period, periods, now, timezone, rule: this.moneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)), creationActors, employeeId: query.employeeId ?? null, granularity: options.granularity, leadsWithNoTask: options.leadsWithNoTask ?? (await this.leadsWithNoTask(query, user)).count });
+    return computeManagers({ leads, period, periods, now, timezone, rule: dealMoneyRule(user), filters: query, trackedPeople, activities, followups, wonDeals, highScoreLeadIds: new Set(highScore.map((lead) => lead.id)), creationActors, employeeId: query.employeeId ?? null, granularity: options.granularity, leadsWithNoTask: options.leadsWithNoTask ?? (await this.leadsWithNoTask(query, user)).count });
   }
 
   async lifecycle(query: AnalyticsQueryDto, user: any) {
@@ -865,11 +865,6 @@ export class AnalyticsService {
       for (const row of rows) if (!actors.has(row.leadId)) actors.set(row.leadId, row.createdById);
     }
     return actors;
-  }
-
-  private moneyRule(user: any): MoneyRule {
-    const actions: string[] = user?.salesCrmEntitlement?.actions ?? [];
-    return { canViewAll: actions.includes('deals.amount.view'), actorId: user.id };
   }
 
   private period(query: AnalyticsQueryDto, user: any): Period {

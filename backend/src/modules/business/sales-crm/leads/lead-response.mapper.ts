@@ -72,7 +72,7 @@ export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra
     canAddRequirement: policy.canPerformOperation(user, 'addRequirement'),
     ...(shared ? { isSharedOnly: true } : {}),
   };
-  // Deal money is redacted server-side (WP-14): deals.amount.view or the lead's owner; the Float and migration columns never leave.
+  // Deal money is redacted server-side (WP-14, dealMoneyRule); the Float and migration columns never leave.
   if (Array.isArray(lead.deals)) view.deals = lead.deals.map((deal: any) => toDealView(deal, lead, user, policy));
   return view;
 }

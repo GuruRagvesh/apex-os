@@ -17,7 +17,7 @@ export interface ProjectLinks { clientId: string | null; dealId: string | null }
 /**
  * The client and the won deal behind a project. Sales CRM rules decide who sees
  * a deal: workspace access, and the deal's lead inside the person's own record
- * scope. Value and payment also need deal access (canSeePayments).
+ * scope. Value and payment follow the Deals page (deal-view.ts).
  */
 @Injectable()
 export class ProjectLinksService {
@@ -50,7 +50,6 @@ export class ProjectLinksService {
       this.salesUser(user),
     ]);
     const deal = links.dealId ? await this.findDeal(links.dealId, seller) : null;
-    const seesPayments = canSeePayments(seller);
     // The id opens the client in Sales CRM, so only a person who can open it gets it.
     const opensClient = seller.salesCrmEntitlement.actions.includes('clients.view') && !client?.archivedAt;
     return {
@@ -58,8 +57,8 @@ export class ProjectLinksService {
       deal: deal && {
         id: deal.id, stage: deal.stage, wonAt: deal.wonAt, leadId: deal.leadId,
         // Left out, not null: null means nobody recorded one.
-        ...(seesPayments ? { paymentStatus: deal.paymentStatus } : {}),
-        value: seesPayments && canViewDealMoney(deal.lead, seller) ? Number(deal.valueNext) : null,
+        ...(canSeePayments(seller) ? { paymentStatus: deal.paymentStatus } : {}),
+        value: canViewDealMoney(deal.lead, seller) ? Number(deal.valueNext) : null,
       },
     };
   }

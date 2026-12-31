@@ -28,7 +28,8 @@ export interface DashFollowup { id: string; leadId: string; type: string; nextAc
 export interface MoneyRule {
   /** `deals.amount.view`: every deal's amount is visible. */
   canViewAll: boolean;
-  actorId: string;
+  /** Whose own leads' deals are visible too; null for a person without deal access. */
+  actorId: string | null;
 }
 
 export const UNASSIGNED_ID = 'unassigned';
