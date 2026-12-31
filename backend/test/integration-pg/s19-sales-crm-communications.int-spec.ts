@@ -508,7 +508,10 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
 
       await prismaA.deal.create({ data: { leadId: LEAD_T, stage: 'Proposal Sent', value: 0, valueNext: 75000, status: 'Active' } as any });
       const retried = await commsA.dispatch(LEAD_T, body, owner, 's19-key-tpl-empty-01');
-      expect(retried).toMatchObject({ idempotentReplay: false, record: { body: 'Deal value: ₹75,000.' } });
+      // The owner here is Pre-Sales: the message is stored in full, and its text is hidden from everyone without deal access.
+      expect(retried).toMatchObject({ idempotentReplay: false, record: { redacted: true, body: null } });
+      expect(await count(`SELECT count(*) AS n FROM sales_lead_activities WHERE message = 'Deal value: ₹75,000.'`)).toBe(1);
+      expect(JSON.stringify(await commsA.history(LEAD_T, owner, {} as any))).not.toContain('75,000');
       expect({ comms: await templateComms(), audits: await audits(), keys: await keys() }).toEqual({ comms: before.comms + 1, audits: before.audits + 1, keys: before.keys + 1 });
     });
 
