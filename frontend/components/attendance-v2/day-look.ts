@@ -22,7 +22,7 @@ export const DAY_FILTERS = [
 export type DayFilter = typeof DAY_FILTERS[number]['label'];
 
 const COLOR = Object.fromEntries(DAY_FILTERS.map(item => [item.label, item.color])) as Record<DayFilter, string>;
-export const WORKING_COLOR = '#18468B';
+export const WORKING_COLOR = 'var(--nm-link, #18468B)';
 
 const LATE_OR_SHORT = ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'];
 

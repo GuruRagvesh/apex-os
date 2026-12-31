@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { ASSET_TICKET_KINDS, assetTicketStages, describeItem, extraWaiting, formPurposesFor, handsOver, hasManagerStep, issueNeeds, KIND_LABEL, KIND_OF_REQUEST_TYPE, managerWaiting, NO_MANAGER_REMARK, planAssetTicket, planDecision, planManagerDecision, REQUEST_TYPE_OF } from './asset-ticket-rules';
+import { closeBlockedBy, owedItems, settleOldItems, stillWaiting as waitingFor } from './asset-ticket-rules';
+import { ASSET_TICKET_KINDS, assetTicketStages, transferFormsMissing, closeLeft, describeItem, extraWaiting, formPurposesFor, handsOver, hasManagerStep, issueNeeds, KIND_LABEL, KIND_OF_REQUEST_TYPE, leftWaiting, MANAGER_STEP, managerWaiting, markLeft, stillWaiting, NO_MANAGER_REMARK, planAssetTicket, planDecision, planManagerDecision, REQUEST_TYPE_OF } from './asset-ticket-rules';
 
 const TYPES = ['Laptop', 'Mouse', 'Monitor'];
 const HELD = [
@@ -7,7 +8,8 @@ const HELD = [
   { id: 'a2', assetCode: 'M-04', assetType: 'Mouse', brandModel: 'HP' },
 ];
 const TODAY = new Date('2026-11-18T10:00:00.000Z');
-const plan = (body: any) => planAssetTicket(body, TYPES, HELD, TODAY);
+/** A new item or replacement needs a date; tests about something else get one. */
+const plan = (body: any) => planAssetTicket({ ...(['NEW', 'REPLACE'].includes(String(body.kind).toUpperCase()) && { neededBy: '2026-11-25' }), ...body }, TYPES, HELD, TODAY);
 const fails = (fn: () => unknown, message: RegExp) => {
   expect(fn).toThrow(BadRequestException);
   expect(fn).toThrow(message);
@@ -16,6 +18,20 @@ const fails = (fn: () => unknown, message: RegExp) => {
 describe('planAssetTicket', () => {
   it('requires a title typed by the person', () => {
     fails(() => plan({ kind: 'NEW', items: [{ assetType: 'Laptop' }] }), /Title is required/);
+  });
+
+  it('new asset: an item outside the list is kept in the person\'s own words', () => {
+    const items = (list: any[]) => plan({ kind: 'NEW', title: 'Kit', items: list }).items;
+    expect(items([{ assetType: 'Laptop' }, { assetType: '  HDMI   cable ', custom: true, quantity: 2 }])).toEqual([
+      { assetType: 'Laptop', quantity: 1, note: null },
+      { assetType: 'HDMI cable', quantity: 2, note: null, custom: true },
+    ]);
+    // A name Apex already has is that type, so HR sees its stock.
+    expect(items([{ assetType: 'mouse', custom: true }])).toEqual([{ assetType: 'Mouse', quantity: 1, note: null }]);
+    fails(() => items([{ assetType: 'Mouse' }, { assetType: 'mouse', custom: true }]), /listed twice/);
+    fails(() => items([{ assetType: ' ', custom: true }]), /Say what item you need/);
+    fails(() => items([{ assetType: 'x'.repeat(61), custom: true }]), /at most 60 characters/);
+    fails(() => items([{ assetType: 'HDMI cable' }]), /from the list of asset types/);
   });
 
   it('accepts only the six kinds', () => {
@@ -32,8 +48,11 @@ describe('planAssetTicket', () => {
     fails(() => plan({ kind: 'REPAIR', title: 'Fix it', items: [{ assetId: 'zz', problem: 'x' }] }), /assigned to you now/);
   });
 
-  it('needed by: optional on new and replace, a real date, not in the past; ignored elsewhere', () => {
-    expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }] }).neededBy).toBeNull();
+  it('needed by: required on new and replace, a real date, not in the past; ignored elsewhere', () => {
+    for (const neededBy of [undefined, null, '']) {
+      fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy }), /Choose the date you need it by/);
+      fails(() => plan({ kind: 'REPLACE', title: 'Swap', items: [{ assetId: 'a1', problem: 'slow' }], neededBy }), /Choose the date you need it by/);
+    }
     expect(plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-25' }).neededBy?.toISOString()).toBe('2026-11-25T00:00:00.000Z');
     expect(plan({ kind: 'REPLACE', title: 'Swap', items: [{ assetId: 'a1', problem: 'slow' }], neededBy: '2026-11-18' }).neededBy?.toISOString()).toBe('2026-11-18T00:00:00.000Z');
     fails(() => plan({ kind: 'NEW', title: 'Kit', items: [{ assetType: 'Laptop' }], neededBy: '2026-11-17' }), /Needed by cannot be in the past/);
@@ -188,13 +207,37 @@ describe('assetTicketStages', () => {
 
   it('give to a colleague: approved, ready to collect, handed over (done)', () => {
     const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
-    expect(states(assetTicketStages('TRANSFER', request(), []))).toEqual(['Requested:done', 'Approved:current', 'Ready to collect:todo', 'Handed over:todo']);
-    expect(states(assetTicketStages('TRANSFER', approved, []))).toEqual(['Requested:done', 'Approved:done', 'Ready to collect:current', 'Handed over:todo']);
+    expect(states(assetTicketStages('TRANSFER', request(), []))).toEqual(['Requested:done', 'Approved:current', 'Forms sent:todo', 'Handed over:todo', 'Received:todo', 'Completed:todo']);
+    expect(states(assetTicketStages('TRANSFER', approved, []))).toEqual(['Requested:done', 'Approved:done', 'Forms sent:current', 'Handed over:todo', 'Received:todo', 'Completed:todo']);
+    // Marked ready before the two forms existed: it finishes the old way.
     const ready = { ...approved, readyAt: at('2026-11-19T07:00:00Z') };
     expect(states(assetTicketStages('TRANSFER', ready, []))).toEqual(['Requested:done', 'Approved:done', 'Ready to collect:done', 'Handed over:current']);
     const done = assetTicketStages('TRANSFER', { ...ready, handedOverAt: at('2026-11-19T08:00:00Z') }, []);
     expect(done.completed).toBe(true);
     expect(done.completedAt?.toISOString()).toBe('2026-11-19T08:00:00.000Z');
+  });
+
+  it('give to a colleague: either person may sign first, and it completes when the item has moved', () => {
+    const approved = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    const form = (purpose: string, status: string, recipientName: string) => ({ purpose, status, recipientName, sentAt: at('2026-11-19T07:00:00Z'), submittedAt: status === 'SENT' ? null : at('2026-11-19T08:00:00Z'), verifiedAt: null });
+    const taken = assetTicketStages('TRANSFER', approved, [form('HANDOVER', 'SENT', 'Sana Test'), form('ASSIGN', 'COMPLETED', 'Ravi Test')]);
+    expect(states(taken)).toEqual(['Requested:done', 'Approved:done', 'Forms sent:done', 'Handed over:current', 'Received:done', 'Completed:todo']);
+    expect(taken.stages[3].hint).toBe('Waiting for Sana Test');
+    const problem = assetTicketStages('TRANSFER', approved, [form('HANDOVER', 'COMPLETED', 'Sana Test'), form('ASSIGN', 'SUBMITTED', 'Ravi Test')]);
+    expect(problem.stages[4]).toMatchObject({ state: 'current', hint: 'HR to check the problem reported' });
+    const both = [form('HANDOVER', 'COMPLETED', 'Sana Test'), form('ASSIGN', 'COMPLETED', 'Ravi Test')];
+    expect(assetTicketStages('TRANSFER', { ...approved, handedOverAt: at('2026-11-19T08:00:00Z') }, both).completed).toBe(true);
+    const closed = assetTicketStages('TRANSFER', approved, [], false, [{ assetId: 'a1', assetCode: 'L-1', assetType: 'Laptop', given: false, closedAt: '2026-11-20T08:00:00.000Z' } as any]);
+    expect(states(closed)).toEqual(['Requested:done', 'Approved:done', 'Closed without giving it:done']);
+  });
+
+  it('give to a colleague: only the forms not out yet are missing', () => {
+    const approved = { decision: 'ACCEPTED', status: 'ACCEPTED' };
+    expect(transferFormsMissing('TRANSFER', approved, [])).toEqual(['HANDOVER', 'ASSIGN']);
+    expect(transferFormsMissing('TRANSFER', approved, [{ purpose: 'HANDOVER', status: 'SENT' }, { purpose: 'ASSIGN', status: 'CANCELLED' }])).toEqual(['ASSIGN']);
+    expect(transferFormsMissing('TRANSFER', { ...approved, readyAt: new Date() }, [])).toEqual([]);
+    expect(transferFormsMissing('TRANSFER', { decision: null }, [])).toEqual([]);
+    expect(transferFormsMissing('NEW', approved, [])).toEqual([]);
   });
 
   it('lost or stolen completes at approval', () => {
@@ -206,11 +249,13 @@ describe('assetTicketStages', () => {
     expect(approved.completedAt?.toISOString()).toBe('2026-11-19T06:00:00.000Z');
   });
 
-  it('repair or damage completes at HR approval (HR then logs the repair), never with forms', () => {
+  it('repair or damage goes like a return; one completed before the return form existed stays completed', () => {
     const waiting = assetTicketStages('REPAIR', request(), []);
-    expect(states(waiting)).toEqual(['Requested:done', 'Approved:current']);
-    const approved = assetTicketStages('REPAIR', request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') }), []);
-    expect(approved.completed).toBe(true);
+    expect(states(waiting)).toEqual(['Requested:done', 'Approved:current', 'Handover form sent:todo', 'Handed over:todo', 'Checked in:todo']);
+    const decided = request({ decision: 'ACCEPTED', decidedAt: at('2026-11-19T06:00:00Z') });
+    expect(assetTicketStages('REPAIR', decided, []).completed).toBe(false);
+    expect(assetTicketStages('REPAIR', decided, [form({ purpose: 'HANDOVER', status: 'COMPLETED', submittedAt: at('2026-11-19T08:00:00Z'), verifiedAt: at('2026-11-19T09:00:00Z') })]).completed).toBe(true);
+    expect(assetTicketStages('REPAIR', { ...decided, status: 'COMPLETED' }, []).completed).toBe(true);
   });
 
   it('new and replace show Ready to collect / Handed over once recorded, without holding up completion', () => {
@@ -256,7 +301,7 @@ describe('describeItem and formPurposesFor', () => {
     // A transfer moves the item on Handed over; lost or stolen is only marked missing: no forms.
     expect(formPurposesFor('TRANSFER')).toEqual([]);
     expect(formPurposesFor('LOST')).toEqual([]);
-    expect(formPurposesFor('REPAIR')).toEqual([]);
+    expect(formPurposesFor('REPAIR')).toEqual(['HANDOVER']);
   });
 
   it('kinds that hand something over', () => {
@@ -322,7 +367,55 @@ describe('extraWaiting: an extra asset keeps the ticket open', () => {
   });
 });
 
-describe('manager step (Block 7 item 8)', () => {
+describe('a form sent without an item that has none spare (owner, 29 Dec 2026)', () => {
+  const at = (iso: string, status = 'COMPLETED') => ({ purpose: 'ASSIGN', status, sentAt: new Date(iso), submittedAt: new Date(iso), verifiedAt: new Date(iso) });
+  const first = at('2026-12-29T05:00:00Z');
+  const items = markLeft([
+    { assetType: 'Desktop', given: true }, { assetType: 'Laptop', given: true }, { assetType: 'Mouse', given: false },
+  ], ['DESKTOP', 'MOUSE', 'CHAIR'], first.sentAt);
+  const request = { createdAt: new Date('2026-12-29T04:00:00Z'), decision: 'ACCEPTED', decidedAt: new Date('2026-12-29T04:30:00Z') };
+
+  it('marks only the approved item that was left out', () => {
+    expect(items.map((item) => Boolean(item.leftAt))).toEqual([true, false, false]);
+  });
+  it('keeps the request open, saying what is still to give, until a later form goes out and is done', () => {
+    expect(stillWaiting(items, [first])).toBe('Still to give: Desktop');
+    const held = assetTicketStages('NEW', request, [first], stillWaiting(items, [first]));
+    expect(held.completed).toBe(false);
+    expect(held.stages[held.stages.length - 1]).toMatchObject({ key: 'COMPLETED', state: 'current', hint: 'Still to give: Desktop' });
+    const both = [first, at('2026-12-30T05:00:00Z')];
+    expect(assetTicketStages('NEW', request, both, stillWaiting(items, both)).completed).toBe(true);
+    expect(leftWaiting(items, [first, at('2026-12-30T05:00:00Z', 'CANCELLED')])).toHaveLength(1);
+  });
+  it('HR closes it: only what was not given is refused, and the request can complete', () => {
+    const two = markLeft([{ assetType: 'Laptop', quantity: 2, given: true }, { assetType: 'Desktop', given: true }], ['LAPTOP', 'DESKTOP'], first.sentAt);
+    const needs = issueNeeds('NEW', two, new Map([['LAPTOP', 1]]));
+    const out = closeLeft(two, leftWaiting(two, [first]), needs, 'Not in stock', new Date('2026-12-29T06:00:00Z'), 'Hema Testname');
+    const no = { given: false, decisionNote: 'Not in stock', closedAt: '2026-12-29T06:00:00.000Z', closedByName: 'Hema Testname' };
+    expect(out.items).toEqual([{ assetType: 'Laptop', quantity: 1, given: true }, { assetType: 'Desktop', ...no }, { assetType: 'Laptop', quantity: 1, ...no }]);
+    expect(out.closed).toHaveLength(2);
+    expect(issueNeeds('NEW', out.items, new Map([['LAPTOP', 1]])).every((need) => need.remaining === 0)).toBe(true);
+    expect(assetTicketStages('NEW', request, [first], stillWaiting(out.items, [first])).completed).toBe(true);
+  });
+  it('nothing left out: nothing waits', () => expect(stillWaiting([{ assetType: 'Laptop', given: true }], [first])).toBe(false));
+});
+
+describe('manager step switched off (owner, 29 Dec 2026)', () => {
+  const base = { createdAt: new Date('2026-12-08T05:00:00Z'), decision: null, decidedAt: null, managerId: 'm-1', managerName: 'Mira Testname' };
+  it('no kind waits for a manager: HR is next, also on requests that were waiting', () => {
+    expect(ASSET_TICKET_KINDS.filter(hasManagerStep)).toEqual([]);
+    expect(managerWaiting('NEW', { managerId: 'm-1', managerDecision: null })).toBe(false);
+    expect(assetTicketStages('NEW', { ...base, managerDecision: null }, []).stages.slice(0, 2).map((s) => `${s.label}:${s.state}`)).toEqual(['Requested:done', 'Approved:current']);
+  });
+  it('what a manager decided before stays shown, and a refused request stays closed', () => {
+    expect(assetTicketStages('NEW', { ...base, managerDecision: 'APPROVED' }, []).stages[1].label).toBe('Manager approved');
+    expect(assetTicketStages('NEW', { ...base, managerDecision: 'REJECTED' }, []).completed).toBe(true);
+  });
+});
+
+describe('manager step (Block 7 item 8), when switched on', () => {
+  beforeAll(() => { MANAGER_STEP.on = true; });
+  afterAll(() => { MANAGER_STEP.on = false; });
   const at = (iso: string) => new Date(iso);
   const base = { createdAt: at('2026-12-08T05:00:00Z'), decision: null, decidedAt: null };
   const states = (result: ReturnType<typeof assetTicketStages>) => result.stages.map((stage) => `${stage.label}:${stage.state}`);
@@ -383,5 +476,87 @@ describe('planManagerDecision', () => {
     expect(planManagerDecision({ decision: 'REJECTED' })).toEqual({ decision: 'REJECTED', note: null });
     fails(() => planManagerDecision({ decision: 'ACCEPTED' }), /Approve or Not approve/);
     fails(() => planManagerDecision({ decision: 'APPROVED', note: 'x'.repeat(1001) }), /1000/);
+  });
+});
+
+describe('Office supplies', () => {
+  const supply = (items: any[], more: any = {}) => planAssetTicket({ kind: 'SUPPLY', title: 'Office supplies', items, ...more }, TYPES, HELD, TODAY);
+
+  it('takes anything by name with its own number; the date is optional', () => {
+    expect(supply([{ assetType: ' Spoons ', quantity: 50 }, { assetType: 'Chair' }])).toMatchObject({
+      kind: 'SUPPLY', neededBy: null, items: [{ assetType: 'Spoons', quantity: 50 }, { assetType: 'Chair', quantity: 1 }],
+    });
+    expect(() => supply([])).toThrow('at least one thing');
+    expect(() => supply([{ assetType: ' ' }])).toThrow('Say what you need');
+    expect(() => supply([{ assetType: 'Pen' }, { assetType: 'pen' }])).toThrow('listed twice');
+    expect(() => supply([{ assetType: 'Pen', quantity: 101 }])).toThrow('1 to 100');
+    expect(() => supply([{ assetType: 'Pen' }], { neededBy: '2020-01-01' })).toThrow('in the past');
+  });
+
+  it('goes to HR only, sends no form, and is done once handed over', () => {
+    expect(hasManagerStep('SUPPLY')).toBe(false);
+    expect(formPurposesFor('SUPPLY')).toEqual([]);
+    const at = new Date('2026-11-20T00:00:00Z');
+    const request = { createdAt: at, decision: 'ACCEPTED', decidedAt: at };
+    expect(assetTicketStages('SUPPLY', request, []).stages.map((s) => s.label)).toEqual(['Requested', 'Approved', 'Ready to collect', 'Handed over', 'Received']);
+    expect(assetTicketStages('SUPPLY', { ...request, readyAt: at }, []).completed).toBe(false);
+    expect(assetTicketStages('SUPPLY', { ...request, readyAt: at, handedOverAt: at }, []).completed).toBe(false);
+    expect(assetTicketStages('SUPPLY', { ...request, readyAt: at, handedOverAt: at, status: 'COMPLETED' }, [])).toMatchObject({ completed: true, completedAt: at });
+    const last = (item: any) => assetTicketStages('SUPPLY', { ...request, readyAt: at, handedOverAt: at, status: 'COMPLETED' }, [], false, [{ assetType: 'Pen', ...item }]).stages.at(-1)!.label;
+    expect([last({}), last({ receivedAt: at.toISOString() }), last({ receivedAt: at.toISOString(), autoClosed: true })]).toEqual(['Handed over', 'Received', 'Closed automatically']);
+  });
+});
+
+describe('replacement with none spare: the employee keeps or returns the old item', () => {
+  const at = new Date('2026-12-29T05:00:00Z');
+  const form = (purpose: string, status = 'COMPLETED') => ({ purpose, status, sentAt: at, submittedAt: at, verifiedAt: at });
+  const item = (assetId: string, assetType: string, over: any = {}) => ({ assetId, assetCode: assetId.toUpperCase(), assetType, given: true, ...over });
+  const need = (key: string, remaining: number) => ({ key, label: key, approved: 1, picked: 1 - remaining, remaining });
+  const request = { createdAt: at, decision: 'ACCEPTED', decidedAt: at, status: 'ACCEPTED' };
+  const stage = (items: any[], forms: any[]) => assetTicketStages('REPLACE', request, forms, waitingFor(items, forms), items);
+
+  it('a kept item holds the request open; once the new one is issued the old one is due, then it completes', () => {
+    const items = [item('l-1', 'LAPTOP'), item('m-5', 'MOUSE', { old: 'KEPT' })];
+    const forms = [form('ASSIGN'), form('HANDOVER')];
+    expect(owedItems(items, forms)).toHaveLength(1);
+    expect(stage(items, forms)).toMatchObject({ completed: false });
+    expect(waitingFor(items, forms)).toBe('Still to give: MOUSE');
+    expect(settleOldItems(items, [need('LAPTOP', 0), need('MOUSE', 1)], new Set(['m-5'])).items).toBe(items);
+
+    const issued = settleOldItems(items, [need('LAPTOP', 0), need('MOUSE', 0)], new Set(['m-5']));
+    expect(issued.due.map((row) => row.assetCode)).toEqual(['M-5']);
+    expect(waitingFor(issued.items, forms)).toBe('Old item to come back: M-5');
+    expect(stage(issued.items, forms).completed).toBe(false);
+
+    const back = settleOldItems(issued.items, [need('LAPTOP', 0), need('MOUSE', 0)], new Set());
+    expect(back.items[1].old).toBe('SETTLED');
+    expect(stage(back.items, forms).completed).toBe(true);
+  });
+
+  it('a new item goes first to the one with nothing to use', () => {
+    const items = [item('m-1', 'MOUSE', { old: 'KEPT' }), item('m-2', 'MOUSE', { old: 'GIVEN_BACK' })];
+    expect(settleOldItems(items, [need('MOUSE', 1)], new Set(['m-1'])).items.map((row) => row.old)).toEqual(['KEPT', 'SETTLED']);
+  });
+
+  it('only one item, kept: HR may close it without any form, and the request completes', () => {
+    const items = [item('m-5', 'MOUSE', { old: 'KEPT' })];
+    const forms = [form('HANDOVER', 'CANCELLED')];
+    expect(stage(items, forms).completed).toBe(false);
+    expect(closeBlockedBy('REPLACE', forms, items)).toBeNull();
+    const closed = [{ ...items[0], given: false, closedAt: '2026-12-29T06:00:00.000Z' }];
+    expect(stage(closed, forms)).toMatchObject({ completed: true, completedAt: new Date('2026-12-29T06:00:00.000Z') });
+  });
+
+  it('returned with nothing new: closing waits for HR to check the old one in', () => {
+    const items = [item('m-5', 'MOUSE', { given: false, old: 'GIVEN_BACK', closedAt: '2026-12-29T06:00:00.000Z' })];
+    expect(stage(items, [form('HANDOVER', 'SUBMITTED')]).completed).toBe(false);
+    expect(stage(items, [form('HANDOVER')]).completed).toBe(true);
+  });
+
+  it('an ordinary replacement still needs both forms', () => {
+    const items = [item('l-1', 'LAPTOP')];
+    expect(stage(items, [form('ASSIGN')]).completed).toBe(false);
+    expect(stage(items, [form('ASSIGN'), form('HANDOVER')]).completed).toBe(true);
+    expect(closeBlockedBy('REPLACE', [form('ASSIGN')], items)).toMatch('Send the return form');
   });
 });

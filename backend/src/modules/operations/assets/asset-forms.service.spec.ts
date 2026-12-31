@@ -26,9 +26,12 @@ function setup(form: any = {}) {
     companyAsset: { findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'asset-new', assetCode: 'L-99' }) },
     assetType: { findFirst: jest.fn().mockResolvedValue({ id: 'type-laptop', codePrefix: 'L' }) },
     assetForm: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(baseForm), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    assetFormItem: { create: jest.fn(), update: jest.fn() },
+    assetFormItem: { create: jest.fn(), update: jest.fn(), deleteMany: jest.fn() },
     assetAllocation: { create: jest.fn().mockResolvedValue({ id: 'alloc-new' }), update: jest.fn(), findFirst: jest.fn() },
     assetRepair: { create: jest.fn() },
+    assetRequest: { findUnique: jest.fn().mockResolvedValue(null) },
+    // The photo the employee took on this form (asset-form-signatures.spec.ts covers it).
+    assetSignature: { findFirst: jest.fn().mockResolvedValue({ id: 'photo-1' }) },
     assetAuditEvent: { create: jest.fn() },
   };
   const prisma = {
@@ -44,6 +47,19 @@ function setup(form: any = {}) {
   const config = { get: jest.fn((_key: string, fallback: string) => fallback) } as any;
   return { tx, prisma, email, notifications, service: new AssetFormsService(prisma, email, notifications, config) };
 }
+
+describe('AssetFormsService.types', () => {
+  it('adds the approved items the employee typed on the ticket to the Apex types', async () => {
+    const { prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValue(EMPLOYEE);
+    prisma.assetForm.findUnique.mockResolvedValue({ id: 'form-1', recipientId: 'emp-1', assetRequestId: 'req-1', items: [] });
+    prisma.assetType = { findMany: jest.fn().mockResolvedValue([{ name: 'Laptop' }, { name: 'LAPTOP' }]) };
+    prisma.assetRequest = { findUnique: jest.fn().mockResolvedValue({ requestedItems: [
+      { assetType: 'Laptop', given: true }, { assetType: 'HDMI cable', custom: true, given: true }, { assetType: 'Pendrive', custom: true, given: false },
+    ] }) };
+    await expect(service.types({ id: 'emp-1' }, 'form-1')).resolves.toEqual(['HDMI CABLE', 'LAPTOP']);
+  });
+});
 
 describe('AssetFormsService.send', () => {
   it('lets only HR and admins send forms', async () => {
@@ -61,6 +77,18 @@ describe('AssetFormsService.send', () => {
     await service.send({ id: 'sa-1' }, { purpose: 'ASSIGN', scope: 'SINGLE', recipientId: 'emp-1' });
 
     expect(tx.assetForm.create.mock.calls[0][0].data).toMatchObject({ sentById: 'sa-1', sentByName: 'Sudhir SuperAdmin' });
+  });
+
+  it('sent without an item that has none spare: the request remembers what is still to give', async () => {
+    const { tx, prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce(HR).mockResolvedValueOnce(RECIPIENT);
+    prisma.assetRequest = { findUnique: jest.fn().mockResolvedValue({ id: 'req-1', decision: 'ACCEPTED', employeeId: 'emp-1', requestType: 'ASSET_REQUEST' }) };
+    tx.assetRequest = { findUnique: jest.fn().mockResolvedValue({ requestedItems: [{ assetType: 'Desktop', given: true }, { assetType: 'Laptop', given: true }] }), update: jest.fn() } as any;
+    tx.assetForm.create.mockResolvedValue({ id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', scope: 'SINGLE', sentAt: new Date('2026-12-29T05:00:00Z'), recipientId: 'emp-1', recipientName: 'Sana', recipientEmail: RECIPIENT.email, sentByName: HR.name, items: [] });
+
+    await service.send({ id: 'hr-1' }, { purpose: 'ASSIGN', scope: 'SINGLE', recipientId: 'emp-1', assetRequestId: 'req-1', later: ['DESKTOP'] });
+
+    expect((tx.assetRequest as any).update).toHaveBeenCalledWith({ where: { id: 'req-1' }, data: { requestedItems: [{ assetType: 'Desktop', given: true, leftAt: '2026-12-29T05:00:00.001Z' }, { assetType: 'Laptop', given: true }] } });
   });
 
   it('sends an empty form for the employee to fill in and notifies them', async () => {
@@ -120,7 +148,7 @@ describe('AssetFormsService.detail pre-fill', () => {
 });
 
 describe('AssetFormsService.submit (assign)', () => {
-  const body = (overrides: any = {}) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items: [entry()], ...overrides });
+  const body = (overrides: any = {}) => ({ acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items: [entry()], ...overrides });
 
   it('needs the confirmation box ticked', async () => {
     const { service } = setup();
@@ -161,7 +189,7 @@ describe('AssetFormsService.submit (assign)', () => {
     expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'asset-l36' }, data: { status: 'ALLOCATED', chargerIncluded: true } });
     expect(tx.assetFormItem.create).toHaveBeenCalledWith({ data: expect.objectContaining({ brandModel: 'Lenovo ThinkPad', outcome: 'ASSIGNED', active: false, allocationId: 'alloc-new' }) });
     expect(tx.assetForm.updateMany).toHaveBeenCalledWith({ where: { id: 'form-1', status: 'SENT' }, data: expect.objectContaining({
-      status: 'COMPLETED', enteredName: 'Sana Sample', enteredEmployeeCode: 'TE-21', issuedByName: 'Hema Testname', acknowledgementText: expect.stringContaining('I, Sana Sample, confirm'),
+      status: 'COMPLETED', enteredName: 'Sana Sample', enteredEmployeeCode: 'TE-21', issuedByName: 'Hema Testname', acknowledgementText: expect.stringContaining('I, Sana Sample, acknowledge that I have received the asset(s)'),
     }) });
     expect(notifications.sendNotification).toHaveBeenCalledWith('hr-1', 'assetForm', expect.objectContaining({ message: 'Assigned: L-36.' }));
   });
@@ -186,7 +214,7 @@ describe('AssetFormsService.submit (assign)', () => {
 });
 
 describe('AssetFormsService.submit (handover)', () => {
-  const body = (item: any = {}) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items: [entry(item)] });
+  const body = (item: any = {}) => ({ acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items: [entry(item)] });
 
   it('puts handed-over assets into Return pending until HR checks them in', async () => {
     const { tx, service } = setup({ purpose: 'HANDOVER' });
@@ -211,7 +239,7 @@ describe('AssetFormsService: assets not in Apex yet', () => {
     unregistered: true, assetType: 'Laptop', enteredAssetCode: 'L-99', brandModel: 'Dell Latitude', serialNumber: 'DL-555', ownership: 'OWNED',
     entityName: 'Company', condition: 'Good', date: '2026-11-12', chargerIncluded: true, ...overrides,
   });
-  const body = (items: any[]) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items });
+  const body = (items: any[]) => ({ acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', issuedDate: '2026-11-12', items });
   const reviewForm = (purpose: string, item: any = {}) => ({
     id: 'form-1', formCode: 'AF-1', purpose, status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Sana', issuedByName: 'Hema Testname', items: [{
       id: 'i1', assetId: null, assetCode: null, unregistered: true, enteredAssetCode: 'L-99', assetTypeName: 'LAPTOP', brandModel: 'Dell Latitude',
@@ -240,6 +268,21 @@ describe('AssetFormsService: assets not in Apex yet', () => {
     tx.companyAsset.findMany.mockResolvedValue([]);
     tx.companyAsset.findFirst.mockResolvedValueOnce({ assetCode: 'L-36' });
     await expect(service.submit({ id: 'emp-1' }, 'form-1', body([unlisted({ enteredAssetCode: 'l-36' })]))).rejects.toThrow('L-36 is in Apex');
+  });
+
+  it('an approved "Other" item may have no serial number; the rest of the ticket does not change the rule', async () => {
+    const requestedItems = [{ assetType: 'HDMI cable', custom: true, given: true }, { assetType: 'Pendrive', custom: true, given: false }, { assetType: 'Laptop', given: true }];
+    const submit = async (assetType: string) => {
+      const { tx, service } = setup({ assetRequestId: 'req-1' });
+      (tx as any).assetRequest = { findUnique: jest.fn().mockResolvedValue({ requestedItems }) };
+      tx.companyAsset.findMany.mockResolvedValue([]);
+      await service.submit({ id: 'emp-1' }, 'form-1', body([unlisted({ assetType, serialNumber: '' })]));
+      return tx;
+    };
+    const tx = await submit('HDMI cable');
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ assetTypeName: 'HDMI CABLE', serialNumber: null, unregistered: true });
+    await expect(submit('Pendrive')).rejects.toThrow('Enter the serial number of asset 1');
+    await expect(submit('Laptop')).rejects.toThrow('Enter the serial number of asset 1');
   });
 
   it('needs the serial number, even with a sticker', async () => {
@@ -347,6 +390,34 @@ describe('AssetFormsService review, verify and cancel', () => {
     expect(tx.assetRepair.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assetId: 'asset-m04', issues: 'Scroll wheel broken' }) });
   });
 
+  it('a return for a repair request sends the asset to Repairs with what the employee said, unless HR unticks it', async () => {
+    const { tx, prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValue(HR);
+    const item = (id: string, assetId: string) => ({ id, assetId, brandModel: 'Lenovo', specification: null, returnDate: new Date('2026-11-12'), employeeCondition: 'Damaged' });
+    tx.assetForm.findUnique.mockResolvedValue({ id: 'form-2', formCode: 'AF-2', purpose: 'HANDOVER', status: 'SUBMITTED', recipientId: 'emp-1', assetRequestId: 'req-1', items: [item('i1', 'asset-l36'), item('i2', 'asset-m04')] });
+    tx.assetRequest.findUnique.mockResolvedValue({ requestType: 'ASSET_REPAIR', requestedItems: [{ assetId: 'asset-l36', problem: 'Screen cracked' }] });
+
+    await service.verify({ id: 'hr-1' }, 'form-2', { items: [{ itemId: 'i2', needsRepair: false }] });
+
+    expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'asset-l36' }, data: { status: 'IN_REPAIR' } });
+    expect(tx.companyAsset.update).toHaveBeenCalledWith({ where: { id: 'asset-m04' }, data: { status: 'AVAILABLE' } });
+    expect(tx.assetRepair.create).toHaveBeenCalledTimes(1);
+    expect(tx.assetRepair.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assetId: 'asset-l36', issues: 'Screen cracked' }) });
+  });
+
+  it('an ordinary return: a damaged item goes to Repairs unless HR unticks it or finds it good', async () => {
+    const { tx, prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValue(HR);
+    const item = (id: string, employeeCondition: string) => ({ id, assetId: `asset-${id}`, brandModel: 'Lenovo', specification: null, returnDate: new Date('2026-11-12'), employeeCondition, employeeRemark: id === 'i1' ? 'Hinge broken' : null });
+    tx.assetForm.findUnique.mockResolvedValue({ id: 'form-2', formCode: 'AF-2', purpose: 'HANDOVER', status: 'SUBMITTED', recipientId: 'emp-1', assetRequestId: null, items: [item('i1', 'Damaged'), item('i2', 'Damaged'), item('i3', 'Damaged'), item('i4', 'Good'), item('i5', 'Good')] });
+
+    await service.verify({ id: 'hr-1' }, 'form-2', { items: [{ itemId: 'i2', needsRepair: false }, { itemId: 'i3', condition: 'Good' }, { itemId: 'i5', condition: 'Damaged' }] });
+
+    const status = Object.fromEntries(tx.companyAsset.update.mock.calls.map(([call]: any) => [call.where.id, call.data.status]));
+    expect(status).toEqual({ 'asset-i1': 'IN_REPAIR', 'asset-i2': 'AVAILABLE', 'asset-i3': 'AVAILABLE', 'asset-i4': 'AVAILABLE', 'asset-i5': 'IN_REPAIR' });
+    expect(tx.assetRepair.create).toHaveBeenCalledWith({ data: expect.objectContaining({ assetId: 'asset-i1', issues: 'Hinge broken' }) });
+  });
+
   it('cancelling puts any reserved asset back', async () => {
     const { tx, prisma, service } = setup();
     prisma.user.findUnique.mockResolvedValue(HR);
@@ -425,7 +496,7 @@ describe('Assets HR picked on the ticket (pre-filled issuance form)', () => {
     id: 'i1', assetId: 'asset-l36', assetCode: 'L-36', assetTypeName: 'LAPTOP', brandModel: 'Lenovo', active: true, outcome: null,
     issueDate: new Date('2026-11-20T00:00:00.000Z'), conditionAtIssue: 'Good', chargerIncluded: true, priorAssetStatus: 'AVAILABLE', ...overrides,
   });
-  const confirmBody = (confirm: any[]) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', confirm });
+  const confirmBody = (confirm: any[]) => ({ acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', confirm });
 
   it('picking assets needs an issuance form sent from an asset ticket', async () => {
     const { prisma, service } = setup();
@@ -454,7 +525,7 @@ describe('Assets HR picked on the ticket (pre-filled issuance form)', () => {
     await expect(service.submit({ id: 'emp-1' }, 'form-1', confirmBody([{ itemId: 'i1', ok: false, remark: ' ' }]))).rejects.toThrow('Say what is wrong with L-36.');
     await service.submit({ id: 'emp-1' }, 'form-1', confirmBody([{ itemId: 'i1', ok: false, remark: 'Serial does not match' }]));
 
-    expect(tx.assetFormItem.update).toHaveBeenCalledWith({ where: { id: 'i1' }, data: expect.objectContaining({ response: 'PROBLEM', employeeRemark: 'Serial does not match', outcome: 'PENDING_REVIEW' }) });
+    expect(tx.assetFormItem.update).toHaveBeenCalledWith({ where: { id: 'i1' }, data: expect.objectContaining({ response: 'NOT_RECEIVED', employeeRemark: 'Serial does not match', outcome: 'PENDING_REVIEW' }) });
     expect(tx.assetAllocation.create).not.toHaveBeenCalled();
     expect(tx.companyAsset.update).not.toHaveBeenCalled();
     expect(tx.assetForm.updateMany.mock.calls[0][0].data.status).toBe('SUBMITTED');
@@ -471,12 +542,115 @@ describe('Assets HR picked on the ticket (pre-filled issuance form)', () => {
     const { tx, prisma, service } = setup();
     prisma.user.findUnique.mockResolvedValue(HR);
     tx.assetForm.findUnique.mockResolvedValue({ id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', status: 'SUBMITTED', recipientId: 'emp-1', recipientName: 'Sana', items: [
-      pickedItem({ outcome: 'PENDING_REVIEW', response: 'PROBLEM', employeeRemark: 'Damaged screen' }),
+      pickedItem({ outcome: 'PENDING_REVIEW', response: 'NOT_RECEIVED', employeeRemark: 'Damaged screen' }),
     ] });
 
     await service.review({ id: 'hr-1' }, 'form-1', { items: [{ itemId: 'i1', decision: 'REJECT' }] });
 
     expect(tx.companyAsset.updateMany).toHaveBeenCalledWith({ where: { id: 'asset-l36', status: 'RESERVED' }, data: { status: 'AVAILABLE' } });
     expect(tx.assetFormItem.update).toHaveBeenCalledWith({ where: { id: 'i1' }, data: expect.objectContaining({ active: false, outcome: 'REJECTED' }) });
+  });
+});
+
+describe('Custom items HR types on the form', () => {
+  const sendCustom = async (body: any, prepare: (tx: any) => void = () => undefined) => {
+    const ctx = setup();
+    const { tx, prisma } = ctx;
+    prisma.user.findUnique.mockResolvedValue(HR);
+    prisma.user.findMany.mockResolvedValue([RECIPIENT]);
+    prisma.assetForm.findMany = jest.fn().mockResolvedValue([]);
+    tx.assetForm.create.mockImplementation(async ({ data }: any) => ({ id: 'form-1', ...data, items: [] }));
+    tx.companyAsset.findMany.mockResolvedValue([{ assetCode: 'OTH-04' }]);
+    tx.companyAsset.updateMany.mockResolvedValue({ count: 1 });
+    tx.companyAsset.create.mockImplementation(async ({ data }: any) => ({ id: 'asset-new', assetCode: data.assetCode }));
+    tx.assetType = { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'type-new' }), update: jest.fn(), findMany: jest.fn() } as any;
+    prepare(tx);
+    await ctx.service.send({ id: 'hr-1' }, { scope: 'MULTIPLE', recipientIds: ['emp-1'], ...body });
+    return tx as any;
+  };
+
+  it('issue: registers the item with its own type and holds it for the person', async () => {
+    const tx = await sendCustom({ purpose: 'ASSIGN', custom: { 'emp-1': [{ name: ' HDMI  cable ', serialNumber: 'SN-7' }] } });
+    expect(tx.assetType.create.mock.calls[0][0].data).toEqual({ name: 'HDMI CABLE', isActive: true });
+    expect(tx.companyAsset.create.mock.calls[0][0].data).toMatchObject({ assetCode: 'OTH-05', assetTypeId: 'type-new', brandModel: 'HDMI cable', serialNumber: 'SN-7', modelNumber: 'SN-7', status: 'AVAILABLE' });
+    expect(tx.companyAsset.updateMany).toHaveBeenCalledWith({ where: { id: 'asset-new', status: 'AVAILABLE' }, data: { status: 'RESERVED' } });
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ assetId: 'asset-new', assetCode: 'OTH-05', assetTypeName: 'HDMI CABLE', serialNumber: 'SN-7', active: true, position: 1 });
+    expect(tx.assetForm.create.mock.calls[0][0].data.scope).toBe('SINGLE');
+  });
+
+  it('issue: the serial number may be left out', async () => {
+    const tx = await sendCustom({ purpose: 'ASSIGN', custom: { 'emp-1': [{ name: 'Pendrive' }] } });
+    expect(tx.companyAsset.create.mock.calls[0][0].data.serialNumber).toBeNull();
+  });
+
+  it('return: goes on the form without touching the inventory', async () => {
+    const tx = await sendCustom({ purpose: 'HANDOVER', custom: { 'emp-1': [{ name: 'HDMI cable', serialNumber: 'SN-7' }] } });
+    expect(tx.companyAsset.create).not.toHaveBeenCalled();
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ assetId: null, unregistered: true, active: false, assetTypeName: 'HDMI CABLE', serialNumber: 'SN-7' });
+  });
+
+  it('refuses a missing name, a repeated serial number, one already in Apex, and someone not on the batch', async () => {
+    const issue = (items: any[], prepare?: any, who = 'emp-1') => sendCustom({ purpose: 'ASSIGN', custom: { [who]: items } }, prepare);
+    await expect(issue([{ name: ' ' }])).rejects.toThrow('Type the asset type');
+    await expect(issue([{ name: 'A', serialNumber: 'x1' }, { name: 'B', serialNumber: 'X1' }])).rejects.toThrow('typed twice');
+    await expect(issue([{ name: 'A', serialNumber: 'x1' }], (tx: any) => tx.companyAsset.findFirst.mockResolvedValue({ assetCode: 'L-12' }))).rejects.toThrow('already in Apex as L-12');
+    await expect(issue([{ name: 'A' }], undefined, 'emp-9')).rejects.toThrow('not on this batch');
+  });
+
+  it('the employee\'s own "Other" item needs no serial number, unless it is an asset type Apex has', async () => {
+    const submit = async (assetType: string) => {
+      const { tx, service } = setup({ purpose: 'HANDOVER', items: [] });
+      tx.companyAsset.findMany.mockResolvedValue([]);
+      (tx.assetType as any).findMany = jest.fn().mockResolvedValue([{ name: 'Laptop' }]);
+      await service.submit({ id: 'emp-1' }, 'form-1', { acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', items: [{ ...entry(), assetId: undefined, unregistered: true, custom: true, assetType, serialNumber: '' }] });
+      return tx as any;
+    };
+    const tx = await submit('Pendrive');
+    // HR's typed lines make way for what the employee sent back.
+    expect(tx.assetFormItem.deleteMany).toHaveBeenCalledWith({ where: { formId: 'form-1', active: false, outcome: null } });
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ assetTypeName: 'PENDRIVE', response: 'HANDED_OVER', active: true });
+    await expect(submit('laptop')).rejects.toThrow('serial number');
+  });
+});
+
+describe('Return form: the assets HR ticked', () => {
+  const HELD = { returned: false, userId: null, employeeId: 'emp-1', asset: asset({ status: 'ALLOCATED' }) };
+  const send = async (body: any) => {
+    const { tx, prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValue(HR);
+    prisma.user.findMany.mockResolvedValue([RECIPIENT]);
+    prisma.assetForm.findMany = jest.fn().mockResolvedValue([]);
+    prisma.assetAllocation = { findMany: jest.fn().mockResolvedValue([HELD]) };
+    tx.assetForm.create.mockImplementation(async ({ data }: any) => ({ id: 'form-1', ...data, items: [] }));
+    await service.send({ id: 'hr-1' }, { scope: 'MULTIPLE', recipientIds: ['emp-1'], ...body });
+    return tx as any;
+  };
+
+  it('go on the form with a custom item after them, and nothing moves yet', async () => {
+    const tx = await send({ purpose: 'HANDOVER', returns: { 'emp-1': ['asset-l36'] }, custom: { 'emp-1': [{ name: 'HDMI cable' }] } });
+    const [first, second] = tx.assetFormItem.create.mock.calls.map((call: any) => call[0].data);
+    expect(first).toMatchObject({ assetId: 'asset-l36', assetCode: 'L-36', active: false, position: 1 });
+    expect(second).toMatchObject({ assetId: null, assetTypeName: 'HDMI CABLE', position: 2 });
+    expect(tx.companyAsset.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('must be with that person now, and only on a return form', async () => {
+    await expect(send({ purpose: 'HANDOVER', returns: { 'emp-1': ['asset-other'] } })).rejects.toThrow('no longer with that person');
+    await expect(send({ purpose: 'ASSIGN', returns: { 'emp-1': ['asset-l36'] } })).rejects.toThrow('only on return forms');
+  });
+
+  it('cancelling the form leaves its assets alone', async () => {
+    const { tx, prisma, service } = setup();
+    prisma.user.findUnique.mockResolvedValue(HR);
+    tx.assetForm.findUnique.mockResolvedValue({ id: 'form-1', status: 'SENT', purpose: 'HANDOVER', recipientId: 'emp-1', items: [{ id: 'i-1', assetId: 'asset-l36', active: false, priorAssetStatus: 'ALLOCATED' }] });
+    await service.cancel({ id: 'hr-1' }, 'form-1', {});
+    expect(tx.companyAsset.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a rental company typed by hand is accepted', async () => {
+    const { tx, service } = setup({ purpose: 'HANDOVER', items: [] });
+    tx.companyAsset.findMany.mockResolvedValue([asset({ status: 'ALLOCATED' })]);
+    await service.submit({ id: 'emp-1' }, 'form-1', { acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', items: [entry({ ownership: 'RENTED', entityName: 'Rentex' })] });
+    expect(tx.assetFormItem.create.mock.calls[0][0].data).toMatchObject({ ownership: 'RENTED', entityName: 'Rentex' });
   });
 });

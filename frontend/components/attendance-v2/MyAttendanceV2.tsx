@@ -165,7 +165,7 @@ export function MyAttendanceV2() {
                   requestAnimationFrame(() => openDay(request.date.slice(0, 10)));
                 }}>
                   <span><strong>{request.date.slice(0, 10)}</strong><small>{request.reason || 'Attendance correction'}</small></span>
-                  <span>{stageLabel(request.status)}</span>
+                  <span data-status={/REJECT/.test(request.status) ? 'rejected' : request.status === 'APPROVED' || request.status === 'HR_APPROVED' ? 'approved' : 'waiting'}>{stageLabel(request.status)}</span>
                 </button>
               ))
             ) : (

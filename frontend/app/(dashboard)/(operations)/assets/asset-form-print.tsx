@@ -5,20 +5,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import { ImageUp, PenLine, X } from 'lucide-react';
 import type { AssetForm } from './asset-form-shared';
-import { formTitle, formatDay, formatMoment, itemLabel, liveItems, signatureMethodLabel, typeLabel } from './asset-form-shared';
+import { liveItems } from './asset-form-shared';
 import { SignaturePad, dataUrlToBlob, useAuthedFile } from './asset-form-signature';
 
-/**
- * The printable asset form on letterhead (Block 7 item 4). Hidden on screen and
- * the only thing printed: "Download / print form" prints it, and the browser's
- * "Save as PDF" gives the file. The letterhead comes from the data: the entity on
- * each asset (the company itself for owned assets, otherwise the rental entity),
- * and the company's name, logo and address from Settings. No company name is
- * written into this code.
- */
+/** What goes on the company form (asset-form-sheet.tsx) besides the form itself: the company, the entity and HR's saved signature. */
 
 export type CompanyInfo = { companyName?: string | null; logoUrl?: string | null; registeredOffice?: string | null };
-export type PrintableForm = AssetForm & { acknowledgementPreview?: string };
 
 /** The entity names on the letterhead, from the assets on the form ("Company" is the company itself). */
 export function letterheadEntities(form: Pick<AssetForm, 'status' | 'items'>, companyName: string | null) {
@@ -27,118 +19,8 @@ export function letterheadEntities(form: Pick<AssetForm, 'status' | 'items'>, co
   return mapped.length ? mapped : companyName ? [companyName] : [];
 }
 
-const PRINT_CSS = `
-.apex-print-only { display: none; }
-@media print {
-  @page { size: A4; margin: 14mm; }
-  /* Take the screen page out of the flow (hidden but still laid out, it printed as blank pages). */
-  body *:not(.apex-print-only):not(.apex-print-only *):not(:has(.apex-print-only)) { display: none !important; }
-  body *:has(.apex-print-only) { visibility: hidden !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; }
-  .apex-print-only, .apex-print-only * { visibility: visible !important; }
-  .apex-print-only { display: block !important; position: static; width: 100%; color: #111827; background: #fff; }
-}`;
-
 export function useCompanyInfo() {
   return useQuery({ queryKey: ['settings', 'company'], queryFn: () => r<CompanyInfo>(api.get('/settings/company')), staleTime: 10 * 60_000, retry: false });
-}
-
-function Line({ label, value }: { label: string; value?: string | null }) {
-  return <div className="flex gap-2 text-[11pt]"><span className="w-44 shrink-0 text-gray-600">{label}:</span><b className="font-semibold">{value || '—'}</b></div>;
-}
-
-export function PrintableAssetForm({ form, company, employeeSignatureUrl, adminSignatureUrl, adminName }: {
-  form: PrintableForm; company: CompanyInfo | null; employeeSignatureUrl?: string | null; adminSignatureUrl?: string | null; adminName?: string | null;
-}) {
-  const isAssign = form.purpose === 'ASSIGN';
-  const items = liveItems(form);
-  const companyName = company?.companyName?.trim() || null;
-  const entities = letterheadEntities(form, companyName);
-  const ownedOnly = !entities.length || entities.every((name) => name === companyName);
-  const signer = form.enteredName ?? form.recipientName;
-  const ack = form.acknowledgementText ?? form.acknowledgementPreview?.replace('___', '____________________') ?? '';
-
-  return (
-    <div className="apex-print-only" aria-hidden="true">
-      <style>{PRINT_CSS}</style>
-      <header className="flex items-start justify-between gap-6 border-b-2 border-gray-800 pb-3">
-        <div>
-          <p className="text-[16pt] font-bold">{entities.join(' · ') || '—'}</p>
-          {ownedOnly && company?.registeredOffice && <p className="whitespace-pre-line text-[9pt] text-gray-600">{company.registeredOffice}</p>}
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {ownedOnly && company?.logoUrl && <img src={company.logoUrl} alt="" className="max-h-[18mm] max-w-[45mm] object-contain" />}
-      </header>
-
-      <h1 className="mt-4 text-center text-[14pt] font-bold uppercase">{formTitle(form.purpose, form.scope)}</h1>
-      <p className="text-center text-[10pt] text-gray-600">Form {form.formCode}{form.batchId ? ` · Batch ${form.batchId}` : ''} · Sent {formatDay(form.sentAt)} by {form.sentByName}</p>
-
-      <section className="mt-4 space-y-1">
-        <h2 className="text-[11pt] font-bold">1. Employee details</h2>
-        <Line label="Employee name" value={form.enteredName ?? form.recipientName} />
-        <Line label="Employee ID" value={form.enteredEmployeeCode ?? form.recipientEmployeeCode} />
-        <Line label="Department" value={form.enteredDepartment ?? form.recipientDepartment} />
-        <Line label="Designation" value={form.enteredDesignation ?? form.recipientDesignation} />
-        <h2 className="pt-2 text-[11pt] font-bold">2. Manager details</h2>
-        <Line label="Reporting manager" value={form.enteredManager ?? form.recipientManager} />
-      </section>
-
-      <section className="mt-4">
-        <h2 className="text-[11pt] font-bold">3. {isAssign ? 'Asset details' : 'Assets handed over'}</h2>
-        <table className="mt-1 w-full border-collapse text-[9.5pt]">
-          <thead>
-            <tr>{['Asset ID', 'Type', 'Brand / model', 'Serial number', 'Ownership', 'Condition', isAssign ? 'Issue date' : 'Return date'].map((head) => <th key={head} className="border border-gray-500 px-1.5 py-1 text-left">{head}</th>)}</tr>
-          </thead>
-          <tbody>
-            {items.length ? items.map((item) => (
-              <tr key={item.id}>
-                <td className="border border-gray-500 px-1.5 py-1">{itemLabel(item)}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{typeLabel(item.assetTypeName)}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{item.brandModel}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{item.serialNumber ?? '—'}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{item.ownership === 'RENTED' ? `Rental · ${item.entityName ?? '—'}` : (companyName ?? 'Company')}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{item.employeeCondition ?? item.conditionAtIssue ?? '—'}</td>
-                <td className="border border-gray-500 px-1.5 py-1">{formatDay(isAssign ? item.issueDate : item.returnDate)}</td>
-              </tr>
-            )) : [0, 1, 2].map((row) => <tr key={row}>{[0, 1, 2, 3, 4, 5, 6].map((cell) => <td key={cell} className="h-7 border border-gray-500" />)}</tr>)}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="mt-4 space-y-1">
-        <h2 className="text-[11pt] font-bold">4. {isAssign ? 'Issued by admin' : 'Handed over to admin'}</h2>
-        <Line label="Admin name" value={form.issuedByName ?? adminName} />
-        <Line label="Date" value={form.issuedDate ? formatDay(form.issuedDate) : null} />
-      </section>
-
-      <section className="mt-4">
-        <h2 className="text-[11pt] font-bold">5. Employee acknowledgement</h2>
-        <p className="mt-1 text-[10pt]">{ack}</p>
-      </section>
-
-      <section className="mt-8 grid grid-cols-2 gap-10 text-[10pt]">
-        <div>
-          <div className="flex h-[20mm] items-end border-b border-gray-800 pb-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {employeeSignatureUrl ? <img src={employeeSignatureUrl} alt="Employee signature" className="max-h-[18mm] max-w-[60mm] object-contain" />
-              : form.signatureMethod === 'TYPED' ? <span className="font-serif text-[18pt] italic">{signer}</span>
-                : form.signatureMethod === 'TICK_BOX' ? <span className="text-[9pt] text-gray-600">Confirmed with the tick box in Apex</span>
-                  : form.signatureMethod === 'UPLOADED_COPY' ? <span className="text-[9pt] text-gray-600">Signed on paper (copy uploaded)</span> : null}
-          </div>
-          <p className="mt-1 font-semibold">{form.acknowledgedAt || form.signedAt ? signer : 'Employee signature'}</p>
-          <p className="text-gray-600">Date: {form.signedAt ? formatMoment(form.signedAt) : '______________'}</p>
-          {form.signatureMethod && <p className="text-[8.5pt] text-gray-500">Signed in Apex: {signatureMethodLabel(form.signatureMethod)}</p>}
-        </div>
-        <div>
-          <div className="flex h-[20mm] items-end border-b border-gray-800 pb-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {adminSignatureUrl && <img src={adminSignatureUrl} alt="Admin signature" className="max-h-[18mm] max-w-[60mm] object-contain" />}
-          </div>
-          <p className="mt-1 font-semibold">{form.issuedByName ?? adminName ?? 'Admin signature'}</p>
-          <p className="text-gray-600">Date: {form.verifiedAt ? formatDay(form.verifiedAt) : form.issuedDate ? formatDay(form.issuedDate) : '______________'}</p>
-        </div>
-      </section>
-    </div>
-  );
 }
 
 type SavedSignature = { id: string; mimeType: string; sizeBytes: number; createdAt: string } | null;

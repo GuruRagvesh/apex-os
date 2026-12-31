@@ -17,8 +17,8 @@ import { useActiveViewDepartment } from '../../../layout/DefaultDepartment';
 import s from './timeline-v2.module.css';
 import {
   AUTO, COLOR, KINDS, MIN_PX, WORK_KINDS,
-  clip, clock, dateOf, dayName, dayStat, daysInMonth, dur, fmt1, lanes, laneItems, median, monthLong, monthMarks,
-  monthShort, offDay, overTarget, pct, sizeCounts, totalsFor, usual, waits, weekdayShort, windowFor,
+  clip, clock, dateOf, dayName, dayStat, daysInMonth, dur, fairDays, fmt1, lanes, laneItems, median, monthLong, monthMarks,
+  monthShort, offDay, overTarget, pct, sizeCounts, totalsFor, usual, waits, weekdayShort, windowFor, loginWindow, withoutStrays,
 } from './model';
 import type { Kind, Piece, RawSeg, TimelineDayData, TimelineTicket, TimelineV2Data } from './model';
 import { CRM_KINDS, CRM_KIND_SHORT, CRM_WINDOW } from './crm-model';
@@ -98,7 +98,9 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
   const [search, setSearch] = useState('');
   const [showKpis, setShowKpis] = useState(false);
   const [showKey, setShowKey] = useState(false);
-  const [halfPick, setHalfPick] = useState<0 | 1 | null>(null);
+  const [halfPick, setHalfPick] = useState<0 | 1 | 'all' | null>(null);
+  // Best days / Low days boxes: click one to see only those days, click again to see all (owner, 29 Dec 2026).
+  const [markPick, setMarkPick] = useState<'best' | 'low' | null>(null);
   const [tFrom, setTFrom] = useState(sales ? CRM_WINDOW[0] : 570); const [tTo, setTTo] = useState(sales ? CRM_WINDOW[1] : 1110);
   const [chartWidth, setChartWidth] = useState(900);
   const chartRef = useRef<HTMLDivElement>(null);
@@ -152,20 +154,26 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
   const shownSel = drag ? dragSet(drag) : sel;
   // RULE (owner, 7 Dec): the day strip always shows the whole month. With nothing picked the chart shows one half
   // (1–15 or 16–end; the current month opens on today's half). Picked days always win: every picked day is shown.
-  const half: 0 | 1 = halfPick ?? (month === currentMonth() && new Date().getDate() > 15 ? 1 : 0);
-  const halfDays = useMemo(() => (half ? Array.from({ length: n - 15 }, (_, i) => i + 16) : Array.from({ length: 15 }, (_, i) => i + 1)), [half, n]);
-  const list = useMemo(() => (sel.size ? [...sel].sort((a, b) => a - b) : halfDays), [sel, halfDays]);
+  const half: 0 | 1 | 'all' = halfPick ?? (month === currentMonth() && new Date().getDate() > 15 ? 1 : 0);
+  const halfDays = useMemo(() => (half === 'all' ? Array.from({ length: n }, (_, i) => i + 1) : half ? Array.from({ length: n - 15 }, (_, i) => i + 16) : Array.from({ length: 15 }, (_, i) => i + 1)), [half, n]);
+  // Sales CRM keeps its own best and low rule and labels; Apex uses the fair rule.
+  const marks = useMemo(() => (sales && data ? monthMarks(data, month) : null), [sales, data, month]);
+  const fair = useMemo(() => (!sales && data ? fairDays(data, month) : null), [sales, data, month]);
+  const markDays = markPick && fair ? fair[markPick] : null;
+  const picked = !!markDays?.length || sel.size > 0;
+  const list = useMemo(() => (markDays?.length ? markDays : sel.size ? [...sel].sort((a, b) => a - b) : halfDays), [markDays, sel, halfDays]);
   // KPIs keep counting the whole month unless days are picked.
-  const kpiList = useMemo(() => (sel.size ? list : Array.from({ length: n }, (_, i) => i + 1)), [sel, list, n]);
+  const kpiList = useMemo(() => (picked ? list : Array.from({ length: n }, (_, i) => i + 1)), [picked, list, n]);
   const kpiDates = useMemo(() => kpiList.map((d) => dateOf(month, d)), [kpiList, month]);
-  const single = list.length === 1;
+  const single = list.length === 1 && !markDays?.length;
   const dates = useMemo(() => list.map((d) => dateOf(month, d)), [list, month]);
   // One time scale for the whole month, whichever days are shown.
   const monthDates = useMemo(() => Array.from({ length: n }, (_, i) => dateOf(month, i + 1)), [month, n]);
-  const w = useMemo<[number, number]>(() => (data ? windowFor(data, monthDates, timeWin) : [570, 1110]), [data, monthDates, timeWin]);
+  const w = useMemo<[number, number]>(() => (data ? (sales ? windowFor : loginWindow)(data, monthDates, timeWin) : [570, 1110]), [sales, data, monthDates, timeWin]);
+  // A time range the user picked shows everything in it, logged-out timers included.
+  const chart = useMemo(() => (data && !sales && !timeWin ? withoutStrays(data, w) : data), [data, sales, timeWin, w]);
   const W = Math.max(380, chartWidth - (single ? 300 : LC));
-  const marks = useMemo(() => (data ? monthMarks(data, month) : null), [data, month]);
-  const tiles = useMemo(() => (data ? ledgerTiles(data, month, kpiList, kpiDates, w) : []), [data, month, kpiList, kpiDates, w]);
+  const tiles = useMemo(() => (sales && data ? ledgerTiles(data, month, kpiList, kpiDates, w) : []), [sales, data, month, kpiList, kpiDates, w]);
 
   const tk = useCallback((id: string): TimelineTicket => data?.tickets[id] ?? { k: 'Ticket', t: '', ty: '', pr: '', mine: false, who: '', est: null, wm: 0, done: null, status: '' }, [data]);
   const openTicket = useCallback((id: string) => { tipRef.current?.hide(); router.push(`/tickets/${id}`); }, [router]);
@@ -173,26 +181,26 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
   if (!visible) return null;
   const mLong = monthLong(month);
     const shownPeople = people.filter((p) => `${p.name} ${p.role.name} ${p.department?.name ?? ''}`.toLowerCase().includes(search.toLowerCase()));
-  const resetPick = () => { setSel(new Set()); setDrag(null); };
+  const resetPick = () => { setSel(new Set()); setDrag(null); setMarkPick(null); };
   const flagged = { best: [] as number[], low: [] as number[] };
   Object.entries(marks?.marks ?? {}).sort(([a], [b]) => +a - +b).forEach(([d, k]) => flagged[k].push(+d));
 
   return (
-    <section className={s.root} aria-label="Productivity Timeline">
+    <section className={s.root} data-source={source} aria-label="Productivity Timeline">
       <header className={s.hero}>
         <div className={s.titleRow}>
           <h2 className={s.title}>Productivity Timeline</h2>
-          {/* KPIs and the colour key start hidden so the whole timeline fits in one screen; two separate buttons, top right (owner, 7 Dec). */}
-          <span className={s.toggles}>
+          {/* Sales CRM only: Home has no KPI boxes and no colour key; its Colours list names every colour (owner, 29 Dec 2026). */}
+          {sales && <span className={s.toggles}>
             <button type="button" className={s.fb} aria-expanded={showKpis} onClick={() => setShowKpis((v) => !v)}>
               {showKpis ? 'Hide KPIs' : 'Show KPIs'} <ChevronDown size={14} className={showKpis ? s.flip : undefined} aria-hidden="true" />
             </button>
             <button type="button" className={s.fb} aria-expanded={showKey} onClick={() => setShowKey((v) => !v)}>
               What colours mean <ChevronDown size={14} className={showKey ? s.flip : undefined} aria-hidden="true" />
             </button>
-          </span>
+          </span>}
         </div>
-        <div className={s.ctrl} ref={ctrlRef}>
+        <div className={`${s.ctrl} ${!sales && chartWidth >= 1040 ? s.oneLine : !sales && chartWidth >= 925 ? `${s.oneLine} ${s.tight}` : ''}`} ref={ctrlRef}>
           <div className={s.f}>
             <button type="button" className={s.fb} aria-expanded={menu === 'person'} aria-haspopup="listbox" onClick={() => setMenu(menu === 'person' ? '' : 'person')}>
               {person && <Avatar name={person.name} src={person.photoUrl ?? person.avatar} />}
@@ -213,7 +221,7 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
           <Select triggerClassName={s.fb} aria-label="Month" value={month} onChange={(e) => { setMonth(e.target.value); setHalfPick(null); resetPick(); }}>
             {recentMonths().map((m) => <option key={m} value={m}>{monthLong(m)}</option>)}
           </Select>
-          <div className={s.f}>
+          <div className={`${s.f} ${s.timeFilter}`}>
             <button type="button" className={s.fb} aria-expanded={menu === 'time'} onClick={() => setMenu(menu === 'time' ? '' : 'time')}>
               <small>Time</small><span>{timeWin ? `${clock(timeWin[0])} – ${clock(timeWin[1])}` : sales ? `${clock(CRM_WINDOW[0])} – ${clock(CRM_WINDOW[1])}` : 'Any time'}</span> ▾
             </button>
@@ -235,23 +243,35 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
             {menu === 'colours' && <div className={s.menu}>
               {kindList.map((k) => <label key={k.k}>
                 <input type="checkbox" checked={kinds.has(k.k)} onChange={(e) => { const next = new Set(kinds); if (e.target.checked) next.add(k.k); else next.delete(k.k); setKinds(next); }} />
-                <i className={s.sw} style={{ background: k.color }} />{k.name}
+                {sales || k.k === 'auto' ? <i className={s.sw} style={{ background: k.color }} /> : <i className={s.sw} data-k={k.k} style={{ backgroundColor: k.color, ...(k.k === 'approved' ? { width: 10, margin: '0 3px', borderRadius: '50%' } : k.k === 'over' ? { width: 3, height: 14, margin: '0 6.5px' } : {}) }} />}{k.name}
               </label>)}
               <div className={s.act}><button type="button" className={s.btn} onClick={() => setKinds(new Set(kindList.map((k) => k.k)))}>Show all</button></div>
             </div>}
           </div>
-          <button type="button" className={`${s.heroBtn} ${sel.size ? '' : s.on}`} aria-pressed={!sel.size} onClick={resetPick}>All days</button>
+          {sales && <button type="button" className={`${s.heroBtn} ${picked ? '' : s.on}`} aria-pressed={!picked} onClick={resetPick}>All days</button>}
+          {/* Home: the days list and the Best and Low days boxes share the filter line (owner, 29 Dec 2026). */}
+          {!sales && <Select triggerClassName={s.fb} aria-label="Days shown" value={picked ? 'picked' : String(half)}
+            onChange={(e) => { const v = e.target.value; if (v === 'picked') return; resetPick(); setHalfPick(v === 'all' ? 'all' : v === '1' ? 1 : 0); }}>
+            <option value="all">All days</option>
+            <option value="0">1–15</option>
+            <option value="1">{`16–${n}`}</option>
+            {picked && <option value="picked">{markPick && markDays?.length ? (markPick === 'best' ? 'Best days' : 'Low days') : `${sel.size} day${sel.size === 1 ? '' : 's'} picked`}</option>}
+          </Select>}
+          {fair && (['best', 'low'] as const).map((k) => <button type="button" key={k} className={s.markBox} aria-pressed={markPick === k && fair[k].length > 0} disabled={!fair[k].length}
+            title={fair.enough ? `${fair[k].length ? `${fair[k].join(', ')}. ` : ''}${MARK_HELP[k]}` : 'Needs at least 5 full days in the month.'} onClick={() => { setSel(new Set()); setDrag(null); setMarkPick(markPick === k ? null : k); }}>
+            <b>{fair[k].length}</b><span><strong>{k === 'best' ? 'Best days' : 'Low days'}</strong><small>{fair[k].join(', ') || 'None'}</small></span>
+          </button>)}
         </div>
 
-        {/* Days: inside the hero; the best and low days are flagged by name and on the strip. */}
-        <div className={s.daysHead}>
+        {/* Sales CRM keeps its own days line; on Home these sit in the filter line above. The day numbers carry no colours (canvas board 23B). */}
+        {sales && <div className={s.daysHead}>
           <span className={s.hl}>Days</span>
           <span className={s.half} role="group" aria-label="Which half of the month">
-            {([0, 1] as const).map((h) => <button type="button" key={h} aria-pressed={!sel.size && half === h} disabled={sel.size > 0} onClick={() => setHalfPick(h)}>{h ? `16–${n}` : '1–15'}</button>)}
+            {([0, 1] as const).map((h) => <button type="button" key={h} aria-pressed={!picked && half === h} disabled={sel.size > 0} onClick={() => { setMarkPick(null); setHalfPick(h); }}>{h ? `16–${n}` : '1–15'}</button>)}
           </span>
           {flagged.best.length > 0 && <span className={`${s.flag} ${s.flagBest}`} title="Most work done, bigger tickets counting more">Best day{flagged.best.length > 1 ? 's' : ''} · {flagged.best.join(', ')}</span>}
           {flagged.low.length > 0 && <span className={`${s.flag} ${s.flagLow}`} title="Ticket work under 75% of their usual day">Low day{flagged.low.length > 1 ? 's' : ''} · {flagged.low.join(', ')}</span>}
-        </div>
+        </div>}
         <div className={s.strip} aria-label="Days. Press and drag to pick a range; drag again to add another.">
           {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
             if (d > n) return <button type="button" key={d} className={s.ghost} tabIndex={-1} aria-hidden="true" />;
@@ -260,9 +280,9 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
             return <button type="button" key={d} aria-pressed={on} title={mk ? marks?.tips[d] : undefined}
               aria-label={mk ? `${d} ${mLong}, ${mk === 'best' ? 'best day' : 'low day'}` : `${d} ${mLong}`}
               className={[on ? s.on : '', data && offDay(data, dateOf(month, d)) ? s.off : '', L ? s.cl : '', Rr ? s.cr : '', mk === 'best' ? s.best : mk === 'low' ? s.low : ''].join(' ')}
-              onMouseDown={(e) => { if (e.button) return; e.preventDefault(); setDrag({ a: d, b: d, base: new Set(sel) }); }}
+              onMouseDown={(e) => { if (e.button) return; e.preventDefault(); setMarkPick(null); setDrag({ a: d, b: d, base: new Set(sel) }); }}
               onMouseEnter={() => { if (drag) setDrag({ ...drag, b: d }); }}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(sel.size === 1 && sel.has(d) ? new Set() : new Set([d])); } }}>{d}</button>;
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMarkPick(null); setSel(sel.size === 1 && sel.has(d) ? new Set() : new Set([d])); } }}>{d}</button>;
           })}
         </div>
 
@@ -279,8 +299,7 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
           })}
         </div>}
         {/* Below the days: KPIs first, then the colour key; each keeps its place whether one or both are open (owner, 7 Dec). */}
-        {showKey && sales && <SalesCrmTimelineKey />}
-        {showKey && !sales && <div className={s.key} aria-label="What the colours mean">{KINDS.map((k) => <span key={k.k}><i className={s.sw} style={{ background: k.color, ...(k.k === 'approved' ? { borderRadius: '50%', width: 10 } : k.k === 'over' ? { width: 3 } : {}) }} />{k.name}</span>)}</div>}
+        {showKey && <SalesCrmTimelineKey />}
       </header>
 
       <section className={`${s.card} ${s.flush}`}>
@@ -292,12 +311,12 @@ export function ProductivityTimelineV2Panel({ source = 'apex' }: { source?: 'ape
             {sales
               ? <SalesCrmTimelineChart data={data} dates={dates} window={timeWin} kinds={kinds} tipOn={tipOn} />
               : single
-              ? <DayView data={data} month={month} d={list[0]} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} />
-              : <MonthView data={data} month={month} list={list} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} onOpenDay={(d) => setSel(new Set([d]))} />}
+              ? <DayView data={chart ?? data} month={month} d={list[0]} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} />
+              : <MonthView data={chart ?? data} month={month} list={list} w={w} W={W} kinds={kinds} tk={tk} tipOn={tipOn} openTicket={openTicket} onOpenDay={(d) => { setMarkPick(null); setSel(new Set([d])); }} />}
           </div></div>
           <div className={s.pager}>
-            {single && sales ? <span>{salesCrmDayTotals(data, dates[0])}</span> : single ? <DayFooter data={data} date={dates[0]} kinds={kinds} w={w} /> : <span>{sel.size ? `${list.length} days picked` : `${list[0]}–${list[list.length - 1]} ${mLong}`}</span>}
-            {single && <button type="button" className={s.link} onClick={resetPick}>Back to all days</button>}
+            {single && sales ? <span>{salesCrmDayTotals(data, dates[0])}</span> : single ? <DayFooter data={chart ?? data} date={dates[0]} kinds={kinds} w={w} /> : <span>{markDays?.length ? `${markPick === 'best' ? 'Best' : 'Low'} days in ${mLong}` : sel.size ? `${list.length} days picked` : `${list[0]}–${list[list.length - 1]} ${mLong}`}</span>}
+            {single && <button type="button" className={s.link} onClick={resetPick}>{sales ? 'Back to all days' : `Back to ${half === 'all' ? 'all days' : half ? `16–${n}` : '1–15'}`}</button>}
           </div>
         </>}
       </section>
@@ -313,6 +332,10 @@ function dragSet(drag: { a: number; b: number; base: Set<number> }) {
   range.forEach((d) => { if (remove) next.delete(d); else next.add(d); });
   return next;
 }
+const MARK_HELP = {
+  best: 'Days with at least 15% more of the free time on tickets than usual, or 90% of it. Meetings and breaks are taken out first. Click to show only these days.',
+  low: 'Days with at least 25% less of the free time on tickets than usual. Meetings and breaks are taken out first. Click to show only these days.',
+};
 const halfHours = () => Array.from({ length: 49 }, (_, i) => i * 30);
 
 // ---------- KPI tiles ----------
@@ -451,6 +474,10 @@ function evTip(e: [number, string, string, string], tk: ChartProps['tk']): React
     {e[1] === 'overWork' && <R>Overdue from this minute.{e[3] === 'selfset' ? ' The due time was set by the person themselves.' : ''}</R>}
     {e[1] === 'overReview' && <R>Overdue from this minute.</R>}</>;
 }
+/** Reviewing someone's ticket says so on the bar; a wide bar adds the ticket. */
+const workText = (k: string, key: string, px: number) => (k === 'review'
+  ? (px > 112 ? `Review · ${key}` : px > 44 ? 'Review' : px >= 12 ? 'R' : '')
+  : (px > 62 ? key : ''));
 const initial = (k: string, id: string) => (k === 'untr' ? 'U' : k === 'brk' ? (id ? id[0].toUpperCase() : 'B') : k === 'meet' ? 'M' : '');
 
 function Lane({ pieces, top, date, props }: { pieces: Piece[]; top: number; date: string; props: ChartProps }) {
@@ -461,18 +488,18 @@ function Lane({ pieces, top, date, props }: { pieces: Piece[]; top: number; date
     if (pieceOf) {
       const p = pieceOf; const same = joinPrev && !!prev && 'piece' in prev && prev.piece.k === p.k;
       const px = ((p.b - p.a) / span) * W; const isWork = WORK_KINDS.includes(p.k);
-      let txt = isWork ? (px > 70 ? tk(p.id).k : '') : p.k === 'wait' ? (px > 130 ? 'Waiting for review' : '') : (px >= 12 ? initial(p.k, p.id) : '');
+      let txt = isWork ? workText(p.k, tk(p.id).k, px) : p.k === 'wait' ? (px > 112 ? 'Waiting for review' : '') : (px >= 12 ? initial(p.k, p.id) : '');
       if (p.cutL && px > 20) txt = `‹ ${txt}`; if (p.cutR && px > 20) txt = `${txt} ›`;
       const cls = [s.seg, p.flag === 'out' ? s.out : '', AUTO.includes(p.why) && isWork ? s.unc : '', p.k === 'auto' ? s.auto : '', p.k === 'wait' ? s.wait : '', p.k === 'review' ? s.review : '', p.dbl ? s.dbl : '', txt.length > 1 ? s.left : ''].join(' ');
       const style: CSSProperties = {
         left: `${xp(p.a, w)}%`, width: `${Math.max(0.25, xp(p.b, w) - xp(p.a, w))}%`, minWidth: 3, top, borderRadius: rad,
-        boxShadow: same ? 'inset 1px 0 0 rgba(255,255,255,.8)' : 'none',
+        boxShadow: px < 8 ? 'none' : same ? 'var(--tl-edge, inset 1px 0 0 rgba(255,255,255,.8))' : 'var(--tl-edge, none)',
         ...(p.k === 'auto' ? { background: COLOR.auto } : { backgroundColor: COLOR[p.k] }),
       };
       const tip = pieceTip(p, date, data, tk);
       return isWork
-        ? <button type="button" key={`${p.k}-${p.a}-${p.id}`} className={cls} style={style} {...tipOn(tip)} onClick={() => openTicket(p.id)} aria-label={`${tk(p.id).k} ${clock(p.a)} to ${clock(p.b)}`}>{txt}</button>
-        : <span key={`${p.k}-${p.a}-${p.id}`} className={cls} style={style} {...tipOn(tip)}>{txt}</span>;
+        ? <button type="button" key={`${p.k}-${p.a}-${p.id}`} className={cls} data-k={p.k} style={style} {...tipOn(tip)} onClick={() => openTicket(p.id)} aria-label={`${tk(p.id).k} ${clock(p.a)} to ${clock(p.b)}`}>{txt}</button>
+        : <span key={`${p.k}-${p.a}-${p.id}`} className={cls} data-k={p.k} style={style} {...tipOn(tip)}>{txt}</span>;
     }
     // A run of pieces too short to draw one by one: one block in the main colour.
     const items = 'items' in it ? it.items : [];
@@ -481,7 +508,7 @@ function Lane({ pieces, top, date, props }: { pieces: Piece[]; top: number; date
     const tks = [...new Set(items.filter((z) => WORK_KINDS.includes(z.k)).map((z) => tk(z.id).k))];
     const rest = Object.entries(byKind).filter(([k]) => !WORK_KINDS.includes(k)).map(([k, m]) => `${dur(m)} ${k === 'untr' ? 'untracked' : k === 'brk' ? 'break' : k === 'meet' ? 'meeting' : 'not logged out'}`);
     const what = [tks.length ? `Worked on ${tks.join(', ')}` : '', ...rest].filter(Boolean).join(' · ');
-    return <span key={`g-${it.a}`} className={s.seg} {...tipOn(<><b>Quick switching</b>{clock(it.a)} – {clock(it.b)} · {dur(it.b - it.a)}<M>{what}</M><M>Too short to draw one by one. Open the day to see each.</M></>)}
+    return <span key={`g-${it.a}`} className={s.seg} data-k={dom} {...tipOn(<><b>Quick switching</b>{clock(it.a)} – {clock(it.b)} · {dur(it.b - it.a)}<M>{what}</M><M>Too short to draw one by one. Open the day to see each.</M></>)}
       style={{ left: `${xp(it.a, w)}%`, width: `${Math.max(0.25, xp(it.b, w) - xp(it.a, w))}%`, minWidth: MIN_PX, top, borderRadius: rad, ...(dom === 'auto' ? { background: COLOR.auto } : { backgroundColor: COLOR[dom] }) }} />;
   })}</>;
 }
@@ -493,6 +520,9 @@ function SesGaps({ x, w, W, tipOn }: { x: TimelineDayData; w: [number, number]; 
       {...tipOn(<><b>Logged out {clock(a)} – {clock(b)}</b>{dur(b - a)} between session {i + 1} and session {i + 2}</>)} />;
   })}</>;
 }
+
+/** The bar row an overdue line sits on: its own ticket's bar at that minute, else the first row. The line is one bar high plus 3px each side (owner, 29 Dec 2026). */
+const overLane = (laid: [Piece, number][], e: [number, string, string, string]) => laid.find(([p]) => p.id === e[2] && p.a <= e[0] && e[0] <= p.b)?.[1] ?? 0;
 
 function MonthView(props: ChartProps & { list: number[]; onOpenDay: (d: number) => void }) {
   const { data, month, list, w, W, kinds, tk, tipOn, onOpenDay } = props;
@@ -506,7 +536,7 @@ function MonthView(props: ChartProps & { list: number[]; onOpenDay: (d: number) 
       const label = <button type="button" className={s.rl} title={`Open this day${nses > 1 ? ` · ${nses} sessions` : ''}`} onClick={() => onOpenDay(d)}>
         <b>{weekdayShort(date)} {d} {mn}</b><span>{io || (x?.st ? x.st.replaceAll('_', ' ').toLowerCase() : '')}</span>
       </button>;
-      if (off && !(x && x.seg.length)) return <div key={d} className={s.row} style={{ height: 44, background: off.k === 'hol' ? 'rgba(217,165,20,.08)' : 'rgba(39,103,176,.06)' }}>{label}<div className={s.offrow} style={{ color: off.k === 'hol' ? '#8A6608' : '#2767B0' }}>{off.t}</div></div>;
+      if (off && !(x && x.seg.length)) return <div key={d} className={s.row} style={{ height: 44, background: 'var(--wash)' }}>{label}<div className={s.offrow}>{off.t}</div></div>;
       if (!x || !x.seg.length) return <div key={d} className={s.row} style={{ height: 44 }}>{label}<div className={s.none}>No record{x?.st ? ` · ${x.st.replaceAll('_', ' ').toLowerCase()}` : ''}</div></div>;
       const laid = lanes(clip(x.seg, w).filter((p) => kinds.has(p.k))); const nl = Math.max(1, ...laid.map(([, l]) => l + 1));
       return <div key={d} className={s.row} style={{ height: nl * 28 + 20 }}>{label}
@@ -515,7 +545,7 @@ function MonthView(props: ChartProps & { list: number[]; onOpenDay: (d: number) 
           {Array.from({ length: nl }, (_, l) => <Lane key={l} pieces={laid.filter(([, z]) => z === l).map(([p]) => p)} top={13 + l * 28} date={date} props={props} />)}
           <SesGaps x={x} w={w} W={W} tipOn={tipOn} />
           {kinds.has('over') && x.ev.filter((e) => e[1].startsWith('over') && e[0] >= w[0] && e[0] <= w[1]).map((e, i) =>
-            <i key={i} className={s.mk} style={{ left: `calc(${xp(e[0], w)}% - 1px)`, top: 3, height: 8, background: 'var(--rover)' }} {...tipOn(evTip(e, tk))} />)}
+            <i key={i} className={`${s.mk} ${s.mkOver}`} style={{ left: `calc(${xp(e[0], w)}% - 1px)`, top: 10 + overLane(laid, e) * 28, height: 28 }} {...tipOn(evTip(e, tk))} />)}
           <NowLine data={data} date={date} w={w} tipOn={tipOn} />
         </div>
       </div>;
@@ -563,7 +593,7 @@ function DayView(props: ChartProps & { d: number }) {
           {x.ev.filter((e) => e[2] === id && e[0] >= w[0] && e[0] <= w[1]).map((e, i) => {
             if (e[1] === 'approved' && kinds.has('approved')) return <i key={i} className={`${s.dot} ${e[3] === 'self' ? s.self : ''}`} style={{ left: `${xp(e[0], w)}%`, top: 16 }} {...tipOn(evTip(e, tk))} />;
             if (e[1] === 'back') return <i key={i} className={s.mk} style={{ left: `calc(${xp(e[0], w)}% - 1px)`, top: 6, height: 32, background: 'var(--rework)' }} {...tipOn(evTip(e, tk))} />;
-            if (e[1].startsWith('over') && kinds.has('over')) return <i key={i} className={s.mk} style={{ left: `calc(${xp(e[0], w)}% - 1px)`, top: 6, height: 32, background: 'var(--rover)' }} {...tipOn(evTip(e, tk))} />;
+            if (e[1].startsWith('over') && kinds.has('over')) return <i key={i} className={`${s.mk} ${s.mkOver}`} style={{ left: `calc(${xp(e[0], w)}% - 1px)`, top: 8 + overLane(laid, e) * 26, height: 28 }} {...tipOn(evTip(e, tk))} />;
             return null;
           })}
           <NowLine data={data} date={date} w={w} tipOn={tipOn} />

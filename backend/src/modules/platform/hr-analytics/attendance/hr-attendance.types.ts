@@ -33,6 +33,8 @@ export interface Agg {
   /** Closed days in, and the minutes worked on them. */
   closedDays: number;
   workedMinutes: number;
+  /** Days someone came in, settled or not. A day with a missing punch counts. */
+  cameIn: number;
   missingIn: number;
   missingOut: number;
   /** Attendance correction requests for days in the group. */

@@ -33,7 +33,15 @@ export function photoRights(userId: string | undefined, request: PhotoRequest, d
   return { canView, canAdd: canView && requestOpenForPhotos(request) };
 }
 
-/** Delete: only whoever uploaded it, while the request still waits for HR's decision. */
+/** Delete: only whoever uploaded it, until the request is finished (owner, 29 Dec 2026). The removal stays in the history. */
 export function photoDeletable(userId: string | undefined, request: PhotoRequest, uploadedById: string): boolean {
-  return Boolean(userId) && uploadedById === userId && !request.decision && !request.cancelledAt && requestOpenForPhotos(request);
+  return Boolean(userId) && uploadedById === userId && requestOpenForPhotos(request);
+}
+
+/**
+ * "Report damage" (owner, 28 Dec 2026): office supplies the person has received. The one time a
+ * photo is added after a request is complete; it always comes with a note.
+ */
+export function canReportDamage(userId: string | undefined, request: { requestType: string; employeeId: string | null; handedOverAt?: Date | null; cancelledAt: Date | null }): boolean {
+  return request.requestType === 'OFFICE_SUPPLY' && Boolean(userId) && request.employeeId === userId && Boolean(request.handedOverAt) && !request.cancelledAt;
 }

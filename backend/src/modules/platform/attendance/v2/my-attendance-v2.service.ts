@@ -324,6 +324,8 @@ export class MyAttendanceV2Service {
       : null;
     const calendarByDate = new Map((calendarMonth?.days ?? []).map((day) => [day.businessDate, this.toCalendarDay(day)]));
 
+    // Each table is read once for the month, then the days are worked out one by one.
+    const evaluator = this.evaluator.forDateRange(userId, dates[0], dates[dates.length - 1]);
     const days: MyAttendanceDayV2[] = [];
     for (const date of dates) {
       if (date > companyToday) {
@@ -335,11 +337,7 @@ export class MyAttendanceV2Service {
         days.push(mapRecoveredDay(stored, companyToday));
         continue;
       }
-      // Sequential on purpose, matching the existing employee range route: each
-      // evaluation hits the database several times, and firing 31 of them
-      // concurrently is a burst against a small production instance for no
-      // user-visible gain.
-      const result = await this.evaluator.evaluate(userId, date);
+      const result = await evaluator.evaluate(userId, date);
       days.push(
         mapDay({
           result,

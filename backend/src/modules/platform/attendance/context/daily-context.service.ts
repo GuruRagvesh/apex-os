@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { readingThrough } from '../evaluation/month-reads';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { BusinessCalendarService } from '../calendar/business-calendar.service';
@@ -36,6 +37,16 @@ export class DailyContextService {
     private readonly timeline: EmployeeTimelineService,
     private readonly policies: PolicyVersionService,
   ) {}
+
+  /** This service and the ones it asks, reading through another client (see month-reads.ts). */
+  readingFrom(prisma: PrismaService): DailyContextService {
+    return readingThrough(this as DailyContextService, {
+      prisma,
+      calendar: readingThrough(this.calendar, { prisma }),
+      timeline: readingThrough(this.timeline, { prisma }),
+      policies: readingThrough(this.policies, { prisma }),
+    });
+  }
 
   /**
    * Resolves the full rule context for one employee on one business date.

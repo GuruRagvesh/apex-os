@@ -21,7 +21,7 @@ const OUTLINE = 'border-[var(--accent)] bg-[var(--surface-card)] text-[var(--acc
 const PRIMARY = 'border-[var(--accent)] bg-[var(--accent)] text-white enabled:hover:border-[var(--accent-hover)] enabled:hover:bg-[var(--accent-hover)]';
 const CHIP = 'inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors';
 const CHIP_PLAIN = 'border-[var(--border-primary)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]';
-const CHIP_AMBER = 'border-[#F3E6B3] bg-[#FFFCEB] text-[#7A5A12]';
+const CHIP_AMBER = 'border-[var(--nm-yellow-line,#F3E6B3)] bg-[var(--nm-yellow-bg,#FFFCEB)] text-[var(--nm-yellow,#7A5A12)]';
 const FIELD = 'apex-input !rounded-[12px] !border-[var(--border-primary)] !bg-[var(--surface-card)] text-[14px] focus:!border-[var(--accent)]';
 const INPUT = `${FIELD} h-10`;
 const TEXTAREA = `${FIELD} min-h-24`;
@@ -271,7 +271,7 @@ function TemplateEditor({ template, departments, projects, assigneesFor, departm
         <button type="button" onClick={save} disabled={saving} className={`${BTN_MD} ${PRIMARY}`}>{saving ? 'Saving…' : template ? 'Save Default Ticket' : 'Create Default Ticket'}</button>
       </>}>
       {template?.validation.status === 'NEEDS_UPDATE' && (
-        <div className="mb-4 flex items-start gap-2.5 rounded-[14px] border border-[#F3E6B3] bg-[#FFFCEB] px-3.5 py-3 text-[14px] leading-5 text-[#7A5A12]">
+        <div className="mb-4 flex items-start gap-2.5 rounded-[14px] border border-[var(--nm-yellow-line,#F3E6B3)] bg-[var(--nm-yellow-bg,#FFFCEB)] px-3.5 py-3 text-[14px] leading-5 text-[var(--nm-yellow,#7A5A12)]">
           <AlertTriangle size={16} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words"><strong>Needs Update:</strong> {template.validation.messages.join('; ')}</span>
         </div>
@@ -315,9 +315,9 @@ function ManagerModal({ templates, visibleCount, search, setSearch, busy, onClos
             <div className="min-w-0 flex-1 basis-40">
               <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] font-bold leading-5 text-[var(--text-primary)]">
                 <span className="min-w-0 break-words">{template.name} · {template.code}</span>
-                {template.validation.status !== 'READY' && <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[#FFFCEB] px-2.5 text-[12px] font-semibold text-[#7A5A12]">Needs update</span>}
+                {template.validation.status !== 'READY' && <span className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[var(--nm-yellow-bg,#FFFCEB)] px-2.5 text-[12px] font-semibold text-[var(--nm-yellow,#7A5A12)]">Needs update</span>}
               </p>
-              <p className={`m-0 truncate text-[12px] leading-4 ${template.validation.status === 'READY' ? 'text-[var(--text-secondary)]' : 'text-[#7A5A12]'}`}>{template.validation.status === 'READY' ? template.title : `Needs Update — ${template.validation.messages.join('; ')}`}</p>
+              <p className={`m-0 truncate text-[12px] leading-4 ${template.validation.status === 'READY' ? 'text-[var(--text-secondary)]' : 'text-[var(--nm-yellow,#7A5A12)]'}`}>{template.validation.status === 'READY' ? template.title : `Needs Update — ${template.validation.messages.join('; ')}`}</p>
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-0.5">
               <IconButton label="Move up" onClick={() => onMove(template.id, -1)}><ChevronUp size={16} strokeWidth={1.8} /></IconButton>
@@ -358,4 +358,4 @@ function Modal({ title, onClose, wide, icon, footer, children }: { title: string
 function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return <div className="block min-w-0">{htmlFor ? <label htmlFor={htmlFor} className={LABEL}>{label}</label> : <span className={LABEL}>{label}</span>}{children}</div>;
 }
-function IconButton({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) { return <button type="button" title={label} aria-label={label} onClick={onClick} className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${danger ? 'text-[#B91C1C]' : 'text-[var(--text-secondary)]'}`}>{children}</button>; }
+function IconButton({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) { return <button type="button" title={label} aria-label={label} onClick={onClick} className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${danger ? 'text-[var(--nm-red,#B91C1C)]' : 'text-[var(--text-secondary)]'}`}>{children}</button>; }

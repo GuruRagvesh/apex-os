@@ -21,13 +21,14 @@
 }
 /* Green theme (canvas page 28): green buttons, numbers and selected states; status colours unchanged. */
 :global(html[data-palette="green"] body:has(.apex-green-section)) .page {
-  --att-blue: #0B7A58;
-  --att-blue-text: #0B7A58;
-  --att-ink: #054A37;
-  --att-wash: #F8FCFA;
-  --att-soft: rgba(11,122,88,.08);
-  --att-ring: rgba(11,122,88,.12);
+  --att-blue: var(--nm-fill, #0B7A58);
+  --att-blue-text: var(--nm-link, #0B7A58);
+  --att-ink: var(--nm-fill-hover, #054A37);
+  --att-wash: var(--nm-inn, #F8FCFA);
+  --att-soft: var(--nm-soft, rgba(11,122,88,.08));
+  --att-ring: var(--nm-soft, rgba(11,122,88,.12));
   --att-glow: rgba(11,122,88,.25);
+  --att-holiday-text: var(--nm-yellow, #8A6608);
 }
 :global(html[data-theme="john-wick-dark"]) .page {
   --att-blue-text: #93c5fd;
@@ -201,9 +202,9 @@ button.heroTile:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10) !important; }
 .pickerPopover {
   position: absolute; z-index: 70; top: calc(100% + 8px); left: 0;
   width: 260px; max-width: calc(100vw - 40px); padding: 12px;
-  border: 1px solid var(--att-line); border-radius: 20px;
+  border: 1px solid var(--nm-list-line, var(--att-line)); border-radius: 20px;
   background: var(--surface-card);
-  box-shadow: 0 16px 40px rgba(0,11,43,.16);
+  box-shadow: 0 16px 40px var(--nm-shade, rgba(0,11,43,.16));
 }
 .pickerHead { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 8px; margin-bottom: 10px; }
 .pickerHead strong { text-align: center; color: var(--text-primary); font-size: 16px; line-height: 24px; font-weight: 700; }
@@ -255,11 +256,11 @@ button.heroTile:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10) !important; }
   transition: border-color .15s ease, box-shadow .15s ease, opacity .15s ease;
 }
 .day[data-tone] {
-  background: color-mix(in srgb, var(--day-color) 6%, var(--surface-card));
+  background: color-mix(in srgb, var(--day-color) var(--nm-tint, 6%), var(--surface-card));
   border-color: color-mix(in srgb, var(--day-color) 22%, var(--surface-card));
 }
 .day[data-tone="review"] {
-  background: color-mix(in srgb, #6F7F94 8%, var(--surface-card));
+  background: color-mix(in srgb, var(--nm-grey, #6F7F94) var(--nm-review-tint, 8%), var(--surface-card));
   border-color: color-mix(in srgb, #6F7F94 32%, var(--surface-card));
 }
 button.day:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10); }
@@ -314,15 +315,15 @@ button.day:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10); }
 .yearCardHeading small, .upcomingMonth { color: var(--att-mid); font-size: 12px; line-height: 16px; }
 .upcomingMonth { margin-top: 2px; }
 .yearCardNumbers { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-primary); font-size: 12px; line-height: 16px; }
-.yearCardNumbers b[data-tone="present"] { color: #2E7D4F; }
+.yearCardNumbers b[data-tone="present"] { color: var(--nm-green, #2E7D4F); }
 .yearCardNumbers b[data-tone="leave"] { color: var(--att-blue-text); }
-.yearCardNumbers b[data-tone="review"] { color: #977428; }
+.yearCardNumbers b[data-tone="review"] { color: var(--nm-yellow, #977428); }
 :global(html[data-theme="john-wick-dark"]) .yearCardNumbers b[data-tone="present"] { color: #6CC08B; }
 :global(html[data-theme="john-wick-dark"]) .yearCardNumbers b[data-tone="review"] { color: #E6C35C; }
 .yearDistribution { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 9999px; background: var(--att-wash); }
 .yearDistribution i { height: 100%; }
 .yearDistribution i[data-tone="present"] { background: #6CC08B; }
-.yearDistribution i[data-tone="leave"] { background: #18468B; }
+.yearDistribution i[data-tone="leave"] { background: var(--nm-blue-dot, #18468B); }
 .yearDistribution i[data-tone="review"] { background: #E6C35C; }
 @container attcal (max-width: 820px) { .yearGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container attcal (max-width: 600px) { .yearGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -341,11 +342,11 @@ button.day:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10); }
 .yearSkeleton { height: 96px; border-radius: 14px; }
 @keyframes skeleton { to { background-position: -200% 0; } }
 .errorState { justify-items: start; gap: 12px; }
-.errorState > svg { width: 24px; height: 24px; color: #B91C1C; }
+.errorState > svg { width: 24px; height: 24px; color: var(--nm-red, #B91C1C); }
 .errorState strong { font-size: 16px; line-height: 24px; font-weight: 700; }
 .errorState p { margin: 0; color: var(--att-mid); font-size: 14px; line-height: 20px; }
 .inlineError { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid var(--att-line); border-radius: 14px; font-size: 14px; line-height: 20px; }
-.inlineError > svg { width: 20px; height: 20px; color: #B91C1C; flex-shrink: 0; }
+.inlineError > svg { width: 20px; height: 20px; color: var(--nm-red, #B91C1C); flex-shrink: 0; }
 
 /* My corrections list (inside the shared attendance dialog). */
 .correctionList { display: grid; gap: 8px; }
@@ -363,7 +364,10 @@ button.day:hover { box-shadow: 0 8px 20px rgba(0,11,43,.10); }
 .correctionList strong { display: block; color: var(--text-primary); font-size: 14px; line-height: 20px; }
 .correctionList small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .correctionList > button > span:last-child { color: var(--apex-brand, #18468B); font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap; }
-:global(html[data-theme="john-wick-dark"]) .correctionList > button > span:last-child { color: #93c5fd; }
+/* Each answer in its own colour (owner, 29 Dec 2026): waiting yellow, approved green, rejected red. */
+.correctionList > button > span[data-status="waiting"] { color: var(--nm-yellow, #977428); }
+.correctionList > button > span[data-status="approved"] { color: var(--nm-green, #2E7D4F); }
+.correctionList > button > span[data-status="rejected"] { color: var(--nm-red, #B91C1C); }
 .emptyNote { display: grid; justify-items: center; gap: 8px; text-align: center; font-weight: 700; }
 .emptyNote svg { width: 24px; height: 24px; color: var(--text-secondary); }
 

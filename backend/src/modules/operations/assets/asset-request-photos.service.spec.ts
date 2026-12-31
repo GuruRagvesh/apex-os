@@ -30,10 +30,11 @@ function setup(request: any = OPEN) {
       delete: jest.fn().mockResolvedValue({}),
     },
     assetAuditEvent: { create: jest.fn().mockResolvedValue({}) },
+    comment: { create: jest.fn().mockResolvedValue({}) },
     user: { findMany: jest.fn().mockResolvedValue([{ id: 'emp-1', name: ' Asha Test ' }]) },
   };
   prisma.$transaction = jest.fn((fn: any) => fn(prisma));
-  const tickets: any = { canDecide: jest.fn((user: any) => Promise.resolve(user?.id === 'hr-1' || user?.role?.name === 'ADMIN')) };
+  const tickets: any = { tellHr: jest.fn().mockResolvedValue(undefined), canDecide: jest.fn((user: any) => Promise.resolve(user?.id === 'hr-1' || user?.role?.name === 'ADMIN')) };
   const storage: any = {
     upload: jest.fn().mockResolvedValue('local-private:11111111-2222-3333-4444-555555555555.jpg:image%2Fjpeg'),
     read: jest.fn().mockResolvedValue({ content: JPEG() }),
@@ -67,7 +68,7 @@ describe('AssetRequestPhotosService.add', () => {
     expect(data.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(prisma.$transaction).toHaveBeenCalled();
     // The request row is claimed while still open (locks it, so a 6th photo cannot slip in).
-    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toMatchObject({ id: 'req-1', cancelledAt: null });
+    expect(prisma.assetRequest.updateMany.mock.calls[0][0].where).toMatchObject({ id: 'req-1', cancelledAt: null, OR: [{ decision: null }, { decision: { not: 'REJECTED' } }] });
     const audit = prisma.assetAuditEvent.create.mock.calls[0][0].data;
     expect(audit).toMatchObject({ actorId: 'emp-1', entityType: 'REQUEST', entityId: 'req-1', action: 'PHOTO_ADDED' });
     expect(JSON.stringify(audit)).not.toContain('local-private');
@@ -159,8 +160,8 @@ describe('AssetRequestPhotosService.list and read', () => {
     }
   });
 
-  it('the uploader sees Delete while the request waits for a decision', async () => {
-    const { service, prisma } = setup();
+  it('only the uploader sees Remove, also after HR approved', async () => {
+    const { service, prisma } = setup({ ...OPEN, decision: 'ACCEPTED', status: 'ACCEPTED' });
     prisma.assetRequestAttachment.findMany.mockResolvedValue([row, { ...row, id: 'att-2', uploadedById: 'hr-1' }]);
     const out = await service.list(EMPLOYEE, 'req-1');
     expect(out.map((p: any) => p.canDelete)).toEqual([true, false]);
@@ -214,8 +215,14 @@ describe('AssetRequestPhotosService.remove', () => {
     }
   });
 
-  it('once HR has decided (or it was cancelled) the photo stays: 409', async () => {
-    for (const later of [{ decision: 'ACCEPTED', status: 'ACCEPTED' }, { cancelledAt: new Date(), status: 'CANCELLED' }]) {
+  it('after HR approved the uploader can still remove it', async () => {
+    const { service, prisma } = setup({ ...OPEN, decision: 'ACCEPTED', status: 'ACCEPTED' });
+    prisma.assetRequestAttachment.findFirst.mockResolvedValue(row);
+    await expect(service.remove(EMPLOYEE, 'req-1', 'att-1')).resolves.toEqual({ id: 'att-1', removed: true });
+  });
+
+  it('once the request is finished, rejected or cancelled the photo stays: 409', async () => {
+    for (const later of [{ decision: 'ACCEPTED', status: 'COMPLETED' }, { decision: 'REJECTED', status: 'REJECTED' }, { cancelledAt: new Date(), status: 'CANCELLED' }]) {
       const { service, prisma } = setup({ ...OPEN, ...later });
       prisma.assetRequestAttachment.findFirst.mockResolvedValue(row);
       await expect(service.remove(EMPLOYEE, 'req-1', 'att-1')).rejects.toBeInstanceOf(ConflictException);
@@ -241,5 +248,38 @@ describe('AssetTicketsController photo download headers', () => {
     expect(headers['Content-Disposition']).toMatch(/^attachment; filename="[^"\r\n]*"; filename\*=UTF-8''/);
     expect(headers['Content-Disposition']).not.toMatch(/[\r\n]/);
     expect(res.send).toHaveBeenCalledWith(JPEG());
+  });
+});
+
+describe('Report damage (office supplies already received)', () => {
+  it('needs no photo: the note alone goes on the ticket and HR is told', async () => {
+    const { service, prisma, tickets } = setup(RECEIVED);
+    prisma.assetAuditEvent.create.mockResolvedValue({ id: 'ev-1' });
+    await expect(service.reportDamage(EMPLOYEE, 'req-1', undefined, ' The pen does not write ')).resolves.toEqual({ reported: true });
+    expect(prisma.assetRequestAttachment.create).not.toHaveBeenCalled();
+    expect(prisma.comment.create).toHaveBeenCalledWith({ data: { ticketId: 't-1', authorId: 'emp-1', content: 'Damaged: The pen does not write' } });
+    expect(tickets.tellHr).toHaveBeenCalledWith(RECEIVED, EMPLOYEE, expect.objectContaining({ message: 'The pen does not write', key: 'asset-ticket-damage:ev-1' }));
+  });
+
+  const RECEIVED = { ...OPEN, requestType: 'OFFICE_SUPPLY', status: 'COMPLETED', decision: 'ACCEPTED', handedOverAt: new Date('2026-12-28T08:00:00Z') };
+
+  it('saves the photo and the note on the ticket and tells HR, although the request is complete', async () => {
+    const { service, prisma, tickets } = setup(RECEIVED);
+    await service.reportDamage(EMPLOYEE, 'req-1', file(JPEG()), '  Chair   leg is broken ');
+    expect(prisma.assetRequestAttachment.create).toHaveBeenCalledTimes(1);
+    expect(prisma.comment.create).toHaveBeenCalledWith({ data: { ticketId: 't-1', authorId: 'emp-1', content: 'Damaged: Chair leg is broken' } });
+    expect(tickets.tellHr).toHaveBeenCalledWith(RECEIVED, EMPLOYEE, expect.objectContaining({ message: 'Chair leg is broken', key: 'asset-ticket-damage:att-1' }));
+  });
+
+  it('needs a photo and a note, from the person who received the supplies', async () => {
+    const { service, prisma, tickets } = setup(RECEIVED);
+    await expect(service.reportDamage(EMPLOYEE, 'req-1', file(JPEG()), ' ')).rejects.toThrow('Say what is damaged');
+    await expect(service.reportDamage(HR, 'req-1', file(JPEG()), 'Broken')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(setup({ ...RECEIVED, handedOverAt: null }).service.reportDamage(EMPLOYEE, 'req-1', file(JPEG()), 'Broken')).rejects.toBeInstanceOf(ConflictException);
+    await expect(setup({ ...RECEIVED, requestType: 'ASSET_REQUEST' }).service.reportDamage(EMPLOYEE, 'req-1', file(JPEG()), 'Broken')).rejects.toBeInstanceOf(ConflictException);
+    // The ordinary way to add a photo stays closed once a request is complete.
+    await expect(service.add(EMPLOYEE, 'req-1', file(JPEG()))).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.comment.create).not.toHaveBeenCalled();
+    expect(tickets.tellHr).not.toHaveBeenCalled();
   });
 });

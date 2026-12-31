@@ -3,9 +3,9 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { safeStoredFileName, sniffImageOrPdf } from '../../../shared/storage/private-file.storage';
 import { AssetFormFileStorage } from './asset-form-file.storage';
-import { formFileRights, SIGNATURE_MAX_BYTES, SIGNATURE_TYPES, SIGNED_COPY_MAX_BYTES, SIGNED_COPY_MAX_COUNT, SIGNED_COPY_TYPES } from './asset-form-file-rules';
+import { EMPLOYEE_PHOTO_MAX_BYTES, EMPLOYEE_PHOTO_TYPES, formFileRights, SIGNATURE_MAX_BYTES, SIGNATURE_TYPES, SIGNED_COPY_MAX_BYTES, SIGNED_COPY_MAX_COUNT, SIGNED_COPY_TYPES } from './asset-form-file-rules';
 import { AssetFormsService } from './asset-forms.service';
-import { AWAITING_SIGNATURE_STATUSES } from './asset-form-statuses';
+import { AWAITING_SIGNATURE_STATUSES, isOpenForm } from './asset-form-statuses';
 
 type UploadedFile = { buffer?: Buffer; originalname?: string; mimetype?: string; size?: number } | undefined;
 
@@ -101,7 +101,43 @@ export class AssetFormFilesService {
     return { content: await this.bytes(row.storageKey), fileName: row.fileName, mimeType: row.mimeType };
   }
 
-  // ── The employee's drawn signature on a form ─────────────────────────────
+  // ── The employee's photo (or older drawn signature) on a form ─────────────
+
+  /**
+   * The camera photo the employee takes while filling in the form, instead of a signature
+   * (owner, 28 Dec 2026). Only the employee the form was sent to, while it is open. Taking
+   * it again revokes the earlier one. Submitting the form then names the photo.
+   */
+  async addPhoto(user: any, formId: string, file: UploadedFile) {
+    const { actor, form } = await this.viewer(user, formId);
+    if (form.recipientId !== actor.id) throw new ForbiddenException('Only the employee this form was sent to can take the photo.');
+    if (!isOpenForm(form.status)) throw new ConflictException('This form is already submitted or cancelled, so its photo cannot change.');
+    const mimeType = this.checkFile(file, EMPLOYEE_PHOTO_MAX_BYTES, EMPLOYEE_PHOTO_TYPES, {
+      missing: 'Take your photo first.', tooLarge: 'The photo is too large. Take it again.', wrongType: 'The photo could not be read. Take it again.',
+    });
+    const buffer = file!.buffer!;
+    const storageKey = await this.storage.upload(actor.id, buffer, mimeType);
+    try {
+      const created = await this.prisma.$transaction(async (tx: any) => {
+        // Checked again here: a submit in another tab locks the photo.
+        const open = await tx.assetForm.updateMany({ where: { id: formId, status: form.status, submittedAt: null }, data: { updatedAt: new Date() } });
+        if (!open.count) throw new ConflictException('This form changed while you took the photo. Refresh and check it.');
+        await tx.assetSignature.updateMany({ where: { formId, ownerUserId: actor.id, kind: 'EMPLOYEE_FORM', revokedAt: null }, data: { revokedAt: new Date() } });
+        const row = await tx.assetSignature.create({
+          data: { ownerUserId: actor.id, kind: 'EMPLOYEE_FORM', formId, fileName: `photo-${form.formCode}.jpg`, mimeType, sizeBytes: buffer.length, sha256: sha256Of(buffer), storageKey },
+        });
+        await tx.assetAuditEvent.create({ data: {
+          actorId: actor.id, actorName: actor.name, entityType: 'ASSET_FORM', entityId: formId, action: 'EMPLOYEE_PHOTO_TAKEN', metadata: { photoId: row.id, formCode: form.formCode, sizeBytes: row.sizeBytes },
+        } });
+        return row;
+      });
+      return this.signatureView(created);
+    } catch (error) {
+      await this.discard(storageKey, `asset form ${formId}`);
+      throw error;
+    }
+  }
+
 
   async readFormSignature(user: any, formId: string, signatureId: string) {
     await this.viewer(user, formId);

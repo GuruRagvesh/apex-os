@@ -38,6 +38,7 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
   const [duration, setDuration] = useState<number | null>(null);
   const [customDuration, setCustomDuration] = useState('');
   const [showCustomDuration, setShowCustomDuration] = useState(false);
+  const [other, setOther] = useState('');
   const [loading, setLoading] = useState(false);
 
   const effectiveDuration = showCustomDuration
@@ -60,7 +61,7 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
     if (!breakType) { toast.error('Select a break type'); return; }
     setLoading(true);
     try {
-      await workdayApi.startBreak({ breakType, estimatedMinutes: effectiveDuration ?? undefined });
+      await workdayApi.startBreak({ breakType, estimatedMinutes: effectiveDuration ?? undefined, ...(breakType === 'OTHER' && other.trim() && { note: other.trim() }) });
       toast.success('Break started');
       onBreakStarted();
     } catch (err: any) { 
@@ -78,13 +79,13 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
     >
       <div
         className="apex-scale-in w-full max-w-sm rounded-[20px] shadow-2xl overflow-hidden"
-        style={{ backgroundColor: 'white' }}
+        style={{ backgroundColor: 'var(--nm-box, white)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Dark navy header */}
         <div
-          className="px-6 py-5 flex items-center gap-3 border-b border-[#E3E7EE]"
-          style={{ backgroundColor: '#ffffff' }}
+          className="px-6 py-5 flex items-center gap-3 border-b border-[var(--nm-line,#E3E7EE)]"
+          style={{ backgroundColor: 'var(--nm-box, #ffffff)' }}
         >
           <span
             className="apex-pulse-dot w-2.5 h-2.5 rounded-full flex-shrink-0"
@@ -95,12 +96,12 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
             <Coffee size={20} strokeWidth={1.8} />
           </div>
           <div className="flex-1">
-            <h2 className="text-xl font-bold text-[#0A1B42]">Start a Break</h2>
-            <p className="text-xs text-[#646C7C] mt-0.5">Choose break type and duration</p>
+            <h2 className="text-xl font-bold text-[var(--nm-text,#0A1B42)]">Start a Break</h2>
+            <p className="text-xs text-[var(--nm-grey,#646C7C)] mt-0.5">Choose break type and duration</p>
           </div>
           <button
             onClick={onClose}
-            className="w-10 h-10 rounded-xl border border-[#E3E7EE] flex items-center justify-center text-[#646C7C] hover:text-[#0A1B42] transition-colors"
+            className="w-10 h-10 rounded-xl border border-[var(--nm-line,#E3E7EE)] flex items-center justify-center text-[var(--nm-grey,#646C7C)] hover:text-[var(--nm-text,#0A1B42)] transition-colors"
             aria-label="Close"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -123,15 +124,22 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                   borderColor: 'var(--accent)',
                   color: 'var(--accent)',
                 } : {
-                  backgroundColor: '#F8FAFC',
-                  borderColor: '#E2E8F0',
-                  color: '#475569',
+                  backgroundColor: 'var(--nm-inn, #F8FAFC)',
+                  borderColor: 'var(--nm-line, #E2E8F0)',
+                  color: 'var(--nm-grey, #475569)',
                 }}
               >
                 {bt.label}
               </button>
             ))}
           </div>
+
+          {breakType === 'OTHER' && (
+            <label className="mb-4 block text-xs font-semibold text-[var(--nm-text,#0A1B42)]">What is it for? <span className="font-normal text-[var(--nm-grey,#646C7C)]">(optional)</span>
+              <input value={other} maxLength={120} autoFocus onChange={(e) => setOther(e.target.value)} placeholder="e.g. Bank work"
+                className="mt-1.5 w-full px-3 py-2 text-sm font-normal border border-slate-200 rounded-xl bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] focus:border-[var(--accent)]" />
+            </label>
+          )}
 
           {/* Duration chips */}
           {breakType && (
@@ -148,9 +156,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                       borderColor: 'var(--accent)',
                       color: 'var(--accent)',
                     } : {
-                      backgroundColor: '#F8FAFC',
-                      borderColor: '#E2E8F0',
-                      color: '#64748B',
+                      backgroundColor: 'var(--nm-inn, #F8FAFC)',
+                      borderColor: 'var(--nm-line, #E2E8F0)',
+                      color: 'var(--nm-grey, #64748B)',
                     }}
                   >
                     {d.label}
@@ -164,9 +172,9 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                     borderColor: 'var(--accent)',
                     color: 'var(--accent)',
                   } : {
-                    backgroundColor: '#F8FAFC',
-                    borderColor: '#E2E8F0',
-                    color: '#64748B',
+                    backgroundColor: 'var(--nm-inn, #F8FAFC)',
+                    borderColor: 'var(--nm-line, #E2E8F0)',
+                    color: 'var(--nm-grey, #64748B)',
                   }}
                 >
                   Custom
@@ -199,7 +207,7 @@ export function BreakModal({ onClose, onBreakStarted, initialBreakType = '' }: P
                       <button
                         type="button"
                         onClick={enableReminder}
-                        className="flex-shrink-0 rounded-lg border border-[#E3E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]"
+                        className="flex-shrink-0 rounded-lg border border-[var(--nm-line,#E3E7EE)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-subtle)]"
                       >
                         Enable reminder
                       </button>

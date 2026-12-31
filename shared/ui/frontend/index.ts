@@ -37,7 +37,7 @@ export {
   TicketStatusBadge, TicketsHero, TICKET_STATUS_TONE, type HeroKpi, type HeroTone,
 } from './components/ticket-ui';
 export {
-  CreatedRangeFilter, normalizeRanges, parseDateRanges, serializeDateRanges, rangesFromFilter,
+  CreatedRangeFilter, normalizeRanges, parseDateRanges, serializeDateRanges, rangesFromFilter, removeDays,
   type DateRange as PickedDateRange, type DatePreset,
 } from './components/date-ranges-picker';
 export {

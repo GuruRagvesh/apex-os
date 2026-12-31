@@ -6,7 +6,7 @@ import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetFormsService } from './asset-forms.service';
 import { AssetFormFilesService } from './asset-form-files.service';
-import { SIGNATURE_MAX_BYTES, SIGNED_COPY_MAX_BYTES } from './asset-form-file-rules';
+import { EMPLOYEE_PHOTO_MAX_BYTES, SIGNATURE_MAX_BYTES, SIGNED_COPY_MAX_BYTES } from './asset-form-file-rules';
 import { ListAssetFormsQueryDto } from './dto/asset-form-signature.dto';
 import { photoDisposition } from './asset-tickets.controller';
 
@@ -56,8 +56,16 @@ export class AssetFormsController {
   @Get(':id/assets') assets(@CurrentUser() user: any, @Param('id') id: string, @Query('type') type: string, @Query('q') q?: string) { return this.forms.searchAssets(user, id, type, q); }
   /** One person (recipientId) or several at once (recipientIds: one form each, sharing a batchId). */
   @Post() send(@CurrentUser() user: any, @Body() body: any) { return this.forms.send(user, body); }
-  /** Optional `signature`: { method: DRAWN, image } | { method: TYPED, typedName } | { method: TICK_BOX }. */
+  /** Give to a colleague: both forms at once ({ assetRequestId }), or the one still missing. */
+  @Post('transfer') sendTransfer(@CurrentUser() user: any, @Body() body: any) { return this.forms.sendTransfer(user, body); }
+  /** The employee's camera photo for this form; taking it again replaces it. */
+  @Post(':id/photo')
+  @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: EMPLOYEE_PHOTO_MAX_BYTES, files: 1 } }))
+  addPhoto(@CurrentUser() user: any, @Param('id') id: string, @UploadedFile() file: any) { return this.files.addPhoto(user, id, file); }
+  /** `signature`: { method: PHOTO, photoId }, the photo taken on this form. */
   @Post(':id/submit') submit(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.submit(user, id, body); }
+  /** Replacement with none spare: the employee keeps every old item on this return form, so nothing is handed over or signed. */
+  @Post(':id/keep') keep(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.keepAll(user, id, body); }
   @Post(':id/review') review(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.review(user, id, body); }
   @Post(':id/verify') verify(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.verify(user, id, body); }
   @Post(':id/resend') resend(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.resend(user, id); }
@@ -65,7 +73,7 @@ export class AssetFormsController {
   @Post(':id/printed') markPrinted(@CurrentUser() user: any, @Param('id') id: string) { return this.forms.markPrinted(user, id); }
   @Post(':id/cancel') cancel(@CurrentUser() user: any, @Param('id') id: string, @Body() body: any) { return this.forms.cancel(user, id, body); }
 
-  /** The employee's drawn signature on this form (the form's employee and HR/admin). */
+  /** The employee's photo, or older drawn signature, on this form (the form's employee and HR/admin). */
   @Get(':id/signatures/:signatureId/image')
   async signatureImage(@CurrentUser() user: any, @Param('id') id: string, @Param('signatureId') signatureId: string, @Res() res: Response) {
     return sendPrivateFile(res, await this.files.readFormSignature(user, id, signatureId));

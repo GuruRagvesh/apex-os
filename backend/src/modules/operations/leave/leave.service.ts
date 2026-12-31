@@ -7,6 +7,7 @@ import { EventsGateway } from '../../platform/gateway/events.gateway';
 import { NotificationEventService } from '../notifications/notification-event.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
+import { createdFilterRanges } from '../../../common/services/ticket-access.service';
 import { LeaveBalanceService, LeavePolicyUnresolvedError } from './leave-balance.service';
 import { LeaveSettlementService } from './leave-settlement.service';
 import { LeaveDayUpdateService } from './leave-day-update.service';
@@ -201,8 +202,10 @@ export class LeaveService {
     };
   }
 
-  async findAll(query: { userId?: string; status?: LeaveStatus; departmentId?: string; page?: number; limit?: number; actionable?: string }, user?: any) {
-    const where = await this.leaveAccess.buildLeaveWhereForUser(query, user);
+  async findAll(query: { userId?: string; status?: LeaveStatus; departmentId?: string; page?: number; limit?: number; actionable?: string; /** Calendar: leave touching these days ('yyyy-MM-dd..yyyy-MM-dd'). */ calendarRange?: string }, user?: any) {
+    const allowed = await this.leaveAccess.buildLeaveWhereForUser(query, user);
+    const days = createdFilterRanges(query.calendarRange);
+    const where = days.length ? { AND: [allowed, { OR: days.map(({ gte, lte }) => ({ startDate: { lte }, endDate: { gte } })) }] } : allowed;
 
     const page  = Math.max(1, Number(query.page)  || 1);
     const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));

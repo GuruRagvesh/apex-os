@@ -22,7 +22,6 @@ type ViewScope = { enabled: boolean; departmentId: string | null };
 // (COMPANY_WIDE_PATHS in @apex/shared-auth); this map only words the tooltip.
 const COMPANY_WIDE_PAGES: Record<string, string> = {
   '/attendance/payroll': 'Payroll always covers the whole company.',
-  '/assets': 'Inventory always covers the whole company.',
   '/tickets/new': 'Creating a ticket is not affected by the department filter.',
 };
 

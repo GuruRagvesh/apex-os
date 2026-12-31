@@ -91,7 +91,7 @@ export class WorkdayController {
   }
 
   @Post('break/start')
-  startBreak(@Request() req: any, @Body() dto: { breakType: string; estimatedMinutes?: number }) {
+  startBreak(@Request() req: any, @Body() dto: { breakType: string; estimatedMinutes?: number; note?: string }) {
     return this.workdayService.startBreak(req.user.id ?? req.user.sub, dto);
   }
 

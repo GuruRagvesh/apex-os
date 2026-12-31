@@ -142,7 +142,8 @@ export default function TicketsPage() {
     if (value) extraFilters[key] = value;
   });
   if (overdueOnly) extraFilters.overdue = 'true';
-  if (myTickets && currentUser?.id) extraFilters.assignedToId = currentUser.id;
+  // The server decides what is mine: assigned to me, plus the asset and office supplies requests I raised.
+  if (myTickets) { extraFilters.mine = 'true'; delete extraFilters.assignedToId; }
   if (reviewFilter) extraFilters.filter = reviewFilter;
 
   // The top-bar department locks the page's department filter.
@@ -394,7 +395,7 @@ export default function TicketsPage() {
             }}
             className={chipClass}
             style={chipStyle(myTickets)}
-            title="Show tickets assigned to me"
+            title="Tickets assigned to me, and requests I raised"
           >
             <UserRound size={14} strokeWidth={1.8} />My tickets
           </button>

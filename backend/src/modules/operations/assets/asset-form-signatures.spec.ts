@@ -11,7 +11,7 @@ import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { AssetFormsService } from './asset-forms.service';
 import { AssetFormsController } from './asset-forms.controller';
 import { AssetFormFilesService } from './asset-form-files.service';
-import { decodePngDataUrl, formFileRights, sameName } from './asset-form-file-rules';
+import { formFileRights } from './asset-form-file-rules';
 
 const HR = { id: 'hr-1', name: 'Hema Testname', email: 'hr@integration.invalid', isHR: true, isActive: true, role: { name: 'EMPLOYEE' } };
 const EMPLOYEE = { id: 'emp-1', name: 'Asha Testname', isHR: false, isActive: true, role: { name: 'EMPLOYEE' } };
@@ -28,7 +28,7 @@ const sha = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex'
 const entry = { assetId: 'asset-1', brandModel: 'Test Laptop', serialNumber: 'SER-1', ownership: 'OWNED', entityName: 'Company', condition: 'Good', date: '2026-12-01', chargerIncluded: true };
 const freeAsset = { id: 'asset-1', assetCode: 'L-1', brandModel: 'Test', specification: null, modelNumber: 'SER-1', ownership: 'OWNED', vendorName: null, status: 'AVAILABLE', chargerIncluded: false, assetType: { name: 'LAPTOP' }, allocations: [], formItems: [] };
 
-function formsSetup(form: any = {}, withStorage = true) {
+function formsSetup(form: any = {}) {
   const baseForm = { id: 'form-1', formCode: 'AF-1', purpose: 'ASSIGN', scope: 'SINGLE', status: 'SENT', recipientId: 'emp-1', recipientName: 'Asha Testname', recipientDepartment: 'Testing', sentById: 'hr-1', items: [], ...form };
   const tx: any = {
     user: { findUnique: jest.fn().mockResolvedValue(HR), findMany: jest.fn().mockResolvedValue([HR]) },
@@ -38,7 +38,7 @@ function formsSetup(form: any = {}, withStorage = true) {
     assetFormItem: { create: jest.fn(), update: jest.fn() },
     assetAllocation: { create: jest.fn().mockResolvedValue({ id: 'alloc-1' }), update: jest.fn() },
     assetAuditEvent: { create: jest.fn() },
-    assetSignature: { create: jest.fn().mockResolvedValue({ id: 'sig-1' }), deleteMany: jest.fn(), delete: jest.fn() },
+    assetSignature: { findFirst: jest.fn().mockResolvedValue({ id: 'photo-1' }), create: jest.fn().mockResolvedValue({ id: 'sig-1' }), deleteMany: jest.fn(), delete: jest.fn() },
     assetFormDocument: { deleteMany: jest.fn(), delete: jest.fn() },
   };
   const prisma: any = {
@@ -51,89 +51,49 @@ function formsSetup(form: any = {}, withStorage = true) {
   const email: any = { sendAssetForm: jest.fn().mockResolvedValue(true) };
   const notifications: any = { sendNotification: jest.fn().mockResolvedValue({}) };
   const config: any = { get: jest.fn((_key: string, fallback: string) => fallback) };
-  const storage: any = { upload: jest.fn().mockResolvedValue(KEY), read: jest.fn(), remove: jest.fn().mockResolvedValue(undefined) };
-  const service = new AssetFormsService(prisma, email, notifications, config, undefined, undefined, withStorage ? storage : undefined);
-  return { tx, prisma, storage, service };
+  const service = new AssetFormsService(prisma, email, notifications, config);
+  return { tx, prisma, service };
 }
 
-const submitBody = (overrides: any = {}) => ({ acknowledged: true, details: DETAILS, issuedById: 'hr-1', items: [entry], ...overrides });
+const submitBody = (overrides: any = {}) => ({ acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', items: [entry], ...overrides });
 const formUpdate = (tx: any) => tx.assetForm.updateMany.mock.calls[0][0].data;
 
 describe('rules', () => {
-  it('decodes a PNG data URL and refuses anything else', () => {
-    expect(decodePngDataUrl(dataUrl(PNG())).equals(PNG())).toBe(true);
-    expect(() => decodePngDataUrl('data:image/jpeg;base64,AAAA')).toThrow(BadRequestException);
-    expect(() => decodePngDataUrl('not a picture')).toThrow(BadRequestException);
-    expect(() => decodePngDataUrl(`data:image/png;base64,${Buffer.alloc(210 * 1024).toString('base64')}`)).toThrow('too large');
-  });
-  it('compares typed names loosely and file rights by recipient or HR', () => {
-    expect(sameName(' asha  testname ', 'Asha Testname')).toBe(true);
-    expect(sameName('Asha', 'Asha Testname')).toBe(false);
-    expect(sameName('', '')).toBe(false);
+  it('file rights by recipient or HR', () => {
     expect(formFileRights({ id: 'emp-1', isManager: false }, { recipientId: 'emp-1', status: 'SENT' })).toEqual({ canView: true, canUpload: true });
     expect(formFileRights({ id: 'oth-1', isManager: false }, { recipientId: 'emp-1', status: 'SENT' })).toEqual({ canView: false, canUpload: false });
     expect(formFileRights({ id: 'hr-1', isManager: true }, { recipientId: 'emp-1', status: 'CANCELLED' })).toEqual({ canView: true, canUpload: false });
   });
 });
 
-describe('AssetFormsService.submit with a signature', () => {
-  it('no signature given: today\'s tick box, recorded as TICK_BOX with signedAt', async () => {
-    const { tx, storage, service } = formsSetup();
+describe('AssetFormsService.submit with the employee photo', () => {
+  it('needs a photo: nothing, and every older way to sign, is refused before anything is read', async () => {
+    const { prisma, service } = formsSetup();
+    for (const signature of [undefined, null, 'PHOTO', { method: 'PHOTO' }, { method: 'TICK_BOX' }, { method: 'TYPED', typedName: 'Asha Testname' }, { method: 'DRAWN', image: dataUrl(PNG()) }, { method: 'UPLOADED_COPY', photoId: 'p' }, { method: 'PHOTO', photoId: 'photo-1', storageKey: 'x' }]) {
+      await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature }))).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('records PHOTO with signedAt; the photo must be this employee\'s latest on this form', async () => {
+    const { tx, service } = formsSetup();
     await service.submit({ id: 'emp-1' }, 'form-1', submitBody());
-    expect(formUpdate(tx)).toMatchObject({ signatureMethod: 'TICK_BOX', signedAt: expect.any(Date) });
-    expect(storage.upload).not.toHaveBeenCalled();
-    expect(tx.assetSignature.create).not.toHaveBeenCalled();
-  });
-
-  it('TYPED: the typed name must match section 1; it is added to the acknowledgement, nothing is stored as a file', async () => {
-    const { tx, storage, service } = formsSetup();
-    await service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'TYPED', typedName: 'asha testname' } }));
-    expect(formUpdate(tx)).toMatchObject({ signatureMethod: 'TYPED', signedAt: expect.any(Date), acknowledgementText: expect.stringContaining('Signed by typing the name "asha testname".') });
-    expect(storage.upload).not.toHaveBeenCalled();
-  });
-
-  it('TYPED with a different name is refused', async () => {
-    const { service, tx } = formsSetup();
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'TYPED', typedName: 'Someone Else' } }))).rejects.toThrow('Type your name exactly');
-    expect(tx.assetForm.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('DRAWN: the PNG is stored privately under the signer and linked as an EMPLOYEE_FORM signature; no base64 or key in the form or audit', async () => {
-    const { tx, storage, service } = formsSetup();
-    await service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'DRAWN', image: dataUrl(PNG()) } }));
-    expect(storage.upload).toHaveBeenCalledWith('emp-1', PNG(), 'image/png');
-    expect(tx.assetSignature.create).toHaveBeenCalledWith({ data: {
-      ownerUserId: 'emp-1', kind: 'EMPLOYEE_FORM', formId: 'form-1', fileName: 'signature-AF-1.png', mimeType: 'image/png', sizeBytes: PNG().length, sha256: sha(PNG()), storageKey: KEY,
-    } });
-    expect(formUpdate(tx)).toMatchObject({ signatureMethod: 'DRAWN', signedAt: expect.any(Date) });
-    expect(JSON.stringify(formUpdate(tx))).not.toContain('base64');
+    expect(tx.assetSignature.findFirst).toHaveBeenCalledWith({ where: { id: 'photo-1', formId: 'form-1', ownerUserId: 'emp-1', kind: 'EMPLOYEE_FORM', mimeType: { in: ['image/jpeg'] }, revokedAt: null }, select: { id: true } });
+    expect(formUpdate(tx)).toMatchObject({ signatureMethod: 'PHOTO', signedAt: expect.any(Date) });
     expect(JSON.stringify(tx.assetAuditEvent.create.mock.calls)).not.toContain('local-private');
-    expect(storage.remove).not.toHaveBeenCalled();
   });
 
-  it('DRAWN bytes that are not a PNG are refused before anything is stored', async () => {
-    const { storage, service } = formsSetup();
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'DRAWN', image: dataUrl(JPEG) } }))).rejects.toBeInstanceOf(BadRequestException);
-    expect(storage.upload).not.toHaveBeenCalled();
+  it('a photo from another form, person or an earlier take is refused and nothing moves', async () => {
+    const { tx, service } = formsSetup();
+    tx.assetSignature.findFirst.mockResolvedValue(null);
+    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody())).rejects.toThrow('Take your photo again');
+    expect(tx.assetForm.updateMany).not.toHaveBeenCalled();
+    expect(tx.assetAllocation.create).not.toHaveBeenCalled();
   });
 
-  it('DRAWN without a picture, or with unknown keys, is refused', async () => {
+  it('someone else cannot submit it', async () => {
     const { service } = formsSetup();
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'DRAWN' } }))).rejects.toThrow('Draw your signature');
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'TICK_BOX', storageKey: 'x' } }))).rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'UPLOADED_COPY' } }))).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('wrong user: refused, and the uploaded signature file is removed again', async () => {
-    const { storage, tx, service } = formsSetup();
-    await expect(service.submit({ id: 'oth-1' }, 'form-1', submitBody({ signature: { method: 'DRAWN', image: dataUrl(PNG()) } }))).rejects.toBeInstanceOf(ForbiddenException);
-    expect(tx.assetSignature.create).not.toHaveBeenCalled();
-    expect(storage.remove).toHaveBeenCalledWith(KEY);
-  });
-
-  it('DRAWN with no private store configured fails closed with a 503', async () => {
-    const { service } = formsSetup({}, false);
-    await expect(service.submit({ id: 'emp-1' }, 'form-1', submitBody({ signature: { method: 'DRAWN', image: dataUrl(PNG()) } }))).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.submit({ id: 'oth-1' }, 'form-1', submitBody())).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('cancelling a form keeps its signatures and signed copies (retention)', async () => {
@@ -231,12 +191,24 @@ describe('AssetFormsService.detail: signatures and signed copies', () => {
     const out: any = await service.detail({ id: 'hr-1' }, 'form-1');
 
     const sigSelect = prisma.assetSignature.findMany.mock.calls[0][0];
-    expect(sigSelect.where).toEqual({ formId: 'form-1', kind: 'EMPLOYEE_FORM' });
+    expect(sigSelect.where).toEqual({ formId: 'form-1', kind: 'EMPLOYEE_FORM', revokedAt: null });
     expect(sigSelect.select.storageKey).toBeUndefined();
     expect(prisma.assetFormDocument.findMany.mock.calls[0][0].select.storageKey).toBeUndefined();
     expect(out.signatures).toEqual([{ id: 'sig-1', kind: 'EMPLOYEE_FORM', mimeType: 'image/png', sizeBytes: 12, createdAt: new Date('2026-12-08T05:00:00Z') }]);
     expect(out.documents).toEqual([{ id: 'doc-1', fileName: 'signed.pdf', mimeType: 'application/pdf', sizeBytes: 10, uploadedBy: 'Asha Testname', createdAt: new Date('2026-12-08T06:00:00Z') }]);
     expect(JSON.stringify(out)).not.toContain('storageKey');
+  });
+
+  it('a return carries no earlier photo, and says when it is for a repair', async () => {
+    const { prisma, service } = formsSetup({ purpose: 'HANDOVER', assetRequestId: 'req-1', items: [{ assetId: 'a1' }] });
+    prisma.user.findUnique.mockResolvedValue(HR);
+    prisma.assetRequest = { findUnique: jest.fn().mockResolvedValue({ requestType: 'ASSET_REPAIR', requestedItems: [{ assetId: 'a1', problem: 'Screen cracked' }] }) };
+    const out: any = await service.detail({ id: 'hr-1' }, 'form-1');
+    expect(out).not.toHaveProperty('issuePhotos');
+    expect(out.forRepair).toBe(true);
+    expect(out.asked).toEqual([{ assetId: 'a1', condition: 'Damaged', remark: 'Screen cracked' }]);
+    prisma.assetRequest.findUnique.mockResolvedValue({ requestType: 'ASSET_RETURN', requestedItems: [{ assetId: 'a1', condition: 'GOOD' }, { assetId: 'a2', condition: 'DAMAGED', note: 'Scratch' }] });
+    expect(await service.detail({ id: 'hr-1' }, 'form-1')).toMatchObject({ forRepair: false, asked: [{ assetId: 'a1', condition: 'Good', remark: null }, { assetId: 'a2', condition: 'Damaged', remark: 'Scratch' }] });
   });
 });
 
@@ -340,7 +312,46 @@ describe('AssetFormFilesService: signed copies', () => {
   });
 });
 
-describe('AssetFormFilesService: the employee\'s drawn signature on a form', () => {
+describe('AssetFormFilesService.addPhoto', () => {
+  const setup = (form: any = {}, moved = 1) => {
+    const out = filesSetup(form);
+    const tx: any = {
+      assetForm: { updateMany: jest.fn().mockResolvedValue({ count: moved }) },
+      assetSignature: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn().mockResolvedValue({ id: 'photo-2', mimeType: 'image/jpeg', sizeBytes: JPEG.length, createdAt: new Date(0), storageKey: KEY }) },
+      assetAuditEvent: { create: jest.fn() },
+    };
+    out.prisma.$transaction = jest.fn((work: any) => work(tx));
+    return { ...out, tx };
+  };
+  const photo = (buffer: Buffer = JPEG) => upload(buffer, { mimetype: 'image/jpeg', originalname: 'me.jpg' });
+
+  it('stores it privately, revokes the earlier take, and never returns the key', async () => {
+    const { tx, storage, service } = setup();
+    const out = await service.addPhoto(EMPLOYEE, 'form-1', photo());
+    expect(storage.upload).toHaveBeenCalledWith('emp-1', JPEG, 'image/jpeg');
+    expect(tx.assetSignature.updateMany).toHaveBeenCalledWith({ where: { formId: 'form-1', ownerUserId: 'emp-1', kind: 'EMPLOYEE_FORM', revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+    expect(tx.assetSignature.create.mock.calls[0][0].data).toMatchObject({ ownerUserId: 'emp-1', kind: 'EMPLOYEE_FORM', formId: 'form-1', mimeType: 'image/jpeg', sha256: sha(JPEG) });
+    expect(out).toEqual({ id: 'photo-2', mimeType: 'image/jpeg', sizeBytes: JPEG.length, createdAt: new Date(0) });
+  });
+
+  it('only the employee, not HR or anyone else, and only a JPEG', async () => {
+    const { storage, service } = setup();
+    await expect(service.addPhoto(HR, 'form-1', photo())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.addPhoto(OTHER, 'form-1', photo())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.addPhoto(EMPLOYEE, 'form-1', photo(PDF))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.addPhoto(EMPLOYEE, 'form-1', undefined)).rejects.toThrow('Take your photo first.');
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it('a submitted form keeps its photo; one submitted meanwhile removes the new file again', async () => {
+    await expect(setup({ status: 'COMPLETED' }).service.addPhoto(EMPLOYEE, 'form-1', photo())).rejects.toBeInstanceOf(ConflictException);
+    const { storage, service } = setup({}, 0);
+    await expect(service.addPhoto(EMPLOYEE, 'form-1', photo())).rejects.toBeInstanceOf(ConflictException);
+    expect(storage.remove).toHaveBeenCalledWith(KEY);
+  });
+});
+
+describe('AssetFormFilesService: the employee\'s photo or signature on a form', () => {
   it('the recipient and HR read it; others 403; only this form\'s EMPLOYEE_FORM signature', async () => {
     const { prisma, storage, service } = filesSetup();
     storage.read.mockResolvedValue({ content: PNG() });

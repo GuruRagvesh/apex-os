@@ -35,6 +35,11 @@ import { LeaveService } from '../../src/modules/operations/leave/leave.service';
 import { AssetTicketsService } from '../../src/modules/operations/assets/asset-tickets.service';
 import { CorrectionDecisionService } from '../../src/modules/platform/attendance/regularization/correction-decision.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+import { MANAGER_STEP } from '../../src/modules/operations/assets/asset-ticket-rules';
+
+// The manager step is switched off in the app (owner, 29 Dec 2026); this suite also covers it, so it turns it on.
+beforeAll(() => { MANAGER_STEP.on = true; });
+afterAll(() => { MANAGER_STEP.on = false; });
 
 const DAY = 86_400_000;
 const NOW = Date.now();

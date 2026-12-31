@@ -17,7 +17,7 @@ const yesNo = (value: unknown) => (value ? 'Yes' : 'No');
 
 const REQUEST_TYPES: Record<string, string> = {
   ASSET_REQUEST: 'Asset request', ASSET_RETURN: 'Asset return', ASSET_REPLACEMENT: 'Replacement',
-  MULTIPLE_ASSETS: 'Multiple assets', ASSET_REPAIR: 'Repair', ASSET_DAMAGE: 'Damage report', OTHER: 'Other',
+  MULTIPLE_ASSETS: 'Multiple assets', ASSET_REPAIR: 'Repair', OFFICE_SUPPLY: 'Office supplies', ASSET_DAMAGE: 'Damage report', OTHER: 'Other',
 };
 const requestedItems = (row: any) => Array.isArray(row.requestedItems) && row.requestedItems.length
   ? row.requestedItems.map((item: any) => `${item.quantity ?? 1}× ${item.assetType ?? item.assetCode ?? 'Asset'}`).join(', ')

@@ -61,7 +61,7 @@ export function LoginUnreadNote() {
       // on the left (owner's final pick, 2026-11-30, canvas page 20 board 6, option B).
       style: {
         marginTop: 56,
-        background: '#FFFFFF',
+        background: 'var(--nm-box, #FFFFFF)',
         // Theme colours (owner, 17 Dec 2026): green in the Green theme, blue in Blue (globals.css --apex-note-*).
         color: 'var(--apex-note-ink, #0A1B42)',
         border: '1.5px solid var(--apex-note-border, #C9D6EA)',

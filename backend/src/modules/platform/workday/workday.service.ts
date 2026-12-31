@@ -767,7 +767,7 @@ export class WorkdayService {
     }
   }
 
-  async startBreak(userId: string, dto: { breakType: string; estimatedMinutes?: number }) {
+  async startBreak(userId: string, dto: { breakType: string; estimatedMinutes?: number; note?: string }) {
     const today = this.getTodayDate();
     const now = this.tva.now();
     const estimatedMinutes = dto.estimatedMinutes === undefined || dto.estimatedMinutes === null
@@ -776,6 +776,8 @@ export class WorkdayService {
     if (estimatedMinutes !== null && (!Number.isInteger(estimatedMinutes) || estimatedMinutes < 1 || estimatedMinutes > 1440)) {
       throw new BadRequestException('Planned break duration must be a whole number from 1 to 1440 minutes');
     }
+    // "Other": what the break is for, in the person's own words.
+    const note = dto.breakType === 'OTHER' && typeof dto.note === 'string' ? dto.note.trim().slice(0, 120) || null : null;
     // A manual break without an estimate uses the agreed 60-minute fallback.
     // Meetings are represented as breaks internally but are not break alarms.
     // A call (owner, 8 Dec 2026) is a break type that only records its start and end time:
@@ -822,6 +824,7 @@ export class WorkdayService {
           plannedEndAt,
           startAt: now,
           reason: dto.breakType,
+          note,
           source: dto.breakType === 'MEETING'
             ? 'MEETING_UNCLASSIFIED'
             : dto.breakType === 'CALL'

@@ -6,7 +6,7 @@ jest.mock('@apex/shared-auth', () => ({ api: { get: jest.fn(), post: jest.fn() }
 jest.mock('@apex/core-identity', () => ({ useAuthStore: () => ({ user: null, hasHydrated: false }) }));
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { chooseOption, selectedLabel } from '@/__tests__/helpers/select-helpers';
-import { IN_REPAIR_NOTE, initialMyAssetsTab, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
+import { onFormNote, IN_REPAIR_NOTE, MISSING_NOTE, initialMyAssetsTab, MyAssetsView, NO_FORM_NOTE, SIGN_NOTE, ticketBody, toFormsToSign, toMyReqs, trackerSteps, typeName, type MyAssetsData, type MyReq } from '../assets/my-assets';
 
 const DATA: MyAssetsData = {
   me: { name: 'Asha Test', designation: 'Trainer', department: 'Ops', employeeCode: 'E-1', manager: null },
@@ -62,6 +62,23 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText('Request TKT-4 sent to HR');
     expect(onSend.mock.calls[0][0]).toMatchObject({ kind: 'NEW', neededBy: '2099-01-15' });
+  });
+  it('"Other" reason: Next waits for the typed reason, which is what gets sent', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-5' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Return/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByText('Type your reason.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your reason'), { target: { value: 'Moving abroad' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Moving abroad')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-5 sent to HR');
+    expect(onSend.mock.calls[0][0]).toMatchObject({ kind: 'RETURN', description: 'Why: Moving abroad', returnReason: 'NOT_NEEDED' });
   });
   it('give to a colleague: one item, the reason and the colleague, then the ticket body', async () => {
     const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-2' });
@@ -121,14 +138,156 @@ describe('My assets page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    // The date is compulsory: Next waits for it and says so.
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByText('Choose the date you need it by.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Needed by'), { target: { value: '2099-01-15' } });
+    expect(screen.queryByText('Choose the date you need it by.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Urgent' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('button', { name: 'Draw' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Draw' })).toHaveAttribute('title', SIGN_NOTE);
-    expect(screen.getByText('Your manager, then HR (Hana HR)')).toBeInTheDocument();
+    expect(screen.getByText('HR (Hana HR)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     await screen.findByText('Request TKT-1 sent to HR');
-    expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }] });
+    expect(onSend).toHaveBeenCalledWith({ title: 'New asset request', description: 'Why: Work needs it', priority: 'URGENT', kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 2 }], neededBy: '2099-01-15' });
+  });
+  it('Other: each item is named on Details with its own number, shown on the check step and sent as typed', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-2' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /New item/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Laptop'));
+    fireEvent.click(screen.getByText('Other'));
+    // The tile itself has no number: every item gets its own in the next step.
+    expect(screen.queryByRole('button', { name: 'One more Other' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    fireEvent.change(screen.getByLabelText('Needed by'), { target: { value: '2099-01-15' } });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('title', 'Say what item you need first');
+    fireEvent.change(screen.getByLabelText('Other item 1'), { target: { value: ' HDMI cable ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'One more HDMI cable' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add another item' }));
+    fireEvent.change(screen.getByLabelText('Other item 2'), { target: { value: 'hdmi cable' } });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByText(/is there twice/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Other item 2'), { target: { value: 'USB' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Laptop, 2 × HDMI cable, USB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-2 sent to HR');
+    expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ kind: 'NEW', items: [{ assetType: 'LAPTOP', quantity: 1 }, { assetType: 'HDMI cable', quantity: 2, custom: true }, { assetType: 'USB', quantity: 1, custom: true }] }));
+  });
+  it('Details asks for the item name only when Other is picked', () => {
+    render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /New item/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Laptop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByLabelText('Other item 1')).not.toBeInTheDocument();
+  });
+  it('a number of 0 or empty stops Next and says why; tapping the item removes it', () => {
+    render(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Office supplies/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Pen'));
+    fireEvent.click(screen.getByText('Spoons'));
+    const box = screen.getByLabelText('How many Spoons');
+    fireEvent.change(box, { target: { value: '0' } });
+    fireEvent.blur(box);
+    expect(box).toHaveValue('0');
+    // − leaves the 0 (still red); + adds.
+    fireEvent.click(screen.getByRole('button', { name: 'One less Spoons' }));
+    expect(box).toHaveValue('0');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'One more Spoons' }));
+    expect(box).toHaveValue('1');
+    fireEvent.click(screen.getByRole('button', { name: 'One less Spoons' }));
+    expect(box).toHaveValue('1');
+    fireEvent.change(box, { target: { value: '0' } });
+    expect(screen.getByText('Enter a number more than 0 for Spoons, or tap it to remove it.')).toHaveClass('ewarn');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.change(box, { target: { value: '3' } });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    fireEvent.change(box, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Spoons'));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+  it('Office supplies ready to collect: the employee can say they have received it', async () => {
+    const onCollected = jest.fn().mockResolvedValue({});
+    const row: any = { id: 'rq-1', requestCode: 'TKT-9', requestType: 'OFFICE_SUPPLY', requestedItems: [{ assetType: 'Spoons', quantity: 2 }], reason: 'Office supplies', status: 'ACCEPTED', decision: 'ACCEPTED', ticketId: 't-1', createdAt: new Date().toISOString(), readyAt: new Date().toISOString() };
+    const [ready] = toMyReqs([row]);
+    expect(ready).toMatchObject({ state: 'y', canCollect: true });
+    expect(toMyReqs([{ ...row, readyAt: null }])[0].canCollect).toBe(false);
+    expect(ready.damageAt).toBeUndefined();
+    expect(toMyReqs([{ ...row, status: 'COMPLETED' }])[0].damageAt).toBe('/tickets/t-1');
+    expect(toMyReqs([{ ...row, requestType: 'ASSET_REQUEST' }])[0].canCollect).toBe(false);
+    render(<MyAssetsView data={{ ...DATA, requests: [ready] }} onSend={jest.fn()} onCollected={onCollected} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'I have received TKT-9' }));
+    await screen.findByText('Marked as received');
+    expect(onCollected).toHaveBeenCalledWith('rq-1');
+    expect(screen.queryByRole('button', { name: 'Not received TKT-9' })).not.toBeInTheDocument();
+  });
+  it('Office supplies HR handed over: still open until the employee answers, and they can say they did not get them', async () => {
+    const onNotReceived = jest.fn().mockResolvedValue({});
+    const at = new Date().toISOString();
+    const row: any = { id: 'rq-1', requestCode: 'TKT-9', requestType: 'OFFICE_SUPPLY', requestedItems: [{ assetType: 'Spoons', quantity: 2 }], reason: 'Office supplies', status: 'ACCEPTED', decision: 'ACCEPTED', ticketId: 't-1', createdAt: at, readyAt: at, handedOverAt: at };
+    const [given] = toMyReqs([row]);
+    expect(given).toMatchObject({ state: 'y', canCollect: true, handedOver: true });
+    expect(trackerSteps(given).map((s) => `${s.label}:${s.state}`)).toEqual(['Submitted:on', 'HR approved:on', 'Ready to collect:on', 'Handed over:on', 'Done:']);
+    expect(toMyReqs([{ ...row, status: 'COMPLETED' }])[0]).toMatchObject({ state: 'd', canCollect: false });
+    render(<MyAssetsView data={{ ...DATA, requests: [given] }} onSend={jest.fn()} onCollected={jest.fn()} onNotReceived={onNotReceived} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByRole('button', { name: 'I have received TKT-9' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not received TKT-9' }));
+    await screen.findByText('HR has been told');
+    expect(onNotReceived).toHaveBeenCalledWith('rq-1');
+  });
+  it('Office supplies: a photo is asked for only when something is damaged', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-9', requestId: 'rq-1' });
+    const onPhotos = jest.fn().mockResolvedValue([]);
+    render(<MyAssetsView data={DATA} onSend={onSend} onPhotos={onPhotos} />);
+    fireEvent.click(screen.getByRole('button', { name: /Office supplies/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Chair'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByLabelText(/Photo/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('What is damaged?'), { target: { value: 'One leg is broken' } });
+    // A photo is optional: some damage cannot be shown in one.
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    const photo = new File(['x'], 'chair.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText(/Photo of the damage/), { target: { files: [photo] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-9 sent to HR');
+    expect(onSend).toHaveBeenCalledWith(expect.objectContaining({ kind: 'SUPPLY', description: 'Damaged: One leg is broken' }));
+    expect(onPhotos).toHaveBeenCalledWith('rq-1', [photo]);
+  });
+  it('Office supplies: ticked and typed things with their numbers go to HR, no reason or manager asked', async () => {
+    const onSend = jest.fn().mockResolvedValue({ ticketCode: 'TKT-9' });
+    render(<MyAssetsView data={DATA} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /Office supplies/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByText('Spoons'));
+    fireEvent.change(screen.getByLabelText('How many Spoons'), { target: { value: '25' } });
+    fireEvent.click(screen.getByText('Other'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByText('Why?')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Other item 1'), { target: { value: 'Extension board' } });
+    fireEvent.change(screen.getByLabelText('Give back by'), { target: { value: '2099-01-20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('25 × Spoons, Extension board')).toBeInTheDocument();
+    expect(screen.getByText('HR (Hana HR)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText('Request TKT-9 sent to HR');
+    expect(onSend).toHaveBeenCalledWith({ title: 'Office supplies', description: 'Give back by 20 Jan 2099', priority: 'MEDIUM', kind: 'SUPPLY', items: [{ assetType: 'Spoons', quantity: 25 }, { assetType: 'Extension board', quantity: 1 }] });
   });
   describe('photos (Block 7 item 3b)', () => {
     const img = (name: string, type = 'image/jpeg', size = 10) => new File([new Uint8Array(size)], name, { type });
@@ -200,7 +359,7 @@ describe('My assets page', () => {
     expect(screen.getByText('What’s wrong?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'What I have' }));
     fireEvent.click(screen.getByRole('button', { name: 'Return' }));
-    expect(screen.getByText('Condition of Laptop L-1')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Condition of Laptop L-1' })).toBeInTheDocument();
   });
   it('What I have: an item already in repair cannot be reported, replaced or returned, and says why', () => {
     render(<MyAssetsView data={{ ...DATA, items: [{ ...DATA.items[0], inRepair: true }] }} onSend={jest.fn()} />);
@@ -212,7 +371,52 @@ describe('My assets page', () => {
   });
 });
 
+describe('an item on an open form', () => {
+  const items = [{ ...DATA.items[0], onForm: 'AF-9' }, { ...DATA.items[0], assetId: 'a2', tag: 'M-1', type: 'MOUSE' }];
+  it('is locked in What I have with the form number, and only Lost or stolen still offers it', () => {
+    render(<MyAssetsView data={{ ...DATA, items: [items[0]] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /What I have/ }));
+    for (const name of ['Report problem', 'Replace', 'Return']) expect(screen.getByRole('button', { name })).toHaveAttribute('title', onFormNote('AF-9'));
+  });
+  it.each([[/Give to a colleague/, false], [/Lost or stolen/, true]])('%s', (kind, offered) => {
+    render(<MyAssetsView data={{ ...DATA, items }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: kind }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/M-1/)).toBeInTheDocument();
+    expect(screen.queryAllByText(/L-1/).length > 0).toBe(offered);
+  });
+});
+
+describe('an item marked missing', () => {
+  it('stays in What I have, marked, with its buttons off, and is not offered in a request', () => {
+    render(<MyAssetsView data={{ ...DATA, items: [{ ...DATA.items[0], missing: true }] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /What I have/ }));
+    expect(screen.getByText('missing')).toBeInTheDocument();
+    for (const name of ['Report problem', 'Replace', 'Return']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', MISSING_NOTE);
+    }
+  });
+});
+
 describe('request bodies and rows', () => {
+  it('partly approved counts as approved; handed over is Done only when nothing is left to sign or confirm', () => {
+    const base = { id: 'a', requestCode: 'TKT-1', requestedAssetType: null, requestedItems: [], reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: 'ACCEPTED' };
+    const at = { readyAt: '2026-12-02T05:00:00Z', handedOverAt: '2026-12-03T05:00:00Z' };
+    const one = (over: Record<string, unknown>) => { const [q] = toMyReqs([{ ...base, requestType: 'ASSET_REQUEST', status: 'ACCEPTED', ...over } as never]); return [q.state, !!q.handedOver]; };
+    expect(one({ status: 'PARTIALLY_ACCEPTED', decision: 'PARTIAL' })).toEqual(['a', false]);
+    expect(one(at)).toEqual(['y', true]);
+    expect(one({ ...at, requestType: 'ASSET_REPLACEMENT' })).toEqual(['y', true]);
+    expect(one({ ...at, status: 'COMPLETED' })).toEqual(['d', false]);
+    expect(one({ ...at, requestType: 'OFFICE_SUPPLY' })).toEqual(['y', true]);
+    expect(one({ ...at, requestType: 'GIVE_TO_COLLEAGUE' })).toEqual(['d', false]);
+  });
+  it('My requests says Handed over, not Done, while the form is unsigned', () => {
+    const q: MyReq = { id: 'TKT-7', rowId: 'r7', kind: 'New', items: ['Laptop'], daysAgo: 1, urgent: false, state: 'y', handedOver: true, reason: '', hrNote: null };
+    render(<MyAssetsView data={{ ...DATA, requests: [q] }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByText('Handed over')).toBeInTheDocument();
+  });
   it('return: condition per item; leaving needs the last working day', () => {
     expect(ticketBody('return', ['a1'], {}, { why: 'Leaving the company', lwd: '2026-12-31', cond: { a1: 'DAMAGED' } }))
       .toEqual({ title: 'Asset return', description: 'Why: Leaving the company', priority: 'MEDIUM', kind: 'RETURN', items: [{ assetId: 'a1', condition: 'DAMAGED' }], returnReason: 'LEAVING', lastWorkingDay: '2026-12-31' });
@@ -220,7 +424,7 @@ describe('request bodies and rows', () => {
   });
   it('stored requests map to the steps; type names read as words', () => {
     const [q] = toMyReqs([{ id: 'x', requestCode: 'TKT-9', requestType: 'ASSET_REQUEST', requestedAssetType: 'LAPTOP', requestedItems: [{ assetType: 'LAPTOP', quantity: 2 }], reason: 'Why: Work', status: 'REJECTED', priority: 'HIGH', adminRemark: 'Not in stock', createdAt: '2026-12-01T00:00:00Z' }], Date.parse('2026-12-05T06:00:00Z'));
-    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, to: null, detail: null, formId: null, signed: null, neededBy: null, manager: null });
+    expect(q).toEqual({ id: 'TKT-9', rowId: 'x', kind: 'New', items: ['2 × Laptop'], daysAgo: 4, urgent: true, state: 'r', reason: 'Why: Work', hrNote: 'Not in stock', canCancel: false, canCollect: false, to: null, detail: null, formId: null, signed: null, neededBy: null, manager: null });
     expect([typeName('DESKTOP PC'), typeName('SIM'), typeName('Monitor')]).toEqual(['Desktop PC', 'SIM', 'Monitor']);
   });
   it('transfer, lost, ready and cancelled rows read from the new steps', () => {
@@ -330,7 +534,7 @@ describe('manager step on My assets (Block 7 item 8)', () => {
     expect(show(q({ manager: { state: 'skipped', name: null, at: null, note: null } }))).toEqual(['Submitted:on', 'No manager, sent to HR:on', 'HR approved:', 'Ready to collect:', 'Done:']);
     expect(show(q({ kind: 'Return' }))).toEqual(['Submitted:on', 'HR approved:', 'Done:']);
   });
-  it('toMyReqs reads the manager columns; HR-only kinds and older requests have no manager stage', () => {
+  it('toMyReqs shows only what a manager really decided: HR alone approves now, so nothing waits for one', () => {
     const base = { requestedAssetType: null, reason: '', priority: 'MEDIUM', adminRemark: null, createdAt: '2026-12-01T00:00:00Z', ticketId: 't', decision: null, status: 'SUBMITTED', requestedItems: [] };
     const rows = toMyReqs([
       { ...base, id: 'a', requestCode: 'TKT-1', requestType: 'ASSET_REQUEST', managerId: 'm-1', managerName: 'Mira Testname', managerDecision: null },
@@ -340,7 +544,7 @@ describe('manager step on My assets (Block 7 item 8)', () => {
       { ...base, id: 'e', requestCode: 'TKT-5', requestType: 'ASSET_REQUEST', managerId: null },
       { ...base, id: 'f', requestCode: 'TKT-6', requestType: 'ASSET_RETURN', managerId: 'm-1' },
     ], Date.parse('2026-12-05T06:00:00Z'));
-    expect(rows.map((r) => r.manager?.state ?? null)).toEqual(['waiting', 'approved', 'rejected', 'skipped', null, null]);
+    expect(rows.map((r) => r.manager?.state ?? null)).toEqual([null, 'approved', 'rejected', null, null, null]);
     expect(rows[1].manager).toEqual({ state: 'approved', name: 'Mira Testname', at: '02 Dec 2026', note: 'Fine by me' });
     expect(rows[2]).toMatchObject({ state: 'r', canCancel: false });
     expect(rows[0].canCancel).toBe(true);
@@ -389,8 +593,29 @@ describe('manager step on My assets (Block 7 item 8)', () => {
     fireEvent.click(screen.getByText('Laptop'));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Work needs it' }));
+    fireEvent.change(screen.getByLabelText('Needed by'), { target: { value: '2099-01-15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
     expect(await screen.findByText('Request TKT-9 sent to your manager')).toBeInTheDocument();
+  });
+});
+
+describe('Forms to sign (the old Asset forms list is gone, owner 28 Dec 2026)', () => {
+  const form = (over: Record<string, unknown>) => ({ id: 'f1', formCode: 'AF-1', purpose: 'ASSIGN', scope: 'SINGLE', status: 'SENT', sentAt: '2026-12-19T13:28:00Z', sentByName: 'Hana HR', items: [], ...over }) as any;
+  const shown = { id: 'TKT-7', kind: 'New', items: [], daysAgo: 0, urgent: false, state: 'a', reason: '', hrNote: null, formId: 'f2' } as MyReq;
+  it('keeps only forms still to sign that no request shows', () => {
+    const out = toFormsToSign([form({}), form({ id: 'f2' }), form({ id: 'f3', status: 'COMPLETED' }), form({ id: 'f4', status: 'SUBMITTED' }), form({ id: 'f5', status: 'PRINTED' })], [shown]);
+    expect(out.map((f) => f.id)).toEqual(['f1', 'f5']);
+  });
+  it('lists them on My requests with Fill in form, and shows nothing when there are none', () => {
+    const { rerender } = render(<MyAssetsView data={{ ...DATA, formsToSign: toFormsToSign([form({})], []) }} onSend={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /My requests/ }));
+    expect(screen.getByRole('link', { name: 'Fill in form AF-1' })).toHaveAttribute('href', '/asset-forms/f1');
+    rerender(<MyAssetsView data={DATA} onSend={jest.fn()} />);
+    expect(screen.queryByText('Forms to sign')).not.toBeInTheDocument();
+  });
+  it('?tab=requests opens My requests', () => {
+    window.history.replaceState(null, '', '/my-assets?tab=requests');
+    try { expect(initialMyAssetsTab()).toBe('reqs'); } finally { window.history.replaceState(null, '', '/'); }
   });
 });

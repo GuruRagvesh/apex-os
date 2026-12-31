@@ -31,7 +31,6 @@ const menu = (input: SidebarNavInput) => {
     analytics: group(nav.analytics),
     selfService: group(nav.selfService),
     admin: group(nav.admin),
-    hr: group(nav.hr),
     settings: group(nav.settings),
   };
 };

@@ -56,7 +56,7 @@ export const KANBAN_COLUMNS = [
   { key: 'DONE',        label: 'Done',         title: 'Done',         dot: '#6CC08B' },
 ] as const;
 
-const OVERDUE_RED = '#C25555';
+const OVERDUE_RED = 'var(--nm-red, #C25555)';
 const DONE_TINT = 'rgba(108,192,139,.08)';
 const DONE_LINE = 'rgba(108,192,139,.45)';
 const TAG = 'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-semibold';
@@ -84,7 +84,7 @@ export function CardContent({ ticket, isPending, canMove = true, canDrag = canMo
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="text-[12px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>{ticket.ticketId}</span>
           {ticket.isBlocked && !isDone && (
-            <span className={TAG} style={{ background: '#FEF6F6', color: '#8F2F2F' }}><Ban size={12} strokeWidth={1.8} aria-hidden="true" />Blocked</span>
+            <span className={TAG} style={{ background: 'var(--nm-red-bg, #FEF6F6)', color: 'var(--nm-red, #8F2F2F)' }}><Ban size={12} strokeWidth={1.8} aria-hidden="true" />Blocked</span>
           )}
           {!canMove && !isDone && (
             <span className={cn(TAG, 'border')} style={{ borderColor: 'var(--border-primary)', color: 'var(--text-secondary)' }} title="Read-only context">
@@ -95,7 +95,7 @@ export function CardContent({ ticket, isPending, canMove = true, canDrag = canMo
         <div className="flex shrink-0 items-center gap-1.5">
           {isPending && <Loader2 size={14} strokeWidth={1.8} className="animate-spin text-[var(--accent)]" aria-label="Saving" />}
           {isDone && (
-            <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: '#2E7D4F' }}>
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: 'var(--nm-green, #2E7D4F)' }}>
               <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full" style={{ background: '#6CC08B' }}>
                 <Check size={12} strokeWidth={2.2} className="text-white" aria-hidden="true" />
               </span>

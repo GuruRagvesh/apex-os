@@ -259,6 +259,14 @@ describe('AssetsService editing a record from its row', () => {
     expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ assetCode: 'L-58', vendorName: null, purchaseCost: 1200 });
   });
 
+  it('a new type name typed while editing is added and used', async () => {
+    prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'AVAILABLE' });
+    prisma.assetType = { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({ id: 'type-new' }) };
+    await service.updateAsset(admin, 'a1', { assetTypeName: 'Tablet' });
+    delete prisma.assetType;
+    expect(prisma.companyAsset.update.mock.calls[0][0].data).toEqual({ assetTypeId: 'type-new' });
+  });
+
   it('refuses a typed status on an asset somebody holds', async () => {
     prisma.companyAsset.findUnique.mockResolvedValue({ id: 'a1', status: 'ALLOCATED' });
     await expect(service.updateAsset(admin, 'a1', { status: 'AVAILABLE' })).rejects.toThrow('follows the asset’s assignment');

@@ -3,8 +3,9 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TVAService } from '../../../../common/services/tva.service';
 import { resolveHolder } from '../../../operations/assets/asset-holder-state';
-import { ASSET_CONDITIONS, ASSET_ENTITIES, cleanSpecs } from '../../../operations/assets/asset-register-fields';
-import { formPurposesFor, KIND_OF_REQUEST_TYPE, managerWaiting } from '../../../operations/assets/asset-ticket-rules';
+import { ASSET_CONDITIONS, cleanSpecs, readEntityName } from '../../../operations/assets/asset-register-fields';
+import { formPurposesFor, transferFormsMissing, KIND_OF_REQUEST_TYPE, managerWaiting, owedItems } from '../../../operations/assets/asset-ticket-rules';
+import { holdText, loadHolds } from '../../../operations/assets/asset-ticket-cancel';
 import { HrAccessService } from '../hr-access.service';
 import { HrScopeService, type HrScope } from '../hr-scope.service';
 import { addMonths } from '../people/hr-people.compute';
@@ -45,8 +46,6 @@ const readCondition = (v: unknown): AssetCondition | null => {
   const s = typeof v === 'string' ? v.trim().toUpperCase() : '';
   return (ASSET_CONDITIONS as readonly string[]).includes(s) ? (s as AssetCondition) : null;
 };
-/** Likewise an entity outside the Company list reads as not recorded. */
-const readEntity = (v: unknown): string | null => (typeof v === 'string' && (ASSET_ENTITIES as readonly string[]).includes(v.trim()) ? v.trim() : null);
 
 /**
  * HR Management -> Assets. Reads only, through the HR gate: the switch must be
@@ -143,7 +142,7 @@ export class HrAssetsService {
     const linked = requestIds.length
       ? await this.prisma.assetForm.findMany({
           where: { assetRequestId: { in: requestIds }, status: { not: 'CANCELLED' } },
-          select: { id: true, formCode: true, status: true, assetRequestId: true, sentAt: true },
+          select: { id: true, formCode: true, purpose: true, status: true, assetRequestId: true, sentAt: true },
           orderBy: { sentAt: 'desc' },
         })
       : [];
@@ -158,6 +157,7 @@ export class HrAssetsService {
     const colleagues = transferIds.length ? await this.prisma.user.findMany({ where: { id: { in: transferIds } }, select: { id: true, name: true } }) : [];
     const colleagueName = new Map(colleagues.map((u: any) => [u.id, String(u.name ?? '').trim() || null]));
     const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const holds = await loadHolds(this.prisma, requests).catch(() => new Map());
     const reqs: RequestIn[] = requests.map((r: any) => {
       const holder = r.employeeId && users.some((u) => u.id === r.employeeId) ? r.employeeId : null;
       return {
@@ -180,10 +180,13 @@ export class HrAssetsService {
         handedOverOn: r.handedOverAt ? this.dateOf(r.handedOverAt) : null,
         cancelledOn: r.cancelledAt ? this.dateOf(r.cancelledAt) : null,
         cancelReason: text(r.cancelReason),
+        onHold: holds.get(r.id)?.hold ? holdText(holds.get(r.id)!.hold!) : null,
         photos: r._count?.attachments ?? 0,
         waitingForManager: managerWaiting(KIND_OF_REQUEST_TYPE[r.requestType], r) ? text(r.managerName) ?? 'Not recorded' : null,
         formPurposes: r.ticketId ? formPurposesFor(KIND_OF_REQUEST_TYPE[r.requestType]) : [],
         linkedForm: formOf.get(r.id) ?? null,
+        transferForms: r.ticketId ? transferFormsMissing(KIND_OF_REQUEST_TYPE[r.requestType], r, (linked as any[]).filter((f) => f.assetRequestId === r.id)) : [],
+        stillToGive: owedItems(Array.isArray(r.requestedItems) ? r.requestedItems : [], (linked as any[]).filter((f) => f.assetRequestId === r.id)).length > 0,
       };
     });
     const formRows: FormIn[] = forms.map((f: any) => ({ id: f.id, code: f.formCode, purpose: f.purpose, status: f.status, recipient: f.recipientName, department: f.recipientDepartment ?? null, sentOn: this.dateOf(f.sentAt), items: f._count.items }));
@@ -305,7 +308,7 @@ export class HrAssetsService {
       specs: readSpecs(a.specs),
       warrantyEndsOn: day(a.warrantyEndsOn),
       condition: readCondition(a.condition),
-      entityName: readEntity(a.entityName),
+      entityName: readEntityName(a.entityName),
       ownership: a.ownership,
       vendor: a.vendorName,
       acquiredOn: day(a.acquisitionDate),

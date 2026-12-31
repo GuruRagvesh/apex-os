@@ -184,6 +184,7 @@ export function emptyAgg(): Agg {
     shortDays: 0,
     closedDays: 0,
     workedMinutes: 0,
+    cameIn: 0,
     missingIn: 0,
     missingOut: 0,
     corrections: 0,
@@ -244,6 +245,9 @@ export function leaveSplit(v: ReportDayRow['values']): { paid: number; unpaid: n
  *               carries no leave, so it is a no-show and nothing else.
  *  late       = Late Arrival "Yes"; shortDays = 9-hour Shortfall
  *  missingIn / missingOut = the Missing Punch Details of the day
+ *  cameIn     = days someone came in, settled or not: a missing punch still
+ *               means the person came in (docs/insights/DECISIONS.md, A1).
+ *               Unresolved attendance is a share of these days.
  */
 export function addReportDay(a: Agg, v: ReportDayRow['values']) {
   const status = v.attendanceStatus;
@@ -261,8 +265,11 @@ export function addReportDay(a: Agg, v: ReportDayRow['values']) {
     a.closedDays += 1;
     a.workedMinutes += Math.round(v.workHours * 60);
   }
-  if (v.missingPunch === 'Punch-in missing') a.missingIn += 1;
-  if (v.missingPunch === 'Punch-out missing') a.missingOut += 1;
+  const missingIn = v.missingPunch === 'Punch-in missing';
+  const missingOut = v.missingPunch === 'Punch-out missing';
+  if (missingIn) a.missingIn += 1;
+  if (missingOut) a.missingOut += 1;
+  if (v.punchIn || missingIn || missingOut || num(v.present) > 0 || num(v.halfDay) > 0) a.cameIn += 1;
   if (status === 'Needs Review / Unresolved') a.toCheck += 1;
 }
 
@@ -279,6 +286,7 @@ const SUM_KEYS: Array<Exclude<keyof Agg, 'people'>> = [
   'shortDays',
   'closedDays',
   'workedMinutes',
+  'cameIn',
   'missingIn',
   'missingOut',
   'corrections',

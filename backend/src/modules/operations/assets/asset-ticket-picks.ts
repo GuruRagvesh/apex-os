@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
-import { assetTypeKey, AssetTicketItem, issueNeeds, IssueNeed, KIND_OF_REQUEST_TYPE } from './asset-ticket-rules';
+import { assetTypeKey, AssetTicketItem, issueNeeds, IssueNeed, KIND_OF_REQUEST_TYPE, leftWaiting } from './asset-ticket-rules';
 
 /**
  * HR picks the exact assets for an approved asset ticket from free stock; the
@@ -12,11 +12,11 @@ type Db = PrismaClient | Prisma.TransactionClient;
 const DROPPED_OUTCOMES = ['REJECTED', 'RELEASED', 'CANCELLED'];
 
 /** Who owns the asset as the form shows it: the company, or the rental vendor. */
-export function entityOf(asset: { ownership: string; vendorName: string | null }) {
+export function entityOf(asset: { ownership: string; vendorName: string | null; entityName?: string | null }) {
   if (asset.ownership !== 'RENTED') return 'Company';
   if (asset.vendorName === 'DAD') return 'Dot & Dash';
   if (asset.vendorName === 'VRN') return 'VRN';
-  return null;
+  return asset.entityName && asset.entityName !== 'Company' ? asset.entityName : null;
 }
 
 /** "L-2" before "L-10". */
@@ -72,6 +72,24 @@ const toFree = (asset: any): FreeAsset => ({
 });
 
 /** New asset forms: every asset free right now, of any type (spare stock to fill issuance forms from). */
+/**
+ * Return form of a replacement: the old assets whose employee may keep them for now, because HR has no new one
+ * (none spare, left off the form, or refused). Everything else on the form has to come back.
+ */
+export async function loadKeepChoices(db: Db, requestId: string | null | undefined): Promise<string[]> {
+  const request = requestId ? await db.assetRequest.findUnique({ where: { id: requestId }, select: { id: true, requestType: true, requestedItems: true } }) : null;
+  if (!request || KIND_OF_REQUEST_TYPE[request.requestType] !== 'REPLACE') return [];
+  const items = ((request.requestedItems ?? []) as unknown as AssetTicketItem[]).filter((item) => item.assetId && (!item.old || item.old === 'KEPT'));
+  const [needs, stock, forms] = await Promise.all([
+    loadIssueNeeds(db, request), loadStock(db),
+    db.assetForm.findMany({ where: { assetRequestId: request.id }, select: { purpose: true, status: true, sentAt: true } }),
+  ]);
+  const left = new Set(leftWaiting(items, forms));
+  const spare = new Set(stock.map((asset) => asset.typeKey));
+  const owed = new Set(needs.filter((need) => need.remaining > 0).map((need) => need.key));
+  return items.filter((item) => item.given === false || left.has(item) || (owed.has(assetTypeKey(item.assetType)) && !spare.has(assetTypeKey(item.assetType)))).map((item) => item.assetId!);
+}
+
 export async function loadStock(db: Db): Promise<FreeAsset[]> {
   const assets = await db.companyAsset.findMany({
     where: { status: 'AVAILABLE', allocations: { none: { returned: false } }, formItems: { none: { active: true } } },

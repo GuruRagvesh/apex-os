@@ -6,7 +6,7 @@ import { Prisma, TicketStatus, NotificationType } from '@prisma/client';
 import { EventsGateway } from '../../platform/gateway/events.gateway';
 import { NotificationEventService } from '../notifications/notification-event.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
-import { TicketAccessService } from '../../../common/services/ticket-access.service';
+import { TicketAccessService, createdFilterRanges } from '../../../common/services/ticket-access.service';
 import { HierarchyApprovalService } from '../../../common/services/hierarchy-approval.service';
 import { TicketTimingService } from '../../../common/services/ticket-timing.service';
 import { companyDay, dueState, isLate } from '../../../common/tickets/ticket-due';
@@ -103,6 +103,20 @@ export const TICKET_LIST_MAX_LIMIT = 200;
 export const TICKET_LIST_ORDER: Prisma.TicketOrderByWithRelationInput[] = [
   { updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' },
 ];
+
+/** Tickets the Calendar shows on these days: planned work that touches them, or a due date in them. */
+export function calendarRangeWhere(value: unknown): Prisma.TicketWhereInput {
+  const days = createdFilterRanges(value);
+  return days.length
+    ? {
+      OR: days.flatMap(({ gte, lte }) => [
+        { scheduledStartAt: { gte, lte } },
+        { scheduledStartAt: { lt: gte }, scheduledEndAt: { gt: gte } },
+        { dueDate: { gte, lte } },
+      ]),
+    }
+    : {};
+}
 
 /** Exactly the fields TicketTimingService.getTimingState reads, plus the id. */
 export const TICKET_TIMING_SELECT = {
@@ -700,6 +714,8 @@ export class TicketsService {
     projectId?: string;
     assignedToId?: string;
     createdById?: string;
+    /** My tickets: assigned to me, plus the asset and office supplies requests I raised. */
+    mine?: string | boolean;
     overdue?: string | boolean;
     risk?: string;
     filter?: string;
@@ -710,6 +726,8 @@ export class TicketsService {
     dateTo?: string;
     /** Several created ranges: 'yyyy-MM-dd..yyyy-MM-dd' joined by ';' (any of them). */
     dateRanges?: string;
+    /** Calendar: planned for, or due in, these days ('yyyy-MM-dd..yyyy-MM-dd'). */
+    calendarRange?: string;
     page?: number;
     limit?: number;
   }, user?: any, opts?: { orderBy?: Prisma.TicketOrderByWithRelationInput[]; maxLimit?: number }) {
@@ -722,7 +740,7 @@ export class TicketsService {
     const page = Math.max(1, Math.floor(Number(query.page)) || 1);
     const limit = Math.min(maxLimit, Math.max(1, Math.floor(Number(query.limit)) || 20));
     const skip = (page - 1) * limit;
-    const where = await this.ticketAccess.buildTicketWhereForUser(query, user);
+    const where = this.andWhere(await this.ticketAccess.buildTicketWhereForUser(query, user), calendarRangeWhere(query.calendarRange));
 
     // isBlocked / blocked filter — show only blocked tickets
     const blockedFilter = query.blocked === true || query.blocked === 'true'
@@ -3620,6 +3638,17 @@ export class TicketsService {
       this.eventLogger.log({ actorId: userId, entityType: 'Ticket', entityId: ticket.id, action: OperationalAction.TICKET_DELETED }).catch(() => {});
     }
     return this.prisma.ticket.delete({ where: { id: ticket.id } });
+  }
+
+  /** Whether this person may open the ticket, so a notice links to it only when the page will work for them. */
+  async canOpen(userId: string, ticketId: string): Promise<boolean> {
+    const person = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, departmentId: true, role: true } });
+    return person ? this.ticketAccess.canViewTicket(person, ticketId) : false;
+  }
+
+  /** Tells open pages a ticket's status changed outside the ticket workflow (asset and office supplies requests). */
+  async announceStatusChange(ticketId: string, status: TicketStatus, userId: string) {
+    await this.gateway.emitTicketStatusChanged(ticketId, status, userId);
   }
 
   async getStats(user?: any) {

@@ -26,6 +26,14 @@ const nextConfig = {
       { source: '/embed/connect', headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }, { key: 'X-Frame-Options', value: 'DENY' }] },
     ];
   },
+  // The old Inventory Management page is removed (owner, 29 Dec 2026). Old links and emails open the Assets page
+  // straight away; a redirect here happens before any page is drawn.
+  async redirects() {
+    return [
+      { source: '/assets', has: [{ type: 'query', key: 'tab', value: 'forms' }], destination: '/analytics/hr/assets#requests', permanent: false },
+      { source: '/assets', destination: '/analytics/hr/assets#register', permanent: false },
+    ];
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'api.dicebear.com' },

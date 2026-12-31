@@ -56,7 +56,7 @@ describe('HR Management nav: switches on', () => {
     const split = splitSelfService(MAIN, ON);
     expect(split.main.map((i) => i.href)).toEqual(['/dashboard', '/leave']);
     expect(split.selfService[0]).toBe(MAIN[1]);
-    expect(split.selfService.map((i) => i.label)).toEqual(['My Attendance', 'My assets']);
+    expect(split.selfService.map((i) => i.label)).toEqual(['My Attendance', 'Request to HR']);
   });
 });
 

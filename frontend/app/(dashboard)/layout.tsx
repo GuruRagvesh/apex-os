@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth.store';
 import { useTheme } from '@apex/shared-utilities/use-theme';
 import { applyDisplayPreferences } from '@apex/shared-utilities/appearance-preferences';
@@ -10,6 +10,7 @@ import { loginUrlFor } from '@/lib/return-path';
 import { Sidebar } from '@/components/layout/sidebar';
 import { RetiredPageRedirect } from '@/components/hr-management/retired-page-redirect';
 import { TopBar } from '@/components/layout/topbar';
+import { NIGHT_SCOPE, hasNightColours } from '@/components/layout/day-night-toggle';
 import { PageCrumbProvider } from '@apex/shared-ui';
 import { LoginUnreadNote } from '@/components/notifications/LoginUnreadPanel';
 import { ColdStartBanner } from '@apex/apps-web/components/cold-start-banner';
@@ -35,6 +36,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { isAuthenticated, user, hasHydrated } = useAuthStore();
   const { setCompanyDefaults } = useTheme(user?.id);
   const router = useRouter();
+  const pathname = usePathname() ?? '';
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const roleName = (user?.role as any)?.name ?? user?.role ?? '';
@@ -93,7 +95,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       // spinner has no dynamic server/client attributes of its own, so ignore
       // only that external mutation here instead of hiding warnings throughout
       // the authenticated dashboard tree.
-      <div suppressHydrationWarning data-apex-app="" className="flex items-center justify-center min-h-screen">
+      <div suppressHydrationWarning data-apex-app="" className={`flex items-center justify-center min-h-screen${hasNightColours(pathname) ? ` ${NIGHT_SCOPE}` : ''}`}>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
       </div>
     );

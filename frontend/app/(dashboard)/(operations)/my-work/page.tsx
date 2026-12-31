@@ -177,7 +177,7 @@ export default function MyWorkPage() {
   const help: Partial<Record<MyWorkBox, string>> = { HAND_OVER: decides ? ' Open a ticket to give it to someone else.' : '' };
 
   return (
-    <div className={`${styles.root} space-y-5`}>
+    <div className={`apex-tickets apex-green-section ${styles.root} space-y-5`}>
       <TicketsHero title="My work" tones={TONES} kpiColumns={4} kpiLabel="My open tickets by due date" kpis={[
         { key: 'LATE', count: data?.counts.late }, { key: 'STALE', count: data?.counts.stale },
         { key: 'WEEK', count: data?.counts.dueThisWeek }, { key: 'NO_DATE', count: data?.counts.noDueDate },

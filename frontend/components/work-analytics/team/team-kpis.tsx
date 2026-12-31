@@ -109,7 +109,7 @@ export function TeamKpis({ kpis, scope, attendanceOn = true, approvals }: { kpis
         />
         <KpiCard
           label={<Now label="My other approvals" />}
-          tip={tipText('My other approvals', 'Leave requests, attendance corrections and asset requests (manager step) waiting for your decision, as Leave, Attendance reviews and My assets list them for you. Leave at the HR step and corrections can be decided by others too: each of you sees them.')}
+          tip={tipText('My other approvals', 'Leave requests and attendance corrections waiting for your decision, as Leave and Attendance reviews list them for you. Leave at the HR step and corrections can be decided by others too: each of you sees them.')}
           value={<Count value={sumOf(ac, ['leave', 'correction', 'asset'])} format={IN} />}
           sub={ac ? <Parts counts={ac} kinds={[['leave', 'leave'], ['correction', 'corrections'], ['asset', 'asset']]} /> : ''}
         />

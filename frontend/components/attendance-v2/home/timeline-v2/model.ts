@@ -30,17 +30,18 @@ export type Piece = {
 };
 
 export type Kind = 'work' | 'rework' | 'review' | 'wait' | 'meet' | 'brk' | 'untr' | 'auto' | 'approved' | 'over';
+/** Blue theme colours, with the green theme's own shades (--tl-*, timeline-v2.module.css) taking over there (canvas board 23I, 29 Dec 2026). */
 export const KINDS: { k: Kind; name: string; color: string }[] = [
-  { k: 'work', name: 'Working on a ticket', color: '#1677C8' },
-  { k: 'rework', name: 'Rework', color: '#D45AA6' },
-  { k: 'review', name: "Reviewing someone's ticket", color: '#F1B62B' },
-  { k: 'wait', name: 'Waiting for review', color: 'rgba(241,182,43,.3)' },
-  { k: 'meet', name: 'Meeting', color: '#7857D8' },
-  { k: 'brk', name: 'Break', color: '#F28C28' },
-  { k: 'untr', name: 'Untracked', color: '#98A2B3' },
-  { k: 'auto', name: 'Not logged out', color: 'repeating-linear-gradient(135deg,#C9CFD9 0 4px,#EEF1F5 4px 8px)' },
-  { k: 'approved', name: 'Approved', color: '#22A06B' },
-  { k: 'over', name: 'Became overdue', color: '#A91F3D' },
+  { k: 'work', name: 'Working on a ticket', color: 'var(--tl-work, #1677C8)' },
+  { k: 'rework', name: 'Rework', color: 'var(--tl-rework, #D45AA6)' },
+  { k: 'review', name: "Reviewing someone's ticket", color: 'var(--tl-review, #F1B62B)' },
+  { k: 'wait', name: 'Waiting for review', color: 'var(--tl-wait, rgba(241,182,43,.3))' },
+  { k: 'meet', name: 'Meeting', color: 'var(--tl-meet, #7857D8)' },
+  { k: 'brk', name: 'Break', color: 'var(--tl-brk, #F28C28)' },
+  { k: 'untr', name: 'Untracked', color: 'var(--tl-untr, #98A2B3)' },
+  { k: 'auto', name: 'Not logged out', color: 'var(--tl-auto, repeating-linear-gradient(135deg,#C9CFD9 0 4px,#EEF1F5 4px 8px))' },
+  { k: 'approved', name: 'Approved', color: 'var(--tl-approved, #22A06B)' },
+  { k: 'over', name: 'Became overdue', color: 'var(--tl-over, #A91F3D)' },
 ];
 export const COLOR: Record<string, string> = Object.fromEntries(KINDS.map((x) => [x.k, x.color]));
 export const WORK_KINDS = ['work', 'rework', 'review'];
@@ -129,6 +130,28 @@ export function windowFor(data: TimelineV2Data, dates: string[], t: [number, num
   const pad = Math.max(20, Math.round((b - a) * 0.04));
   return [Math.max(0, a - pad), Math.min(1440, b + pad)];
 }
+/**
+ * Home timeline window (owner, 29 Dec 2026): the month's earliest login to its latest logout, plus a small margin.
+ * A timer left running while the person was logged out, and a ticket falling due at night, never stretch it.
+ */
+export function loginWindow(data: TimelineV2Data, dates: string[], t: [number, number] | null): [number, number] {
+  if (t) return t;
+  const starts: number[] = []; const ends: number[] = [];
+  for (const date of dates) {
+    const x = data.days[date]; if (!x) continue;
+    for (const v of [x.pin, x.s1]) if (v != null) starts.push(v);
+    for (const v of [x.pout, x.s2]) if (v != null) ends.push(v);
+  }
+  let a = Math.min(...starts); let b = Math.max(...ends);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) { [a, b] = data.office; }
+  const pad = Math.max(20, Math.round((b - a) * 0.04));
+  return [Math.max(0, a - pad), Math.min(1440, b + pad)];
+}
+/** Hide logged-out timer time that runs past the window: it is never counted, and would show as a stub on the box edge. */
+export function withoutStrays(data: TimelineV2Data, w: [number, number]): TimelineV2Data {
+  const days = Object.fromEntries(Object.entries(data.days).map(([date, x]) => [date, { ...x, seg: x.seg.filter((g) => !(g[5] === 'out' && (g[0] < w[0] || g[1] > w[1]))) }]));
+  return { ...data, days };
+}
 export function clip(segs: RawSeg[], w: [number, number]): Piece[] {
   return segs.map((s) => ({
     a: Math.max(s[0], w[0]), b: Math.min(s[1], w[1]), k: s[2], id: s[3], why: s[4], flag: s[5],
@@ -206,4 +229,38 @@ export function monthMarks(data: TimelineV2Data, month: string) {
     if (marks[d] === 'low') tips[d] = `Low day: ${dur(s.work)} ticket work, under 75% of their usual ${dur(U.work)}.`;
   });
   return { marks, tips, stats };
+}
+
+/** Minutes a day gave to tickets out of the minutes free for them; null = the day is not compared. */
+export function ticketShare(data: TimelineV2Data, date: string): number | null {
+  const x = data.days[date];
+  if (!x || date >= data.today || offDay(data, date)) return null;
+  // Half days and leave, and days the system had to close, say nothing about how the person usually works.
+  if (x.auto || (x.st && !['PRESENT', 'LATE', 'LATE_EXEMPTED', 'GEO_MISMATCH', 'FACE_MISSING'].includes(x.st))) return null;
+  const start = x.pin ?? x.s1; const end = x.pout ?? x.s2;
+  if (start == null || end == null) return null;
+  // Short hours: under three quarters of the office day.
+  if (end - start < 0.75 * (data.office[1] - data.office[0])) return null;
+  const inside = (kinds: string[]) => unionLen(x.seg.filter((s) => kinds.includes(s[2]) && s[5] !== 'out')
+    .map((s) => [Math.max(s[0], start), Math.min(s[1], end)] as [number, number]).filter(([a, b]) => b > a));
+  const free = end - start - inside(['meet', 'brk']);
+  if (free < 60) return null; // a day full of meetings
+  return Math.min(1, inside(WORK_KINDS) / free);
+}
+
+/**
+ * Best and low days of the month (owner, 29 Dec 2026, canvas board 23C). Each day is compared only with the same person's
+ * usual day: of the time free for tickets (meetings, calls and breaks taken out), how much went to tickets.
+ * Best: 15% or more above the usual, or 90% of the free time; the top 3. Low: 25% or more below the usual.
+ * Fewer than 5 days to compare in the month: neither is shown. Sales CRM keeps monthMarks.
+ */
+export function fairDays(data: TimelineV2Data, month: string): { best: number[]; low: number[]; enough: boolean } {
+  const days = Array.from({ length: daysInMonth(month) }, (_, i) => ({ d: i + 1, share: ticketShare(data, dateOf(month, i + 1)) }))
+    .filter((x): x is { d: number; share: number } => x.share !== null);
+  if (days.length < 5) return { best: [], low: [], enough: false };
+  const normal = median(days.map((x) => x.share));
+  const best = days.filter((x) => x.share > 0 && (x.share >= normal * 1.15 || x.share >= 0.9))
+    .sort((a, b) => b.share - a.share || a.d - b.d).slice(0, 3).map((x) => x.d).sort((a, b) => a - b);
+  const low = days.filter((x) => x.share <= normal * 0.75 && normal > 0).map((x) => x.d);
+  return { best, low, enough: true };
 }

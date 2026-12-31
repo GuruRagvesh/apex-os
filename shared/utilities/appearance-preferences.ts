@@ -1,5 +1,5 @@
 export type AppearanceKey = 'theme' | 'theme-choice' | 'accent' | 'palette' | 'font-size' | 'compact' | 'contrast' | 'motion' | 'sidebar-density'
-  | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
+  | 'day-night' | 'widget-appearance' | 'widget-appearance-unsaved' | 'widget-layout';
 
 /**
  * The theme for anyone who has not picked one themselves. TechnoEdge Light for everyone
@@ -83,6 +83,27 @@ export function writeAppearancePreference(userId: string | null | undefined, key
 export function clearAppearancePreference(userId: string | null | undefined, key: AppearanceKey): void {
   const storageKey = appearancePreferenceKey(userId, key);
   if (storageKey && typeof localStorage !== 'undefined') localStorage.removeItem(storageKey);
+}
+
+/**
+ * Day or Night (owner, 28 Dec 2026), on top of the chosen theme: Day is the theme as it always was, Night is its
+ * black version. Night sets html[data-mode="night"]; app/night.css holds the colours and the pages and themes that
+ * have them. The pre-paint script in app/layout.tsx reads the same key.
+ */
+export type DayNight = 'day' | 'night';
+
+export function readDayNight(userId: string | null | undefined): DayNight {
+  return readAppearancePreference(userId, 'day-night') === 'night' ? 'night' : 'day';
+}
+
+export function writeDayNight(userId: string | null | undefined, mode: DayNight): void {
+  writeAppearancePreference(userId, 'day-night', mode);
+}
+
+export function applyDayNight(mode: DayNight): void {
+  if (typeof document === 'undefined') return;
+  if (mode === 'night') document.documentElement.setAttribute('data-mode', 'night');
+  else document.documentElement.removeAttribute('data-mode');
 }
 
 export function applyDisplayPreferences(userId: string | null | undefined): void {

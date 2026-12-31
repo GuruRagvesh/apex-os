@@ -253,7 +253,19 @@ export class TicketAccessService {
     const viewDept = viewDepartmentOf(user);
     if (viewDept && filterWhere.departmentId === viewDept) delete filterWhere.departmentId;
     const scopeWhere = await this.buildScopeWhere(user);
-    return this.andWhere(filterWhere, scopeWhere);
+    const mineWhere = user?.id && (filters?.mine === true || filters?.mine === 'true') ? await this.buildMineWhere(user.id) : {};
+    return this.andWhere(filterWhere, scopeWhere, mineWhere);
+  }
+
+  /**
+   * "My tickets": assigned to me, plus the asset and office supplies requests I
+   * raised. Those are assigned to HR, so the assignee alone would hide them from
+   * the person who asked (owner, 28 Dec 2026).
+   */
+  private async buildMineWhere(userId: string): Promise<any> {
+    const requests = await this.prisma.assetRequest.findMany({ where: { employeeId: userId, ticketId: { not: null } }, select: { ticketId: true } });
+    const mine = { assignedToId: userId };
+    return requests.length ? { OR: [mine, { id: { in: requests.map((request) => request.ticketId as string) } }] } : mine;
   }
 
   async findAccessibleTicket(id: string, user: any, include?: any): Promise<any> {

@@ -521,6 +521,16 @@ describe('HR Attendance: unpaid leave is approved unpaid leave only', () => {
     expect(leaveSplit({ ...base, attendanceStatus: 'Absent', absent: 1 })).toEqual({ paid: 0, unpaid: 0 });
   });
 
+  it('addReportDay: a day with a missing punch counts as came in, so missing punches never outnumber days in', () => {
+    const a = emptyAgg();
+    const review = { ...base, attendanceStatus: 'Needs Review / Unresolved' };
+    addReportDay(a, { ...review, punchIn: '09:30', missingPunch: 'Punch-out missing' });
+    addReportDay(a, { ...review, missingPunch: 'Punch-in missing' });
+    addReportDay(a, { ...base, attendanceStatus: 'Present', present: 1 });
+    addReportDay(a, { ...review, missingPunch: 'No punch recorded' });
+    expect(a).toMatchObject({ cameIn: 3, inDays: 1, missingIn: 1, missingOut: 1 });
+  });
+
   it('addReportDay: a 3-day-rule LWP counts once, as a no-show', () => {
     const a = emptyAgg();
     addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 });
