@@ -3,11 +3,12 @@
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Send, Trash2 } from 'lucide-react';
-import { myWorkApi, type MyWorkBox, type MyWorkDue, type MyWorkTicket, type TicketRequestKind, type TicketRequestToDecide } from '@apex/operations-tickets-lifecycle/api';
+import { CalendarDays, Plus, Send, Trash2 } from 'lucide-react';
+import { myWorkApi, todosApi, type MyTodo, type MyWorkBox, type MyWorkDue, type MyWorkTicket, type TicketRequestKind, type TicketRequestToDecide } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
 import { peopleBtn, TicketPriority, TicketsHero, TicketStatus, TicketTag, type HeroTone } from '@apex/shared-ui';
 import { AskDialog, DecideDialog, DropDialog, PlanDateDialog } from '@/components/my-work/my-work-dialogs';
+import { TodoDialog, TodoNotice, TodoRow, useTodoActions } from '@/components/my-work/todos';
 import { useActiveViewDepartmentName } from '@/components/layout/DefaultDepartment';
 import { useSocket } from '@/hooks/useSocket';
 import { formatCompanyDate } from '@/lib/company-date';
@@ -138,11 +139,14 @@ export default function MyWorkPage() {
   const [dialog, setDialog] = useState<{ kind: 'date' | 'drop' | TicketRequestKind; ticket: MyWorkTicket } | null>(null);
   const [deciding, setDeciding] = useState<{ request: TicketRequestToDecide; approve: boolean } | null>(null);
   const { data, isError, refetch } = useQuery({ queryKey: ['tickets', 'my-work'], queryFn: myWorkApi.mine });
+  const todos = useQuery({ queryKey: ['tickets', 'my-todos'], queryFn: todosApi.mine });
+  const todoActions = useTodoActions();
+  const [editing, setEditing] = useState<{ todo: MyTodo | null } | null>(null);
 
   const refresh = () => { qc.invalidateQueries({ queryKey: ['tickets'] }); };
   useSocket({ onTicketCreated: refresh, onTicketStatusChanged: refresh });
   const withdraw = useMutation({ mutationFn: myWorkApi.withdraw, onSettled: refresh });
-  const close = () => { setDialog(null); setDeciding(null); };
+  const close = () => { setDialog(null); setEditing(null); setDeciding(null); };
   const done = () => { close(); refresh(); };
 
   const action = (key: MyWorkBox, ticket: MyWorkTicket) => {
@@ -174,6 +178,11 @@ export default function MyWorkPage() {
       </div>
     );
   };
+  /** Tickets and to-dos of one box, earliest due date first, no date last. */
+  const rows = (key: Exclude<MyWorkBox, 'WAITING'>, tickets: MyWorkTicket[], today: string) => [
+    ...tickets.map((t) => ({ day: t.due.dueDay, row: <Row key={t.id} ticket={t} today={today} action={action(key, t)} /> })),
+    ...(todos.data?.todos ?? []).filter((t) => t.box === key).map((t) => ({ day: t.due.dueDay, row: <TodoRow key={t.id} todo={t} due={<DueText due={t.due} today={today} />} actions={todoActions} onOpen={() => setEditing({ todo: t })} /> })),
+  ].sort((a, b) => (a.day ?? '9999').localeCompare(b.day ?? '9999')).map((entry) => entry.row);
   const help: Partial<Record<MyWorkBox, string>> = { HAND_OVER: decides ? ' Open a ticket to give it to someone else.' : '' };
 
   return (
@@ -193,12 +202,16 @@ export default function MyWorkPage() {
       {data && (
         <>
           {decides && <RequestsToDecide today={data.today} onDecide={(request, approve) => setDeciding({ request, approve })} />}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={`${peopleBtn.primary} max-sm:!h-11`} onClick={() => setEditing({ todo: null })}><Plus size={16} aria-hidden="true" />Add to-do</button>
+            <TodoNotice actions={todoActions} />
+            {todos.isError && <p role="alert" className="m-0 text-[14px] text-[var(--text-primary)]">Your to-dos could not be loaded. <button type="button" className="font-semibold text-[var(--accent-text)] underline" onClick={() => todos.refetch()}>Try again</button></p>}
+          </div>
           <div className="grid items-start gap-5 lg:grid-cols-2">
-            {BOXES.map((b) => (
-              <Panel key={b.key} id={`mw-${b.key}`} title={b.title} count={data.boxes[b.key].length} about={`${b.about}${help[b.key] ?? ''}`} empty={b.empty}>
-                {data.boxes[b.key].map((t) => <Row key={t.id} ticket={t} today={data.today} action={action(b.key, t)} />)}
-              </Panel>
-            ))}
+            {BOXES.map((b) => {
+              const items = rows(b.key, data.boxes[b.key], data.today);
+              return <Panel key={b.key} id={`mw-${b.key}`} title={b.title} count={items.length} about={`${b.about}${help[b.key] ?? ''}`} empty={b.empty}>{items}</Panel>;
+            })}
           </div>
           <Panel id="mw-waiting" title="Waiting on others" count={data.boxes.WAITING.length} about="Submitted for review or waiting for approval. Nothing for you to do yet." empty="Nothing is waiting on someone else.">
             {data.boxes.WAITING.map((t) => <Row key={t.id} ticket={t} today={data.today} />)}
@@ -210,6 +223,7 @@ export default function MyWorkPage() {
       {dialog?.kind === 'date' && data && <PlanDateDialog ticket={dialog.ticket} today={data.today} onDone={done} onClose={close} />}
       {dialog?.kind === 'drop' && <DropDialog ticket={dialog.ticket} onDone={done} onClose={close} />}
       {dialog && dialog.kind !== 'date' && dialog.kind !== 'drop' && data && <AskDialog kind={dialog.kind} ticket={dialog.ticket} today={data.today} onDone={done} onClose={close} />}
+      {editing && data && <TodoDialog todo={editing.todo} today={data.today} actions={todoActions} onDone={done} onClose={close} />}
       {deciding && <DecideDialog request={deciding.request} approve={deciding.approve} onDone={done} onClose={close} />}
     </div>
   );

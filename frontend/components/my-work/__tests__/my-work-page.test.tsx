@@ -27,6 +27,8 @@ const PEOPLE = [{ id: 'u2', name: 'Asha Example' }, { id: 'u3', name: 'Ravi Exam
 let mine: unknown;
 let stale: unknown;
 let toDecide: unknown[];
+let todos: unknown;
+const todo = (id: string, over: object = {}) => ({ id, title: `To-do ${id}`, notes: null, important: false, box: 'DROP', due: { state: 'NO_DUE_DATE', blocked: false, dueDay: null }, ...over });
 
 const open = async () => {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MyWorkPage /></QueryClientProvider>);
@@ -36,9 +38,9 @@ const box = (name: RegExp) => within(screen.getByRole('region', { name }));
 
 beforeEach(() => {
   mockUser.role = 'EMPLOYEE';
-  mine = answer({}); stale = { count: 0, limitDays: 14, tickets: [] }; toDecide = [];
+  mine = answer({}); stale = { count: 0, limitDays: 14, tickets: [] }; toDecide = []; todos = { todos: [] };
   get.mockReset(); patch.mockReset(); post.mockReset();
-  get.mockImplementation(async (url: string) => (url === '/my-work' ? mine : url === '/ticket-requests' ? { requests: toDecide } : url === '/tickets/assignable-people' ? PEOPLE : stale));
+  get.mockImplementation(async (url: string) => (url === '/my-work' ? mine : url === '/todos' ? todos : url === '/ticket-requests' ? { requests: toDecide } : url === '/tickets/assignable-people' ? PEOPLE : stale));
 });
 
 describe('My work page', () => {
@@ -198,6 +200,82 @@ describe('My work page', () => {
     const region = within(await screen.findByRole('region', { name: /planned for over 14 days/i }));
     expect(await region.findByText(/28 days/)).toBeTruthy();
     expect(region.getByText(/Asha Example/)).toBeTruthy();
+  });
+
+  describe('personal to-dos', () => {
+    it('sit next to the tickets in their box, earliest date first, and count there', async () => {
+      mine = answer({ DO_NOW: [item('a', { due: { state: 'ON_TIME', blocked: false, dueDay: '2027-01-01' } })] });
+      todos = { todos: [todo('late', { box: 'DO_NOW', important: true, due: { state: 'LATE', blocked: false, dueDay: '2026-12-29' } })] };
+      await open();
+      await box(/Do now/).findByText('To-do late');
+      expect(box(/Do now/).getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringMatching(/To-do late.*Late, was due 29 Dec/), expect.stringContaining('Ticket a')]);
+      expect(screen.getByRole('heading', { name: /Do now/ }).textContent).toBe('Do now2');
+    });
+
+    it('are added with a title, a date and the person\'s own mark', async () => {
+      post.mockResolvedValue({ id: 'n' });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Add to-do' }));
+      const dialog = within(screen.getByRole('dialog'));
+      const save = dialog.getByRole('button', { name: 'Add to-do' }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      fireEvent.change(dialog.getByLabelText('What needs doing?'), { target: { value: ' Call the printer ' } });
+      fireEvent.change(dialog.getByLabelText('Due date (optional)'), { target: { value: '2027-01-11' } });
+      fireEvent.click(dialog.getByRole('checkbox', { name: /Important/ }));
+      fireEvent.click(save);
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/todos', { title: 'Call the printer', notes: null, dueDate: '2027-01-11', important: true }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('can be marked important, finished, and brought back', async () => {
+      todos = { todos: [todo('x')] };
+      patch.mockResolvedValue({ id: 'x' });
+      await open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark To-do x important' }));
+      await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/todos/x', { important: true }));
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Finish To-do x' }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: 'Finish To-do x' }));
+      await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/todos/x', { status: 'DONE' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/todos/x', { status: 'OPEN' }));
+    });
+
+    it('open to be edited or removed', async () => {
+      todos = { todos: [todo('x', { notes: 'Ask twice' })] };
+      patch.mockResolvedValue({ id: 'x' });
+      await open();
+      fireEvent.click(await screen.findByRole('button', { name: 'To-do x' }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect((dialog.getByLabelText('Notes (optional)') as HTMLTextAreaElement).value).toBe('Ask twice');
+      fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(patch).toHaveBeenCalledWith('/todos/x', { status: 'CANCELLED' }));
+    });
+
+    it('become a ticket in one tap, with a link to it', async () => {
+      todos = { todos: [todo('x')] };
+      post.mockResolvedValue({ id: 't9', ticketId: 'TKT-9' });
+      await open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Make To-do x a ticket' }));
+      expect((await screen.findByRole('link', { name: 'Open TKT-9' })).getAttribute('href')).toBe('/tickets/t9');
+      expect(post).toHaveBeenCalledWith('/todos/x/to-ticket');
+    });
+
+    it('say why when a ticket cannot be made', async () => {
+      todos = { todos: [todo('x')] };
+      post.mockRejectedValue({ message: 'Punch In before creating a ticket.' });
+      await open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Make To-do x a ticket' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('Punch In');
+    });
+
+    it('failing to load leaves the tickets on the page', async () => {
+      const usual = get.getMockImplementation()!;
+      get.mockImplementation(async (url: string) => { if (url === '/todos') throw { message: 'x' }; return usual(url); });
+      mine = answer({ DROP: [item('d')] });
+      await open();
+      expect((await screen.findByRole('alert')).textContent).toContain('to-dos could not be loaded');
+      expect(box(/Drop/).getByText('Ticket d')).toBeTruthy();
+    });
   });
 
   it('says so when the work cannot be loaded, instead of showing empty boxes', async () => {

@@ -229,6 +229,22 @@ export const myWorkApi = {
   decide: (requestId: string, body: { approve: boolean; note?: string; assigneeId?: string }) => r(api.post(`/ticket-requests/${requestId}/decide`, body)),
 };
 
+/** A person's own to-do, in the My work box its date and their own mark give it. */
+export interface MyTodo {
+  id: string; title: string; notes: string | null; important: boolean;
+  box: Exclude<MyWorkBox, 'WAITING'>;
+  due: MyWorkDue;
+}
+export interface TodoInput { title: string; notes: string | null; dueDate: string | null; important: boolean }
+
+/** Personal to-dos. Only their owner can read or change them. */
+export const todosApi = {
+  mine: () => r<{ todos: MyTodo[] }>(api.get('/todos')),
+  create: (body: TodoInput) => r<{ id: string }>(api.post('/todos', body)),
+  update: (id: string, body: Partial<TodoInput> & { status?: 'OPEN' | 'DONE' | 'CANCELLED' }) => r<{ id: string }>(api.patch(`/todos/${id}`, body)),
+  toTicket: (id: string) => r<{ id: string; ticketId: string }>(api.post(`/todos/${id}/to-ticket`)),
+};
+
 /** Personal reusable Create Ticket presets. Ownership always comes from JWT. */
 export const ticketTemplatesApi = {
   list: () => r(api.get('/ticket-templates')),
