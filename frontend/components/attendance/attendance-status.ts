@@ -91,6 +91,8 @@ const REASONS: Record<string, string> = {
   COMPANY_CLOSURE: 'The office was closed.',
   HOLIDAY: 'Public holiday.',
   WEEKLY_OFF: 'Weekly off.',
+  WORKED_ON_HOLIDAY: 'Worked on a public holiday.',
+  WORKED_ON_WEEKLY_OFF: 'Worked on a weekly off.',
   SPECIAL_WORKING_DAY_WORKED: 'Declared a special working day.',
   APPROVED_PAID_LEAVE: 'Approved leave.',
   APPROVED_UNPAID_LEAVE: 'Approved unpaid leave.',

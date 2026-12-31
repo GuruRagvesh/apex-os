@@ -195,16 +195,16 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
         style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
       >
         <div className="apex-scale-in flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-[20px] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="meeting-start-title" onClick={(event) => event.stopPropagation()}>
-          <div className="flex items-center gap-3 border-b border-[#E3E7EE] bg-white px-6 py-5">
+          <div className="flex items-center gap-3 border-b border-[var(--nm-line,#E3E7EE)] bg-white px-6 py-5">
             <span className="apex-pulse-dot h-2.5 w-2.5 flex-shrink-0 rounded-full" style={{ backgroundColor: MEETING_ACCENT }} />
             <div className="flex flex-shrink-0 items-center justify-center text-[var(--accent)]">
               <UsersRound size={20} strokeWidth={1.8} />
             </div>
             <div className="flex-1">
-              <h2 id="meeting-start-title" className="text-xl font-bold text-[#0A1B42]">Planned meeting</h2>
+              <h2 id="meeting-start-title" className="text-xl font-bold text-[var(--nm-text,#0A1B42)]">Planned meeting</h2>
               <p className="sr-only">Your work pauses when the meeting starts</p>
             </div>
-            <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E3E7EE] text-[#646C7C] transition-colors hover:text-[#0A1B42]" aria-label="Close"><X size={16} /></button>
+            <button type="button" onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--nm-line,#E3E7EE)] text-[var(--nm-grey,#646C7C)] transition-colors hover:text-[var(--nm-text,#0A1B42)]" aria-label="Close"><X size={16} /></button>
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto bg-white px-6 py-5">
@@ -224,7 +224,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                       className="rounded-xl border px-4 py-2 text-sm font-semibold transition-all"
                       style={later === value
                         ? { borderColor: MEETING_ACCENT, backgroundColor: MEETING_ACCENT, color: '#ffffff' }
-                        : { borderColor: '#e2e8f0', color: '#334155' }}>
+                        : { borderColor: 'var(--nm-line, #e2e8f0)', color: 'var(--nm-text, #334155)' }}>
                       {label}
                     </button>
                   ))}
@@ -240,7 +240,7 @@ export function MeetingStartModal({ onClose, onStarted }: { onClose: () => void;
                       className="rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-all"
                       style={type === item.id
                         ? { borderColor: MEETING_ACCENT, backgroundColor: 'var(--accent-subtle)', color: MEETING_ACCENT }
-                        : { borderColor: '#e2e8f0', color: '#334155' }}>
+                        : { borderColor: 'var(--nm-line, #e2e8f0)', color: 'var(--nm-text, #334155)' }}>
                       <span className="block font-semibold">{item.title}</span>
                       <span className="mt-0.5 block text-[11px] text-slate-500">{item.id === 'INTERNAL' && isEmployee ? 'Departmental meeting' : item.hint}</span>
                     </button>

@@ -31,6 +31,7 @@ export const CRM_ROUTES: CrmRoute[] = [
   // Owner 2026-12-14: "Sales Dashboard" and "Sales Reports"; Database lives inside Settings (its Database tab) and is not a menu entry.
   { href: '/sales-crm/dashboard', label: 'Sales Dashboard', anyOf: [], migrated: true },
   { href: '/sales-crm/leads', label: 'Leads', anyOf: ['leads.view'], migrated: true },
+  { href: '/sales-crm/journey', label: 'Client journey', anyOf: ['leads.view'], migrated: true },
   { href: '/sales-crm/requirements-sourcing', label: 'Requirement Sourcing', anyOf: ['requirements.manage', 'sourcing.work', 'delivery.work'], migrated: true },
   { href: '/sales-crm/clients', label: 'Clients', anyOf: ['clients.view'], migrated: true },
   { href: '/sales-crm/trainers', label: 'Trainers', anyOf: ['trainers.view'], migrated: true },

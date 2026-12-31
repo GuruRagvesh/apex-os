@@ -23,3 +23,4 @@ export {
 } from './appearance-preferences';
 export { pagePoint, pageRect, pageScale, pageViewport } from './page-scale';
 export { useIsPhone, PHONE_MEDIA_QUERY } from './use-is-phone';
+export { dayAmount } from './day-amount';

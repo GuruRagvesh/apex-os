@@ -32,6 +32,11 @@ const SENSITIVE_USER_FIELDS = [
   'employeeDocuments',
 ];
 
+/** The only plain columns directoryUser() returns. */
+const DIRECTORY_USER_FIELDS = [
+  'id', 'name', 'email', 'employeeId', 'designation', 'avatar', 'photoUrl', 'isActive', 'departmentId', 'currentStatus', 'effectiveAvailabilityStatus',
+];
+
 @Injectable()
 export class AccessPolicyService {
   constructor(private prisma: PrismaService) {}
@@ -180,6 +185,20 @@ export class AccessPolicyService {
       delete sanitized.availabilityExpiresAt;
     }
     return sanitized;
+  }
+
+  /**
+   * A colleague in a team or directory list: what those lists show and nothing more. An allow-list,
+   * so contact, address, birth and employment details (or a column added later) never reach them.
+   */
+  directoryUser(user: any): any {
+    if (!user) return user;
+    const safe = this.safeUser(user);
+    const row: Record<string, unknown> = {};
+    for (const field of DIRECTORY_USER_FIELDS) if (field in safe) row[field] = safe[field];
+    if (safe.role) row.role = { id: safe.role.id, name: safe.role.name };
+    if ('department' in safe) row.department = safe.department ? { id: safe.department.id, name: safe.department.name } : null;
+    return row;
   }
 
   maskPayrollForSelf(user: any): any {

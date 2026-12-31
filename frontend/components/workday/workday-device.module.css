@@ -39,8 +39,8 @@
   --wd-meeting: linear-gradient(135deg, #020B08 0%, #03261C 50%, #075C43 100%);
   --wd-call: linear-gradient(135deg, #0A1A15 0%, #1C4A3B 55%, #3C7D66 100%);
   --wd-idle: linear-gradient(135deg, #0A0F0D 0%, #142A22 60%, #2D4A3F 100%);
-  --wd-strip: #E7F4EE;
-  --wd-strip-ink: #054A37;
+  --wd-strip: var(--nm-inn, #E7F4EE);
+  --wd-strip-ink: var(--nm-link, #054A37);
   --wd-key-ink: #054A37;
   --wd-pulse: #7FE0B8;
   --wd-apex: linear-gradient(135deg, #0B7A58 0%, #3FB58C 100%);
@@ -112,7 +112,7 @@
   font-size: 0.8125em;
   font-weight: 500;
   line-height: 1.35;
-  color: #3A3F3C;
+  color: var(--nm-grey, #3A3F3C);
 }
 
 /* ── Keys ───────────────────────────────────────────────────────────────── */

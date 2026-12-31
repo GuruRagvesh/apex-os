@@ -12,7 +12,11 @@ import { NotificationEventService } from '../notifications/notification-event.se
 /**
  * Comp Off credits.
  *
- * A completed 12-hour elapsed-presence day earns 180 minutes. Breaks, meetings,
+ * Work on a weekly off or a holiday earns one full day (540 minutes). It can be
+ * used from the next day, only through a request the approver grants, and what is
+ * not used is gone after the last day of the month it was earned in.
+ *
+ * On a working day, a completed 12-hour elapsed-presence day earns 180 minutes. Breaks, meetings,
  * and gaps between multiple sessions remain inside the daily span. Three such days therefore total
  * one 540-minute (9-hour) comp-off day without an overlapping bonus.
  *
@@ -111,9 +115,14 @@ export class CompOffService {
     employeeId: string,
     businessDate: string,
     workSessionId: string,
-    rule: 'SINGLE_DAY_12_HOURS',
+    rule: 'SINGLE_DAY_12_HOURS' | 'WORKED_OFF_DAY',
   ) {
-    const expiryDays = await this.expiryDaysFor(employeeId, businessDate);
+    const offDay = rule === 'WORKED_OFF_DAY';
+    const minutes = offDay ? FULL_COMP_OFF_DAY_MINUTES : SINGLE_LONG_DAY_CREDIT_MINUTES;
+    const expiresAt = offDay
+      ? this.endOfMonth(businessDate)
+      : this.expiresOn(businessDate, await this.expiryDaysFor(employeeId, businessDate));
+    const lastDay = expiresAt.toISOString().slice(0, 10);
     let credit;
     try {
       credit = await this.prisma.compOffCredit.create({
@@ -121,10 +130,10 @@ export class CompOffService {
           employeeId,
           earnedFromBusinessDate: this.tva.companyDateOnly(new Date(`${businessDate}T00:00:00.000Z`)),
           earnedFromWorkSessionId: workSessionId,
-          expiresAt: this.expiresOn(businessDate, expiryDays),
+          expiresAt,
           status: 'AVAILABLE',
-          creditMinutes: SINGLE_LONG_DAY_CREDIT_MINUTES,
-          remainingMinutes: SINGLE_LONG_DAY_CREDIT_MINUTES,
+          creditMinutes: minutes,
+          remainingMinutes: minutes,
         },
       });
     } catch (error: any) {
@@ -141,7 +150,9 @@ export class CompOffService {
     }).catch(() => {});
     this.notifications?.sendNotification(employeeId, 'system', {
       title: 'Comp-off earned',
-      message: `You earned 3 hours of comp-off for working 12 or more hours on ${businessDate}. It expires in ${expiryDays} days.`,
+      message: offDay
+        ? `You worked on ${businessDate}, a day off, so you can take one comp-off day. Request it for a day up to ${lastDay}; after that it is removed.`
+        : `You earned 3 hours of comp-off for working 12 or more hours on ${businessDate}. You can use it until ${lastDay}.`,
       type: NotificationType.SUCCESS,
       link: '/leave',
       entityId: credit.id,
@@ -154,6 +165,9 @@ export class CompOffService {
   /** Called after a real, completed punch-out/end-day; safe to retry. */
   async evaluateCompletedWorkday(employeeId: string, businessDate: string, workSessionId: string) {
     if (!DATE_RE.test(businessDate)) return null;
+    if ((await this.qualifyingSourceDay(employeeId, businessDate)).qualifies) {
+      return this.createAutomaticCredit(employeeId, businessDate, workSessionId, 'WORKED_OFF_DAY');
+    }
     // One employee-day has one elapsed clock: first punch-in/session start to
     // final punch-out/session end. Re-logins do not discard earlier time, and
     // breaks, meetings, and gaps between sessions are included.
@@ -204,6 +218,12 @@ export class CompOffService {
     return earned;
   }
 
+  /** The last day of the month the off day was worked in. */
+  endOfMonth(businessDate: string): Date {
+    const [year, month] = businessDate.split('-').map(Number);
+    return new Date(Date.UTC(year, month, 0));
+  }
+
   /** Expiry days from the employee's effective leave policy, defaulting to 30. */
   private async expiryDaysFor(employeeId: string, businessDate: string): Promise<number> {
     const profile = await this.timeline.findProfileOn(employeeId, businessDate);
@@ -246,11 +266,6 @@ export class CompOffService {
     const earnedDate = this.tva.companyDateOnly(
       new Date(`${input.earnedFromBusinessDate}T00:00:00.000Z`),
     );
-    const expiryDays = await this.expiryDaysFor(
-      input.employeeId,
-      input.earnedFromBusinessDate,
-    );
-
     let credit;
     try {
       credit = await this.prisma.compOffCredit.create({
@@ -258,7 +273,7 @@ export class CompOffService {
           employeeId: input.employeeId,
           earnedFromBusinessDate: earnedDate,
           earnedFromWorkSessionId: input.earnedFromWorkSessionId ?? null,
-          expiresAt: this.expiresOn(input.earnedFromBusinessDate, expiryDays),
+          expiresAt: this.endOfMonth(input.earnedFromBusinessDate),
           status: 'AVAILABLE',
           creditMinutes: FULL_COMP_OFF_DAY_MINUTES,
           remainingMinutes: FULL_COMP_OFF_DAY_MINUTES,
@@ -331,11 +346,14 @@ export class CompOffService {
     employeeId: string,
     leaveRequestId: string,
     requiredDays: number,
+    leaveDate: Date,
   ) {
     const neededMinutes = Math.ceil(Math.max(0, requiredDays) * FULL_COMP_OFF_DAY_MINUTES);
     if (neededMinutes === 0) return [];
 
-    const today = this.tva.companyDateOnly(this.tva.now());
+    // The day taken off decides, not the day of the approval: a credit works from
+    // the day after it was earned, and a late approval does not lose it.
+    const day = this.tva.companyDateOnly(leaveDate);
     // Oldest-expiring first, deterministically: a credit about to lapse is spent
     // before one with months left, so nobody loses entitlement to ordering luck.
     const rows = await tx.$queryRaw<Array<{ id: string; remainingMinutes: number }>>(
@@ -343,7 +361,8 @@ export class CompOffService {
         WHERE "employeeId" = ${employeeId}
           AND status = 'AVAILABLE'
           AND "remainingMinutes" > 0
-          AND "expiresAt" >= ${today}
+          AND "earnedFromBusinessDate" < ${day}
+          AND "expiresAt" >= ${day}
         ORDER BY "expiresAt" ASC, "earnedAt" ASC
         FOR UPDATE`,
     );
@@ -379,8 +398,9 @@ export class CompOffService {
     tx: Prisma.TransactionClient,
     employeeId: string,
     leaveRequestId: string,
+    leaveDate: Date,
   ) {
-    const ids = await this.consumeForDays(tx, employeeId, leaveRequestId, 1);
+    const ids = await this.consumeForDays(tx, employeeId, leaveRequestId, 1, leaveDate);
     if (!ids || ids.length === 0) return null;
     return tx.compOffCredit.findUnique({ where: { id: ids[0] } });
   }

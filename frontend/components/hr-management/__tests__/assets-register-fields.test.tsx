@@ -101,13 +101,13 @@ describe('item story details', () => {
     render(<ItemDetails row={legacy} />);
     expect(within(screen.getByLabelText('Item details')).getAllByText('Not recorded')).toHaveLength(7);
   });
-  it('an entity outside the Company list reads "Not recorded" in the story and "—" in the register', () => {
+  it('a rental company typed by hand shows by name in the story and the register', () => {
     const odd = row({ entityName: 'Some Other Co' });
     const { unmount } = render(<ItemDetails row={odd} />);
-    expect(within(screen.getByLabelText('Item details')).getAllByText('Not recorded')).toHaveLength(1);
+    expect(within(screen.getByLabelText('Item details')).getByText('Some Other Co')).toBeInTheDocument();
     unmount();
     withQuery(<AssetsRegister data={{ ...REG, assets: [odd] }} view="asset" attention={false} onView={noop} onAttention={noop} onDownload={noop} downloading={false} onDone={noop} />);
-    expect(screen.queryByText('Some Other Co')).not.toBeInTheDocument();
+    expect(screen.getByText('Some Other Co')).toBeInTheDocument();
   });
 
   it('falls back to the older specification text when no specs are recorded', () => {
@@ -159,9 +159,9 @@ describe('Add asset dialog', () => {
     await waitFor(() => expect(done).toHaveBeenCalledWith('Registered L-7. Write it on the sticker.'));
   });
 
-  it('entity is a select with exactly the three Company labels and "Not recorded"', () => {
+  it('entity lists the known companies, "Not recorded" and another company', () => {
     open();
-    expect(optionLabels('Entity')).toEqual(['Not recorded', 'Company', 'VRN', 'Dot & Dash']);
+    expect(optionLabels('Entity')).toEqual(['Not recorded', 'Company', 'VRN', 'Dot & Dash', 'Other company']);
   });
 
   it('needs a brand or a model', () => {
@@ -200,6 +200,28 @@ describe('Edit asset dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Edit asset: a new type and another rental company', () => {
+  const field = (name: RegExp) => screen.getByLabelText(name) as HTMLInputElement;
+  it('sends the typed names', async () => {
+    withQuery(<AssetFormDialog row={row()} types={TYPES} onClose={noop} onDone={noop} />);
+    chooseOption('Type', '+ New type');
+    fireEvent.change(field(/^New type name/), { target: { value: 'Tablet' } });
+    chooseOption('Entity', 'Other company');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Type the company name.')).toBeInTheDocument();
+    fireEvent.change(field(/^Company name/), { target: { value: 'Rentex' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patch).toHaveBeenCalled());
+    expect(patch.mock.calls[0][1]).toMatchObject({ assetTypeName: 'Tablet', entityName: 'Rentex' });
+    expect(patch.mock.calls[0][1]).not.toHaveProperty('assetTypeId');
+  });
+
+  it('opens a saved rental company as typed', () => {
+    withQuery(<AssetFormDialog row={row({ entityName: 'Rentex' })} types={TYPES} onClose={noop} onDone={noop} />);
+    expect(field(/^Company name/)).toHaveValue('Rentex');
   });
 });
 

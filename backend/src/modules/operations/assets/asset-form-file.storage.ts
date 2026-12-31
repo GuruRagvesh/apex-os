@@ -11,7 +11,7 @@ export class AssetFormFileStorage extends PrivateFileStorage {
   constructor(config: ConfigService) {
     super(config, {
       folder: 'apex/assets/forms',
-      unconfiguredMessage: 'File storage is not configured, so the signature or signed copy was not saved. Sign with the tick box or by typing your name instead.',
+      unconfiguredMessage: 'File storage is not configured, so the photo or signed copy was not saved. Tell HR.',
     });
   }
 }

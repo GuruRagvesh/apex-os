@@ -17,14 +17,14 @@ import s from './my-attendance.module.css';
  * not filter.
  */
 export const HERO_TILES = [
-  { key: 'present', label: 'Present', filter: 'Present', tone: '#2E7D4F' },
-  { key: 'late', label: 'Late flags', short: 'Late', filter: 'Late / Short hours', tone: '#977428' },
-  { key: 'halfDay', label: 'Half day', filter: 'Half day', tone: '#1F6FA8' },
-  { key: 'leave', label: 'Paid leave taken', short: 'Paid', filter: 'Approved leave', tone: '#18468B' },
-  { key: 'lwp', label: 'Unpaid leave', short: 'Unpaid', filter: 'Unpaid leave', tone: '#646C7C' },
-  { key: 'absent', label: 'Absent', filter: 'Absent', tone: '#B91C1C' },
-  { key: 'holiday', label: 'Holidays', filter: 'Holiday', tone: '#977428' },
-  { key: 'needsReview', label: 'Needs review', short: 'Review', filter: 'Needs review', tone: '#977428' },
+  { key: 'present', label: 'Present', filter: 'Present', tone: 'var(--nm-green, #2E7D4F)' },
+  { key: 'late', label: 'Late flags', short: 'Late', filter: 'Late / Short hours', tone: 'var(--nm-yellow, #977428)' },
+  { key: 'halfDay', label: 'Half day', filter: 'Half day', tone: 'var(--nm-sky, #1F6FA8)' },
+  { key: 'leave', label: 'Paid leave taken', short: 'Paid', filter: 'Approved leave', tone: 'var(--nm-blue, #18468B)' },
+  { key: 'lwp', label: 'Unpaid leave', short: 'Unpaid', filter: 'Unpaid leave', tone: 'var(--nm-slate, #646C7C)' },
+  { key: 'absent', label: 'Absent', filter: 'Absent', tone: 'var(--nm-red, #B91C1C)' },
+  { key: 'holiday', label: 'Holidays', filter: 'Holiday', tone: 'var(--nm-yellow, #977428)' },
+  { key: 'needsReview', label: 'Needs review', short: 'Review', filter: 'Needs review', tone: 'var(--nm-yellow, #977428)' },
 ] as const;
 
 export function AttendanceHero({

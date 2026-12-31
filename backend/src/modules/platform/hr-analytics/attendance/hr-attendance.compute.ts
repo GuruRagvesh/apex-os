@@ -28,8 +28,11 @@
 import { classifyDay, type StoredDay } from '../../insights/attendance/attendance-day';
 import { CLOSED_MONTH_STATUSES, OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays } from '../../insights/insights-period';
+import { employedFrom } from '../../../../common/utils/employed-from';
+import { businessDateOf } from '../../insights/insights-period';
 import { addMonths, BUCKET_LABEL, BUCKETS, genderOf, monthEnd, monthsFromTo, NO_DEPARTMENT, typeOn, type PersonInput } from '../people/hr-people.compute';
 import type { DepartmentRef, EmploymentBucket, GenderBucket } from '../people/hr-people.types';
+import { enough, OTHER_SMALL_KEY, protectGroups } from '../people/hr-small-groups';
 import {
   ATTENDANCE_TARGET_PCT,
   DEFAULT_MINIMUM_WORKING_MINUTES,
@@ -181,6 +184,7 @@ export function emptyAgg(): Agg {
     shortDays: 0,
     closedDays: 0,
     workedMinutes: 0,
+    cameIn: 0,
     missingIn: 0,
     missingOut: 0,
     corrections: 0,
@@ -241,6 +245,9 @@ export function leaveSplit(v: ReportDayRow['values']): { paid: number; unpaid: n
  *               carries no leave, so it is a no-show and nothing else.
  *  late       = Late Arrival "Yes"; shortDays = 9-hour Shortfall
  *  missingIn / missingOut = the Missing Punch Details of the day
+ *  cameIn     = days someone came in, settled or not: a missing punch still
+ *               means the person came in (docs/insights/DECISIONS.md, A1).
+ *               Unresolved attendance is a share of these days.
  */
 export function addReportDay(a: Agg, v: ReportDayRow['values']) {
   const status = v.attendanceStatus;
@@ -258,8 +265,11 @@ export function addReportDay(a: Agg, v: ReportDayRow['values']) {
     a.closedDays += 1;
     a.workedMinutes += Math.round(v.workHours * 60);
   }
-  if (v.missingPunch === 'Punch-in missing') a.missingIn += 1;
-  if (v.missingPunch === 'Punch-out missing') a.missingOut += 1;
+  const missingIn = v.missingPunch === 'Punch-in missing';
+  const missingOut = v.missingPunch === 'Punch-out missing';
+  if (missingIn) a.missingIn += 1;
+  if (missingOut) a.missingOut += 1;
+  if (v.punchIn || missingIn || missingOut || num(v.present) > 0 || num(v.halfDay) > 0) a.cameIn += 1;
   if (status === 'Needs Review / Unresolved') a.toCheck += 1;
 }
 
@@ -276,6 +286,7 @@ const SUM_KEYS: Array<Exclude<keyof Agg, 'people'>> = [
   'shortDays',
   'closedDays',
   'workedMinutes',
+  'cameIn',
   'missingIn',
   'missingOut',
   'corrections',
@@ -325,7 +336,7 @@ function minimumFor(shifts: Map<string, AttShift>, id: string | null) {
   return s?.minimumWorkingMinutes ?? DEFAULT_MINIMUM_WORKING_MINUTES;
 }
 
-const shiftLabel = (s: AttShift | undefined) => (s ? `${s.startTime}–${s.endTime}` : null);
+export const shiftLabel = (s: AttShift | undefined) => (s ? `${s.startTime}–${s.endTime}` : null);
 
 function departmentOptions(people: AttPerson[]): DepartmentRef[] {
   const map = new Map<string, DepartmentRef>();
@@ -572,23 +583,33 @@ export function computeAttendanceTab(input: AnalyticsInput): AttendanceTabData {
   }));
 
   // Groups.
-  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[], hideSmall: boolean): GroupRow[] =>
-    order
-      .map((k) => {
-        const agg = sumRecords(all.filter((r) => key(r) === k));
-        const hidden = hideSmall && agg.people > 0 && agg.people < SMALL_GROUP_MIN;
-        return { key: k, label: label(k), agg: hidden ? null : agg, people: agg.people, hidden };
-      })
+  const group = (key: (r: PersonMonth) => string, label: (k: string) => string, order: string[], what: 'departments' | 'groups', gender = false): GroupRow[] => {
+    const groups = order
+      .map((k) => all.filter((r) => key(r) === k))
+      .map((records) => ({ records, people: sumRecords(records).people }))
       .filter((g) => g.people > 0);
+    const keyOf = (g: (typeof groups)[number]) => key(g.records[0]);
+    // A person can be in two types over the months, so a union is counted, not added up.
+    const union = (gs: typeof groups) => sumRecords(gs.flatMap((g) => g.records));
+    // One department or type: with a gender group under 5 in it, the other counts would give it away, so no split.
+    const noSplit = gender && Boolean(input.filters.departmentId || input.filters.type) && groups.some((g) => keyOf(g) !== 'notRecorded' && !enough(g.people));
+    const { shown, merged, hidden } = noSplit ? { shown: [], merged: [], hidden: groups } : protectGroups(groups, (g) => g.people, (gs) => enough(union(gs).people));
+    const rows: GroupRow[] = shown.map((g) => ({ key: keyOf(g), label: label(keyOf(g)), agg: sumRecords(g.records), people: g.people, hidden: false }));
+    if (merged.length) {
+      const agg = union(merged);
+      rows.push({ key: OTHER_SMALL_KEY, label: `Other small ${what}`, agg, people: agg.people, hidden: false, includes: merged.map((g) => (gender ? label(keyOf(g)) : `${label(keyOf(g))} (${g.people})`)) });
+    }
+    return [...rows, ...hidden.map((g) => ({ key: keyOf(g), label: label(keyOf(g)), agg: null, people: gender ? null : g.people, hidden: true }))];
+  };
   const deptLabels = new Map(all.map((r) => [r.dept.id, r.dept.label]));
   const deptOrder = departmentOptions(input.people).map((d) => d.id).filter((id) => deptLabels.has(id));
-  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder, false);
+  const byDepartment = group((r) => r.dept.id, (k) => deptLabels.get(k) ?? k, deptOrder, 'departments');
   const genderKey = (r: PersonMonth) => genderOf((byId.get(r.userId) as AttPerson).gender);
   const byGender =
     input.scope === 'COMPANY'
-      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'], true)
+      ? group(genderKey, (k) => GENDER_LABEL[k as GenderBucket], ['women', 'men', 'nonBinary', 'preferNotToSay', 'notRecorded'], 'groups', true)
       : null;
-  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS, false);
+  const byType = group((r) => r.type, (k) => BUCKET_LABEL[k as EmploymentBucket], BUCKETS, 'groups');
 
   // Per person (leaders, people counts on the cards).
   const perPerson = new Map<string, Agg>();
@@ -689,6 +710,8 @@ export interface DailyInput {
   /** People in scope who work on the day (for "no record"). */
   people: AttPerson[];
   exits: AttExit[];
+  /** Only the people who work here, or only those who have left. Missing: both (the Excel file). */
+  show?: 'active' | 'left';
   days: AttDay[];
   /** The stored days of the day before, for the "vs yesterday" lines. */
   previous: AttDay[];
@@ -743,7 +766,8 @@ function tileCounts(statuses: DailyStatus[]) {
 
 export function computeDailyRegister(input: DailyInput): DailyRegisterData {
   const exits = exitsByUser(input.exits);
-  const people = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, input.date, true), input.filters));
+  const everyone = input.people.filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, input.date, true), input.filters));
+  const people = everyone.filter((p) => !input.show || p.isActive === (input.show === 'active'));
   const byId = new Map(people.map((p) => [p.id, p]));
   const shifts = new Map(input.shifts.map((s) => [s.id, s]));
   const live = input.date === input.today;
@@ -769,6 +793,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     rows.push({
       personId: p.id,
       name: p.name,
+      left: !p.isActive,
       employeeCode: p.employeeCode,
       department: departmentOf(p).label,
       shift: shiftLabel(d.shiftPolicyId ? shifts.get(d.shiftPolicyId) : undefined),
@@ -804,6 +829,7 @@ export function computeDailyRegister(input: DailyInput): DailyRegisterData {
     date: input.date,
     today: input.today,
     live,
+    leftCount: everyone.filter((p) => !p.isActive).length,
     processed: rows.length > 0,
     offDay: rows.length > 0 && offCount === rows.length,
     offCount,
@@ -849,6 +875,26 @@ export function safeCell(value: string | number | null): string | number {
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
+/**
+ * Whether the daily register lists a person. Active people employed on the day: always. A
+ * deactivated person: only a day they have a record for, up to the last working day; when no last
+ * working day was saved, only a day with a punch or worked time, so an absence stored after they
+ * stopped coming is never shown as theirs.
+ */
+export function listedOnDay(
+  p: AttPerson,
+  date: string,
+  day: Pick<AttDay, 'punchInAt' | 'punchOutAt' | 'workedMinutes'> | undefined,
+  hasSession: boolean,
+): boolean {
+  const from = employedFrom(p);
+  if (from && businessDateOf(from) > date) return false;
+  if (p.lastWorkingDate && businessDateOf(p.lastWorkingDate) < date) return false;
+  if (p.isActive) return true;
+  if (!day) return false;
+  return !!p.lastWorkingDate || !!day.punchInAt || !!day.punchOutAt || day.workedMinutes > 0 || hasSession;
+}
+
 const DAILY_STATUS_LABEL: Record<DailyStatus, string> = {
   in: 'In',
   lt: 'Late',
@@ -870,7 +916,7 @@ export const hm = (m: number) => {
 export function dailyExportRows(data: DailyRegisterData): Array<Array<string | number>> {
   return data.rows.map((r) =>
     [
-      r.name,
+      r.left ? `${r.name} (Left)` : r.name,
       r.employeeCode,
       r.department,
       r.shift,
@@ -926,10 +972,21 @@ export interface MonthlyInput {
 }
 
 /** Who the register lists: the people in scope who pass the filters. Ask the report for exactly these. */
-export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'>): string[] {
+/**
+ * With the month's days given, a deactivated person is listed only in a month they worked in
+ * (listedOnDay, as in the daily register), not in every month after it.
+ */
+export function monthlyPopulation(input: Pick<MonthlyInput, 'month' | 'today' | 'people' | 'exits' | 'filters'> & Partial<Pick<MonthlyInput, 'days'>>): string[] {
   const exits = exitsByUser(input.exits);
+  const leavers = new Map(input.people.filter((p) => !p.isActive).map((p) => [p.id, p]));
+  const worked = new Set<string>();
+  for (const d of input.days ?? []) {
+    const p = leavers.get(d.userId);
+    if (p && d.date.slice(0, 7) === input.month && listedOnDay(p, d.date, d, false)) worked.add(p.id);
+  }
   const until = minDate(monthEnd(input.month), input.today);
   return input.people
+    .filter((p) => p.isActive || !input.days || worked.has(p.id))
     .filter((p) => personMatches(p, typeOn({ p, exits: exits.get(p.id) ?? [] }, until, true), input.filters))
     .map((p) => p.id);
 }
@@ -1012,6 +1069,7 @@ export function computeMonthlyRegister(input: MonthlyInput): MonthlyRegisterData
       personId: summary.userId,
       name: p.name,
       employeeCode: p.employeeCode,
+      left: !p.isActive,
       department: departmentOf(p).label,
       shift: shiftLabel(mainShift ? shifts.get(mainShift) : undefined),
       workingDays: num(v.workingDays),

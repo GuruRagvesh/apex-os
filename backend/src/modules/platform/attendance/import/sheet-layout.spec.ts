@@ -1,5 +1,7 @@
 import {
+  dayDoubt,
   dayOfHeading,
+  daysToDecide,
   guessCode,
   guessField,
   parseSetup,
@@ -44,6 +46,26 @@ describe('sheet-layout: reading HR attendance sheets', () => {
     expect(dayOfHeading('01')).toBe(1);
     expect(dayOfHeading('Mon 3')).toBe(3);
     expect(dayOfHeading('Total days present')).toBeNull();
+  });
+
+  it('reads real Excel times by their clock, so punch out is not lost', () => {
+    expect(toTimeCell(new Date('1899-12-30T18:40:00.000Z'))).toBe('18:40');
+    expect(toTimeCell(new Date('1899-12-30T09:29:59.999Z'))).toBe('09:30');
+    expect(toTimeCell(9.5 / 24)).toBe('09:30');
+    const grid = [
+      ['Employee ID', 'Date', 'Status', 'Punch In', 'Punch Out'],
+      ['E001', '2026-04-01', 'Present', new Date('1899-12-30T09:30:00.000Z'), new Date('1899-12-30T18:40:00.000Z')],
+      ['E001', '2026-04-02', 'Present', 9.5 / 24, 18.5 / 24],
+    ];
+    const setup: SheetSetup = {
+      sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', codes: {},
+      columns: { 0: 'employeeId', 1: 'date', 2: 'status', 3: 'punchIn', 4: 'punchOut' },
+    };
+    const rows = sheetRows(grid as any, setup, 'april.xlsx', () => 'u1');
+    expect(rows.map((r) => [r.rawPunchIn, r.rawPunchOut, r.punchInCell, r.punchOutCell])).toEqual([
+      ['09:30', '18:40', '09:30', '18:40'],
+      ['09:30', '18:30', '09:30', '18:30'],
+    ]);
   });
 
   describe('a month grid', () => {
@@ -118,6 +140,33 @@ describe('sheet-layout: reading HR attendance sheets', () => {
       expect(rows).toHaveLength(5);
     });
 
+    it('joins a day split over two lines, and never refuses a short note or a single punch', () => {
+      const split = [
+        ['Employee Name', 'Date', 'Status', 'Notes', 'Punch in time', 'Punch out time'],
+        ['Asha Rao', '05-Jun-2026', 'Present', '9.39', '09:41 AM', null],
+        ['Asha Rao', '05-Jun-2026', 'Present', '9.39', '09:41 AM', '06:29 PM'],
+        ['Asha Rao', '06-Jun-2026', 'Present', null, '09:47 AM', '09:47 AM'],
+        ['Asha Rao', '06-Jun-2026', 'Present', null, '09:47 AM', '06:59 PM'],
+        ['Asha Rao', '08-Jun-2026', 'Present', null, '06:33 PM', '06:33 PM'],
+        ['Asha Rao', '09-Jun-2026', 'Present', null, '09:30 AM', '06:30 PM'],
+        ['Ravi Jain', '09-Jun-2026', 'Present', null, '09:35 AM', '06:40 PM'],
+        ['Asha Rao', '09-Jun-2026', 'Present', null, '09:50 AM', '06:30 PM'],
+      ];
+      const shape = readShape(split as any, 'june.xlsx', '2026-12-09');
+      const columns = Object.fromEntries(shape.columns.map((c) => [String(c.index), c.field]));
+      const rows = sheetRows(split as any, { sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', columns, codes: {} }, 'june.xlsx', () => 'u1');
+      expect(rows.filter((r) => !r.kept).map((r) => [r.rawEmployeeName, r.rawDate, r.rawPunchIn, r.rawPunchOut, r.rawReason])).toEqual([
+        ['Asha Rao', '2026-06-05', '09:41', '18:29', '9.39 (note in june.xlsx)'],
+        ['Asha Rao', '2026-06-06', '09:47', '18:59', 'Imported from june.xlsx'],
+        ['Asha Rao', '2026-06-08', '18:33', '', 'Imported from june.xlsx'],
+        ['Asha Rao', '2026-06-09', '09:30', '18:30', 'Imported from june.xlsx'],
+        ['Ravi Jain', '2026-06-09', '09:35', '18:40', 'Imported from june.xlsx'],
+        // Not directly below its own day: still two rows for one day, for HR to settle.
+        ['Asha Rao', '2026-06-09', '09:50', '18:30', 'Imported from june.xlsx'],
+      ]);
+      expect(rows.filter((r) => r.kept).map((r) => r.kept)).toEqual(['KEPT_SECOND_PUNCH', 'KEPT_SECOND_PUNCH']);
+    });
+
     it('identifies the person by HR’s pick, and lets a half day skip the session', () => {
       const employee = { id: 'u1', employeeId: 'E001', name: 'Asha Rao', joiningDate: null, lastWorkingDate: null };
       const row: any = {
@@ -146,5 +195,56 @@ describe('sheet-layout: reading HR attendance sheets', () => {
     expect(() => parseSetup('{"columns":{"0":"employeeId","1":"employeeId"}}', true)).toThrow(/same thing/);
     expect(() => parseSetup({ sheet: 'S', headerRow: 0, layout: 'GRID', dateOrder: 'DMY', columns: { '0': 'employeeId' }, codes: {} }, false)).toThrow(/month/);
     expect(parseSetup({ codes: { ' cl ': 'LEAVE' } }, true).codes).toEqual({ CL: 'LEAVE' });
+  });
+});
+
+describe('sheet-layout: days HR is asked about', () => {
+  // Synthetic people and notes only.
+  const grid = [
+    ['Employee Name', 'Date', 'Status', 'Punch In', 'Punch Out', 'Reason/Note'],
+    ['Test One', '2026-07-06', 'Absent', '', '', 'Work from home'],
+    ['Test One', '2026-07-07', 'Absent', '', '', ''],
+    ['Test One', '2026-07-08', 'Absent', '', '', 'Informed, sick'],
+    ['Test One', '2026-07-11', 'Holiday', '10:00 AM', '06:00 PM', ''],
+    ['Test One', '2026-07-12', 'Holiday', '', '', ''],
+    ['Test One', '2026-07-13', 'Leave', '', '', 'Family function'],
+    ['Test One', '2026-07-14', 'Present', '09:30 AM', '06:40 PM', 'Work from home'],
+  ];
+  const setup: SheetSetup = {
+    sheet: 'S', headerRow: 0, layout: 'DAILY', dateOrder: 'DMY', codes: {},
+    columns: { 0: 'employeeName', 1: 'date', 2: 'status', 3: 'punchIn', 4: 'punchOut', 5: 'reason' },
+  };
+  const rowsOf = (days?: SheetSetup['days']) => new Map(sheetRows(grid, { ...setup, days }, 's.xlsx', () => 'u1').map((r) => [r.rowNumber, r]));
+
+  it('lists Absent with a note and a day off with punches, and nothing else', () => {
+    expect(daysToDecide(grid, setup, 's.xlsx')).toEqual([
+      { row: 2, person: 'Test One', date: '2026-07-06', sheetStatus: 'Absent', note: 'Work from home', punches: '', why: 'NOTE' },
+      { row: 4, person: 'Test One', date: '2026-07-08', sheetStatus: 'Absent', note: 'Informed, sick', punches: '', why: 'NOTE' },
+      { row: 5, person: 'Test One', date: '2026-07-11', sheetStatus: 'Holiday', note: '', punches: '10:00 to 18:00', why: 'PUNCHES' },
+    ]);
+    expect(dayDoubt('LEAVE', 'Work from home', false)).toBe('NOTE');
+    expect(dayDoubt('LEAVE', 'Family function', false)).toBeNull();
+    expect(dayDoubt('ABSENT', 'Absent', false)).toBeNull();
+  });
+
+  it('changes nothing by itself', () => {
+    const rows = rowsOf();
+    expect(rows.get(2)!.rawStatus).toBe('ABSENT');
+    expect(rows.get(5)!.kept).toBe('KEPT_DAY_OFF');
+  });
+
+  it("uses HR's choice and keeps what the sheet said", () => {
+    const rows = rowsOf({ 2: 'PRESENT', 4: 'LEAVE:COMP_OFF', 5: 'PRESENT' });
+    expect(rows.get(2)).toMatchObject({ rawStatus: 'PRESENT', rawReason: 'Work from home', source: { decision: { sheetStatus: 'Absent', choice: 'PRESENT' } } });
+    expect(rows.get(4)).toMatchObject({ rawStatus: 'LEAVE', rawLeaveType: 'COMP_OFF' });
+    expect(rows.get(5)).toMatchObject({ rawStatus: 'PRESENT', rawPunchIn: '10:00', rawPunchOut: '18:00' });
+    expect(rows.get(5)!.kept).toBeUndefined();
+  });
+
+  it('ignores a choice for a day that is not in doubt, and refuses an unknown one', () => {
+    expect(rowsOf({ 3: 'PRESENT' }).get(3)!.rawStatus).toBe('ABSENT');
+    expect(rowsOf({ 8: 'ABSENT' }).get(8)!.rawStatus).toBe('PRESENT');
+    expect(parseSetup({ days: { 2: 'PRESENT' } }, true).days).toEqual({ 2: 'PRESENT' });
+    expect(() => parseSetup({ days: { 2: 'HOLIDAY' } }, true)).toThrow(/not valid/);
   });
 });

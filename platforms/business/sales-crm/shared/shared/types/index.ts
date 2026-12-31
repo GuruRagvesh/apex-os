@@ -146,9 +146,10 @@ export interface Requirement {
 export interface Deal {
   id: string;
   stage: "Proposal Sent" | "Negotiation" | "Confirmed" | "Payment Pending" | "Won" | "Lost" | "Closed" | "Cancelled";
-  /** `null` when the server hides the amount (no `deals.amount.view`, and not the lead owner). */
+  /** `null` when the server hides the amount (no `deals.amount.view`, and not a lead owner with `deals.work`). */
   value: number | null;
-  paymentStatus: "Pending" | "Partial" | "Paid";
+  /** `null` when the server hides it (neither `deals.work` nor `deals.amount.view`). */
+  paymentStatus: "Pending" | "Partial" | "Paid" | null;
   status: "Active" | "Closed";
 }
 

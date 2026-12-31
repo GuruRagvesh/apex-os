@@ -28,8 +28,8 @@ export const NOT_MATCHED = 'Not matched to an Apex person, so a form cannot be s
 
 /**
  * The form a By person row offers: Form = assign form (a current holder records what they have),
- * Return = handover form (a leaver records what they give back). The person is filled in; the
- * employee lists the items on the form (the server picks items only for forms sent from a ticket).
+ * Return = handover form (a leaver records what they give back). The person is filled in; HR
+ * picks or ticks the items on the New asset forms page.
  */
 export function personForm(p: { person: { id: string | null; name: string }; left: boolean }): { label: string; preset?: SendFormPreset; why?: string } {
   const label = p.left ? 'Return' : 'Form';

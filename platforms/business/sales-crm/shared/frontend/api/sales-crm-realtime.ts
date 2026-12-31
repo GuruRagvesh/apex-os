@@ -42,11 +42,11 @@ export const SALES_CRM_RECOVERY_COOLDOWN_MS = 30_000;
  * Topics that map to no resource are handled separately (`database`, `communications`, `access`).
  */
 export const SALES_CRM_TOPIC_RESOURCES: Readonly<Record<string, readonly string[]>> = {
-  leads: ['leads', 'lead'],
+  leads: ['leads', 'lead', 'journey'],
   'lead-owners': ['lead-owners'],
-  followups: ['followups'],
-  requirements: ['requirements', 'client-requirements', 'trainer-requirements'],
-  deals: ['deals'],
+  followups: ['followups', 'journey'],
+  requirements: ['requirements', 'client-requirements', 'trainer-requirements', 'journey'],
+  deals: ['deals', 'journey'],
   clients: ['clients', 'client', 'client-contacts'],
   trainers: ['trainers', 'trainer'],
   dashboard: ['dashboard', 'team-dashboard'],
@@ -199,6 +199,7 @@ export const SALES_CRM_SAFE_PATHS: readonly string[] = [
   '/sales-crm/dashboard',
   '/sales-crm/analytics',
   '/sales-crm/leads',
+  '/sales-crm/journey',
   '/sales-crm/requirements-sourcing',
   '/sales-crm/deals',
   '/sales-crm/clients',

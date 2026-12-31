@@ -46,6 +46,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [people-popup](#people-popup) — Standard Apex modal shell: title, icon, footer, dismiss policy, busy state. `IMPORT`, used by 14
 - [confirm-dialog](#confirm-dialog) — In-app replacement for window.confirm that returns a promise. `IMPORT`, used by 13
 - [crm-dialog](#crm-dialog) — CRM modal shell of kind info, form or confirm. `IMPORT`, used by 36
+- [leave-record-dialog](#leave-record-dialog) — One person's leave record for a year: leave given, every cut with its rule, and HR's changes. `IMPORT`, used by 2
 
 **Pills, avatars, loading, empty and error states**
 
@@ -81,6 +82,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [hr-attendance-ui](#hr-attendance-ui) — HR attendance helpers: CSS-module class join, dates, "8h 05m" hours, initials, empty block, "nice" axis rounding, glossary tooltips. `IMPORT`, used by 12
 - [wp-ticket-format](#wp-ticket-format) — Ticket tab formatters and query-string builder. `COPY`, used by 2
 - [crm-format](#crm-format) — CRM formatters: ₹ with Indian grouping ("Hidden" for null), dates, initials. `IMPORT`, used by 12
+- [day-amount](#day-amount) — A part of a day as text: 0.5 is "1/2", 8.666… is "8 2/3". `IMPORT`, used by 8
 
 **Backend: who may see what (scope, roles, guards, Testing exclusion)**
 
@@ -99,6 +101,7 @@ Counts are files outside tests that import the part (the highest count among an 
 - [tva-service](#tva-service) — The single source of company time: today, business date, day start/end, instant at a wall-clock time, financial year. `IMPORT`, used by 94
 - [company-cron-timezone](#company-cron-timezone) — Timezone for @Cron jobs, from config with an Asia/Kolkata default. `IMPORT`, used by 18
 - [company-date-service](#company-date-service) — Older day start helper. `DO NOT USE`, used by 1
+- [employed-from](#employed-from) — The first day a person worked here, internship included. `IMPORT`, used by 9
 - [timezone-util](#timezone-util) — Older static company-today / isLate helper. `DO NOT USE`, used by 2
 - [period-helpers](#period-helpers) — Business-date maths on YYYY-MM-DD strings and week, month and financial-year periods. `IMPORT`, used by 15
 - [analytics-period-dashboard-copy](#analytics-period-dashboard-copy) — Byte-identical copy of the retired analytics-period.ts, kept for the home dashboard. `DO NOT USE`, used by 2
@@ -107,7 +110,9 @@ Counts are files outside tests that import the part (the highest count among an 
 
 - [shared-definitions](#shared-definitions) — Metric rules shared by the dashboards: percent (null when the denominator is 0), long-running timers, tracked hours, group labels. `IMPORT`, used by 12
 - [attendance-day](#attendance-day) — Classifies a stored attendance day (present, absent, leave, holiday…). `IMPORT`, used by 3
+- [ticket-due](#ticket-due) — The one rule for late, stale, no due date, due this week and accepted tickets. `IMPORT`, used by 2
 - [work-definitions](#work-definitions) — Work and Productivity metric rules: counted tickets, buckets, tracked seconds, rates, review flags. `IMPORT`, used by 1
+- [attendance-rules](#attendance-rules) — The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts). `IMPORT`, used by 8
 
 **Backend: audit log, feature switches, notifications, files, email, database**
 
@@ -199,9 +204,9 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### created-range-filter: CreatedRangeFilter, parseDateRanges, serializeDateRanges
 
 - **What:** Pop-up picker for one or more date ranges with presets, plus URL (de)serialisers.
-- **Where:** `shared/ui/frontend/components/date-ranges-picker.tsx:98`; exports `CreatedRangeFilter`, `parseDateRanges`, `serializeDateRanges`
-- **How to use:** `<CreatedRangeFilter ranges={r} onApply={setR} label="Created" presets={...} />`; keep state in the URL with serializeDateRanges / parseDateRanges.
-- **Used by:** 2 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/system/audit/frontend/screens/ActivityLogScreen.tsx`
+- **Where:** `shared/ui/frontend/components/date-ranges-picker.tsx:112`; exports `CreatedRangeFilter`, `parseDateRanges`, `serializeDateRanges`
+- **How to use:** `<CreatedRangeFilter ranges={r} onApply={setR} label="Created" presets={...} />`; keep state in the URL with serializeDateRanges / parseDateRanges. `weeks` adds Week buttons, `allowFuture` allows later days, `emptyLabel` and `triggerClassName` restyle the button (Calendar).
+- **Used by:** 3 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/system/audit/frontend/screens/ActivityLogScreen.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by scripts/architecture/validate-boundaries.test.mjs
 - **Limits and duplicates:** Day ranges, not month ranges. Dashboards use the HR month-range DatePicker (entry hr-date-picker) instead. Four other date pickers exist in the Sales CRM dashboard.
@@ -234,7 +239,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **What:** In-app replacement for window.confirm that returns a promise.
 - **Where:** `shared/ui/frontend/components/ticket-ui.tsx:106`; exports `useConfirmDialog`
 - **How to use:** `const { confirm, dialog } = useConfirmDialog(); if (await confirm({ title, message, confirmLabel, tone: 'danger' })) …; return <>{dialog}…</>`.
-- **Used by:** 13 files, e.g. `frontend/app/(dashboard)/(operations)/assets/page.tsx`, `frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`
+- **Used by:** 13 files, e.g. `frontend/app/(dashboard)/(operations)/assets/waiting-form-dialog.tsx`, `frontend/app/(dashboard)/(operations)/tickets/[id]/page.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by frontend/app/(dashboard)/(operations)/assets/__tests__/asset-form-statuses.test.tsx, frontend/app/(dashboard)/(operations)/tickets/[id]/__tests__/asset-ticket-panel-kinds.test.ts
 - **Limits and duplicates:** Duplicate: CRM ConfirmModal (platforms/business/sales-crm/shared/frontend/components/ConfirmModal.tsx:24) for CRM screens.
@@ -245,7 +250,7 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **What:** Operations page hero: title, actions, filters slot and a row of clickable KPI count tiles.
 - **Where:** `shared/ui/frontend/components/ticket-ui.tsx:211`; exports `TicketsHero`, `TICKET_STATUS_TONE`
 - **How to use:** `<TicketsHero title="Tickets" actions={…} filters={…} kpis={[{ key: 'OPEN', count: 12, active, onClick }]} kpiLabel="Tickets by stage" kpiColumns={6} />`; tile colours come from `tones` (default TICKET_STATUS_TONE).
-- **Used by:** 7 files, e.g. `frontend/app/(dashboard)/(operations)/assets/page.tsx`, `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/core/organization/departments/frontend/screens/DepartmentsScreen.tsx`
+- **Used by:** 7 files, e.g. `frontend/app/(dashboard)/(operations)/tickets/page.tsx`, `platforms/core/organization/departments/frontend/screens/DepartmentsScreen.tsx`
 - **Reuse level:** IMPORT
 - **Tests:** No direct tests; covered indirectly by scripts/architecture/validate-boundaries.test.mjs
 - **Limits and duplicates:** For operations list pages (tickets, assets). Analytics pages use the HR-style KPI card (entry kpi-card).
@@ -373,6 +378,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Tests:** `frontend/__tests__/notification-bell.test.tsx`, `frontend/__tests__/topbar-shared-bell.test.tsx`, `backend/test/unit/sales-crm-access-store.spec.ts`, … and 42 more
 - **Limits and duplicates:** Never read .data again (scripts/frontend/verify-api-response-contract.mjs checks this).
 
+<a id="day-amount"></a>
+#### day-amount: dayAmount
+
+- **What:** A part of a day as text: 0.5 is "1/2", 8.666… is "8 2/3".
+- **Where:** `shared/utilities/day-amount.ts:5`; exports `dayAmount`
+- **How to use:** `import { dayAmount } from '@apex/shared-utilities'`, then `dayAmount(balance.balance)`.
+- **Used by:** 8 files, e.g. `frontend/components/attendance-v2/AttendanceSideBoxes.tsx`, `frontend/components/attendance-v2/home/HomeCalendarPanel.tsx`, `frontend/components/attendance/AttendanceDayDetail.tsx`
+- **Reuse level:** IMPORT
+- **Tests:** frontend/components/attendance/__tests__/day-amount.test.ts
+- **Limits and duplicates:** For leave and salary-cut amounts. The backend writes the same text from exact units with unitsText() (entry attendance-rules).
+
 ### App shell (frontend/components/layout)
 
 <a id="view-department-hooks"></a>
@@ -477,10 +493,10 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Limits and duplicates:** Work and Productivity copied it as WorkShellView (entry wp-shell).
 
 <a id="hr-nav"></a>
-#### hr-nav: HR_TABS, allowedTabs, retiredRedirectTarget, retiringInventory, HR_BASE
+#### hr-nav: HR_TABS, allowedTabs, retiredRedirectTarget, HR_BASE
 
 - **What:** HR tab list, which tabs a user may open, and where retired pages redirect when the HR switch is on.
-- **Where:** `frontend/components/hr-management/hr-nav.ts:19`; exports `HR_TABS`, `allowedTabs`, `retiredRedirectTarget`, `retiringInventory`, `HR_BASE`
+- **Where:** `frontend/components/hr-management/hr-nav.ts:19`; exports `HR_TABS`, `allowedTabs`, `retiredRedirectTarget`, `HR_BASE`
 - **How to use:** `allowedTabs(access)`, `retiredRedirectTarget(pathname, search, access)` (null when no redirect).
 - **Used by:** 2 files, e.g. `frontend/components/hr-management/hr-shell.tsx`, `frontend/components/hr-management/reviews-hand-off.ts`
 - **Reuse level:** IMPORT
@@ -513,11 +529,11 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 #### person-day-panel: PersonDayPanel
 
 - **What:** Drawer showing one person-day of attendance.
-- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:51`; exports `PersonDayPanel`
-- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`.
+- **Where:** `frontend/components/attendance/analytics/PersonDayPanel.tsx:55`; exports `PersonDayPanel`
+- **How to use:** `<PersonDayPanel person={{ id, name, department, employeeId }} date="2026-12-01" isHr onClose={close} onOpenReviews={open} />`. Pass `loadDay={attendanceApi.personDay}` to show the punch photos in the HR Daily register's scope.
 - **Used by:** 2 files, e.g. `frontend/components/attendance/analytics/DailyAnalytics.tsx`, `frontend/components/hr-management/attendance/attendance-tab.tsx`
 - **Reuse level:** IMPORT
-- **Tests:** No tests
+- **Tests:** `frontend/components/hr-management/__tests__/day-evidence.test.tsx`
 - **Limits and duplicates:** Sits in the retired attendance/analytics folder but is used by the live HR attendance tab. Keep it when that folder is removed.
 
 <a id="kpi-card"></a>
@@ -663,6 +679,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Tests:** No tests
 - **Limits and duplicates:** Attendance Console (/attendance/admin) is hidden when analytics.hrManagement is on. PersonDayPanel in the same folder is live.
 
+<a id="leave-record-dialog"></a>
+#### leave-record-dialog: LeaveRecordDialog
+
+- **What:** One person's leave record for a year: leave given, every cut with its rule, and HR's changes.
+- **Where:** `frontend/components/hr-management/attendance/leave-record.tsx:19`; exports `LeaveRecordDialog`
+- **How to use:** `<LeaveRecordDialog userId={id} name={name} year={2026} canAdjust={isAdmin} onClose={close} />`.
+- **Used by:** 2 files, e.g. `frontend/components/attendance-v2/AttendanceSideBoxes.tsx`, `frontend/components/hr-management/attendance/leave-balances.tsx`
+- **Reuse level:** IMPORT
+- **Tests:** Backend figures: backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts
+- **Limits and duplicates:** The server allows the person themselves, HR and admins; only admins can change leave.
+
 ### frontend/lib and store
 
 <a id="auth-store"></a>
@@ -800,6 +827,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** DO NOT USE — use [tva-service](#tva-service) instead
 - **Tests:** `backend/test/unit/analytics.spec.ts`, `backend/test/unit/p1.leave-balance.spec.ts`, `backend/test/unit/scheduler.service.spec.ts`, … and 3 more
 - **Limits and duplicates:** Provided in common.module.ts but injected nowhere.
+
+<a id="employed-from"></a>
+#### employed-from: employedFrom
+
+- **What:** The first day a person worked here: the internship start if they were an intern first, else the joining date.
+- **Where:** `backend/src/common/utils/employed-from.ts:6`; exports `employedFrom`
+- **How to use:** `const start = employedFrom(user)`; select both `joiningDate` and `internshipStartedOn`.
+- **Used by:** 9 files, e.g. `backend/src/modules/platform/attendance/timeline/employee-timeline.service.ts`, `backend/src/modules/platform/attendance/import/attendance-import.service.ts`, `backend/src/modules/platform/attendance/console/export/monthly-attendance-report.service.ts`
+- **Reuse level:** IMPORT
+- **Tests:** backend/test/unit/employed-from.spec.ts
+- **Limits and duplicates:** `joiningDate` alone is the day they became an employee: use it only for the leave of an employee and to show it.
 
 <a id="timezone-util"></a>
 #### timezone-util: TimezoneUtil
@@ -1045,6 +1083,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Tests:** `backend/test/unit/insights-attendance-day.spec.ts`, `backend/test/unit/insights-attendance-dashboard.spec.ts`, `backend/test/integration-pg/i2c-insights-leave-attendance-parity.int-spec.ts`
 - **Limits and duplicates:** Used by HR attendance and Insights. hr-attendance.compute.ts has its own dayCodeOf and dailyStatus.
 
+<a id="ticket-due"></a>
+#### ticket-due: dueState, isLate, isDueThisWeek, isAccepted, companyDay
+
+- **What:** The one rule for late, stale, no due date, due this week and accepted tickets.
+- **Where:** `backend/src/common/tickets/ticket-due.ts:33`; exports `dueState`, `isLate`, `isDueThisWeek`, `isAccepted`, `companyDay`
+- **How to use:** `dueState({ status, dueDate, isBlocked, lastActivityAt }, now).state`, `isLate(state)`, `isDueThisWeek(ticket, now)`, `isAccepted(ticket)`.
+- **Used by:** 2 files, `backend/src/modules/operations/tickets/my-work/my-work.service.ts`, `backend/src/modules/operations/tickets/my-work/my-work.rules.ts` (plus 1 test file)
+- **Reuse level:** IMPORT
+- **Tests:** `backend/test/unit/ticket-due.spec.ts`
+- **Limits and duplicates:** Uses the due date, never the running deadline. TicketTimingService answers isOverdue from it for the ticket list, dashboards and analytics; never write a second rule.
+
 <a id="work-definitions"></a>
 #### work-definitions: isCountedTicket, ticketBucket, trackedSeconds, rateOf, needsReview
 
@@ -1055,6 +1104,17 @@ These areas have reused exports (imported by 2+ files) without a full entry. The
 - **Reuse level:** IMPORT
 - **Tests:** `backend/test/unit/work-analytics-definitions.spec.ts`
 - **Limits and duplicates:** Several rules re-implement Insights rules (see DUPLICATES-AND-GAPS.md); it already imports finishedAt and LONG_RUNNING_TIMER_HOURS from Insights.
+
+<a id="attendance-rules"></a>
+#### attendance-rules: AttendanceRulesService, LeaveLedgerService
+
+- **What:** The dated attendance and leave rules, and the leave balance worked out from the days (leave-ledger.service.ts).
+- **Where:** `backend/src/modules/platform/attendance/rules/attendance-rules.service.ts:25`; exports `AttendanceRulesService`
+- **How to use:** Import AttendanceRulesModule. `rules.rulesOn(date)` is the version for a day (null = rules not started); `ledger.personYear(userId, 2026)` is a balance; `ledger.sync(userId, year, tx)` after changing a day.
+- **Used by:** 8 files, e.g. `backend/src/modules/operations/leave/balances/leave-balances.service.ts`, `backend/src/modules/operations/leave/leave-balance.service.ts`, `backend/src/modules/platform/attendance/evaluation/daily-attendance-evaluator.service.ts`
+- **Reuse level:** IMPORT
+- **Tests:** backend/test/unit/attendance-rules.spec.ts, backend/test/integration-pg/a2-attendance-leave-rules.int-spec.ts
+- **Limits and duplicates:** Amounts are whole numbers of 1/3600 day, so thirds stay exact: use the helpers in attendance-rules.ts, never add floats. No rule version saved means everything works as before.
 
 ### Backend test tooling
 

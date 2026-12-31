@@ -1,3 +1,5 @@
+import { dayAmount } from '@apex/shared-utilities';
+
 export type LeaveErrorKind =
   | 'authentication'
   | 'permission'
@@ -78,5 +80,5 @@ export function knownNumber(value: unknown): number | null {
 
 export function metricText(value: unknown): string {
   const number = knownNumber(value);
-  return number == null ? '—' : String(number);
+  return number == null ? '—' : dayAmount(number);
 }

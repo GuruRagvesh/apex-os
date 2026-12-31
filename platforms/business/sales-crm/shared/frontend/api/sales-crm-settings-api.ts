@@ -12,13 +12,15 @@ export interface SalesCrmPersonRef {
   name: string;
 }
 
-/** The editable keys. Nothing in Apex enforces them yet (D4): the screen labels them "Reference only: not yet enforced". */
+/** The editable keys. Except `journey_stuck_days`, nothing in Apex enforces them yet (D4): the screen labels them "Reference only: not yet enforced". */
 export interface SalesCrmEditableConfig {
   sla_profile_sharing: number;
   sla_req_response: number;
   sla_follow_up: number;
   sla_payment_follow_up: number;
   sla_sourcing: number;
+  /** In use: days before the client journey board marks a row "Stuck". */
+  journey_stuck_days: { follow_up: number; proposal: number };
   sla_rules: Array<Record<string, unknown>>;
   duplicate_rules: Array<{ id: string; collection: string; fields: string[]; action: 'reject' | 'flag' }>;
   follow_up_rules: Array<{ id: string; name: string; trigger: string; interval_days: number; max_attempts: number }>;

@@ -33,6 +33,8 @@ export interface Agg {
   /** Closed days in, and the minutes worked on them. */
   closedDays: number;
   workedMinutes: number;
+  /** Days someone came in, settled or not. A day with a missing punch counts. */
+  cameIn: number;
   missingIn: number;
   missingOut: number;
   /** Attendance correction requests for days in the group. */
@@ -62,10 +64,13 @@ export interface TrendBucket {
 export interface GroupRow {
   key: string;
   label: string;
-  /** Null when the group is hidden because it is smaller than SMALL_GROUP_MIN. */
+  /** Null when the group is hidden (the under-5 rule, hr-small-groups.ts). */
   agg: Agg | null;
-  people: number;
+  /** Null for a hidden gender group: how many there are is a personal fact too. */
+  people: number | null;
   hidden: boolean;
+  /** Only on the merged row: the groups in it. */
+  includes?: string[];
 }
 
 export interface LeaderList {
@@ -126,6 +131,8 @@ export type DailyStatus = 'in' | 'lt' | 'lv' | 'ab' | 'mp' | 'off' | 'chk';
 export interface DailyRow {
   personId: string;
   name: string;
+  /** The account is deactivated now; the person worked on this day. */
+  left?: boolean;
   employeeCode: string | null;
   department: string;
   shift: string | null;
@@ -165,6 +172,8 @@ export interface DailyAttention {
 }
 
 export interface DailyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   date: string;
   today: string;
@@ -207,11 +216,15 @@ export interface MonthlyRow {
   unresolved: number;
   attendancePct: number | null;
   codes: DayCode[];
+  /** Has left the company. */
+  left?: boolean;
   /** Paid leave left for the year (HR's sheet or an edit, else the leave policy). */
   leaveLeft?: number | null;
 }
 
 export interface MonthlyRegisterData {
+  /** People who have left and belong to this day or month: shown on their own, with `left=true`. */
+  leftCount?: number;
   scope: 'COMPANY' | 'TEAM';
   month: string;
   label: string;

@@ -12,6 +12,7 @@ import { WorkdayAnalyticsService } from '../workday/workday-analytics.service';
 import type { WorkdayPeopleData } from '../workday/workday-analytics.types';
 import { buildTeamToday, type TeamMember } from './team-today.build';
 import type { TeamTodayData } from './team-today.types';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 const TEAM_LEAD_ROLE = 'TEAM_LEAD';
 
@@ -87,10 +88,10 @@ export class TeamTodayService {
   private async members(scope: WorkScope, date: string): Promise<TeamMember[]> {
     const rows = await this.prisma.user.findMany({
       where: { AND: [this.access.userWhere(scope), { isActive: true }] },
-      select: { id: true, name: true, joiningDate: true, lastWorkingDate: true, department: { select: { name: true } }, role: { select: { name: true } } },
+      select: { id: true, name: true, joiningDate: true, internshipStartedOn: true, lastWorkingDate: true, department: { select: { name: true } }, role: { select: { name: true } } },
     });
     return rows
-      .filter((p) => (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(p.joiningDate) <= date))
+      .filter((p) => (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(employedFrom(p)!) <= date))
       .map((p) => ({ id: p.id, name: p.name, department: p.department?.name ?? null, isTeamLead: p.role?.name === TEAM_LEAD_ROLE }));
   }
 

@@ -331,6 +331,8 @@ export interface AssetRequestRow {
   decision: string | null;
   /** 'ticket' = decide through /asset-tickets/:id/decide; 'legacy' = PATCH /assets/requests/:id (admins). */
   via: 'ticket' | 'legacy';
+  /** The ticket behind the request, for opening it; null on old Inventory rows. */
+  ticketId: string | null;
   /** Waiting for a decision. */
   open: boolean;
   /** The kind in words ("Give to a colleague"), never the raw request type. */
@@ -347,6 +349,8 @@ export interface AssetRequestRow {
   handedOverOn: string | null;
   cancelledOn: string | null;
   cancelReason: string | null;
+  /** Its asset is on an earlier open ticket: why it waits, in words. */
+  onHold: string | null;
   /** How many photos the request has; the table shows a "Photo" tag when any. Never the files. */
   photos: number;
   /** Manager step: waiting for this manager before HR ("Not recorded" when unnamed); null otherwise. */
@@ -358,7 +362,8 @@ export interface AssetRequestRow {
 export type FormPurpose = 'ASSIGN' | 'HANDOVER';
 export type RequestForm =
   | { kind: 'open'; id: string; code: string; status: string }
-  | { kind: 'send'; purposes: FormPurpose[] }
+  /** together: Give to a colleague, where these go out at once (one to each person) instead of from the form page. */
+  | { kind: 'send'; purposes: FormPurpose[]; together?: boolean }
   | { kind: 'none'; why: string };
 
 export interface AssetsRequestsData {

@@ -6,7 +6,7 @@
 import s from './people.module.css';
 import type { PeopleTabData } from './people-types';
 import { dayMonth } from './people-range';
-import { MIX_LABEL, MIX_ORDER } from './people-format';
+import { MIX_LABEL, MIX_ORDER, TOO_FEW } from './people-format';
 import { IconMan, IconWoman, Info, tipText, useCountUp, useTip } from './people-ui';
 
 const DASH = '—';
@@ -51,6 +51,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
   const notRecorded = (g.notRecorded.count ?? 0) + (g.preferNotToSay.count ?? 0);
   const fewer = `fewer than ${data.assumptions.smallGroupMin}`;
   const ageMissing = k.age.notRecorded;
+  const tooFew = k.headcount > 0 ? TOO_FEW : null; // no one in view is not "too few"
   const share = (x: { share: number | null; hidden: boolean }) => (x.hidden || x.share == null ? null : x.share * 100);
 
   return (
@@ -78,7 +79,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
       <Card
         label="Gender mix"
         tip={tipOf('Gender mix', 'Men and women, from each profile.')}
-        sub={<>
+        sub={k.genderTooFew ? TOO_FEW : <>
           Women <b>{g.women.hidden ? fewer : women ?? DASH}</b> · Non-binary <b>{g.nonBinary.hidden ? fewer : known(g.nonBinary) ?? DASH}</b> · Men <b>{g.men.hidden ? fewer : men ?? DASH}</b>
           {notRecorded > 0 && <> · <b>{notRecorded}</b> not recorded</>}
         </>}
@@ -104,7 +105,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
         <div className={`${s.kv} ${s.num}`}><Count value={k.attrition.rate == null ? null : k.attrition.rate * 100} format={(v) => `${v.toFixed(0)}%`} /></div>
       </Card>
 
-      <Card label="Average tenure" tip={tipOf('Average tenure', 'How long people have been here.')} sub={<>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></>}>
+      <Card label="Average tenure" tip={tipOf('Average tenure', 'How long people have been here.')} sub={k.tenure.averageYears == null ? tooFew : <>Median <b>{yrs(k.tenure.medianYears)}</b> · longest <b>{yrs(k.tenure.longestYears)}</b></>}>
         <div className={`${s.kv} ${s.num}`}>
           {k.tenure.averageYears == null ? DASH : <><Count value={k.tenure.averageYears} format={(v) => v.toFixed(1)} /><small>yrs</small></>}
         </div>
@@ -121,7 +122,7 @@ export function PeopleKpis({ data }: { data: PeopleTabData }) {
         </div>
       </Card>
 
-      <Card label="New joiners" tip={tipOf('New joiners', `Here less than ${data.assumptions.newJoinerMonths} months.`)} sub={<><b>{pct0(k.newJoiners.share)}</b> of headcount · under {data.assumptions.newJoinerMonths} months</>}>
+      <Card label="New joiners" tip={tipOf('New joiners', `Here less than ${data.assumptions.newJoinerMonths} months.`)} sub={<>{k.newJoiners.share != null && <><b>{pct0(k.newJoiners.share)}</b> of headcount · </>}under {data.assumptions.newJoinerMonths} months</>}>
         <div className={`${s.kv} ${s.num}`}><Count value={k.newJoiners.count} format={(v) => String(Math.round(v))} /></div>
       </Card>
 

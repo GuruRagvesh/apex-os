@@ -1,13 +1,21 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { ProjectStatus, Priority } from '@prisma/client';
+import { Prisma, ProjectStatus, Priority } from '@prisma/client';
 import { AccessPolicyService } from '../../../common/services/access-policy.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { ROLES } from '../../../shared/constants/roles';
 import { NotificationEventService } from '../notifications/notification-event.service';
+import { dueState, isLate } from '../../../common/tickets/ticket-due';
+import { ProjectLinksService } from './space/project-links.service';
 
 const VALID_STAGE_STATUSES = ['PLANNED', 'ACTIVE', 'COMPLETED', 'SKIPPED'] as const;
 const VALID_MEMBER_ROLES = ['OWNER', 'LEAD', 'DEVELOPER', 'REVIEWER', 'OBSERVER', 'MEMBER'] as const;
+
+/** Which client and deal a project belongs to is told by the project space, to the people who may know it. */
+function withoutLinks<T extends object>(project: T): Omit<T, 'clientId' | 'dealId'> {
+  const { clientId: _client, dealId: _deal, ...rest } = project as any;
+  return rest;
+}
 
 function isUUID(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str ?? '');
@@ -20,6 +28,7 @@ export class ProjectsService {
     private accessPolicy: AccessPolicyService,
     private eventLogger: EventLoggerService,
     @Optional() private notificationEventService?: NotificationEventService,
+    @Optional() private links?: ProjectLinksService,
   ) {}
 
   async findAll(query: { search?: string; status?: ProjectStatus; departmentId?: string; userId?: string; page?: number; limit?: number }, user?: any) {
@@ -61,7 +70,7 @@ export class ProjectsService {
           teamAssignments: { include: { team: { select: { id: true, name: true, isActive: true } } } },
           members: { include: { user: { select: { id: true, name: true, avatar: true } } } },
           tickets: {
-            select: { id: true, status: true, dueDate: true, executionDueAt: true, reviewDueAt: true, submittedAt: true }
+            select: { id: true, status: true, dueDate: true, isBlocked: true }
           },
           _count: { select: { tickets: true, members: true } },
         },
@@ -70,7 +79,24 @@ export class ProjectsService {
         take: limit,
       }),
     ]);
-    return { projects, total, page, limit, totalPages: Math.ceil(total / limit) };
+    return { projects: projects.map((p) => ({ ...withoutLinks(p), tickets: this.withLate(p.tickets) })), total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+
+  /** The project's late count and health read this flag: the shared late rule, decided on the server. */
+  private withLate<T extends { status: string; dueDate: Date | null; isBlocked: boolean }>(tickets: T[]) {
+    const now = new Date();
+    return tickets.map((t) => ({ ...t, isOverdue: isLate(dueState({ ...t, lastActivityAt: now }, now).state) }));
+  }
+
+  /** The project's id and whether this person may edit it; 404 or 403 when they may not see it. */
+  async assertVisible(id: string, user: any): Promise<{ id: string; canEdit: boolean }> {
+    const existing = await this.prisma.project.findFirst({ where: { OR: [{ id }, { projectId: id }] }, select: { id: true } });
+    if (!existing) throw new NotFoundException('Project not found');
+    const scope = this.accessPolicy.isAdmin(user) ? {} : await this.buildProjectScope(user);
+    const project = await this.prisma.project.findFirst({ where: this.andWhere({ id: existing.id }, scope), select: { id: true, departmentId: true, members: { select: { userId: true } } } });
+    if (!project) throw new ForbiddenException('You do not have permission to view this project');
+    const canEdit = await this.assertCanEditProject(user, project).then(() => true, (e) => { if (e instanceof ForbiddenException) return false; throw e; });
+    return { id: project.id, canEdit };
   }
 
   async findOne(id: string, user?: any) {
@@ -102,7 +128,7 @@ export class ProjectsService {
     const done  = tickets.filter((t) => t.status === 'DONE' || t.status === 'CLOSED').length;
     const progress = total > 0 ? Math.round((done / total) * 100) : 0;
 
-    return { ...project, progress, ticketStats: { total, done, open: total - done } };
+    return { ...withoutLinks(project), tickets: this.withLate(tickets), progress, ticketStats: { total, done, open: total - done } };
   }
 
   async create(body: any, user: any) {
@@ -126,6 +152,12 @@ export class ProjectsService {
     await this.assertDepartmentInScope(user, data.departmentId ?? null, true);
     const benchmark = await this.validateBenchmarkConfiguration(data.departmentId ?? null, input.teamAssignments, data.outputTargetMinutes);
     data.outputTargetMinutes = benchmark.projectTarget;
+
+    // A won deal can start a project: its client comes with it.
+    if (input.dealId || input.clientId) {
+      if (!this.links) throw new BadRequestException('Links are not available');
+      Object.assign(data, await this.links.resolve(input, { clientId: null, dealId: null }, user));
+    }
 
     let project: any;
     let attempts = 0;
@@ -196,7 +228,7 @@ export class ProjectsService {
       ));
     }
 
-    return project;
+    return withoutLinks(project);
   }
 
   async update(id: string, body: any, user?: any) {
@@ -255,7 +287,7 @@ export class ProjectsService {
         metadata: { projectId: (project as any).projectId, fields: Object.keys(data) },
       }).catch(() => {});
     }
-    return updated;
+    return withoutLinks(updated);
   }
 
   async addMember(projectId: string, userId: string, role = 'MEMBER', user?: any) {
@@ -323,7 +355,7 @@ export class ProjectsService {
         metadata: { projectId: (project as any).projectId },
       }).catch(() => {});
     }
-    return result;
+    return withoutLinks(result);
   }
 
   async getStats(projectId?: string, user?: any) {
@@ -614,19 +646,19 @@ export class ProjectsService {
 
   async getActivity(projectId: string, limit: number, user: any) {
     const project = await this.findOne(projectId, user);
-    const safeLimit = Math.min(Math.max(1, limit || 50), 100);
+    return this.activityOf(project.id, Math.min(Math.max(1, limit || 50), 100));
+  }
 
-    // Get IDs of tickets linked to this project for event correlation
-    const linkedTickets = await this.prisma.ticket.findMany({
-      where: { projectId: project.id },
-      select: { id: true },
-    });
+  /** Events of the project and its tickets, newest first. The caller has already checked who is asking. */
+  async activityOf(projectId: string, take: number, only: Prisma.OperationalEventWhereInput = {}) {
+    const linkedTickets = await this.prisma.ticket.findMany({ where: { projectId }, select: { id: true } });
     const ticketIds = linkedTickets.map((t) => t.id);
 
     return this.prisma.operationalEvent.findMany({
       where: {
+        ...only,
         OR: [
-          { entityType: 'Project', entityId: project.id },
+          { entityType: 'Project', entityId: projectId },
           ...(ticketIds.length > 0 ? [{ entityType: 'Ticket', entityId: { in: ticketIds } }] : []),
         ],
       },
@@ -638,7 +670,7 @@ export class ProjectsService {
         actor: { select: { id: true, name: true, avatar: true } },
       },
       orderBy: { timestamp: 'desc' },
-      take: safeLimit,
+      take,
     });
   }
 
@@ -693,7 +725,7 @@ export class ProjectsService {
     });
 
     this.eventLogger.log({ actorId: user.id, entityType: 'Project', entityId: project.id, action: OperationalAction.PROJECT_UPDATED, metadata: { action: 'ARCHIVED', projectId: (project as any).projectId } }).catch(() => {});
-    return updated;
+    return withoutLinks(updated);
   }
 
   async restore(projectId: string, user: any) {
@@ -711,6 +743,6 @@ export class ProjectsService {
     });
 
     this.eventLogger.log({ actorId: user.id, entityType: 'Project', entityId: project.id, action: OperationalAction.PROJECT_UPDATED, metadata: { action: 'RESTORED', projectId: (project as any).projectId } }).catch(() => {});
-    return updated;
+    return withoutLinks(updated);
   }
 }

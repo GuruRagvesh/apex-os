@@ -12,10 +12,13 @@ import { ticketStatusLabel, TicketsHero } from '@apex/shared-ui';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import { SearchableSelect, type SearchableSelectProps } from '@apex/shared-ui/components/searchable-select';
 import { useSocket } from '@/hooks/useSocket';
-import { Plus, Search, RefreshCw, Download, Clock, UserRound, X, ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
+import { Plus, Search, RefreshCw, Download, Clock, UserRound, X, ChevronLeft, ChevronRight, Ticket, SquareCheck, FolderInput } from 'lucide-react';
 import styles from './tickets-list.module.css';
 import { CreatedRangeFilter, rangesFromFilter, serializeDateRanges } from '@apex/shared-ui';
 import Link from 'next/link';
+import { ticketCount, type MoveTicketsResult } from '@/components/tickets/move-tickets-dialog';
+import { MoveToDialog } from '@/components/tickets/move-to-dialog';
+import { SelectAllBar } from '@/components/tickets/select-all-bar';
 import { CreateTicketLink } from '@apex/operations-tickets-lifecycle/components/ticket-creation-gate';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getCompanyTodayStart, getCompanyTodayEnd } from '@/lib/company-date';
@@ -141,7 +144,8 @@ export default function TicketsPage() {
     if (value) extraFilters[key] = value;
   });
   if (overdueOnly) extraFilters.overdue = 'true';
-  if (myTickets && currentUser?.id) extraFilters.assignedToId = currentUser.id;
+  // The server decides what is mine: assigned to me, plus the asset and office supplies requests I raised.
+  if (myTickets) { extraFilters.mine = 'true'; delete extraFilters.assignedToId; }
   if (reviewFilter) extraFilters.filter = reviewFilter;
 
   // The top-bar department locks the page's department filter.
@@ -219,6 +223,54 @@ export default function TicketsPage() {
     return acc;
   }, {});
 
+  // Select → tick tickets → Move to. Ticks are kept while paging through the same
+  // list, and belong to the filters they were made under: with other filters the
+  // selection is empty, so a ticket that was filtered out is never moved.
+  const [selecting, setSelecting] = useState(false);
+  const [ticks, setTicks] = useState<{ scope: string; byId: Record<string, any> }>({ scope: '', byId: {} });
+  const [moving, setMoving] = useState(false);
+  const selectionScope = JSON.stringify([effectiveFilters, extraFilters, search]);
+  const selected = ticks.scope === selectionScope ? ticks.byId : {};
+  const selectedTickets = Object.values(selected);
+  const stopSelecting = () => { setSelecting(false); setTicks({ scope: '', byId: {} }); };
+  const toggleSelected = (ticket: any) => setTicks((current) => {
+    const byId = current.scope === selectionScope ? { ...current.byId } : {};
+    if (byId[ticket.id]) delete byId[ticket.id];
+    else byId[ticket.id] = ticket;
+    return { scope: selectionScope, byId };
+  });
+  const pageIds: string[] = tickets.map((t: any) => t.id);
+  const pageTicked = pageIds.length > 0 && pageIds.every((id) => selected[id]);
+  const setTickets = (list: any[], keep = true) => setTicks({
+    scope: selectionScope,
+    byId: { ...(keep ? selected : {}), ...Object.fromEntries(list.map((t) => [t.id, t])) },
+  });
+  const [selectingAll, setSelectingAll] = useState(false);
+  /** Every ticket the filters list, on all pages (ids only). */
+  const selectEveryPage = async () => {
+    setSelectingAll(true);
+    try {
+      const all = await (ticketsApi.getSelectIds({ ...effectiveFilters, ...extraFilters, search: debouncedSearch }) as unknown as Promise<{ tickets: any[] }>);
+      setTickets(all.tickets, false);
+    } catch (e: any) {
+      toast.error(e?.message || 'The tickets could not be selected. Please try again.');
+    } finally {
+      setSelectingAll(false);
+    }
+  };
+  const ticketsChangedStatus = (moved: number, label: string) => {
+    refreshTicketLists();
+    if (moved > 0) toast.success(`${ticketCount(moved)} moved to ${label}`);
+  };
+  const ticketsMoved = (result: MoveTicketsResult) => {
+    stopSelecting();
+    refreshTicketLists();
+    qc.invalidateQueries({ queryKey: ['projects'] });
+    qc.invalidateQueries({ queryKey: ['project'] });
+    if (result.moved > 0) toast.success(`${ticketCount(result.moved)} moved to ${result.project.name}`);
+    else if (result.notMoved.length === 0) toast(`Already in ${result.project.name}`);
+  };
+
   const hasActiveFilters = search || Object.values(filters).some(Boolean) || overdueOnly || myTickets || reviewFilter;
 
   return (
@@ -256,6 +308,40 @@ export default function TicketsPage() {
             <Plus size={16} strokeWidth={1.8} />
             New ticket
           </CreateTicketLink>
+          {selectedTickets.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setMoving(true)}
+              className="apex-btn-new-ticket"
+              style={{ backgroundColor: 'var(--apex-brand, #18468B)', borderColor: 'var(--apex-brand, #18468B)', color: '#FFFFFF' }}
+              title="Move the selected tickets"
+            >
+              <FolderInput size={16} strokeWidth={1.8} />
+              Move to ({selectedTickets.length})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+              aria-pressed={selecting}
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] px-4 text-[14px] font-semibold text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
+              title={selecting ? 'Stop selecting tickets' : 'Select tickets to move'}
+            >
+              <SquareCheck size={16} strokeWidth={1.8} />
+              Select
+            </button>
+          )}
+          {selecting && (
+            <button
+              type="button"
+              onClick={stopSelecting}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--apex-line,#E3E7EE)] bg-[#FFFFFF] text-[var(--apex-ink,#0A1B42)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)]"
+              title="Cancel selection"
+              aria-label="Cancel selection"
+            >
+              <X size={18} strokeWidth={1.8} />
+            </button>
+          )}
         </>}
         filters={<>
           <div className="relative w-full min-w-0 sm:w-[220px]">
@@ -334,7 +420,7 @@ export default function TicketsPage() {
             }}
             className={chipClass}
             style={chipStyle(myTickets)}
-            title="Show tickets assigned to me"
+            title="Tickets assigned to me, and requests I raised"
           >
             <UserRound size={14} strokeWidth={1.8} />My tickets
           </button>
@@ -384,10 +470,23 @@ export default function TicketsPage() {
         }])}
       />
 
+      {selecting && (
+        <SelectAllBar
+          count={selectedTickets.length}
+          total={total}
+          pageCount={pageIds.length}
+          pageTicked={pageTicked}
+          busy={selectingAll || debouncedSearch !== search}
+          onTickPage={() => setTickets(tickets)}
+          onTickEverything={selectEveryPage}
+          onClear={() => setTicks({ scope: '', byId: {} })}
+        />
+      )}
+
       <section className="rounded-[20px] border border-[var(--border-primary)] bg-[var(--surface-card)] p-4 shadow-[0_1px_2px_rgba(0,11,43,.04),0_8px_24px_rgba(0,11,43,.05)] sm:p-5">
         {/* Tickets table */}
         <div>
-          <TicketTableHeader />
+          <div className={selecting ? 'pl-9' : undefined}><TicketTableHeader /></div>
 
           {isLoading ? (
             <div className="grid gap-2.5 pt-2.5" aria-busy="true" aria-label="Loading tickets">
@@ -397,7 +496,20 @@ export default function TicketsPage() {
             </div>
           ) : tickets.length > 0 ? (
             <div>
-              {tickets.map((ticket: any) => <TicketRow key={ticket.id} ticket={ticket} />)}
+              {tickets.map((ticket: any) => (selecting ? (
+                <div key={ticket.id} className="flex items-stretch">
+                  <label className="flex w-9 shrink-0 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selected[ticket.id])}
+                      onChange={() => toggleSelected(ticket)}
+                      aria-label={`Select ${ticket.ticketId}: ${ticket.title}`}
+                      className="h-[18px] w-[18px] cursor-pointer accent-[var(--accent)]"
+                    />
+                  </label>
+                  <div className="min-w-0 flex-1"><TicketRow ticket={ticket} /></div>
+                </div>
+              ) : <TicketRow key={ticket.id} ticket={ticket} />))}
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
@@ -447,6 +559,21 @@ export default function TicketsPage() {
           </div>
         )}
       </section>
+
+      {moving && (
+        <MoveToDialog
+          tickets={selectedTickets}
+          canMoveStatus={canFilterByAssignee}
+          onProjectMoved={ticketsMoved}
+          onStatusMoved={ticketsChangedStatus}
+          onDeselect={(ids) => setTicks((current) => ({
+            ...current,
+            byId: Object.fromEntries(Object.entries(current.byId).filter(([id]) => !ids.includes(id))),
+          }))}
+          onDone={stopSelecting}
+          onClose={() => setMoving(false)}
+        />
+      )}
     </div>
   );
 }

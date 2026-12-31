@@ -47,3 +47,22 @@ describe('Workday team hierarchy visibility', () => {
     }));
   });
 });
+
+describe('WorkdayService.startBreak: what an "Other" break is for', () => {
+  const noteOf = async (dto: any) => {
+    const create = jest.fn().mockRejectedValue(new Error('stop here'));
+    const service: any = Object.create(WorkdayService.prototype);
+    Object.assign(service, {
+      tva: { now: () => new Date('2026-12-28T06:00:00Z') }, getTodayDate: () => new Date('2026-12-28'), isOpenSession: () => true, lockSessionStillIn: async () => undefined,
+      prisma: { workSession: { findFirst: async () => ({ id: 's-1', status: 'WORKING', breakLogs: [] }) }, $transaction: (run: any) => run({ breakLog: { create } }) },
+    });
+    await expect(service.startBreak('u-1', dto)).rejects.toThrow('stop here');
+    return create.mock.calls[0][0].data.note;
+  };
+
+  it('is saved with the break; other break types keep none', async () => {
+    expect(await noteOf({ breakType: 'OTHER', note: ' Bank work ' })).toBe('Bank work');
+    expect(await noteOf({ breakType: 'OTHER' })).toBeNull();
+    expect(await noteOf({ breakType: 'TEA', note: 'x' })).toBeNull();
+  });
+});

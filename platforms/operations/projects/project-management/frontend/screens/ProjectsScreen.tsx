@@ -12,7 +12,7 @@ import {
 } from '../lib/project-status';
 import { SearchableSelect, Select, TicketPriority, TicketsHero } from '@apex/shared-ui';
 import { cn, formatDate } from '@apex/shared-utilities';
-import { Plus, Ticket, Search, ChevronLeft, ChevronRight, RefreshCw, Building2, Clock, FolderOpen, Info } from 'lucide-react';
+import { Plus, Ticket, Search, ChevronLeft, ChevronRight, RefreshCw, Building2, FolderOpen, Info } from 'lucide-react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useDebounce } from '@apex/shared-utilities/use-debounce';
 import Link from 'next/link';
@@ -59,23 +59,9 @@ function ProjectCard({ project }: { project: any }) {
         <p className="m-0 line-clamp-2 text-[14px] leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{project.description}</p>
       )}
 
-      {/* Ticket status breakdown */}
+      {/* Active tickets only (owner, 28 Dec 2026): in review and overdue counts are inside the project. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-semibold leading-4">
         <span className="text-[var(--text-secondary)]">{counts.active} active</span>
-        {counts.review > 0 && (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
-            <span style={{ color: '#977428' }}>{counts.review} in review</span>
-          </>
-        )}
-        {counts.overdue > 0 && (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
-            <span className="inline-flex items-center gap-1" style={{ color: OVERDUE_RED }}>
-              <Clock size={12} strokeWidth={1.8} aria-hidden="true" />{counts.overdue} overdue
-            </span>
-          </>
-        )}
       </div>
 
       {/* Progress */}
@@ -137,6 +123,10 @@ export default function ProjectsPage() {
     outputTargetMinutes: '', teamTargets: {} as Record<string, string>,
   });
   const [form, setForm] = useState(emptyForm);
+  // Set when the form was opened from a won deal: the server links the deal and its client.
+  const [dealId, setDealId] = useState<string | null>(null);
+
+  const closeNew = () => { setShowNew(false); setDealId(null); };
 
   // Search, status, department and page live in the URL, so Back and a
   // reload return to the same list. All filtering and counting is done by the
@@ -169,7 +159,9 @@ export default function ProjectsPage() {
     if (searchParams.get('create') !== '1' || !canCreate) return;
     setShowNew(true);
     const next = new URLSearchParams(searchParams.toString());
+    setDealId(searchParams.get('deal'));
     next.delete('create');
+    next.delete('deal');
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }, [canCreate, pathname, router, searchParams]);
@@ -229,8 +221,9 @@ export default function ProjectsPage() {
     onSuccess: (p: any) => {
       toast.success(`Project ${p.projectId} created!`);
       qc.invalidateQueries({ queryKey: ['projects'] });
-      setShowNew(false);
+      closeNew();
       setForm(emptyForm());
+      if (dealId) router.push(`/projects/${p.id}`);
     },
     onError: (err: any) => toast.error(err?.message || 'Failed to create project'),
   });
@@ -254,6 +247,7 @@ export default function ProjectsPage() {
 
   const submitCreate = () => form.name && createMutation.mutate({
     name: form.name,
+    ...(dealId ? { dealId } : {}),
     description: form.description,
     priority: form.priority,
     departmentId: form.departmentId || null,
@@ -350,9 +344,9 @@ export default function ProjectsPage() {
         <Popup
           title="New project"
           titleId="new-project-title"
-          onClose={() => setShowNew(false)}
+          onClose={closeNew}
           footer={<>
-            <button type="button" onClick={() => setShowNew(false)} className={cn(BTN_OUTLINE, BTN_MD)}>
+            <button type="button" onClick={closeNew} className={cn(BTN_OUTLINE, BTN_MD)}>
               Cancel
             </button>
             <button
@@ -365,6 +359,7 @@ export default function ProjectsPage() {
             </button>
           </>}
         >
+          {dealId && <p className="m-0 text-[14px] text-[var(--text-secondary)]">This project starts from a won deal. The deal and its client are linked when you create it.</p>}
           <div>
             <label className={FIELD_LABEL} htmlFor="np-name">Project name *</label>
             <input id="np-name" type="text" value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))} className={INPUT} placeholder="e.g., Office Network Upgrade" />
@@ -457,7 +452,8 @@ export default function ProjectsPage() {
             {projectList.map((p: any) => <ProjectCard key={p.id} project={p} />)}
           </div>
           {totalPages > 1 && (
-            <nav className="flex flex-wrap items-center justify-center gap-3" aria-label="Project pages">
+            // Bottom right corner; the space below lets it scroll clear of the floating workday widget.
+            <nav className="flex flex-wrap items-center justify-end gap-3 pb-60" aria-label="Project pages">
               <button
                 type="button"
                 onClick={() => setParams({ page: page > 2 ? String(page - 1) : null })}

@@ -220,6 +220,18 @@ export class AttendanceImportController {
     return this.apply.cancel(user, id);
   }
 
+  /** Puts back every day an applied import changed. Admin or Super Admin only. */
+  @Post(':id/undo')
+  undo(@CurrentUser() user: any, @Param('id') id: string) {
+    return this.apply.undo(user, id);
+  }
+
+  /** HR's choice for the days Apex and the sheet disagree on: { choices: { rowId: 'SYSTEM' | 'SHEET' } }. */
+  @Post(':id/choices')
+  chooseData(@CurrentUser() user: any, @Param('id') id: string, @Body() body: { choices?: unknown }) {
+    return this.imports.chooseData(user, id, body?.choices);
+  }
+
   @Post(':id/approve')
   approve(@CurrentUser() user: any, @Param('id') id: string) {
     return this.apply.approve(user, id);

@@ -1722,32 +1722,52 @@ button.day:hover {
   color: #01266a;
   color-scheme: light;
 }
-/* Green theme (canvas page 28): the day panel keeps its light surface, with black text, grey labels and green accents. */
+/* Green theme (canvas page 28): the day panel has black text, grey labels and green accents; at night it turns dark (page 39, board 29). */
 :global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer {
-  --text-primary: #0C0F0E;
-  --text-secondary: #565E5A;
-  --text-tertiary: #565E5A;
-  --border-secondary: #E4EAE6;
-  --border-primary: #E4EAE6;
-  --bg-tertiary: #F8FCFA;
-  --accent: #0B7A58;
-  color: #0C0F0E;
+  --surface-elevated: var(--nm-box, #FFFFFF);
+  color-scheme: var(--nm-scheme, light);
+  --text-primary: var(--nm-text, #0C0F0E);
+  --text-secondary: var(--nm-grey, #565E5A);
+  --text-tertiary: var(--nm-grey, #565E5A);
+  --border-secondary: var(--nm-line, #E4EAE6);
+  --border-primary: var(--nm-line, #E4EAE6);
+  --bg-tertiary: var(--nm-inn, #F8FCFA);
+  --accent: var(--nm-link, #0B7A58);
+  color: var(--nm-text, #0C0F0E);
 }
-:global(html[data-palette="green"] body:has(.apex-green-section)) :global([role="dialog"]):has(.drawerBody)>header p { color: #565E5A; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerDisclosure, .evidenceCard, .sessionCard) { border-color: #E4EAE6; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerBody>section, .drawerFooter>section) { border-color: #E4EAE6; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerDisclosure>summary, .sectionTitle) { background: #F8FCFA; color: #0C0F0E; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.disclosureTitle>svg, .sectionTitle svg) { color: #0B7A58; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .disclosureMeta>span { border-color: #E4EAE6; color: #565E5A; }
+:global(html[data-palette="green"] body:has(.apex-green-section)) :global([role="dialog"]):has(.drawerBody)>header p { color: var(--nm-grey, #565E5A); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerDisclosure, .evidenceCard, .sessionCard) { border-color: var(--nm-line, #E4EAE6); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerBody>section, .drawerFooter>section) { border-color: var(--nm-line, #E4EAE6); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerDisclosure>summary, .sectionTitle) { background: var(--nm-inn, #F8FCFA); color: var(--nm-text, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.disclosureTitle>svg, .sectionTitle svg) { color: var(--nm-link, #0B7A58); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .disclosureMeta>span { border-color: var(--nm-line, #E4EAE6); color: var(--nm-grey, #565E5A); }
 :global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerDisclosure>summary:focus-visible { outline-color: rgba(11,122,88,.45); }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerActionBar { border-top-color: #E4EAE6; box-shadow: 0 -10px 28px rgba(5,74,55,.08); }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :global(.apex-text) { color: #0C0F0E; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :is(:global(.apex-text-muted), :global(.apex-text-subtle)) { color: #565E5A; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :global(.apex-input) { color: #0C0F0E; border-color: #E4EAE6; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.workItemTitle, .breakType) { color: #0C0F0E; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .fact>svg { background: #F8FCFA; color: #0C0F0E; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.fact dt, .sessionTime, .sessionDetailLabel, .workItemList>li, .sessionDetailRows ul>li, .sessionNote) { color: #565E5A; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .photoButton { background: #F8FCFA; border-color: #E4EAE6; color: #0B7A58; }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.sessionDetailRows, .activityChanges) { border-top-color: #E4EAE6; }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerActionBar { border-top-color: var(--nm-line, #E4EAE6); box-shadow: 0 -10px 28px var(--nm-shade, rgba(5,74,55,.08)); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :global(.apex-text) { color: var(--nm-text, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :is(:global(.apex-text-muted), :global(.apex-text-subtle)) { color: var(--nm-grey, #565E5A); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :global(.apex-input) { color: var(--nm-text, #0C0F0E); border-color: var(--nm-line, #E4EAE6); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.workItemTitle, .breakType) { color: var(--nm-text, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .fact>svg { background: var(--nm-inn, #F8FCFA); color: var(--nm-text, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.fact dt, .sessionTime, .sessionDetailLabel, .workItemList>li, .sessionDetailRows ul>li, .sessionNote) { color: var(--nm-grey, #565E5A); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .photoButton { background: var(--nm-inn, #F8FCFA); border-color: var(--nm-line, #E4EAE6); color: var(--nm-link, #0B7A58); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.sessionDetailRows, .activityChanges) { border-top-color: var(--nm-line, #E4EAE6); }
 :global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .timeline li { border-left-color: rgba(11,122,88,.3); }
-:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .timeline li:before { background: #0B7A58; }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .timeline li:before { background: var(--nm-link, #0B7A58); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerActionBar .outline { background: var(--nm-box, #FFFFFF); border-color: var(--nm-link, #0B7A58); color: var(--nm-link, #0B7A58); box-shadow: none; }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerActionBar .outline:hover { background: var(--nm-soft, rgba(11,122,88,.08)); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer :is(.drawerDisclosure, .disclosureMeta>span, .sessionCard, .drawerActionBar) { background: var(--nm-box, #FFFFFF); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) .lightDrawer .drawerBody :global(.apex-input) { background: var(--nm-inn, #FFFFFF); }
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) .lightDrawer .sessionStatus { background: var(--nm-inn); border-color: var(--nm-line); color: var(--nm-green); }
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) .lightDrawer :is(.sessionAutoClosed, .autoCloseReason) { background: var(--nm-orange-bg); border-color: var(--nm-orange-line); color: var(--nm-orange); }
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) .lightDrawer .breakReason { color: var(--nm-yellow); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) :global([role="dialog"]):has(.drawerBody) button:focus-visible { outline-color: var(--nm-link, rgba(11,122,88,.45)); }
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) :global(div:has(>aside[role="dialog"])):has(.drawerBody)>:global([aria-hidden="true"]) { background: rgba(0,0,0,.6); }
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) :global([role="dialog"]):has(.drawerBody) { box-shadow: -12px 0 40px rgba(0,0,0,.6); }
+/* Badges in the panel carry their status colour in --badge-tone; at night it tints a dark badge. */
+:global(html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope)) .dayBadge { background: color-mix(in srgb, var(--badge-tone) 22%, var(--nm-box)) !important; color: color-mix(in srgb, var(--badge-tone) 55%, #FFFFFF) !important; }
+
+/* Day Summary inside the correction pop-up: no blue in the green theme, day or night (owner, 29 Dec 2026). */
+:global(html[data-palette="green"] body:has(.apex-green-section)) dialog .sectionTitle { background: var(--nm-inn, #F8FCFA); color: var(--nm-text, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) dialog .sectionTitle svg { color: var(--nm-link, #0B7A58); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) dialog .fact > svg { background: var(--nm-inn, #F8FCFA); color: var(--nm-link, #0C0F0E); }
+:global(html[data-palette="green"] body:has(.apex-green-section)) dialog .fact dt { color: var(--nm-grey, #565E5A); }

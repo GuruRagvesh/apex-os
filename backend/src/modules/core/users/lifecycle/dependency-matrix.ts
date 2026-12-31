@@ -127,6 +127,16 @@ export const HANDLERS: Handler[] = [
   { key: 'EmployeeLeaveBalance.userId', model: 'EmployeeLeaveBalance', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, retention: 'LEAVE', sheet: 'Leave Balances', note: 'The person\x27s own leave balance per year (sheet import or an edit).' },
   { key: 'EmployeeLeaveBalance.actorId', model: 'EmployeeLeaveBalance', field: 'actorId', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who last wrote another person\x27s balance; the balance stays.' },
   { key: 'EmployeeLeaveBalance.actorName', model: 'EmployeeLeaveBalance', field: 'actorName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ actorId: u.id }), history: true, sheet: 'Leave Balances', note: 'The balance stays while the editor name is anonymized.' },
+  { key: 'LeaveLedgerEntry.userId', model: 'LeaveLedgerEntry', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, retention: 'LEAVE', sheet: 'Leave Balances', note: 'The person\x27s own leave record: leave given, each cut and each adjustment.' },
+  { key: 'LeaveLedgerEntry.actorId', model: 'LeaveLedgerEntry', field: 'actorId', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who adjusted another person\x27s leave; the adjustment stays.' },
+  { key: 'LeaveLedgerEntry.actorName', model: 'LeaveLedgerEntry', field: 'actorName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ actorId: u.id }), history: true, sheet: 'Leave Balances', note: 'The adjustment stays while the name is anonymized.' },
+  { key: 'AttendanceRuleVersion.createdById', model: 'AttendanceRuleVersion', field: 'createdById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who saved a version of the attendance and leave rules; the version stays.' },
+  { key: 'AttendanceRuleVersion.createdByName', model: 'AttendanceRuleVersion', field: 'createdByName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ createdById: u.id }), history: true, sheet: 'Leave Balances', note: 'The version stays while the name is anonymized.' },
+  { key: 'AttendanceCodeMap.savedById', model: 'AttendanceCodeMap', field: 'savedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who confirmed what an attendance code means; the code stays.' },
+  { key: 'AttendanceCodeMap.savedByName', model: 'AttendanceCodeMap', field: 'savedByName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ savedById: u.id }), history: true, sheet: 'Leave Balances', note: 'The code stays while the name is anonymized.' },
+  { key: 'ImportLayout.savedById', model: 'ImportLayout', field: 'savedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who confirmed how a sheet layout is read; the layout stays.' },
+  { key: 'PersonAlias.userId', model: 'PersonAlias', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, sheet: 'Leave Balances', note: 'How HR\x27s sheets write this person\x27s name.' },
+  { key: 'PersonAlias.confirmedById', model: 'PersonAlias', field: 'confirmedById', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Leave Balances', note: 'Who matched another person\x27s name; the match stays.' },
   { key: 'AbsentDayCheck.userId', model: 'AbsentDayCheck', field: 'userId', fk: false, holds: 'id', action: 'DEL', history: true, retention: 'LEAVE', sheet: 'Absent Day Checks', note: 'HR\x27s answer (leave or absent) for the person\x27s absent days.' },
   { key: 'AbsentDayCheck.actorId', model: 'AbsentDayCheck', field: 'actorId', fk: false, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Absent Day Checks', note: 'Who answered another person\x27s absent day; the answer stays.' },
   { key: 'AbsentDayCheck.actorName', model: 'AbsentDayCheck', field: 'actorName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ actorId: u.id }), history: true, sheet: 'Absent Day Checks', note: 'The answer stays while the name of who answered is anonymized.' },
@@ -171,6 +181,7 @@ export const HANDLERS: Handler[] = [
 
   // Private Create Ticket presets. They describe nothing that happened, so they are not history.
   { key: 'QuickTicketTemplate.ownerUserId', model: 'QuickTicketTemplate', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own private templates: archived in the workbook, then deleted.' },
+  { key: 'TodoItem.userId', model: 'TodoItem', field: 'userId', fk: true, holds: 'id', action: 'DEL', history: false, sheet: 'To-dos', note: 'The person\'s own to-dos: archived in the workbook, then deleted.' },
   { key: 'QuickTicketTemplatePreference.ownerUserId', model: 'QuickTicketTemplatePreference', field: 'ownerUserId', fk: false, holds: 'id', action: 'DEL', history: false, sheet: 'Ticket Templates', note: 'The person\'s own Quick Tag display preference.' },
 
   // Imported asset rows may hold either the application user id or employee code.
@@ -237,6 +248,11 @@ export const HANDLERS: Handler[] = [
   { key: 'Meeting.decidedById', model: 'Meeting', field: 'decidedById', fk: false, holds: 'id', action: 'NULL', history: true, sheet: 'Meetings Decided', note: 'The meeting and its approval outcome stay; the reference to who decided it is cleared.' },
   { key: 'Meeting.counterpartyId', model: 'Meeting', field: 'counterpartyId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Meeting Counterparties', note: 'Historical meeting stays; the required person-met-with reference moves to the Deleted account principal.' },
   { key: 'Comment.authorId', model: 'Comment', field: 'authorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Comments', note: 'Text kept.' },
+  { key: 'TicketRequest.requestedById', model: 'TicketRequest', field: 'requestedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Ticket Requests', note: 'The request stays on the shared ticket.' },
+  { key: 'TicketRequest.proposedAssigneeId', model: 'TicketRequest', field: 'proposedAssigneeId', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Ticket Requests', note: 'Who a handed-over ticket went to.' },
+  { key: 'TicketRequest.decidedById', model: 'TicketRequest', field: 'decidedById', fk: true, holds: 'id', action: 'NULL', history: true, sheet: 'Ticket Requests', note: 'The decision stays; who made it is cleared.' },
+  { key: 'ProjectNote.authorId', model: 'ProjectNote', field: 'authorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Project Notes', note: 'Text kept.' },
+  { key: 'ProjectFile.uploadedById', model: 'ProjectFile', field: 'uploadedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Project Files', note: 'The file stays with the project.' },
   { key: 'TicketHistory.changedById', model: 'TicketHistory', field: 'changedById', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Ticket History', note: 'Shared audit.' },
   { key: 'OperationalEvent.actorId', model: 'OperationalEvent', field: 'actorId', fk: true, holds: 'id', action: 'REASSIGN', history: true, sheet: 'Events By User', note: 'Exact identifiers scrubbed from JSON separately.' },
   { key: 'AssetAuditEvent.actorName', model: 'AssetAuditEvent', field: 'actorName', fk: false, holds: 'id', action: 'NAME', where: (u) => ({ actorId: u.id }), history: true, sheet: 'Asset Audit', note: 'Asset audit history stays while the actor name is anonymized.' },
@@ -485,6 +501,7 @@ export const FINGERPRINT_OPTIONAL_WHEN_EMPTY: ReadonlySet<string> = new Set(
     || /^SalesCrm(LeadNote|LeadAccessGrant|LeadColumnPreference|OwnershipTransferRequest|OwnershipTransferApproval|LeadOwnershipHistory)\./.test(k)
     || /^SalesCrm(MigrationBatch|File|Configuration|CompanyProfile|LegacyUserMap|LegacyDepartmentMap|LegacyTeamMap|MigrationException|DuplicateCandidate|Client|ClientActivity|ClientFollowup|ClientNote|Trainer|TrainerActivity|TrainerFeedback|Vendor|ServiceLine|LeadMasterRecord)\./.test(k)
     || /^SalesCrmLegacyAuditLog\./.test(k)
+    || /^(TicketRequest|ProjectNote|ProjectFile|TodoItem)\./.test(k)
     || [
       'Requirement.createdById',
       'Requirement.transferredById',

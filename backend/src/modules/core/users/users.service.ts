@@ -682,6 +682,8 @@ export class UsersService {
           isActive: !joinsLater,
           employmentState: joinsLater ? 'SCHEDULED_TO_JOIN' : 'ACTIVE',
           scheduledActivationOn: joinsLater ? user.joiningDate : null,
+          // Back at work, so the earlier last working day no longer applies.
+          lastWorkingDate: null,
           roleId,
           departmentId,
           sessionsRevokedAt: new Date(),
@@ -1007,7 +1009,7 @@ export class UsersService {
     'workLocation', 'userLocation', 'reportingManager', 'teamLeadName',
     'joiningDate', 'probationPeriod', 'lastWorkingDate',
     // HR enters these per person (owner, 9 Dec 2026). Null = not recorded; no automatic default.
-    'probationEndsOn', 'contractEndsOn',
+    'probationEndsOn', 'contractEndsOn', 'internshipStartedOn',
     // Payroll and statutory. Already logged as sensitive access below.
     'ctcAnnual', 'basicSalary', 'salaryStructure', 'bankName', 'accountNumber',
     'ifscCode', 'accountHolderName', 'paymentMode', 'panNumber', 'aadhaarNumber',
@@ -1224,9 +1226,16 @@ export class UsersService {
       await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${id} FOR UPDATE`;
       // Plain edits sent alongside isActive:false (PUT) are saved first.
       if (Object.keys(otherFields).length > 0) await tx.user.update({ where: { id }, data: otherFields as any });
-      // Phase 3/4: the attendance profile ends today, so no profile covers the
-      // inactive gap and no absence can be generated for it.
-      await deactivateUser(tx, { userId: id, reason: 'DEACTIVATION', lastDay: this.companyDate(), actorId: actorId ?? null, now, source: 'USERS_API' });
+      // Phase 3/4: the attendance profile ends on the recorded last working day
+      // when that has passed, else today, so no profile covers the inactive gap
+      // and no absence can be generated for it.
+      const today = this.companyDate();
+      const person = await tx.user.findUnique({ where: { id }, select: { lastWorkingDate: true } });
+      const left = person?.lastWorkingDate?.toISOString().slice(0, 10);
+      const lastDay = left && left < today ? left : today;
+      await deactivateUser(tx, { userId: id, reason: 'DEACTIVATION', lastDay, actorId: actorId ?? null, now, source: 'USERS_API' });
+      // A profile that starts after that last working day must not stay open.
+      if (lastDay < today) await closeProfilesAt(tx, id, today, actorId ?? null);
     });
     this.gateway?.disconnectUser?.(id);
     return { message: 'User deactivated' };
@@ -1249,26 +1258,26 @@ export class UsersService {
       // Manually filter by dept since findAll doesn't support multi-dept
       const users = await this.prisma.user.findMany({
         // The manager is listed too.
-        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true },
+        where: { OR: [{ departmentId: { in: uniqueDeptIds } }, { id: userId }], isActive: true, isSystemAccount: false },
         include: { role: true, department: true },
         orderBy: { name: 'asc' },
       });
-      return users.map((u) => this.accessPolicy.safeUser(u));
+      return users.map((u) => this.accessPolicy.directoryUser(u));
     }
 
     // Team Lead / Employee → same department
     if (!me.departmentId) return [];
     const users = await this.prisma.user.findMany({
-      where: { departmentId: me.departmentId, isActive: true, id: { not: userId } },
+      where: { departmentId: me.departmentId, isActive: true, isSystemAccount: false, id: { not: userId } },
       include: { role: true, department: true },
       orderBy: { name: 'asc' },
     });
-    return users.map((u) => this.accessPolicy.safeUser(u));
+    return users.map((u) => this.accessPolicy.directoryUser(u));
   }
 
   async getDirectory(requester?: any) {
     // Fetch all active users with role + dept
-    const where: any = { isActive: true };
+    const where: any = { isActive: true, isSystemAccount: false };
     // Top-bar department: its members, the managers who head it, and the admin.
     const viewDept = viewDepartmentOf(requester);
     if (viewDept) where.AND = [viewDepartmentPeopleWhere(viewDept, requester.id)];
@@ -1296,7 +1305,7 @@ export class UsersService {
     openCounts.forEach((r) => { if (r.assignedToId) countMap[r.assignedToId] = r._count.id; });
 
     return users.map((u) => ({
-      ...this.accessPolicy.safeUser(u),
+      ...this.accessPolicy.directoryUser(u),
       ticketCount: countMap[u.id] ?? 0,
     }));
   }
@@ -1447,8 +1456,8 @@ export class UsersService {
         if (field in dto) data[field] = dto[field];
       }
 
-      // The two end dates may be cleared: an empty value stores "not recorded".
-      for (const field of ['probationEndsOn', 'contractEndsOn']) {
+      // These dates may be cleared: an empty value stores "not recorded".
+      for (const field of ['probationEndsOn', 'contractEndsOn', 'internshipStartedOn', 'lastWorkingDate']) {
         if (field in data && (data[field] === '' || data[field] === undefined)) data[field] = null;
       }
 
@@ -1461,7 +1470,7 @@ export class UsersService {
       // clear of the 18:30 UTC boundary where a stored instant would start
       // reporting the NEXT business date -- the hazard that makes joiningDate
       // worth being careful with, since attendance coverage keys off it.
-      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate', 'probationEndsOn', 'contractEndsOn']) {
+      for (const field of ['dateOfBirth', 'joiningDate', 'lastWorkingDate', 'probationEndsOn', 'contractEndsOn', 'internshipStartedOn']) {
         const value = data[field];
         if (typeof value !== 'string' || value === '') continue;
         const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
@@ -1478,6 +1487,12 @@ export class UsersService {
         if (joinedOn && data[field] instanceof Date && data[field].getTime() <= new Date(joinedOn).getTime()) {
           throw new BadRequestException(`${field === 'probationEndsOn' ? 'Probation' : 'Contract'} end date must be after the joining date.`);
         }
+      }
+      if (joinedOn && data.internshipStartedOn instanceof Date && data.internshipStartedOn.getTime() > new Date(joinedOn).getTime()) {
+        throw new BadRequestException('Internship start date cannot be after the joining date.');
+      }
+      if (joinedOn && data.lastWorkingDate instanceof Date && data.lastWorkingDate.getTime() < new Date(joinedOn).getTime()) {
+        throw new BadRequestException('Last working day cannot be before the joining date.');
       }
       // Login email is corrected only through the dedicated, audited
       // adminCorrectEmail() path (validated, deduped, logged) — never through

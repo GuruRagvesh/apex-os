@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Priority, TicketCategory, TicketStatus } from '@prisma/client';
+import { Priority, ProjectStatus, TicketCategory, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ROLES } from '../../shared/constants/roles';
 import { AccessPolicyService } from './access-policy.service';
@@ -229,6 +229,21 @@ export class TicketAccessService {
     }
   }
 
+  /**
+   * Who decides a request on a ticket, and may move a late ticket's date: an
+   * admin, or a team lead or manager of the assignee's department. The lead of
+   * the department that asked for the ticket sees it, but does not decide.
+   * Never the assignee, unless they are an admin.
+   */
+  async canDecideRequest(user: any, ticket: { id: string; assignedToId: string | null }): Promise<boolean> {
+    if (!user) return false;
+    if (this.access.isAdmin(user)) return true;
+    if (![ROLES.MANAGER, ROLES.TEAM_LEAD].includes(this.access.roleName(user) as any)) return false;
+    if (ticket.assignedToId === user.id) return false;
+    if (!ticket.assignedToId) return this.isTicketInUserScope(user, ticket);
+    return (await this.prisma.user.count({ where: { id: ticket.assignedToId, departmentId: { in: await this.assignableDepartmentIds(user) } } })) > 0;
+  }
+
   async buildTicketWhereForUser(filters: any = {}, user?: any): Promise<any> {
     const filterWhere = await this.buildFilterWhere(filters);
     // Top-bar department: the page's locked department filter would match only
@@ -238,7 +253,19 @@ export class TicketAccessService {
     const viewDept = viewDepartmentOf(user);
     if (viewDept && filterWhere.departmentId === viewDept) delete filterWhere.departmentId;
     const scopeWhere = await this.buildScopeWhere(user);
-    return this.andWhere(filterWhere, scopeWhere);
+    const mineWhere = user?.id && (filters?.mine === true || filters?.mine === 'true') ? await this.buildMineWhere(user.id) : {};
+    return this.andWhere(filterWhere, scopeWhere, mineWhere);
+  }
+
+  /**
+   * "My tickets": assigned to me, plus the asset and office supplies requests I
+   * raised. Those are assigned to HR, so the assignee alone would hide them from
+   * the person who asked (owner, 28 Dec 2026).
+   */
+  private async buildMineWhere(userId: string): Promise<any> {
+    const requests = await this.prisma.assetRequest.findMany({ where: { employeeId: userId, ticketId: { not: null } }, select: { ticketId: true } });
+    const mine = { assignedToId: userId };
+    return requests.length ? { OR: [mine, { id: { in: requests.map((request) => request.ticketId as string) } }] } : mine;
   }
 
   async findAccessibleTicket(id: string, user: any, include?: any): Promise<any> {
@@ -255,6 +282,21 @@ export class TicketAccessService {
     });
     if (!allowed) throw new ForbiddenException('You do not have permission to view this ticket');
     return this.prisma.ticket.findUnique({ where: { id: existing.id }, include });
+  }
+
+  /**
+   * The projects a person may move tickets into: every project their Projects
+   * page lists, plus the projects of their own department (an employee's
+   * Projects page lists only the ones they are a member of). Archived and
+   * cancelled projects take no more tickets.
+   */
+  async moveProjectWhere(user: any): Promise<any> {
+    const own = await this.access.projectWhereForUser(user);
+    const everything = Object.keys(own).length === 0;
+    const scope = everything || !user.departmentId || viewDepartmentOf(user)
+      ? own
+      : { OR: [own, { departmentId: user.departmentId }] };
+    return this.andWhere(scope, { status: { notIn: [ProjectStatus.ARCHIVED, ProjectStatus.CANCELLED] } });
   }
 
   async canViewTicket(user: any, ticketId: string): Promise<boolean> {
@@ -316,6 +358,11 @@ export class TicketAccessService {
     if (isManager || isTeamLead) return;
     if (this.isTicketParticipant(user.id, ticket)) return;
     throw new ForbiddenException('Only the assignee, reporter, or scoped lead/manager can update this ticket');
+  }
+
+  /** The departments whose people a Manager or Team Lead may assign to (the rule assertCanAssignTicket applies). */
+  assignableDepartmentIds(user: any): Promise<string[]> {
+    return this.access.managedDepartmentIds(user);
   }
 
   async assertCanAssignTicket(user: any, ticket: any, assignedToId: string | null | undefined): Promise<void> {

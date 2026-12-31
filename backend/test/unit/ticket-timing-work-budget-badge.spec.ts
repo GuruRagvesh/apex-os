@@ -71,6 +71,14 @@ describe('dueCountdownText (no-estimate fallback)', () => {
     expect(text).not.toMatch(/left/);
   });
 
+  it('a slow review names the review; a spent timer before the due date shows nothing', () => {
+    const review = computeClientTimingState(noEstimate({ timerType: 'review', dueAt: '2026-09-29T12:00:00.000Z', overdueMs: 125 * 60_000, isOverdue: false, reviewLate: true }));
+    expect(review).toMatchObject({ isOverdue: false, reviewLate: true });
+    expect(dueCountdownText(review)).toBe('Review 2h 5m late');
+    const spent = computeClientTimingState(noEstimate({ timerType: 'execution', dueAt: '2026-09-29T12:00:00.000Z', remainingMs: 0, overdueMs: 0, isOverdue: false }));
+    expect(dueCountdownText(spent)).toBeNull();
+  });
+
   it('overdue stays "… overdue"; blocked and finished tickets show nothing', () => {
     const overdue = noEstimate({ timerType: 'execution', dueAt: '2026-09-29T12:00:00.000Z', overdueMs: 125 * 60_000, isOverdue: true });
     expect(dueCountdownText(computeClientTimingState(overdue))).toBe('2h 5m overdue');

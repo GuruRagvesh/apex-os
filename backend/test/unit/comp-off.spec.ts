@@ -122,6 +122,7 @@ function rig(opts: RigOptions = {}) {
   return { service, prisma, tx, audit, created, updates, poolSize: () => pool.length };
 }
 
+const LEAVE_DAY = new Date('2026-11-30T00:00:00.000Z');
 const HR = { id: 'hr-1' };
 const EMPLOYEE = { id: 'emp-1' };
 
@@ -176,13 +177,13 @@ describe('Comp off automatic earning', () => {
   });
 
   it('does not grant a credit below 12 elapsed hours', async () => {
-    const { service, created } = rig({ facts: SUNDAY_FACTS, sessionSpansByDate: { '2026-11-08': [{ startMinute: 0, endMinute: 719 }] } });
+    const { service, created } = rig({ facts: WORKING_FACTS, sessionSpansByDate: { '2026-11-08': [{ startMinute: 0, endMinute: 719 }] } });
     await service.evaluateCompletedWorkday('emp-1', '2026-11-08', 'ws-1');
     expect(created).toHaveLength(0);
   });
 
   it('grants a 180-minute credit at exactly 12 elapsed hours', async () => {
-    const { service, created } = rig({ facts: SUNDAY_FACTS, sessionSpansByDate: { '2026-11-08': [{ startMinute: 0, endMinute: 720 }] } });
+    const { service, created } = rig({ facts: WORKING_FACTS, sessionSpansByDate: { '2026-11-08': [{ startMinute: 0, endMinute: 720 }] } });
     await service.evaluateCompletedWorkday('emp-1', '2026-11-08', 'ws-1');
     expect(created).toHaveLength(1);
     expect(created[0].earnedFromWorkSessionId).toBe('ws-1');
@@ -192,7 +193,7 @@ describe('Comp off automatic earning', () => {
 
   it('includes breaks, meetings, and gaps across multiple sessions in the 12-hour clock', async () => {
     const { service, created } = rig({
-      facts: SUNDAY_FACTS,
+      facts: WORKING_FACTS,
       sessionSpansByDate: {
         '2026-11-08': [
           { startMinute: 0, endMinute: 210 },
@@ -236,6 +237,30 @@ describe('Comp off automatic earning', () => {
   });
 });
 
+describe('Comp off for work on a day off', () => {
+  it.each([['a Sunday', SUNDAY_FACTS], ['a holiday', HOLIDAY_FACTS]])('%s earns one full day until the end of the month, whatever the hours', async (_label, facts) => {
+    const { service, created } = rig({ facts, sessionSpansByDate: { '2026-11-08': [{ startMinute: 0, endMinute: 300 }] } });
+    await service.evaluateCompletedWorkday('emp-1', '2026-11-08', 'ws-1');
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ creditMinutes: 540, remainingMinutes: 540, earnedFromWorkSessionId: 'ws-1' });
+    expect(created[0].expiresAt.toISOString().slice(0, 10)).toBe('2026-11-30');
+  });
+
+  it('ends on the last day of a leap February and of December', () => {
+    const { service } = rig();
+    expect(service.endOfMonth('2028-02-06').toISOString().slice(0, 10)).toBe('2028-02-29');
+    expect(service.endOfMonth('2026-12-27').toISOString().slice(0, 10)).toBe('2026-12-31');
+  });
+
+  it('is judged on the day taken off: earned before it, and still valid on it', async () => {
+    const { service, tx } = rig({ credits: [{ id: 'c1', expiresAt: '2026-11-30' }] });
+    await service.consumeForDays(tx, 'emp-1', 'lv-1', 1, LEAVE_DAY);
+    const sql = (tx.$queryRaw as any).lastSql as string;
+    expect(sql).toContain('"earnedFromBusinessDate" <');
+    expect(tx.$queryRaw.mock.calls[0][0].values.filter((v: any) => v instanceof Date).map((v: Date) => v.toISOString().slice(0, 10))).toEqual(['2026-11-30', '2026-11-30']);
+  });
+});
+
 describe('Comp off manual grant', () => {
   const input = {
     employeeId: 'emp-1',
@@ -271,14 +296,14 @@ describe('Comp off manual grant', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('grants on a qualifying day with expiry 30 days out', async () => {
+  it('grants on a qualifying day until the end of that month', async () => {
     const { service, created } = rig({ isHr: true });
     const credit = await service.grantManual(HR, input);
 
     expect(created).toHaveLength(1);
     expect(created[0].employeeId).toBe('emp-1');
     expect(created[0].status).toBe('AVAILABLE');
-    expect(credit.expiresAt.toISOString().slice(0, 10)).toBe('2026-12-08');
+    expect(credit.expiresAt.toISOString().slice(0, 10)).toBe('2026-11-30');
   });
 
   it('does not apply automatic duration rules to an audited manual grant', async () => {
@@ -337,7 +362,7 @@ describe('Comp off multi-day consumption', () => {
   it('a one-day request consumes exactly one credit', async () => {
     const { service, tx, updates, poolSize } = rig({ credits: credits(3) });
 
-    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 1);
+    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 1, LEAVE_DAY);
 
     expect(used).toEqual(['c1']);
     expect(updates[0].data.status).toBe('USED');
@@ -347,7 +372,7 @@ describe('Comp off multi-day consumption', () => {
   it('a two-day request consumes exactly two credits', async () => {
     const { service, tx, updates, poolSize } = rig({ credits: credits(3) });
 
-    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2);
+    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2, LEAVE_DAY);
 
     expect(used).toEqual(['c1', 'c2']);
     expect(updates.map((entry) => entry.where.id)).toEqual(['c1', 'c2']);
@@ -357,7 +382,7 @@ describe('Comp off multi-day consumption', () => {
   it('a two-day request with only one credit cannot become fully funded', async () => {
     const { service, tx, updates, poolSize } = rig({ credits: credits(1) });
 
-    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2);
+    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2, LEAVE_DAY);
 
     // All or nothing. A partially funded comp off would spend a real credit on
     // leave that was never granted.
@@ -375,7 +400,7 @@ describe('Comp off multi-day consumption', () => {
       ],
     });
 
-    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2);
+    const used = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2, LEAVE_DAY);
 
     // Nobody should lose entitlement because a credit about to lapse was
     // skipped in favour of one with a month left.
@@ -384,7 +409,7 @@ describe('Comp off multi-day consumption', () => {
 
   it('excludes expired credits from the lock query itself', async () => {
     const { service, tx } = rig({ credits: credits(2) });
-    await service.consumeForDays(tx, 'emp-1', 'lv-1', 1);
+    await service.consumeForDays(tx, 'emp-1', 'lv-1', 1, LEAVE_DAY);
 
     const sql = (tx.$queryRaw as any).lastSql as string;
     expect(sql).toContain('"expiresAt" >=');
@@ -399,19 +424,19 @@ describe('Comp off multi-day consumption', () => {
     const { service, tx, poolSize } = rig({ credits: credits(2) });
 
     // First approval takes both credits...
-    const first = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2);
+    const first = await service.consumeForDays(tx, 'emp-1', 'lv-1', 2, LEAVE_DAY);
     expect(first).toEqual(['c1', 'c2']);
     expect(poolSize()).toBe(0);
 
     // ...so a second approval, seeing what the lock left behind, funds nothing.
-    const second = await service.consumeForDays(tx, 'emp-1', 'lv-2', 1);
+    const second = await service.consumeForDays(tx, 'emp-1', 'lv-2', 1, LEAVE_DAY);
     expect(second).toBeNull();
     expect(poolSize()).toBe(0);
   });
 
   it('a zero-day request consumes nothing', async () => {
     const { service, tx, updates } = rig({ credits: credits(2) });
-    expect(await service.consumeForDays(tx, 'emp-1', 'lv-1', 0)).toEqual([]);
+    expect(await service.consumeForDays(tx, 'emp-1', 'lv-1', 0, LEAVE_DAY)).toEqual([]);
     expect(updates).toEqual([]);
   });
 

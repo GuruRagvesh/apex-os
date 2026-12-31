@@ -21,18 +21,18 @@ export const PROJECT_STATUS_COLORS: Record<string, string> = {
   CANCELLED: 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500',
 };
 
-const GREY = { text: '#646C7C', fill: 'rgba(154,170,192,.14)', border: 'rgba(154,170,192,.6)', dot: '#9AAAC0' };
-const RED = { text: '#B54848', fill: '#FEF6F6', border: '#F8DCDC', dot: '#B91C1C' };
-const YELLOW = { text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#E6C35C' };
-const GREEN = { text: '#2E7D4F', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B' };
-const BLUE = { text: '#18468B', fill: '#F0F7FF', border: 'rgba(24,70,139,.35)', dot: '#18468B' };
+const GREY = { text: 'var(--nm-grey, #646C7C)', fill: 'rgba(154,170,192,.14)', border: 'rgba(154,170,192,.6)', dot: '#9AAAC0' };
+const RED = { text: 'var(--nm-red, #B54848)', fill: 'var(--nm-red-bg, #FEF6F6)', border: 'var(--nm-red-line, #F8DCDC)', dot: 'var(--nm-red, #B91C1C)' };
+const YELLOW = { text: 'var(--nm-yellow, #977428)', fill: 'var(--nm-yellow-bg, #FFFCEB)', border: 'var(--nm-yellow-line, #F3E6B3)', dot: '#E6C35C' };
+const GREEN = { text: 'var(--nm-green, #2E7D4F)', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B' };
+const BLUE = { text: 'var(--nm-blue, #18468B)', fill: 'var(--nm-blue-bg, #F0F7FF)', border: 'var(--nm-blue-line, rgba(24,70,139,.35))', dot: 'var(--nm-blue-dot, #18468B)' };
 
 /**
  * Status badges and hero tiles (decision 1, 25 Nov): Active blue · On hold yellow ·
  * Completed green · Cancelled / Archived grey. AT_RISK is a hero tile only.
  */
 export const PROJECT_STATUS_TONE: Record<string, HeroTone> = {
-  ALL: { label: 'All', text: '#0A1B42', fill: '#FFFFFF', border: '#E3E7EE', dot: '#0A1B42', hint: 'Every project you can see.' },
+  ALL: { label: 'All', text: 'var(--apex-ink, #0A1B42)', fill: 'var(--nm-box, #FFFFFF)', border: 'var(--apex-line, #E3E7EE)', dot: 'var(--apex-ink, #0A1B42)', hint: 'Every project you can see.' },
   ACTIVE: { label: 'Active', ...BLUE, hint: 'Work is going on.' },
   ON_HOLD: { label: 'On hold', ...YELLOW, hint: 'Paused for now.' },
   COMPLETED: { label: 'Completed', ...GREEN, hint: 'Finished.' },
@@ -62,11 +62,8 @@ export function projectTicketCounts(tickets: any[]) {
   const done = tickets.filter(isResolved).length;
   const active = tickets.filter((t: any) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length;
   const review = tickets.filter((t: any) => t.status === 'REVIEW').length;
-  const overdue = tickets.filter((t: any) => {
-    if (isResolved(t)) return false;
-    const deadline = t.executionDueAt || t.dueDate;
-    return deadline && new Date(deadline) < new Date();
-  }).length;
+  // Decided by the server (the shared late rule), as on the ticket list.
+  const overdue = tickets.filter((t: any) => t.isOverdue).length;
   return { total, done, active, review, overdue };
 }
 

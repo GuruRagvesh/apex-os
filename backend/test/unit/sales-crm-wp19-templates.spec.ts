@@ -199,14 +199,18 @@ describe('WP-19 R5 dispatch with templates', () => {
     expect(page.items[0].template).toMatchObject({ id: 'tpl_email1', revision: 1, available: false });
   });
 
+  // Deal details need deal access.
+  const SELLS = ['leads.view', 'leads.activity.create', 'deals.work'];
+  const seller = crmUser('u1', { actions: SELLS });
+
   it('empty placeholders: preview shows the [Label] fallback with canDispatch false; dispatch is 400 with keys only and consumes nothing; a retry after the data exists succeeds', async () => {
     const empty = storedTemplate({ id: 'tpl_empty', name: 'Value', subject: 'Deal for {{company_name}}', body: 'Deal value: {{deal_value}} ({{payment_status}}).' });
     const deals: any[] = [];
-    const k = communicationsKit({ templates: [empty], deals });
-    const preview = await k.service.preview('l1', { channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_empty', templateRevision: 1 }, composer());
+    const k = communicationsKit({ templates: [empty], deals, entitlementActions: SELLS });
+    const preview = await k.service.preview('l1', { channel: 'email', destinationRef: 'lead.email', templateId: 'tpl_empty', templateRevision: 1 }, seller);
     expect(preview).toMatchObject({ body: 'Deal value: [Deal Value] ([Payment Status]).', emptyPlaceholders: ['deal_value', 'payment_status'], hiddenPlaceholders: [], canDispatch: false });
     const body = templateBody({ templateId: 'tpl_empty', templateRevision: 1 });
-    const refused = await failure(k.service.dispatch('l1', body, composer(), KEY));
+    const refused = await failure(k.service.dispatch('l1', body, seller, KEY));
     expect(refused).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY', body: { keys: ['deal_value', 'payment_status'] } });
     expect(Object.keys(refused.body).sort()).toEqual(['code', 'keys', 'message']);
     expect(k.activities).toHaveLength(0);
@@ -215,7 +219,7 @@ describe('WP-19 R5 dispatch with templates', () => {
     expect(k.followups).toHaveLength(0);
     // The data is supplied on the lead; the same key now succeeds (it was never consumed).
     deals.push({ status: 'Active', valueNext: 120000, paymentStatus: 'Pending' });
-    const retried = await k.service.dispatch('l1', body, composer(), KEY);
+    const retried = await k.service.dispatch('l1', body, seller, KEY);
     expect(retried).toMatchObject({ idempotentReplay: false, record: { body: 'Deal value: ₹1,20,000 (Pending).' } });
     expect(k.activities).toHaveLength(1);
   });
@@ -223,10 +227,10 @@ describe('WP-19 R5 dispatch with templates', () => {
   it('empty placeholders are also re-checked inside the transaction', async () => {
     const empty = storedTemplate({ id: 'tpl_empty', name: 'Value', subject: 'Deal for {{company_name}}', body: 'Deal value: {{deal_value}}.' });
     const deals: any[] = [{ status: 'Active', valueNext: 1000, paymentStatus: 'Paid' }];
-    const k = communicationsKit({ templates: [empty], deals });
+    const k = communicationsKit({ templates: [empty], deals, entitlementActions: SELLS });
     // The deal disappears between the unlocked pass and the transaction.
     k.tx.deal = { findFirst: jest.fn(async () => null) };
-    expect(await failure(k.service.dispatch('l1', templateBody({ templateId: 'tpl_empty', templateRevision: 1 }), composer(), KEY))).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY', body: { keys: ['deal_value'] } });
+    expect(await failure(k.service.dispatch('l1', templateBody({ templateId: 'tpl_empty', templateRevision: 1 }), seller, KEY))).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY', body: { keys: ['deal_value'] } });
     expect(k.prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(k.activities).toHaveLength(0);
     expect(k.keys).toHaveLength(0);

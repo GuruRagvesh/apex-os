@@ -28,6 +28,11 @@ export const MIN_REASON_EMPLOYEE_REQUEST = 5;
  */
 export const MIN_REASON_ENTERED_CORRECTION = 10;
 
+/** actorRoleAtEntry of a day HR set in the attendance registers (Edit and Delete there). */
+export const REGISTER_EDIT = 'REGISTER_EDIT';
+/** requestType of such a day when HR wrote its punch times: the rules price them. Otherwise it is OTHER. */
+export const REGISTER_EDIT_TIMES = 'MISSING_PUNCH';
+
 export type CorrectionProblemCode =
   | 'REASON_TOO_SHORT'
   | 'NOTHING_PROPOSED'

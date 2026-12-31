@@ -188,21 +188,17 @@ describe('Kanban screen wiring for card navigation and REVIEW controls', () => {
     expect(onClick).not.toContain('canDrag');
   });
 
-  it('REVIEW cards have no Back/Move buttons; other lanes keep them', () => {
+  it('REVIEW cards have no Move to menu; other lanes keep it', () => {
     expect(column).toContain('canMoveFromKanbanLane(col.key, canMoveCard(ticket))');
-    expect(column).toContain('← Back');
-    expect(column).toContain('Move →');
+    expect(column).toContain('<MoveTo');
   });
 
-  it('move buttons never trigger card navigation', () => {
-    // The buttons render after the self-closing card, outside its click handler,
-    // and stop propagation anyway.
+  it('the move menu never triggers card navigation, and needs no hover', () => {
+    // The menu renders after the self-closing card, outside its click handler.
     const cardEnd = column.indexOf('<DraggableCard');
     const cardClose = column.indexOf('/>', cardEnd);
-    expect(column.indexOf('← Back')).toBeGreaterThan(cardClose);
-    expect(column).toContain('onClick={(e) => { e.stopPropagation(); onMovePrev(ticket.id); }}');
-    expect(column).toContain('onClick={(e) => { e.stopPropagation(); onMoveNext(ticket.id); }}');
-    expect(column.match(/type="button"/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(column.indexOf('<MoveTo')).toBeGreaterThan(cardClose);
+    expect(column).not.toContain('group-hover');
   });
 
   it('a board move out of REVIEW is refused before any optimistic update or API call', () => {

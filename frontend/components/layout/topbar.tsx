@@ -15,6 +15,7 @@ import { QuickAccessTopbar } from '@apex/intelligence-dashboard';
 import toast from 'react-hot-toast';
 import { pollWhileHealthy } from '@apex/shared-auth';
 import { DepartmentFilter } from '@/components/layout/DefaultDepartment';
+import { DayNightToggle, hasNightColours } from '@/components/layout/day-night-toggle';
 import { useCrmQuickAdd } from '@/components/layout/use-crm-quick-add';
 import { MeetingApprovalsList, useMeetingApprovals } from '@/components/workday/MeetingInviteCenter';
 import { handleApexNotificationNew } from '@/components/notifications/NotificationBell';
@@ -161,7 +162,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         title="TechnoEdge Learning Services"
         aria-label="Go to dashboard"
       >
-        <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-[12px] sm:h-10 sm:w-10">
+        <span className="apex-topbar-logo flex h-8 w-8 items-center justify-center overflow-hidden rounded-[12px] sm:h-10 sm:w-10">
           <Image src="/brand/technoedge-logo.png" alt="TechnoEdge" width={40} height={40} className="h-full w-full object-contain" priority />
         </span>
         <span className="apex-topbar-brand hidden min-w-0 max-w-[13rem] xl:block">
@@ -187,6 +188,7 @@ export function TopBar({ onOpenMenu, menuOpen = false }: { onOpenMenu?: () => vo
         </button>
         {/* A Sales CRM page's own buttons go here (Leads: Import, Add LinkedIn Lead, Add Lead), before All departments. */}
         {onSalesCrm && <div id="apex-page-actions" className="apex-page-actions" />}
+        {hasNightColours(pathname) && <DayNightToggle userId={user?.id} />}
         <DepartmentFilter />
         {user?.id && <QuickAccessTopbar userId={user.id} quickActions={crmQuickAdd.actions} />}
 

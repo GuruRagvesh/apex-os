@@ -109,7 +109,7 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   show();
   expect(groupHeaders()).toEqual(['HOME', 'BUSINESS', 'WORKFORCE', 'OPERATIONS', 'INTELLIGENCE']);
   const business = document.getElementById(screen.getByRole('button', { name: 'BUSINESS' }).getAttribute('aria-controls')!)!;
-  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Clients']);
+  expect(within(business).getAllByRole('link').map((a) => a.textContent)).toEqual(['Sales Dashboard', 'Leads', 'Client journey', 'Clients']);
   expect(within(business).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page');
   // One section open at a time: only Business (the current page's section).
   expect(screen.getAllByRole('button', { expanded: true }).map((b) => b.textContent)).toEqual(['BUSINESS', 'Pipeline']); // Pipeline holds the current page
@@ -117,7 +117,7 @@ it('admin with Sales CRM and every switch on: all five sections, the CRM pages i
   expect(within(intelligence).getAllByRole('link', { hidden: true }).map((a) => a.textContent)).toEqual(['People', 'Attendance', 'Assets']);
   expect(screen.queryByRole('link', { name: 'Attendance Console', hidden: true })).not.toBeInTheDocument();
   // APEX HOME is closed here (one section open at a time); the count is still on My assets.
-  expect(within(screen.getByRole('link', { name: /My assets/, hidden: true })).getByText('2')).toBeInTheDocument();
+  expect(within(screen.getByRole('link', { name: /Request to HR/, hidden: true })).getByText('2')).toBeInTheDocument();
 });
 
 it('HR on /hrms?section=employees: WORKFORCE open with Employees highlighted', () => {

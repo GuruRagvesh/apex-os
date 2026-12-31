@@ -49,7 +49,7 @@ export const NOT_RECORDED = 'Not recorded';
 export const CONDITIONS: Array<[AssetCondition, string]> = [['NEW', 'New'], ['GOOD', 'Good'], ['FAIR', 'Fair'], ['DAMAGED', 'Damaged']];
 /** The company / entity on an item: the same three labels asset forms use. The label is stored. */
 export const ENTITIES = ['Company', 'VRN', 'Dot & Dash'] as const;
-export const entityLabel = (e: string | null | undefined) => ENTITIES.find((x) => x === e) ?? null;
+export const entityLabel = (e: string | null | undefined) => ENTITIES.find((x) => x === e) ?? (e?.trim() || null);
 export const conditionLabel = (c: AssetCondition | null | undefined) => CONDITIONS.find(([k]) => k === c)?.[1] ?? null;
 
 /** The specs on one line, "Intel i5 · 16 GB RAM · 512 GB"; null when none is recorded. */
@@ -145,8 +145,8 @@ export function Field({ label, required, hint, children }: { label: string; requ
 }
 
 /** A greyed-out action (the design's small .afb button) with the reason in its tooltip. */
-export function Locked({ label, why, del }: { label: string; why: string; del?: boolean }) {
-  return <button type="button" className={cx('afb', del && 'del', 'locked')} disabled title={why} aria-label={`${label} (${why})`}>{label}</button>;
+export function Locked({ label, why, del, go }: { label: string; why: string; del?: boolean; go?: boolean }) {
+  return <button type="button" className={cx('afb', del && 'del', go && 'go', 'locked')} disabled title={why} aria-label={`${label} (${why})`}>{label}</button>;
 }
 
 export type MenuAction = { key: string; label: string; onPick: () => void; locked?: string; red?: boolean; busy?: boolean };

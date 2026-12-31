@@ -491,7 +491,9 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
       expect((await outcome(commsA.preview(LEAD_ARCHIVED, { channel: 'email', templateId: introId, templateRevision: await revisionOf(introId) }, await user(OWNER)))).status).toBe(404);
     });
 
-    it('empty placeholder: preview cannot dispatch; dispatch is 400 and consumes nothing; adding the deal lets the same key succeed', async () => {
+    it('deal value: Pre-Sales is refused on their own lead; for Sales an empty one is 400, and adding the deal lets the same key succeed', async () => {
+      const preSales = await user(OWNER);
+      await prismaA.salesCrmAccessProfile.update({ where: { userId: OWNER }, data: { functions: { create: [{ function: 'SALES' }] } } as any });
       const owner = await user(OWNER);
       const created: any = await templatesA.create({ name: 'S19 deal value', channel: 'email', category: 'proposal', subject: 'Proposal for {{company_name}}', body: 'Deal value: {{deal_value}}.', reason: 'test' } as any, ADMIN);
       await templatesA.setStatus(created.id, { status: 'active', expectedRevision: created.revision, reason: 'go live' } as any, ADMIN);
@@ -501,6 +503,7 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
 
       const before = { comms: await templateComms(), audits: await audits(), keys: await keys() };
       const body = { channel: 'email' as const, destinationRef: 'lead.email', templateId: created.id, templateRevision: revision, confirm: true };
+      expect(await outcome(commsB.dispatch(LEAD_T, body, preSales, 's19-key-tpl-presales'))).toMatchObject({ status: 403, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_FORBIDDEN' });
       const refused = await outcome(commsB.dispatch(LEAD_T, body, owner, 's19-key-tpl-empty-01'));
       expect(refused).toMatchObject({ status: 400, code: 'SALES_CRM_COMMUNICATION_PLACEHOLDER_EMPTY' });
       expect({ comms: await templateComms(), audits: await audits(), keys: await keys() }).toEqual(before);
@@ -509,6 +512,10 @@ describe('S19 Sales CRM communications: log-only dispatch (PostgreSQL)', () => {
       await prismaA.deal.create({ data: { leadId: LEAD_T, stage: 'Proposal Sent', value: 0, valueNext: 75000, status: 'Active' } as any });
       const retried = await commsA.dispatch(LEAD_T, body, owner, 's19-key-tpl-empty-01');
       expect(retried).toMatchObject({ idempotentReplay: false, record: { body: 'Deal value: ₹75,000.' } });
+      expect(await count(`SELECT count(*) AS n FROM sales_lead_activities WHERE message = 'Deal value: ₹75,000.'`)).toBe(1);
+      expect(JSON.stringify(await commsA.history(LEAD_T, preSales, {} as any))).not.toContain('75,000');
+      expect(await commsA.preview(LEAD_T, { channel: 'email', destinationRef: 'lead.email', templateId: created.id, templateRevision: revision }, preSales)).toMatchObject({ body: 'Deal value: [Hidden].', hiddenPlaceholders: ['deal_value'], canDispatch: false });
+      await prismaA.salesCrmAccessProfile.update({ where: { userId: OWNER }, data: { functions: { deleteMany: { function: 'SALES' } } } as any });
       expect({ comms: await templateComms(), audits: await audits(), keys: await keys() }).toEqual({ comms: before.comms + 1, audits: before.audits + 1, keys: before.keys + 1 });
     });
 

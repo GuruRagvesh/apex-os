@@ -4,14 +4,14 @@ import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
 import toast from 'react-hot-toast';
-import { AlertCircle, Check, Pencil, X } from 'lucide-react';
+import { AlertCircle, Check, X } from 'lucide-react';
 import { SearchableSelect } from '@apex/shared-ui/components/searchable-select';
 
 /**
  * HR's tools for fixing assignment records (HR, admins and super admin):
  *   Resolve  for a row marked "Check with HR": record what really happened.
- *   Edit     correct an assignment's details, with a reason.
- * Both are kept in the Inventory audit trail, and a later workbook upload never undoes them.
+ *   Set holder  say who a row with an unknown name belongs to.
+ * Both are kept in the asset audit trail, and a later workbook upload never undoes them.
  */
 
 export type RecordRow = {
@@ -167,46 +167,6 @@ export function SetHolderDialog({ allocationId, code, sheetName, suggestedId, on
     </div>
     <Field label="Reason" required hint="Saved in the audit trail, so anyone can see who confirmed it.">
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} placeholder="Checked with the team lead; the laptop is at their desk" className="apex-input rounded-control px-3 py-2 text-sm" />
-    </Field>
-    {error && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>}
-  </Shell>;
-}
-
-/** Correct an assignment's details. Who holds it, and returning it, go through Return or Resolve. */
-export function EditRecordDialog({ row, onClose, onDone }: { row: RecordRow; onClose: () => void; onDone: () => void }) {
-  const start = useMemo(() => ({
-    fromDate: iso(row.fromDate), toDate: iso(row.toDate), conditionAtIssue: row.conditionAtIssue ?? '', conditionAtReturn: row.conditionAtReturn ?? '',
-    branch: row.branch ?? '', hodManagerName: row.hodManagerName ?? '', remarks: row.remarks ?? '',
-  }), [row]);
-  const [form, setForm] = useState(start);
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState('');
-  const set = (k: keyof typeof start) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const changed = (Object.keys(start) as Array<keyof typeof start>).filter((k) => form[k] !== start[k]);
-  const save = useMutation({
-    mutationFn: () => r<{ message: string }>(api.patch(`/asset-registry/allocations/${row.id}`, { ...Object.fromEntries(changed.map((k) => [k, form[k] || null])), reason })),
-    onSuccess: (out) => { toast.success(out?.message ?? 'Saved'); onDone(); },
-    onError: (e) => setError(errorText(e)),
-  });
-  const submit = (e: FormEvent) => {
-    e.preventDefault(); setError('');
-    if (!changed.length) return setError('Change something first.');
-    if (reason.trim().length < 5) return setError('Add the reason for the change.');
-    save.mutate();
-  };
-  const input = 'apex-input h-9 rounded-control px-3 text-sm';
-  return <Shell title={`Edit ${row.asset?.assetCode ?? 'assignment'}`} subtitle={<span className="inline-flex items-center gap-1.5"><Pencil size={12} /> {row.employeeName} · {row.returned ? `returned ${shown(row.toDate)}` : 'still has it'}</span>} onClose={onClose} onSubmit={submit} busy={save.isPending} submitLabel="Save changes">
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Start date" required><input type="date" value={form.fromDate} max={todayIso()} onChange={set('fromDate')} className={input} /></Field>
-      <Field label="Return date" hint={row.returned ? undefined : 'Use Return or Resolve to close it.'}><input type="date" value={form.toDate} min={form.fromDate} max={todayIso()} onChange={set('toDate')} disabled={!row.returned} className={input} /></Field>
-      <Field label="Condition at issue"><input value={form.conditionAtIssue} onChange={set('conditionAtIssue')} maxLength={120} className={input} /></Field>
-      <Field label="Condition at return"><input value={form.conditionAtReturn} onChange={set('conditionAtReturn')} maxLength={120} disabled={!row.returned} className={input} /></Field>
-      <Field label="Branch"><input value={form.branch} onChange={set('branch')} maxLength={120} className={input} /></Field>
-      <Field label="HOD / Manager"><input value={form.hodManagerName} onChange={set('hodManagerName')} maxLength={120} className={input} /></Field>
-    </div>
-    <Field label="Remarks"><textarea value={form.remarks} onChange={set('remarks')} rows={2} maxLength={500} className="apex-input rounded-control px-3 py-2 text-sm" /></Field>
-    <Field label="Reason for the change" required hint="Saved in the Inventory audit trail.">
-      <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="The sheet had the wrong start date" className={input} />
     </Field>
     {error && <p role="alert" className="flex items-start gap-2 text-sm text-[var(--danger-text)]"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>}
   </Shell>;

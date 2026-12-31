@@ -7,6 +7,8 @@ import { OperationalHierarchyScopeService } from '../../../../common/services/op
 import { OPEN_FIX_REQUEST_STATUSES } from '../../insights/attendance/attendance.definitions';
 import { addDays, assertBusinessDate, businessDateOf, dateOnly } from '../../insights/insights-period';
 import { MonthlyAttendanceReportService } from '../../attendance/console/export/monthly-attendance-report.service';
+import { dayPunchPhotos } from '../../attendance/punch/day-punch-photos';
+import { PunchPhotoStorage } from '../../attendance/punch/punch-photo.storage';
 import { AttendanceConsoleService } from '../../attendance/console/attendance-console.service';
 import { AttendanceProcessingService } from '../../attendance/processing/attendance-processing.service';
 import { HrAccessService } from '../hr-access.service';
@@ -18,9 +20,11 @@ import {
   computeDailyRegister,
   computeMonthlyRegister,
   monthlyPopulation,
+  shiftLabel,
   computeRequests,
   DAILY_EXPORT_HEADER,
   dailyExportRows,
+  listedOnDay,
   safeCell,
   type AttDay,
   type AttExit,
@@ -31,7 +35,10 @@ import {
   type LeaveInput,
 } from './hr-attendance.compute';
 import type { AttendanceFilterDto, AttendanceQueryDto, DailyQueryDto, MonthlyExportQueryDto, MonthlyQueryDto, RequestsQueryDto } from './hr-attendance.dto';
+import { EMPLOYMENT_BUCKETS } from '../people/hr-people.dto';
+import type { EmploymentBucket } from '../people/hr-people.types';
 import type { AttendanceTabData, DailyRegisterData, MonthlyRegisterData, RequestsData } from './hr-attendance.types';
+import { employedFrom } from '../../../../common/utils/employed-from';
 
 type Scope = Exclude<HrScope, { kind: 'NONE' }>;
 
@@ -44,6 +51,7 @@ const PERSON_SELECT = {
   gender: true,
   dateOfBirth: true,
   joiningDate: true,
+  internshipStartedOn: true,
   lastWorkingDate: true,
   employmentState: true,
   scheduledActivationOn: true,
@@ -142,6 +150,7 @@ export class HrAttendanceService {
     @Optional() private readonly processing?: AttendanceProcessingService,
     // Paid leave left per person (the same balance the employee's Leave page shows). Optional for tests.
     @Optional() private readonly consoleService?: AttendanceConsoleService,
+    @Optional() private readonly punchPhotoStorage?: PunchPhotoStorage,
   ) {}
 
   async analytics(viewer: any, query: AttendanceQueryDto = {}): Promise<AttendanceTabData> {
@@ -239,7 +248,25 @@ export class HrAttendanceService {
 
   async daily(viewer: any, query: DailyQueryDto = {}): Promise<DailyRegisterData> {
     const scope = await this.access.assertTab(viewer, 'attendance');
-    return this.dailyFor(scope, query);
+    return this.dailyFor(scope, query, query.left === 'true' ? 'left' : 'active');
+  }
+
+  /**
+   * One person's day, opened from the daily register: the Attendance Console's day
+   * detail with the punch-in and punch-out photos. Exactly the people this viewer's
+   * register covers, so whoever sees the row can open the evidence and nobody else.
+   */
+  async personDay(viewer: any, userId: string, businessDate: string) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const date = assertBusinessDate(businessDate);
+    const person = await this.prisma.user.findFirst({ where: { AND: [this.scopes.userWhere(scope), { id: userId }] }, select: { id: true } });
+    if (!person) throw new ForbiddenException('You do not have permission to view this employee.');
+    if (!this.consoleService) throw new Error('AttendanceConsoleService is not available');
+    const [day, photos] = await Promise.all([
+      this.consoleService.dayDetailOf(person.id, date, scope.kind === 'COMPANY'),
+      dayPunchPhotos(this.prisma, this.punchPhotoStorage, person.id, dateOnly(date)),
+    ]);
+    return { ...day, photos };
   }
 
   /** The day's register as Excel. HR and admins only, like the People CSV. */
@@ -278,9 +305,67 @@ export class HrAttendanceService {
     const today = this.tva.companyToday();
     const month = this.monthOf(query, today);
     const where = this.scopes.userWhere(scope);
-    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
-    const population = monthlyPopulation({ month, today, people, exits, filters: this.filters(query) });
+    const [people, exits, { days }] = await Promise.all([this.people(where), this.exits(where), this.days(where, `${month}-01`, monthEnd(month))]);
+    const population = monthlyPopulation({ month, today, people, exits, days, filters: this.filters(query) });
     return this.monthlyReport.exportForPopulation(viewer, month, population, scope.kind, query.format ?? 'xlsx');
+  }
+
+  /** Everyone the viewer may export, for the Person filter: with department and today's employment type. */
+  async exportPeople(viewer: any) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const where = this.scopes.userWhere(scope);
+    const [people, exits] = await Promise.all([this.people(where), this.exits(where)]);
+    const typeOf = new Map<string, EmploymentBucket>();
+    for (const type of EMPLOYMENT_BUCKETS) {
+      for (const id of monthlyPopulation({ month: today.slice(0, 7), today, people, exits, filters: { departmentId: null, type, search: null } })) typeOf.set(id, type);
+    }
+    return {
+      scope: scope.kind,
+      people: people
+        .map((p) => ({ id: p.id, name: p.name, employeeId: p.employeeCode, departmentId: p.department?.id ?? 'none', type: typeOf.get(p.id) ?? null, left: !p.isActive }))
+        .sort((a, b) => Number(a.left) - Number(b.left) || a.name.localeCompare(b.name)),
+    };
+  }
+
+  /**
+   * The monthly report's day rows for the months given and exactly the people in scope who pass the filters,
+   * each with its shift and every session, as the daily register shows them.
+   */
+  async exportDays(viewer: any, months: string[], query: { departmentId?: string; type?: EmploymentBucket; people?: string[] }) {
+    const scope = await this.access.assertTab(viewer, 'attendance');
+    const today = this.tva.companyToday();
+    const where = this.scopes.userWhere(scope);
+    const [from, to] = [`${months[0]}-01`, monthEnd(months[months.length - 1])];
+    const [people, exits, { days, shifts, shiftOn }] = await Promise.all([this.people(where), this.exits(where), this.days(where, from, to)]);
+    const only = query.people ? new Set(query.people) : null;
+    const rows: Awaited<ReturnType<typeof this.reportDays>> = [];
+    for (const month of months) {
+      this.monthOf({ month }, today);
+      const ids = monthlyPopulation({ month, today, people, exits, days, filters: this.filters(query) }).filter((id) => !only || only.has(id));
+      rows.push(...(await this.reportDays([month], ids, scope.kind)));
+    }
+    const ids = [...new Set(rows.map((r) => r.userId))];
+    if (!ids.length) return [];
+    const sessions = await this.prisma.workSession.findMany({
+      where: { userId: { in: ids }, date: { gte: dateOnly(from), lte: dateOnly(to) } },
+      select: { userId: true, date: true, loginAt: true, startWorkAt: true, logoutAt: true },
+    });
+    const shiftById = new Map(shifts.map((s) => [s.id, s]));
+    const byDay = new Map<string, Array<{ start: Date; end: Date | null }>>();
+    for (const s of sessions as any[]) {
+      const start = s.startWorkAt ?? s.loginAt;
+      if (!start) continue;
+      const key = `${s.userId}|${businessDateOf(s.date)}`;
+      byDay.set(key, [...(byDay.get(key) ?? []), { start, end: s.logoutAt }]);
+    }
+    return rows.map((r) => ({
+      ...r,
+      shift: shiftLabel(shiftById.get(shiftOn(r.userId, r.businessDate) ?? '')),
+      sessions: (byDay.get(`${r.userId}|${r.businessDate}`) ?? [])
+        .sort((a, b) => a.start.getTime() - b.start.getTime())
+        .map((s) => ({ start: this.clock(s.start), end: s.end ? this.clock(s.end) : null })),
+    }));
   }
 
   async monthly(viewer: any, query: MonthlyQueryDto = {}): Promise<MonthlyRegisterData> {
@@ -297,14 +382,16 @@ export class HrAttendanceService {
     const filters = this.filters(query);
     // The figures are the monthly attendance report's, for exactly the people this viewer's
     // HR scope and filters list (owner decision of 7 Dec 2026: HR matches the report).
-    const population = monthlyPopulation({ month, today, people, exits, filters });
+    const everyone = monthlyPopulation({ month, today, people, exits, days, filters });
+    const former = new Set(people.filter((p) => !p.isActive).map((p) => p.id));
+    const population = everyone.filter((id) => former.has(id) === (query.left === 'true'));
     const report = await this.monthlyReport.buildForPopulation(month, population, scope.kind);
     const register = computeMonthlyRegister({
       scope: scope.kind,
       month,
       today,
       filters,
-      people,
+      people: people.filter((p) => !p.isActive === (query.left === 'true')),
       exits,
       days,
       report,
@@ -319,6 +406,7 @@ export class HrAttendanceService {
       const left = await this.consoleService.leaveBalances(register.rows.map((r) => r.personId), `${month}-01`).catch(() => null);
       if (left) for (const row of register.rows) row.leaveLeft = left.byUser.get(row.personId) ?? null;
     }
+    register.leftCount = everyone.filter((id) => former.has(id)).length;
     return register;
   }
 
@@ -361,7 +449,7 @@ export class HrAttendanceService {
 
   // ── reads ──────────────────────────────────────────────────────────────────
 
-  private async dailyFor(scope: Scope, query: DailyQueryDto): Promise<DailyRegisterData> {
+  private async dailyFor(scope: Scope, query: DailyQueryDto, show?: 'active' | 'left'): Promise<DailyRegisterData> {
     const today = this.tva.companyToday();
     const date = query.date ? assertBusinessDate(query.date) : today;
     if (date > today) throw new BadRequestException('date cannot be after today');
@@ -382,13 +470,16 @@ export class HrAttendanceService {
           select: { userId: true, loginAt: true, startWorkAt: true, logoutAt: true },
         })
       : [];
+    const dayOf = new Map(days.filter((d) => d.date === date).map((d) => [d.userId, d]));
+    const withSession = new Set(sessions.map((s: any) => s.userId as string));
     return computeDailyRegister({
       scope: scope.kind,
       date,
       today,
       filters: this.filters(query),
-      // Who could have a record that day: people still here (no last day before it).
-      people: people.filter((p) => p.isActive && (!p.lastWorkingDate || businessDateOf(p.lastWorkingDate) >= date) && (!p.joiningDate || businessDateOf(p.joiningDate) <= date)),
+      show,
+      // People employed on the day, those deactivated since included on days they worked.
+      people: people.filter((p) => listedOnDay(p, date, dayOf.get(p.id), withSession.has(p.id))),
       exits,
       days: days.filter((d) => d.date === date),
       previous: days.filter((d) => d.date === previous),
@@ -421,7 +512,7 @@ export class HrAttendanceService {
    * way the monthly attendance report reads it. The returned shifts are the ones
    * those profiles assign; each day's shiftPolicyId is set to its profile's shift.
    */
-  private async days(where: any, from: string, to: string): Promise<{ days: AttDay[]; shifts: AttShift[] }> {
+  private async days(where: any, from: string, to: string): Promise<{ days: AttDay[]; shifts: AttShift[]; shiftOn: (userId: string, date: string) => string | null }> {
     const [rows, profiles] = await Promise.all([
       this.prisma.dailyAttendance.findMany({
         where: { user: where, date: { gte: dateOnly(from), lte: dateOnly(to) } },
@@ -453,7 +544,7 @@ export class HrAttendanceService {
       const date = businessDateOf(r.date);
       return { ...r, date, shiftPolicyId: shiftOn(r.userId, date), exceptionFlags: r.exceptionFlags ?? [] };
     });
-    return { days, shifts: [...shifts.values()] };
+    return { days, shifts: [...shifts.values()], shiftOn };
   }
 
   private async names(ids: Array<string | null | undefined>): Promise<Map<string, string>> {

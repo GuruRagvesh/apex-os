@@ -19,8 +19,15 @@ describe('endDateProblem', () => {
     expect(endDateProblem({ joiningDate: '2026-06-01T00:00:00.000Z', contractEndsOn: '2026-05-31T00:00:00.000Z' })).toMatch(/Contract end date must be after/);
   });
 
+  it('rejects a last working day before the joining date, and accepts the same day', () => {
+    expect(endDateProblem({ joiningDate: '2026-06-01', lastWorkingDate: '2026-05-31' })).toMatch(/Last working day cannot be before/);
+    expect(endDateProblem({ joiningDate: '2026-06-01', lastWorkingDate: '2026-06-01' })).toBeNull();
+  });
+
   it('says nothing when there is no joining date to compare with', () => {
     expect(endDateProblem({ probationEndsOn: '2020-01-01' })).toBeNull();
+    expect(endDateProblem({ joiningDate: '2026-11-01', internshipStartedOn: '2026-04-13' })).toBeNull();
+    expect(endDateProblem({ joiningDate: '2026-11-01', internshipStartedOn: '2026-11-02' })).toMatch(/Internship start date/);
   });
 });
 

@@ -1,5 +1,5 @@
 import { REDACTED } from './lead.constants';
-import { toDealView } from '../deals/deal-view';
+import { canSeePayments, toDealView } from '../deals/deal-view';
 import { LeadAccessPolicy } from './lead-access.policy';
 import { isFollowupOverdue } from '../followups/followup-logic';
 
@@ -72,13 +72,19 @@ export function toLeadView(lead: any, user: any, policy: LeadAccessPolicy, extra
     canAddRequirement: policy.canPerformOperation(user, 'addRequirement'),
     ...(shared ? { isSharedOnly: true } : {}),
   };
-  // Deal money is redacted server-side (WP-14): deals.amount.view or the lead's owner; the Float and migration columns never leave.
+  // Deal money is redacted server-side (WP-14, dealMoneyRule); the Float and migration columns never leave.
   if (Array.isArray(lead.deals)) view.deals = lead.deals.map((deal: any) => toDealView(deal, lead, user, policy));
   return view;
 }
 
+/** What the deals module writes in the lead's log. */
+const isPaymentText = (value: unknown) => typeof value === 'string' && value.startsWith('Payment status:');
+/** A logged message made from a template that prints the deal's value or payment status. */
+const printsDealMoney = (activity: any) => [activity.stageDetails?.placeholdersUsed].flat().some((key) => key === 'deal_value' || key === 'payment_status');
+
 export function toActivityView(activity: any, lead: any, user: any, policy: LeadAccessPolicy): LeadView {
-  const redact = Boolean(activity.containsSensitiveData) && !policy.canViewActivitySensitive(lead, user);
+  const hidePayments = !canSeePayments(user);
+  const redact = (Boolean(activity.containsSensitiveData) && !policy.canViewActivitySensitive(lead, user)) || (hidePayments && printsDealMoney(activity));
   const view: LeadView = { ...activity };
   delete view.legacyCreatedById;
   delete view.legacyId;
@@ -88,6 +94,7 @@ export function toActivityView(activity: any, lead: any, user: any, policy: Lead
     if (view.message) view.message = REDACTED;
     view.stageDetails = null;
   }
+  if (hidePayments) for (const key of ['comment', 'message']) if (isPaymentText(view[key])) view[key] = REDACTED;
   return view;
 }
 

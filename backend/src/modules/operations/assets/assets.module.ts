@@ -17,10 +17,11 @@ import { AssetFormFilesService } from './asset-form-files.service';
 import { AssetFormFileStorage } from './asset-form-file.storage';
 import { EmailModule } from '../../platform/email/email.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { BusinessCalendarModule } from '../../platform/attendance/calendar/business-calendar.module';
 import { TicketsModule } from '../tickets/tickets.module';
 
 @Module({
-  imports: [ConfigModule, EmailModule, NotificationsModule, TicketsModule],
+  imports: [BusinessCalendarModule, ConfigModule, EmailModule, NotificationsModule, TicketsModule],
   controllers: [AssetsController, AssetRegistryController, AssetFormsController, AssetTicketsController],
   providers: [AssetsService, AssetWorkbookService, AssetChecksService, AssetFormsService, AssetRecordsService, AssetFormReminderScheduler, AssetMailService, AssetTicketsService, AssetRequestPhotosService, AssetRequestPhotoStorage, AssetFormFilesService, AssetFormFileStorage],
   exports: [AssetsService, AssetTicketsService],

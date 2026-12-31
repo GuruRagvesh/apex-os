@@ -507,6 +507,26 @@ describe('lifecycle is the latest transition, not the first one ever', () => {
     expect(audit[0].action).toBe('USER_DEACTIVATED');
   });
 
+  it.each([
+    ['a last working day in the past', new Date('2020-11-16T00:00:00.000Z'), true],
+    ['no last working day', null, false],
+  ])('deactivating someone with %s ends their attendance on the right day', async (_what, lastWorkingDate, past) => {
+    const closes: string[] = [];
+    const prisma: any = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
+      $queryRaw: jest.fn(async () => []),
+      user: { findUnique: jest.fn(async () => ({ isSystemAccount: false, lastWorkingDate })), update: jest.fn(async () => ({})) },
+      employeeAttendanceProfile: { updateMany: jest.fn(async ({ data }: any) => { closes.push(data.effectiveTo.toISOString().slice(0, 10)); return { count: 1 }; }) },
+      attendancePunchHandoff: { updateMany: jest.fn(async () => ({ count: 0 })) },
+      operationalEvent: { create: jest.fn(async () => ({})) },
+    };
+    const service = new UsersService(prisma, {} as any, { log: jest.fn() } as any, {} as any, {} as any);
+    await service.remove('u-1', 'admin-1');
+    const today = (service as any).companyDate();
+    // The second close catches a profile that only started after they had left.
+    expect(closes).toEqual(past ? ['2020-11-16', today] : [today]);
+  });
+
   it('an ARCHIVED account cannot come back through the reactivate toggle: Rehire is the only way', async () => {
     const prisma: any = {
       user: {

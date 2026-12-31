@@ -2,7 +2,7 @@
  * Leave balance sheet: column guesses, reading days, rows that cannot be saved
  * (listed, never dropped), what is saved, and the pro rata check. Synthetic data.
  */
-import { balanceRows, balanceToSave, baseEmployeeId, dayIn, daysOf, findBalanceHeaderRow, guessBalanceField, monthEnd, monthOf, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, withoutTail } from '../../src/modules/operations/leave/balances/leave-balance-sheet';
+import { balanceRows, balanceToSave, baseEmployeeId, dayIn, daysOf, findBalanceHeaderRow, guessBalanceField, monthEnd, monthOf, niceDay, niceMonth, proRata, readBalanceShape, sheetCountedOn, sheetFit, withoutTail } from '../../src/modules/operations/leave/balances/leave-balance-sheet';
 
 describe('column guesses', () => {
   it.each([
@@ -156,5 +156,16 @@ describe('IDs with a tail for a second line of the same person', () => {
     expect(['OWN0049_A', 'OWN0049-B', 'E12_ab', 'OWN0049', 'ABC_A', 'OWN0049_ABC'].map(baseEmployeeId)).toEqual(['OWN0049', 'OWN0049', 'E12', null, null, null]);
     expect(withoutTail('TEST ONE_A')).toBe('TEST ONE');
     expect(withoutTail('Test One')).toBe('Test One');
+  });
+});
+
+describe('a workbook with several sheets', () => {
+  it('knows which sheet holds the days left, and the month in its title', () => {
+    const summary: any = [['Employee leave summary - April to November 2026'], ['FY 2026-27 (Apr-Mar)'], [], ['Employee ID', 'Employee Name', 'April', 'Total leaves', 'Leave credited (calculated)', 'Leave balance (days)'], ['E1', 'Test One', 1, 20, 14, -6]];
+    expect(sheetCountedOn(summary, 3)).toBe('2026-11-30');
+    expect(balanceRows(summary, 3, readBalanceShape(summary).columns)[0]).toMatchObject({ sheetId: 'E1', left: -6, problem: null });
+    const credited: any = [['Employee ID', 'Employee Name', 'Leave Credited'], ['E1', 'Test One', 14]];
+    const notes: any = [['No.', 'What was found'], [1, 'Blank cells']];
+    expect([summary, credited, notes].map(sheetFit)).toEqual([2, 1, 0]);
   });
 });

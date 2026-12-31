@@ -3,6 +3,7 @@ import { DailyAttendanceEvaluatorService } from './daily-attendance-evaluator.se
 import { LeaveFactsService } from './leave-facts.service';
 import { DailyAttendanceController } from './daily-attendance.controller';
 import { DailyContextModule } from '../context/daily-context.module';
+import { AttendanceRulesModule } from '../rules/attendance-rules.module';
 
 /**
  * Daily Attendance evaluation (AE-1).
@@ -13,7 +14,7 @@ import { DailyContextModule } from '../context/daily-context.module';
  * deduct anything.
  */
 @Module({
-  imports: [DailyContextModule],
+  imports: [DailyContextModule, AttendanceRulesModule],
   controllers: [DailyAttendanceController],
   providers: [DailyAttendanceEvaluatorService, LeaveFactsService],
   // LeaveFactsService is exported so the attendance importer can ASK whether

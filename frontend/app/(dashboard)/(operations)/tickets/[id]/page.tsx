@@ -1,6 +1,6 @@
 'use client';
 
-import { AssetTicketView, type AssetTicket } from './asset-ticket-panel';
+import { AssetTicketHistory, AssetTicketView, type AssetHistoryEvent, type AssetTicket } from './asset-ticket-panel';
 import {
   usePageCrumbs, TicketStatus, TicketPriority, TicketTag, ticketTypeLabel, useConfirmDialog, Select,
 } from '@apex/shared-ui';
@@ -8,7 +8,6 @@ import { useState, useRef, useMemo, useEffect } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { commentsApi, workdayApi } from '@/lib/api';
-import { usersApi } from '@apex/core-users/api';
 import { ticketsApi } from '@apex/operations-tickets-lifecycle/api';
 import { useAuthStore } from '@apex/core-identity';
 import { formatRole } from '@apex/operations-tickets-lifecycle/shared/ticket-vocabulary';
@@ -28,6 +27,7 @@ import { WORKDAY_TODAY_QUERY_KEY } from '@apex/operations-tickets-lifecycle/shar
 import { useSocket } from '@/hooks/useSocket';
 import { LinkifiedText } from '@apex/operations-tickets-lifecycle/components/linkified-text';
 import { buildTicketEditPayload } from '@apex/operations-tickets-lifecycle/shared/ticket-edit-payload';
+import { formatCompanyDate } from '@/lib/company-date';
 import toast from 'react-hot-toast';
 import { useTicketBackOrigin } from '@apex/operations-tickets-lifecycle/components/use-ticket-nav-state';
 import {
@@ -123,6 +123,8 @@ const FIELD_LABELS: Record<string, string> = {
   assignedToId: 'assignee',
   priority: 'priority',
   title: 'title',
+  project: 'project',
+  dueDate: 'due date',
 };
 
 const STATUS_DISPLAY: Record<string, string> = {
@@ -140,6 +142,7 @@ function assigneeLabelFor(type: string): string {
 function humanValue(field: string, value: string | null) {
   if (!value) return 'none';
   if (field === 'status') return STATUS_DISPLAY[value] ?? value;
+  if (field === 'dueDate') return formatCompanyDate(new Date(value), 'd MMM yyyy');
   return value;
 }
 
@@ -270,7 +273,7 @@ function AttachmentCard({ att, ticketId, onDelete, highlight, inlinePreview }: {
               onClick={() => onDelete(att.id, att.filename)}
               title="Delete"
               aria-label={`Delete ${att.filename}`}
-              className={cn(ICON_BTN, 'text-[#B91C1C]')}
+              className={cn(ICON_BTN, 'text-[var(--nm-red,#B91C1C)]')}
             >
               <Trash2 size={16} strokeWidth={1.8} />
             </button>
@@ -475,7 +478,7 @@ function StarsPick({ value, onChange, label }: { value: number; onChange: (n: nu
 }
 
 const DECISION_DOT: Record<string, string> = {
-  APPROVED: '#6CC08B', REWORK: '#C25555', WITHDRAWN: '#646C7C', CANCELLED: '#646C7C',
+  APPROVED: '#6CC08B', REWORK: '#C25555', WITHDRAWN: 'var(--nm-grey, #646C7C)', CANCELLED: 'var(--nm-grey, #646C7C)',
 };
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -537,6 +540,13 @@ export default function TicketDetailPage() {
     refetchOnWindowFocus: true,
   });
   const isAsset = Boolean(assetTicket);
+  // Request to HR: History is the whole request, step by step (under 'asset-ticket' so every action on it refreshes this too).
+  const assetHistory = useQuery({
+    queryKey: ['asset-ticket', 'history', ticket?.id],
+    queryFn: () => unwrap<AssetHistoryEvent[]>(authApi.get(`/asset-tickets/by-ticket/${ticket!.id}/history`)),
+    enabled: isAsset && activeTab === 'history',
+    refetchOnWindowFocus: true,
+  });
 
   // The viewer's running clock, from the ledger: names the ticket a review start would pause.
   const { data: activeTimer, isSuccess: activeTimerKnown, isError: activeTimerFailed } = useActiveTimer();
@@ -549,9 +559,12 @@ export default function TicketDetailPage() {
   });
   const workdayIdle = (workdayToday as any)?.session?.status === 'IDLE';
 
-  const { data: users } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => usersApi.getAll() as Promise<any[]>,
+  // Active people this person may assign to, every one of them (GET /users stops at 50 names and holds people who left).
+  const { data: assignablePeople } = useQuery({
+    queryKey: ['ticket-assignable-people', user?.id ?? null],
+    queryFn: () => ticketsApi.getAssignablePeople() as Promise<Array<{ id: string; name: string; role: string | null }>>,
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
   });
 
   // QUERY/HELP tickets carry a targetDepartmentId (raw column, always returned) but
@@ -573,10 +586,13 @@ export default function TicketDetailPage() {
     enabled: activeTab === 'history',
   });
 
+  // The request's own steps already say these.
+  const shownHistory = (history ?? []).filter((h: any) => !isAsset || !(h.field === 'managerDecision' || (h.field === 'status' && ['DONE', 'CLOSED'].includes(h.newValue))));
+
   const resolveUserName = (userIdOrName: string | null) => {
     if (!userIdOrName) return 'none';
-    const uList = Array.isArray(users) ? users : (users as any)?.users ?? [];
-    const found = uList.find((u: any) => u.id === userIdOrName);
+    const known = [...(assignablePeople ?? []), ticket?.assignedTo, ticket?.createdBy, ...(ticket?.assignees ?? []).map((a: any) => a.user)];
+    const found = known.find((u: any) => u?.id === userIdOrName);
     return found ? found.name : userIdOrName;
   };
 
@@ -596,8 +612,7 @@ export default function TicketDetailPage() {
       );
     }
     if (field === 'assignedToId') {
-      const oldName = resolveUserName(oldVal);
-      const newName = resolveUserName(newVal);
+      const newName = h.newName ?? resolveUserName(newVal);
       return (
         <span className="text-[14px] leading-5 text-[var(--text-primary)]">
           <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
@@ -613,7 +628,7 @@ export default function TicketDetailPage() {
       );
     }
     if (field === 'secondaryAssignee') {
-      const name = resolveUserName(newVal ? newVal : oldVal);
+      const name = (newVal ? h.newName : h.oldName) ?? resolveUserName(newVal ? newVal : oldVal);
       return (
         <span className="text-[14px] leading-5 text-[var(--text-primary)]">
           <span className="font-semibold text-[var(--text-primary)]">{actor}</span>
@@ -1042,7 +1057,7 @@ export default function TicketDetailPage() {
       title: ticket.title,
       description: ticket.description ?? '',
       priority: ticket.priority,
-      dueDate: ticket.dueDate ? new Date(ticket.dueDate).toISOString().split('T')[0] : '',
+      dueDate: ticket.dueDate ? formatCompanyDate(new Date(ticket.dueDate), 'yyyy-MM-dd') : '',
       estimatedMinutes: ticket.estimatedMinutes ? String(ticket.estimatedMinutes) : '',
     });
     setEditing(true);
@@ -1120,15 +1135,15 @@ export default function TicketDetailPage() {
   const due = ticket.dueDate ? new Date(ticket.dueDate) : null;
   const overdue = Boolean(ticket.isOverdue);
   const ageText = ticket.timers ? hm(ticket.timers.totalTicketSeconds) : null;
-  const lateMinutes = timing.isOverdue
-    ? timing.overdueMinutes
-    : due ? Math.max(0, Math.floor((Date.now() - due.getTime()) / 60000)) : 0;
+  const lateMinutes = ticket.overdueMinutes ?? 0;
   const estimateText = ticket.estimatedMinutes
     ? (ticket.estimatedMinutes < 60
       ? `${ticket.estimatedMinutes} min`
       : `${Math.floor(ticket.estimatedMinutes / 60)}h${ticket.estimatedMinutes % 60 > 0 ? ` ${ticket.estimatedMinutes % 60}m` : ''}`)
     : ticket.estimatedTime ? `${ticket.estimatedTime}h` : '—';
-  const userList = Array.isArray(users) ? users : (users as any)?.users ?? [];
+  const userList = assignablePeople ?? [];
+  // The current assignee stays readable when the list does not hold them (they left, or are in another department).
+  const currentOutsideList = ticket.assignedToId && !userList.some((u) => u.id === ticket.assignedToId) ? ticket.assignedTo?.name ?? 'Current assignee' : null;
   const extraAssignees = (ticket.assignees ?? [])
     .filter((a: any) => a.user?.id !== ticket.assignedToId)
     .map((a: any) => ({ userId: a.user?.id, name: a.user?.name }));
@@ -1145,7 +1160,8 @@ export default function TicketDetailPage() {
       triggerClassName="apex-select w-full !h-10 !rounded-[12px] !text-[14px]"
     >
       <option value="">{ticket.assignedToId ? 'Unassign' : 'Unassigned'}</option>
-      {userList.map((u: any) => (
+      {currentOutsideList && <option value={ticket.assignedToId}>{currentOutsideList} — current assignee</option>}
+      {userList.map((u) => (
         <option key={u.id} value={u.id}>{u.name} — {formatRole(u.role)}</option>
       ))}
     </SearchableSelect>
@@ -1216,9 +1232,9 @@ export default function TicketDetailPage() {
       }
       if (dueCountdownText(timing)) {
         detailCells.push({
-          key: 'countdown', label: timing.isOverdue ? 'Overdue' : 'Due in',
-          value: timing.isOverdue ? timing.countdownLabel : dueCountdownText(timing)!.replace(/^Due in /, ''),
-          danger: timing.isOverdue,
+          key: 'countdown', label: timing.isOverdue ? 'Overdue' : timing.reviewLate ? 'Review' : 'Due in',
+          value: timing.isOverdue || timing.reviewLate ? timing.countdownLabel : dueCountdownText(timing)!.replace(/^Due in /, ''),
+          danger: timing.isOverdue || timing.reviewLate,
         });
       }
     }
@@ -1284,7 +1300,7 @@ export default function TicketDetailPage() {
           <>
             {minutesText(totalMins)}
             {cycleEstimate ? (
-              <span className={cn('block text-[12px] font-normal leading-4', cycleEstimate && totalMins > cycleEstimate ? 'text-[#C25555]' : 'text-[var(--text-secondary)]')}>
+              <span className={cn('block text-[12px] font-normal leading-4', cycleEstimate && totalMins > cycleEstimate ? 'text-[var(--nm-red,#C25555)]' : 'text-[var(--text-secondary)]')}>
                 {budget?.cycle === 'REWORK' ? 'Rework est' : 'Est'}: {cycleEstimate}m
               </span>
             ) : null}
@@ -1388,11 +1404,15 @@ export default function TicketDetailPage() {
         {/* History Tab */}
         {activeTab === 'history' && (
           <div className="mt-3 flex flex-col gap-3">
-            {!history ? (
+            {isAsset && (assetHistory.isError
+              ? <p role="alert" className="m-0 py-2 text-[14px] text-[var(--danger-text)]">The history could not load. <button type="button" className="font-semibold underline" onClick={() => assetHistory.refetch()}>Try again</button></p>
+              : !assetHistory.data ? <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">Loading...</p>
+                : <AssetTicketHistory events={assetHistory.data} />)}
+            {!history ? (isAsset ? null :
               <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">Loading...</p>
-            ) : history.length === 0 ? (
+            ) : shownHistory.length === 0 ? (isAsset ? null :
               <p className="m-0 py-2 text-[14px] text-[var(--text-secondary)]">No changes recorded yet</p>
-            ) : history.map((h: any) => (
+            ) : shownHistory.map((h: any) => (
               <div key={h.id} className="flex items-start gap-2.5">
                 <span aria-hidden="true" className="mt-1.5 h-2 w-2 flex-none rounded-full bg-[var(--accent)]" />
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -1692,7 +1712,7 @@ export default function TicketDetailPage() {
           <span className="flex flex-wrap items-center gap-2">
             <CopyableId ticketId={ticket.ticketId} />
             <TicketTag>
-              {assetTicket?.kind ? `Asset request · ${ASSET_KIND_LABEL[assetTicket.kind] ?? assetTicket.kindLabel}` : ticketTypeLabel(ticket.type)}
+              {assetTicket?.kind === 'SUPPLY' ? 'Request to HR · Office supplies' : assetTicket?.kind ? `Asset request · ${ASSET_KIND_LABEL[assetTicket.kind] ?? assetTicket.kindLabel}` : ticketTypeLabel(ticket.type)}
             </TicketTag>
             <TicketPriority priority={ticket.priority} />
           </span>
@@ -1788,12 +1808,12 @@ export default function TicketDetailPage() {
                     />
                   </label>
                   <div className="flex flex-wrap justify-end gap-2">
-                    <button type="button" onClick={() => { setRejectMode(false); setRejectComment(''); }} className={cn(BTN_OUTLINE, BTN_MD)}>Cancel</button>
+                    <button type="button" onClick={() => { setRejectMode(false); setRejectComment(''); }} className={cn(BTN_OUTLINE, BTN_SM)}>Cancel</button>
                     <button
                       type="button"
                       onClick={() => rejectCreationMutation.mutate()}
                       disabled={!rejectComment.trim() || rejectCreationMutation.isPending}
-                      className={cn(BTN_DANGER, BTN_MD)}
+                      className={cn(BTN_DANGER, BTN_SM)}
                     >
                       Reject
                     </button>
@@ -1803,12 +1823,12 @@ export default function TicketDetailPage() {
                 <div className="mt-4 flex flex-col gap-3">
                   <p className="m-0 text-[14px] leading-5 text-[var(--text-secondary)]">This task requires approval before it can become active.</p>
                   <div className="flex flex-wrap justify-end gap-2">
-                    <button type="button" onClick={() => setRejectMode(true)} className={cn(BTN_DANGER, BTN_MD)}>Reject</button>
+                    <button type="button" onClick={() => setRejectMode(true)} className={cn(BTN_DANGER, BTN_SM)}>Reject</button>
                     <button
                       type="button"
                       onClick={() => approveCreationMutation.mutate()}
                       disabled={approveCreationMutation.isPending}
-                      className={cn(BTN_PRIMARY, BTN_MD)}
+                      className={cn(BTN_PRIMARY, BTN_SM)}
                     >
                       <Check size={16} strokeWidth={1.8} /> Approve
                     </button>
@@ -1916,7 +1936,7 @@ export default function TicketDetailPage() {
                     <button
                       type="button"
                       onClick={() => { setRejectMode(false); setRejectComment(''); setReworkEstimateHours(''); }}
-                      className={cn(BTN_OUTLINE, BTN_MD)}
+                      className={cn(BTN_OUTLINE, BTN_SM)}
                     >
                       Cancel
                     </button>
@@ -1925,7 +1945,7 @@ export default function TicketDetailPage() {
                       onClick={() => rejectMutation.mutate()}
                       disabled={!rejectComment.trim() || reviewActionPending || !review.canDecide}
                       title={REWORK_HINT}
-                      className={cn(BTN_DANGER, BTN_MD)}
+                      className={cn(BTN_DANGER, BTN_SM)}
                     >
                       Send back
                     </button>
@@ -1969,7 +1989,7 @@ export default function TicketDetailPage() {
                       onClick={() => setRejectMode(true)}
                       disabled={reviewActionPending || !review.canDecide}
                       title={review.decisionBlockedReason ?? REWORK_HINT}
-                      className={cn(BTN_DANGER, BTN_MD)}
+                      className={cn(BTN_DANGER, BTN_SM)}
                     >
                       Send back for rework
                     </button>
@@ -1978,7 +1998,7 @@ export default function TicketDetailPage() {
                       onClick={() => approveMutation.mutate()}
                       title={review.decisionBlockedReason ?? undefined}
                       disabled={reviewActionPending || !review.canDecide || (ratingsAllowed && (!taskEfficiencyRating || !employeePerformanceRating || !employeeAttitudeRating))}
-                      className={cn(BTN_PRIMARY, BTN_MD)}
+                      className={cn(BTN_PRIMARY, BTN_SM)}
                     >
                       <Check size={16} strokeWidth={1.8} /> {isSelfAssigned ? 'Approve & complete' : 'Approve task'}
                     </button>

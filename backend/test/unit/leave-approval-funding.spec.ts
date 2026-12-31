@@ -68,6 +68,8 @@ function settlementRig(f: SettleFixtures = {}) {
   const balanceCalls: string[] = [];
   const balance: any = {
     ownBalance: jest.fn(() => Promise.resolve(f.own ?? null)),
+    // No attendance and leave rules saved: the policy balance decides.
+    ruledAvailable: jest.fn(async () => null),
     getYearlyAllocation: jest.fn(() => {
       balanceCalls.push('allocation');
       return Promise.resolve(f.allocation ?? 14);
@@ -451,8 +453,8 @@ describe('LH-2 approval stage machine', () => {
 
     expect(updates[0].status).toBe('APPROVED');
     expect(updates[0].approvedBy).toBe('mgr-1');
-    // No stage transition and no settlement: production behaviour untouched.
-    expect(updates[0].approvalStage).toBeUndefined();
+    // Final at once: attendance only believes leave whose stage is COMPLETE.
+    expect(updates[0].approvalStage).toBe('COMPLETE');
     expect(settlement.settleAndApprove).not.toHaveBeenCalled();
   });
 
@@ -755,7 +757,7 @@ describe('LH-2 migration invents no history', () => {
       compOffCredit: { id: 'credit-1' },
     });
     const result = await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
-    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 1);
+    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 1, LEAVE.startDate);
     expect(result.settlement).toMatchObject({ fundingOutcome: 'PAID', paidDays: 1, unpaidDays: 0 });
     expect(updates[0].status).toBe('APPROVED');
   });
@@ -769,7 +771,7 @@ describe('LH-2 migration invents no history', () => {
 
     const result = await service.settleAndApprove({ leaveId: 'lv-1', hrApproverId: 'hr-1' });
 
-    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 2);
+    expect(compOff.consumeForDays).toHaveBeenCalledWith(expect.anything(), 'emp-1', 'lv-1', 2, LEAVE.startDate);
     // Comp off is its own entitlement: fully funded by credits, never drawn
     // from a paid-leave balance.
     expect(result.settlement).toMatchObject({ fundingOutcome: 'PAID', paidDays: 2, unpaidDays: 0 });

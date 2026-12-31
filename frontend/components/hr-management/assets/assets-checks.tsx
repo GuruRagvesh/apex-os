@@ -70,7 +70,7 @@ export function AssetsChecks({ data, can, onOpenAsset, onDone }: {
                   {x.assetCode && <><button type="button" className={cx('afb')} onClick={() => onOpenAsset(x.assetCode!)} aria-label={`Open ${x.assetCode} in the register`}>Open asset</button>{' '}</>}
                   {can && show === 'open' && (
                     <>
-                      <button type="button" className={cx('afb')} disabled={busy === x.id} onClick={() => void set(x, 'DONE')} aria-label={`Done: ${x.text}`}>Done</button>{' '}
+                      <button type="button" className={cx('afb', 'go')} disabled={busy === x.id} onClick={() => void set(x, 'DONE')} aria-label={`Done: ${x.text}`}>Done</button>{' '}
                       <button type="button" className={cx('afb')} disabled={busy === x.id} onClick={() => void set(x, 'NOT_NEEDED')} aria-label={`Not needed: ${x.text}`}>Not needed</button>
                     </>
                   )}

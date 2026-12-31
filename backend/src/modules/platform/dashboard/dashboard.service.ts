@@ -42,7 +42,6 @@ export class DashboardService {
       },
     });
     const config = await this.ticketTiming.getSlaConfig();
-    // Blocked tickets are excluded from overdue counts
     return tickets.filter((ticket) => this.ticketTiming.getTimingState(ticket, config).isOverdue).length;
   }
 
@@ -290,7 +289,7 @@ export class DashboardService {
 
     const overdueCount = await this.countOverdueTickets(ticketScope);
     if (overdueCount > 0) {
-      alerts.push({ type: 'TICKET_OVERDUE', severity: 'red', title: `${overdueCount} overdue ticket${overdueCount > 1 ? 's' : ''}`, desc: 'Tickets past their active SLA timer need immediate attention', actionLabel: 'View', actionUrl: '/tickets?overdue=true' });
+      alerts.push({ type: 'TICKET_OVERDUE', severity: 'red', title: `${overdueCount} overdue ticket${overdueCount > 1 ? 's' : ''}`, desc: 'Tickets past their due date need immediate attention', actionLabel: 'View', actionUrl: '/tickets?overdue=true' });
     }
 
     // QUERY tickets are approved/rejected by their creator only (see
@@ -451,7 +450,7 @@ export class DashboardService {
       this.prisma.ticket.findMany({
         where: this.andWhere(ticketScope, { status: { notIn: [TicketStatus.PENDING_APPROVAL, TicketStatus.DONE, TicketStatus.CLOSED] } }),
         select: {
-          id: true, ticketId: true, title: true, dueDate: true, createdAt: true, updatedAt: true,
+          id: true, ticketId: true, title: true, status: true, priority: true, isBlocked: true, dueDate: true, createdAt: true, updatedAt: true,
           scheduledStartAt: true, actualStartAt: true, estimatedMinutes: true, executionDueAt: true,
           submittedAt: true, reviewStartedAt: true, reviewDueAt: true, closedAt: true, cancelledAt: true,
         },

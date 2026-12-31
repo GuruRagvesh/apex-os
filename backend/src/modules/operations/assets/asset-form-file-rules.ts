@@ -1,5 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
-
 /**
  * Signatures and signed copies on asset forms (Block 7 item 4; schema proposal
  * 2.1 and 2.2). Pure rules, shared by the forms service (submit) and the form
@@ -10,13 +8,20 @@ import { BadRequestException } from '@nestjs/common';
  * them, and the user lifecycle reassigns their owner instead of deleting them.
  */
 
-/** How the employee signed. TICK_BOX is the acknowledgement tick box on its own. */
-export const SIGNATURE_METHODS = ['DRAWN', 'TYPED', 'UPLOADED_COPY', 'TICK_BOX'] as const;
+/**
+ * How the employee signed. PHOTO: a live camera photo of them, taken while filling in the form.
+ * DRAWN, TYPED and TICK_BOX are on older forms only (replaced by the photo, owner 28 Dec 2026).
+ */
+export const SIGNATURE_METHODS = ['PHOTO', 'DRAWN', 'TYPED', 'UPLOADED_COPY', 'TICK_BOX'] as const;
 export type SignatureMethod = (typeof SIGNATURE_METHODS)[number];
 /** What the employee may choose on the online form; UPLOADED_COPY comes from uploading a signed copy. */
-export const ONLINE_SIGNATURE_METHODS = ['DRAWN', 'TYPED', 'TICK_BOX'] as const;
+export const ONLINE_SIGNATURE_METHODS = ['PHOTO'] as const;
 
-/** A signature image: PNG (a drawn signature is always PNG) or JPEG for an admin's uploaded one, 200 KB at most. */
+/** The employee's camera photo: JPEG, 5 MB at most (the same limit as request photos). */
+export const EMPLOYEE_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const EMPLOYEE_PHOTO_TYPES = ['image/jpeg'] as const;
+
+/** HR's saved signature: PNG when drawn, or an uploaded JPEG, 200 KB at most. */
 export const SIGNATURE_MAX_BYTES = 200 * 1024;
 export const SIGNATURE_TYPES = ['image/png', 'image/jpeg'] as const;
 
@@ -24,30 +29,6 @@ export const SIGNATURE_TYPES = ['image/png', 'image/jpeg'] as const;
 export const SIGNED_COPY_MAX_BYTES = 10 * 1024 * 1024;
 export const SIGNED_COPY_MAX_COUNT = 10;
 export const SIGNED_COPY_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const;
-
-const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
-
-/**
- * A drawn signature arrives as a canvas PNG data URL. It is decoded here and
- * stored as a file; the base64 text is never written to the database.
- */
-export function decodePngDataUrl(value: unknown): Buffer {
-  const match = typeof value === 'string' ? PNG_DATA_URL.exec(value.trim()) : null;
-  if (!match) throw new BadRequestException('Draw your signature again: it did not arrive as a picture.');
-  const buffer = Buffer.from(match[1], 'base64');
-  if (!buffer.length) throw new BadRequestException('Draw your signature before you submit.');
-  if (buffer.length > SIGNATURE_MAX_BYTES) throw new BadRequestException('The signature picture is too large. Clear it and sign again.');
-  return buffer;
-}
-
-/** Names compared the way people type them: case, extra spaces and full stops ignored. */
-export function sameName(a: string | null | undefined, b: string | null | undefined) {
-  const norm = (value: string | null | undefined) => String(value ?? '').toLowerCase().replace(/[.\s]+/g, ' ').trim();
-  return Boolean(norm(a)) && norm(a) === norm(b);
-}
-
-/** The line added to the acknowledgement when the employee signs by typing their name. */
-export const typedSignatureLine = (name: string) => `Signed by typing the name "${name}".`;
 
 export interface FormForFiles {
   recipientId: string;

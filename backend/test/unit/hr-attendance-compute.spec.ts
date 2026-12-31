@@ -15,6 +15,8 @@ import {
   computeRequests,
   dailyExportRows,
   dailyStatus,
+  listedOnDay,
+  monthlyPopulation,
   emptyAgg,
   hm,
   leaveSplit,
@@ -210,6 +212,8 @@ describe('HR Attendance: the analytics view', () => {
       ['Dept Two', 1],
     ]);
     expect(tab.byType.map((g) => g.label)).toEqual(['Full time', 'Intern']);
+    // Every group here is under 5 people: the count stays, the figures do not leave the server.
+    expect([...tab.byDepartment, ...tab.byType].every((g) => g.hidden && g.agg === null && g.people > 0)).toBe(true);
   });
 
   it('filters by department, type and name', () => {
@@ -326,6 +330,62 @@ describe('HR Attendance: requests', () => {
   it('cancelled leave and people out of scope never show', () => {
     const r = computeRequests({ ...base, state: 'all', corrections: [cor({ userId: 'ZZ' })], leaves });
     expect(r.rows.map((x) => x.id)).toEqual(['l1']);
+  });
+});
+
+describe('HR Attendance: who the daily register lists', () => {
+  const date = '2026-06-10';
+  const none = { punchInAt: null, punchOutAt: null, workedMinutes: 0 };
+  const punched = { ...none, punchInAt: at('2026-06-10T09:30') };
+  const leaver = (last: string | null) => ({ ...person('L'), isActive: false, joiningDate: new Date('2026-01-01T00:00:00Z'), internshipStartedOn: null, lastWorkingDate: last ? new Date(`${last}T00:00:00Z`) : null }) as AttPerson;
+
+  it('a deactivated person on a day they worked, with or without a last working day', () => {
+    expect(listedOnDay(leaver('2026-10-31'), date, punched, false)).toBe(true);
+    expect(listedOnDay(leaver(null), date, punched, false)).toBe(true);
+    expect(listedOnDay(leaver(null), date, none, true)).toBe(true);
+    // Their absences count too while they were still employed.
+    expect(listedOnDay(leaver('2026-10-31'), date, none, false)).toBe(true);
+  });
+
+  it('never after the last working day, and no stored absence when that day is not known', () => {
+    expect(listedOnDay(leaver('2026-06-09'), date, punched, false)).toBe(false);
+    expect(listedOnDay(leaver(null), date, none, false)).toBe(false);
+    expect(listedOnDay(leaver('2026-10-31'), date, undefined, false)).toBe(false);
+  });
+
+  it('active people are listed without a record, from the day they started', () => {
+    const active = { ...leaver(null), isActive: true };
+    expect(listedOnDay(active, date, undefined, false)).toBe(true);
+    expect(listedOnDay(active, '2025-12-31', undefined, false)).toBe(false);
+  });
+
+  it('the row and the Excel file say Left', () => {
+    const reg = computeDailyRegister({
+      scope: 'COMPANY', date: '2026-11-03', today: TODAY, filters: { departmentId: null, type: null, search: null },
+      people: PEOPLE.map((p) => (p.id === 'A' ? { ...p, isActive: false } : p)), exits: [], days: NOV.filter((x) => x.date === '2026-11-03'), previous: [],
+      sessions: [], shifts: SHIFTS, clock, canExport: true, generatedAt: 'x', pendingCorrections: 0, blockedIds: null,
+    });
+    expect(reg.rows.filter((r) => r.left).map((r) => r.name)).toEqual(['Person A']);
+    expect(dailyExportRows(reg).map((r) => r[0])).toContain('Person A (Left)');
+  });
+
+  it('the page shows the people who work here, or only those who have left, with their count', () => {
+    const show = (which: 'active' | 'left') => computeDailyRegister({
+      scope: 'COMPANY', date: '2026-11-03', today: TODAY, filters: { departmentId: null, type: null, search: null }, show: which,
+      people: PEOPLE.map((p) => (p.id === 'A' ? { ...p, isActive: false } : p)), exits: [], days: NOV.filter((x) => x.date === '2026-11-03'), previous: [],
+      sessions: [], shifts: SHIFTS, clock, canExport: true, generatedAt: 'x', pendingCorrections: 0, blockedIds: null,
+    });
+    expect(show('active').rows.map((r) => r.name)).toEqual(['Person B', 'Person C']);
+    expect(show('left').rows.map((r) => r.name)).toEqual(['Person A']);
+    expect([show('active').leftCount, show('left').leftCount]).toEqual([1, 1]);
+  });
+
+  it('the month lists a deactivated person only if they worked in it', () => {
+    const month = (m: string, days: unknown[]) => monthlyPopulation({ month: m, today: TODAY, filters: { departmentId: null, type: null, search: null }, exits: [], people: [leaver(null)], days: days as never });
+    const stored = { userId: 'L', ...none };
+    expect(month('2026-06', [{ ...stored, ...punched, date }])).toEqual(['L']);
+    expect(month('2026-06', [{ ...stored, date }])).toEqual([]);
+    expect(month('2026-07', [{ ...stored, ...punched, date }])).toEqual([]);
   });
 });
 
@@ -461,6 +521,16 @@ describe('HR Attendance: unpaid leave is approved unpaid leave only', () => {
     expect(leaveSplit({ ...base, attendanceStatus: 'Absent', absent: 1 })).toEqual({ paid: 0, unpaid: 0 });
   });
 
+  it('addReportDay: a day with a missing punch counts as came in, so missing punches never outnumber days in', () => {
+    const a = emptyAgg();
+    const review = { ...base, attendanceStatus: 'Needs Review / Unresolved' };
+    addReportDay(a, { ...review, punchIn: '09:30', missingPunch: 'Punch-out missing' });
+    addReportDay(a, { ...review, missingPunch: 'Punch-in missing' });
+    addReportDay(a, { ...base, attendanceStatus: 'Present', present: 1 });
+    addReportDay(a, { ...review, missingPunch: 'No punch recorded' });
+    expect(a).toMatchObject({ cameIn: 3, inDays: 1, missingIn: 1, missingOut: 1 });
+  });
+
   it('addReportDay: a 3-day-rule LWP counts once, as a no-show', () => {
     const a = emptyAgg();
     addReportDay(a, { ...base, attendanceStatus: 'LWP / Unpaid Leave', absent: 1, lwpPortion: 1 });
@@ -479,5 +549,37 @@ describe('hm: hours and minutes', () => {
     expect(hm(8 * 60 + 59.4)).toBe('8h 59m');
     expect(hm(65)).toBe('1h 05m');
     expect(hm(0)).toBe('0h 00m');
+  });
+});
+
+describe('Attendance: groups under 5 people cannot be worked back from the totals', () => {
+  const staff = (dept: { id: string; name: string }, n: number, over: Partial<AttPerson> = {}, tag = '') =>
+    Array.from({ length: n }, (_, i) => person(`${dept.id}${tag}-${i}`, { department: dept, gender: 'Female', ...over }));
+  const run = (people: AttPerson[], filters: Partial<AnalyticsInput['filters']> = {}) =>
+    computeAttendanceTab(analytics({
+      people,
+      days: people.map((p) => day(p.id, '2026-11-02')),
+      reportDays: people.map((p) => rd(p.id, '2026-11-02', 'Present', { present: 1 })) as AnalyticsInput['reportDays'],
+      filters: { departmentId: null, type: null, search: null, ...filters },
+    }));
+  const D3 = { id: 'd3', name: 'Dept Three' };
+  const seen = (rows: Array<{ label: string; people: number | null; hidden: boolean; agg: unknown }>) => rows.map((g) => [g.label, g.people, g.hidden, g.agg !== null]);
+
+  it('departments: merged when they reach 5 together, else the next-smallest is hidden too', () => {
+    const merged = run([...staff(D1, 9), ...staff(D2, 3), ...staff(D3, 2)]).byDepartment;
+    expect(seen(merged)).toEqual([['Dept One', 9, false, true], ['Other small departments', 5, false, true]]);
+    expect(merged[1]).toMatchObject({ includes: ['Dept Three (2)', 'Dept Two (3)'], agg: { people: 5 } });
+    expect(seen(run([...staff(D1, 9), ...staff(D2, 6), ...staff(D3, 2)]).byDepartment)).toEqual([['Dept One', 9, false, true], ['Dept Three', 2, true, false], ['Dept Two', 6, true, false]]);
+  });
+
+  it('employment types follow the same rule', () => {
+    const t = run([...staff(D1, 9), ...staff(D1, 3, { role: 'INTERN' }, 'i'), ...staff(D1, 3, { employmentType: 'Contract' }, 'c')]);
+    expect(seen(t.byType)).toEqual([['Full time', 9, false, true], ['Other small groups', 6, false, true]]);
+  });
+
+  it('gender: a hidden group sends no head count, and one department shows no split with a small group in it', () => {
+    const people = [...staff(D1, 9), ...staff(D1, 3, { gender: 'Male' }, 'm'), ...staff(D2, 8, { gender: 'Male' })];
+    expect(seen(run(people).byGender!)).toEqual([['Women', 9, false, true], ['Men', 11, false, true]]);
+    expect(seen(run(people, { departmentId: 'd1' }).byGender!)).toEqual([['Women', null, true, false], ['Men', null, true, false]]);
   });
 });

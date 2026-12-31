@@ -7,7 +7,7 @@ import { useAuthStore } from '@apex/core-identity';
 import { LEAVE_STATUS_LABELS } from '../lib/leave-status';
 import { knownNumber, metricText, presentLeaveError } from '../lib/leave-presentation';
 import { CompOffGrantPanel } from '../components/CompOffGrantPanel';
-import { cn, formatDate, getInitials } from '@apex/shared-utilities';
+import { cn, dayAmount, formatDate, getInitials } from '@apex/shared-utilities';
 import {
   Plus, CheckCircle, XCircle, AlertTriangle, Info, ChevronDown, Check, X, Send, Plane,
 } from 'lucide-react';
@@ -42,10 +42,10 @@ const REJECTION_REASON_MAX = 500;
 
 /** Hero tiles (board 6): Total, Pending, Approved, Rejected. */
 const LEAVE_TONE: Record<string, HeroTone> = {
-  ALL: { label: 'Total', text: '#0A1B42', fill: '#FFFFFF', border: '#E3E7EE', dot: '#0A1B42', hint: 'Every leave request you can see.' },
-  PENDING: { label: 'Pending', text: '#977428', fill: '#FFFCEB', border: '#F3E6B3', dot: '#E6C35C', hint: 'Waiting for a decision.' },
-  APPROVED: { label: 'Approved', text: '#2E7D4F', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B', hint: 'Approved requests.' },
-  REJECTED: { label: 'Rejected', text: '#B54848', fill: '#FEF6F6', border: '#F8DCDC', dot: '#B91C1C', hint: 'Rejected requests.' },
+  ALL: { label: 'Total', text: 'var(--nm-text, #0A1B42)', fill: 'var(--nm-box, #FFFFFF)', border: 'var(--nm-line, #E3E7EE)', dot: 'var(--nm-grey, #0A1B42)', hint: 'Every leave request you can see.' },
+  PENDING: { label: 'Pending', text: 'var(--nm-yellow, #977428)', fill: 'var(--nm-yellow-bg, #FFFCEB)', border: 'var(--nm-yellow-line, #F3E6B3)', dot: '#E6C35C', hint: 'Waiting for a decision.' },
+  APPROVED: { label: 'Approved', text: 'var(--nm-green, #2E7D4F)', fill: 'rgba(108,192,139,.12)', border: 'rgba(108,192,139,.5)', dot: '#6CC08B', hint: 'Approved requests.' },
+  REJECTED: { label: 'Rejected', text: 'var(--nm-red, #B54848)', fill: 'var(--nm-red-bg, #FEF6F6)', border: 'var(--nm-red-line, #F8DCDC)', dot: 'var(--nm-red, #B91C1C)', hint: 'Rejected requests.' },
 };
 
 const STATUS_TONE: Record<string, PillTone> = { PENDING: 'yellow', APPROVED: 'green', REJECTED: 'red', CANCELLED: 'grey' };
@@ -578,12 +578,12 @@ export default function LeavePage() {
                         if (e.target !== e.currentTarget) return;
                         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(leave.id, leave.userId); }
                       }}
-                      className="flex cursor-pointer flex-wrap items-center gap-3 px-3.5 py-3 sm:flex-nowrap"
+                      className="relative flex cursor-pointer flex-wrap items-center gap-3 px-3.5 py-3 sm:flex-nowrap"
                     >
-                      <span className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--apex-brand,#18468B)] text-[12px] font-bold text-white">
+                      <span className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[var(--nm-fill,var(--apex-brand,#18468B))] text-[12px] font-bold text-white">
                         {getInitials(leave.user?.name || '')}
                       </span>
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 max-sm:pr-7">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <b className="text-[14px] text-[var(--text-primary)]">{leave.user?.name}</b>
                           <RoleBadge role={roleName ?? 'EMPLOYEE'} />
@@ -603,7 +603,7 @@ export default function LeavePage() {
                           </p>
                         )}
                       </div>
-                      <div className="flex flex-none items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-none items-center gap-2 max-sm:w-full max-sm:flex-wrap" onClick={(e) => e.stopPropagation()}>
                         <Pill tone={STATUS_TONE[leave.status] ?? 'grey'}>{LEAVE_STATUS_LABELS[leave.status] ?? leave.status}</Pill>
                         {canCancelOwn(leave) && (
                           <button
@@ -641,7 +641,7 @@ export default function LeavePage() {
                           type="button"
                           aria-label={open ? 'Hide details' : 'Show details'}
                           onClick={() => toggleExpand(leave.id, leave.userId)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] max-sm:absolute max-sm:right-2 max-sm:top-2.5"
                         >
                           <ChevronDown size={16} className={cn('transition-transform', open && 'rotate-180')} />
                         </button>
@@ -708,10 +708,10 @@ export default function LeavePage() {
                           ) : balanceData ? (
                             <div className="flex w-fit flex-wrap items-center gap-x-6 gap-y-2 rounded-[12px] border border-[var(--border-primary)] p-2.5">
                               {[
-                                ['Quota', `${balanceData.allocation} days`],
-                                ['Approved', `${balanceData.approved} days`],
-                                ['Pending', `${balanceData.pending} days`],
-                                ['Balance Before', `${balanceData.balance} days`],
+                                ['Quota', `${dayAmount(balanceData.allocation)} days`],
+                                ['Approved', `${dayAmount(balanceData.approved)} days`],
+                                ['Pending', `${dayAmount(balanceData.pending)} days`],
+                                ['Balance Before', `${dayAmount(balanceData.balance)} days`],
                               ].map(([label, value]) => (
                                 <div key={label}>
                                   <p className="text-[var(--text-secondary)]">{label}</p>
@@ -721,7 +721,7 @@ export default function LeavePage() {
                               <div>
                                 <p className="text-[var(--text-secondary)]">Balance After Approval</p>
                                 <p className="font-bold" style={{ color: duration !== null && balanceData.balance - duration < 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>
-                                  {duration === null ? 'Unavailable' : `${Math.max(0, balanceData.balance - duration)} days`}
+                                  {duration === null ? 'Unavailable' : `${dayAmount(Math.max(0, balanceData.balance - duration))} days`}
                                 </p>
                               </div>
                             </div>
@@ -755,7 +755,7 @@ export default function LeavePage() {
             <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 px-6 py-8 text-center">
               {tab === 'pending' ? (
                 <>
-                  <CheckCircle size={24} style={{ color: '#2E7D4F' }} aria-hidden="true" />
+                  <CheckCircle size={24} style={{ color: 'var(--nm-green, #2E7D4F)' }} aria-hidden="true" />
                   <b className="text-[16px] text-[var(--text-primary)]">No requests need action</b>
                 </>
               ) : tab === 'mine' ? (
@@ -949,8 +949,8 @@ export default function LeavePage() {
               <span>
                 This request = <strong>{formDuration} working day{formDuration !== 1 ? 's' : ''}</strong>
                 {isHalfDay && ' (half-day)'}
-                {exceedsBalance && ` — exceeds your remaining balance of ${myBalance?.balance ?? 0} days`}
-                {!exceedsBalance && knownBalance != null && ` · ${knownBalance - formDuration} days remaining after`}
+                {exceedsBalance && ` — exceeds your remaining balance of ${dayAmount(myBalance?.balance ?? 0)} days`}
+                {!exceedsBalance && knownBalance != null && ` · ${dayAmount(knownBalance - formDuration)} days remaining after`}
               </span>
             </div>
           )}

@@ -63,7 +63,7 @@ describe('the address bar helpers', () => {
     expect(searchWithFilters(qs, EMPTY_FILTERS)).toBe('?keep=1');
   });
   it('drops values the server would refuse', () => {
-    expect(filtersFromSearch('?status=LEFT&age=9&entity=Other&year=2025&ownership=OWNED')).toEqual({ ...EMPTY_FILTERS, ownership: 'OWNED' });
+    expect(filtersFromSearch(`?status=LEFT&age=9&entity=${'x'.repeat(61)}&year=2025&ownership=OWNED`)).toEqual({ ...EMPTY_FILTERS, ownership: 'OWNED' });
   });
 });
 

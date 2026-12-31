@@ -1,0 +1,142 @@
+/*
+ * NIGHT COLOURS (owner, 28 Dec 2026). "A · Pure black" from the Apex OS canvas, page 39.
+ *
+ * On when <html data-mode="night"> (the Day / Night switch, components/layout/day-night-toggle.tsx) AND the page has
+ * .apex-night-scope (only the pages listed in hasNightColours; Home, Tickets, Kanban, Projects, My Attendance, Leave, Request to HR and Calendar for now). Day is never touched here.
+ *
+ * Green only for now. To add Blue: give it its own colour block (section 1) with html:not([data-palette]), take
+ * [data-palette="green"] off the shared rules (sections 2 to 5), and remove the line that hides the switch.
+ *
+ * --nm-* are the status and message colours; the components read them with the day colour as the fallback.
+ */
+
+/* ── The switch itself ─────────────────────────────────────────────────── */
+.apex-day-night { display: inline-flex; flex: none; height: 32px; gap: 2px; padding: 2px; border: 1px solid var(--border-primary); border-radius: 12px; background: var(--bg-tertiary); }
+.apex-day-night > button { display: grid; place-items: center; width: 30px; height: 26px; border-radius: 10px; color: var(--text-secondary); transition: background .15s, color .15s; }
+.apex-day-night > button:hover { color: var(--text-primary); }
+.apex-day-night > button[aria-pressed="true"] { background: var(--nm-fill, var(--accent)); color: #FFFFFF; }
+.apex-day-night > button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring); }
+/* Phones: one button, the mode you can switch to, so the department filter keeps its room. */
+@media (max-width: 639px) { .apex-day-night > button[aria-pressed="true"] { display: none; } }
+/* Blue has no night colours yet, so it has no switch. */
+html:not([data-palette="green"]) .apex-day-night { display: none; }
+
+/* ── 1. Green theme at night: the colours ──────────────────────────────── */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope),
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-tickets {
+  --bg-primary: #000000; --bg-secondary: #0E1110; --bg-tertiary: #161A18;
+  --surface-card: #0E1110; --surface-elevated: #0E1110; --surface-sunken: #161A18;
+  --border-primary: #262C29; --border-secondary: #262C29; --border-subtle: #262C29;
+  --section-border: #262C29; --section-border-subtle: #262C29;
+  --text-primary: #F2F5F3; --text-secondary: #9AA39E; --text-tertiary: #9AA39E;
+  --accent: #3FB58C; --accent-hover: #054A37; --accent-text: #3FB58C;
+  --accent-subtle: rgba(63,181,140,.14); --accent-border: rgba(63,181,140,.35); --accent-ring: rgba(63,181,140,.45);
+  --shadow-sm: none; --shadow-card: none; --shadow-md: 0 16px 40px rgba(0,0,0,.6);
+  --apex-brand: #3FB58C; --apex-brand-border: #3FB58C; --apex-brand-soft: rgba(63,181,140,.14);
+  --apex-ink: #F2F5F3; --apex-wash: #161A18; --apex-line: #262C29;
+  /* The accent is a light green for words and lines; filled buttons use the brand green. */
+  --nm-fill: #0B7A58; --nm-fill-hover: #054A37; --nm-on-white: #054A37;
+  --nm-box: #0E1110; --nm-list-line: rgba(154,163,158,.6); --nm-tip: #D3D9D6; --nm-tip-text: #0C0F0E;
+  --nm-grey: #9AA39E; --nm-text: #F2F5F3; --nm-inn: #161A18; --nm-line: #262C29; --nm-link: #3FB58C; --nm-white: #FFFFFF; --nm-scheme: dark;
+  --nm-soft: rgba(63,181,140,.14); --nm-tip-soft: #4A524E; --nm-tip-red: #B91C1C;
+  /* Home: the day squares (word, faint number, line), the birthday border and drawings, and the boxes on the green timeline header. */
+  --nm-word: 55%; --nm-day-num: #3F4743; --nm-num: 38%; --nm-shade: rgba(0,0,0,.5); --nm-dot: 80%; --nm-day-line: #3A423E; --nm-pill: 22%;
+  --nm-teal: #5CC4BA; --nm-teal-bg: rgba(92,196,186,.16); --nm-teal-line: rgba(92,196,186,.4);
+  --nm-bday-ring: linear-gradient(120deg, #A9D8C4, #E3D6B2 50%, #A9D8C4); --nm-bday-art: grayscale(1) brightness(2.2);
+  --nm-hero-line: rgba(255,255,255,.2);
+  --nm-red: #F07171; --nm-red-dot: #8F4545; --nm-red-bg: rgba(185,28,28,.2); --nm-red-line: rgba(242,155,155,.35);
+  --nm-orange: #F0A877; --nm-orange-bg: rgba(188,106,51,.22); --nm-orange-line: rgba(240,168,119,.35);
+  --nm-yellow: #E6C35C; --nm-yellow-bg: rgba(151,116,40,.24); --nm-yellow-line: rgba(230,195,92,.35);
+  --nm-blue: #8DB4F0; --nm-blue-dot: #5B8FE0; --nm-blue-bg: rgba(24,70,139,.28); --nm-blue-line: rgba(141,180,240,.35);
+  --nm-green: #6CC08B; --nm-sky: #7DBBE6; --nm-slate: #9AAAC0;
+  /* My Attendance: how strong a day's colour is in its box, and how much of a status colour its word keeps. */
+  --nm-tint: 18%; --nm-review-tint: 14%; --nm-tone: 85%;
+  --color-danger: #F07171; --color-success: #6CC08B;
+  --danger-text: #F07171; --danger-bg: rgba(185,28,28,.2); --warning-text: #E6C35C; --warning-bg: rgba(151,116,40,.24);
+  --success-text: #6CC08B; --success-bg: rgba(108,192,139,.14); --info-text: #8DB4F0; --info-bg: rgba(24,70,139,.28);
+  --neutral-text: #9AA39E; --neutral-fill: #9AA39E; --neutral-bg: #161A18;
+  --apex-note-accent: #3FB58C; --apex-note-soft: rgba(63,181,140,.14); --apex-note-border: #262C29; --apex-note-ink: #F2F5F3;
+}
+
+/* ── 2. Page and scroll bars ───────────────────────────────────────────── */
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) { background: #000000; color-scheme: dark; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) { background: #000000; color: var(--text-primary); }
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope),
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) * { scrollbar-color: #262C29 transparent; }
+/* Chrome and Edge: a plain bar with no arrows at the ends (they show arrows whenever scrollbar-color is set). */
+@supports selector(::-webkit-scrollbar) {
+  html[data-palette="green"][data-mode="night"]:has(.apex-night-scope),
+  html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) * { scrollbar-color: auto !important; scrollbar-width: auto !important; }
+}
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) ::-webkit-scrollbar-button { display: none; }
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) ::-webkit-scrollbar-thumb { background: #262C29; }
+html[data-palette="green"][data-mode="night"]:has(.apex-night-scope) ::-webkit-scrollbar-thumb:hover { background: #3A423E; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-topbar-logo { padding: 3px; background: #FFFFFF; }
+
+/* ── 3. Filled buttons: brand green, darker on hover ───────────────────── */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is([class~="bg-[var(--accent)]"], [style*="background: var(--accent)"], [style*="background-color: var(--accent)"], [style*="background: var(--apex-brand)"], [style*="background: var(--apex-brand,"], [style*="background-color: var(--apex-brand)"], [style*="background-color: var(--apex-brand,"]) { background-color: var(--nm-fill) !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(button, a)[class~="bg-[var(--accent)]"]:hover:not(:disabled) { background-color: var(--nm-fill-hover) !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) [class~="bg-[var(--danger-text)]"] { background-color: #B91C1C; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-back-btn:not(.on-dark) { border-color: #3FB58C; color: #3FB58C; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-back-btn:not(.on-dark):hover { background: rgba(63,181,140,.14); }
+
+/* ── 4. Pop-ups, open lists and hover text ─────────────────────────────── */
+/* Same lists as the shared pop-up rules in globals.css ("Pop-up rule"), which use !important. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is([data-apex-modal-backdrop="true"], .fixed.inset-0:has(> [role="dialog"], > [role="alertdialog"], > div > [role="dialog"]), .fixed.inset-0[role="dialog"], .apex-backdrop) { background-color: rgba(0,0,0,.6) !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is([data-apex-modal-backdrop="true"], .fixed.inset-0, .apex-backdrop, [class*="ModalBackdrop"]) > :is([role="dialog"], [role="alertdialog"], .apex-modal, .apex-card) { border-color: #262C29 !important; box-shadow: 0 16px 40px rgba(0,0,0,.6), 0 0 0 1px #262C29 !important; }
+/* An open list has a light grey line round it, so it stands apart from the page. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.apex-dropdown-panel, [role="menu"], [role="dialog"][class~="absolute"], [role="dialog"][class*="z-[60]"]) { border: 1px solid var(--nm-list-line) !important; box-shadow: 0 16px 40px rgba(0,0,0,.6) !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-dropdown-panel.apex-dropdown-panel input { border: 0 !important; outline: none !important; box-shadow: none !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.apex-tip, .apex-tip-host > .apex-tip) { background: var(--nm-tip) !important; color: var(--nm-tip-text) !important; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-tip::after { border-top-color: var(--nm-tip); }
+
+/* Kanban: the card being dragged gets the light line too, so it stands apart from the cards under it. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-tickets .rotate-2.shadow-xl > div { border-color: var(--nm-list-line) !important; }
+
+/* ── 5. The green header: the day gradient and controls stay; the count boxes turn black ─ */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-page-hero.apex-page-hero.apex-page-hero [role="group"] > * { border-color: #262C29 !important; background: #0E1110 !important; box-shadow: none !important; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-page-hero.apex-page-hero.apex-page-hero [role="group"] > :is([aria-pressed="true"], button:hover) { border-color: #3FB58C !important; }
+
+/* ── 6. Shared parts written with fixed light colours (people picker, search box). The signing box stays white: the ink is black. ─ */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.bg-white, .bg-white\/90, .bg-slate-50, .bg-gray-50):not(canvas, img) { background-color: var(--surface-card); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.bg-slate-100, .bg-gray-100, .bg-blue-50, .bg-indigo-50, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover) { background-color: var(--bg-tertiary); }
+/* "Apex OS is waking up" note at the bottom of the screen. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .fixed.bg-slate-800 { background-color: var(--bg-tertiary); border: 1px solid var(--nm-list-line); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .fixed.bg-slate-800 .bg-blue-400 { background-color: var(--accent); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .bg-indigo-100 { background-color: var(--accent-subtle); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.bg-indigo-500, .bg-blue-500) { background-color: var(--nm-fill); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-200) { border-color: var(--border-primary); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-slate-700, .text-slate-800, .text-slate-900, .text-gray-900) { color: var(--text-primary); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-slate-400, .text-slate-500, .text-slate-600, .text-gray-500, .placeholder\:text-slate-400::placeholder) { color: var(--text-secondary); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-indigo-500, .text-indigo-600, .text-indigo-700, .text-emerald-500) { color: var(--accent); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-blue-400, .text-blue-500, .text-blue-600, .text-blue-700) { color: var(--nm-blue); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .text-orange-600 { color: var(--nm-orange); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-red-500, .text-red-600) { color: var(--nm-red); }
+
+/* ── 7. Home: the time-of-day sky stays. The two brightest skies are softer at night (owner, 29 Dec 2026, board 26). ─ */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-dashboard-hero { border-color: rgba(255,255,255,.16); box-shadow: none; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .apex-dashboard-hero:is([data-hero-daypart="late-morning"], [data-hero-daypart="afternoon"]) .apex-hero-sky::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.42); }
+
+/* The amber notes: "Workday was never closed" on the sky, and the hints in pop-ups. Solid, so the sky does not show through. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.bg-amber-50, .bg-amber-100) { background-color: #2A2312; }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.border-amber-100, .border-amber-200, .border-amber-300) { border-color: var(--nm-yellow-line); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: var(--nm-yellow); }
+/* New announcement: its button and the picked field are green, like every other night button. */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .bg-blue-600 { background-color: var(--nm-fill); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .hover\:bg-blue-700:hover { background-color: var(--nm-fill-hover); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .hover\:bg-blue-100:hover { background-color: var(--border-primary); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .border-blue-100 { border-color: var(--border-primary); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .focus\:border-blue-500:focus { border-color: var(--accent); }
+
+/* ── 8. Leave and people lists: the shared status pills and message boxes (.ui-tone-*, globals.css) ─ */
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) :is(.ui-tone-green, .ui-tone-red, .ui-tone-grey, .ui-tone-blue, .ui-tone-sky) { background: var(--nm-inn); border-color: var(--nm-line); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-green { color: var(--nm-green); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-red { color: var(--nm-red); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-grey { color: var(--nm-grey); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-blue { color: var(--nm-blue); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-sky { color: var(--nm-sky); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-yellow { background: var(--nm-yellow-bg); border-color: var(--nm-yellow-line); color: var(--nm-yellow); }
+html[data-palette="green"][data-mode="night"] body:has(.apex-night-scope) .ui-tone-navy { background: #262C29; border-color: var(--nm-grey); color: var(--nm-text); }
+
+/* Printing from a night page: the paper stays white. */
+@media print { html[data-mode="night"]:has(.apex-night-scope), html[data-mode="night"] body:has(.apex-night-scope) { background: #FFFFFF !important; } }

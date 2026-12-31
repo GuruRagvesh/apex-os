@@ -6,14 +6,17 @@
 // shown: what is applied, what is already the same, what is kept but not
 // applied (with why) and what has a problem.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { SearchableSelect, Select } from '@apex/shared-ui';
-import { applyBatch, approveBatch, getRows, type ImportRow } from '../../attendance/import-api';
-import { displayStatus, displayTime, explainCode } from '../../attendance/import-presentation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { SearchableSelect, Select, useConfirmDialog } from '@apex/shared-ui';
+import { applyBatch, approveBatch, getBatch, getRows, listBatches, rePreviewBatch, type ImportRow } from '../../attendance/import-api';
+import { BATCH_STATUS, displayStatus, displayTime, explainCode, type BatchStatus } from '../../attendance/import-presentation';
 import { attendanceKeys } from './attendance-api';
-import { sheetApi, setupOf, type CodeMeaning, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
-import { cx, dayMonth } from './attendance-ui';
+import { sheetApi, setupOf, type CodeMeaning, type DataChoice, type DayChoice, type SheetField, type SheetLayout, type SheetReading, type SheetRowSource, type SheetSetup } from './attendance-sheet-api';
+import { cx, dayMonth, fullDate } from './attendance-ui';
+import { CHOICE_LABEL, DaysToDecide } from './days-to-decide';
+import { TwoAnswers, type TwoAnswerRow } from './two-answers';
 import { ImportFormats } from '../../ui/import-formats';
+import { httpMessage } from '../http-error';
 
 const FIELD_LABEL: Record<SheetField, string> = {
   employeeId: 'Employee ID',
@@ -31,7 +34,7 @@ const MEANING_LABEL: Record<CodeMeaning, string> = {
   PRESENT: 'Present',
   ABSENT: 'Absent',
   HALF_DAY: 'Half day',
-  LEAVE: 'Leave (attendance only)',
+  LEAVE: 'Leave',
   LWP: 'Leave without pay',
   DAY_OFF: 'Weekly off / holiday (kept, not applied)',
   KEEP: 'Not in Apex (kept, not applied)',
@@ -47,34 +50,31 @@ const KEPT_TEXT: Record<string, string> = {
   KEPT_DAY_OFF: 'Weekly off or holiday',
   KEPT_NO_STATUS: 'No status or times',
   KEPT_NOT_A_DAY: 'Not a day (total or note)',
+  KEPT_SECOND_PUNCH: 'Second punch, joined with the row above',
   KEPT_SUMMARY_ONLY: 'Monthly totals only',
   KEPT_DAY_NOT_IN_MONTH: 'Day not in that month',
   KEPT_NO_DAY_MARKED: 'No day marked',
+  KEPT_SYSTEM_DATA: 'System data kept',
 };
 
-type Row = ImportRow & { sourceCells?: SheetRowSource | null };
+type Row = TwoAnswerRow & { sourceCells?: SheetRowSource | null };
 
-/** The server's sentence for a refused call. */
-function failText(error: unknown, fallback: string): string {
-  const data = (error as { response?: { data?: { message?: unknown } } })?.response?.data;
-  const m = data?.message;
-  if (typeof m === 'string') return m;
-  if (m && typeof m === 'object' && typeof (m as { message?: unknown }).message === 'string') return (m as { message: string }).message;
-  return fallback;
-}
+/** The server's sentence for a refused call; the fallback only when no answer came back. */
+const failText = (error: unknown, fallback: string): string => httpMessage(error) ?? fallback;
 
 function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
   const colour = tone === 'bad' ? 'var(--alert)' : 'var(--accent)';
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
-function Section({ title, count, open, alert, children }: { title: string; count?: number; open?: boolean; alert?: boolean; children: ReactNode }) {
+/** `picks`: holds drop-downs. No scroll box of its own then, which would cut off an open list; the pop-up scrolls instead. */
+function Section({ title, count, open, alert, picks, children }: { title: string; count?: number; open?: boolean; alert?: boolean; picks?: boolean; children: ReactNode }) {
   return (
     <details open={open} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
       <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13, color: alert ? 'var(--alert)' : undefined }}>
         {title}{count !== undefined ? ` (${count})` : ''}
       </summary>
-      <div style={{ marginTop: 8, maxHeight: 260, overflowY: 'auto', fontSize: 12.5 }}>{children}</div>
+      <div style={{ marginTop: 8, fontSize: 12.5, ...(picks ? undefined : { maxHeight: 260, overflowY: 'auto' }) }}>{children}</div>
     </details>
   );
 }
@@ -91,6 +91,8 @@ function RowLine({ row, extra }: { row: Row; extra: ReactNode }) {
   return (
     <li style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}>
       <b>Line {line}</b>{src?.column ? ` · column ${src.column}` : ''}{who ? ` · ${who}` : ''}{date ? ` · ${date}` : ''} · {extra}
+      {src?.decision && <small style={{ display: 'block' }}>Sheet said {src.decision.sheetStatus || 'nothing'} · {src.decision.byName ? `${src.decision.byName} chose` : 'chosen'} {CHOICE_LABEL[src.decision.choice]}</small>}
+      {src?.twoAnswers && <small style={{ display: 'block' }}>{src.twoAnswers.byName ?? 'HR'} chose the {src.twoAnswers.choice === 'SYSTEM' ? 'system' : 'sheet'} data</small>}
       {cells && <small style={{ display: 'block', color: 'var(--muted)' }}>{cells}</small>}
     </li>
   );
@@ -98,10 +100,73 @@ function RowLine({ row, extra }: { row: Row; extra: ReactNode }) {
 
 const proposedText = (r: Row) => {
   const times = r.proposedPunchIn || r.proposedPunchOut ? ` ${displayTime(r.proposedPunchIn)}–${displayTime(r.proposedPunchOut)}` : '';
-  return `${displayStatus(r.proposedStatus)}${times}`;
+  // No status: Apex's own punches, and the day is worked out from them.
+  return `${r.proposedStatus ? displayStatus(r.proposedStatus) : 'System data'}${times}`;
 };
 const problemText = (code: string) =>
   code === 'EMPLOYEE_UNKNOWN' ? 'Not matched to anyone in Apex' : explainCode(code).message;
+
+const dayCount = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+/** Days the server could not save (a busy database): compared with today again, then only those are saved. */
+const saveMissed = async (id: string) => {
+  await rePreviewBatch(id);
+  await approveBatch(id);
+  return applyBatch(id);
+};
+
+/** Imports already made, with a way back. Shown until a file is picked. */
+function EarlierImports({ onFail, onUndone }: { onFail: (m: string) => void; onUndone: (m: string) => void }) {
+  const client = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
+  const [busy, setBusy] = useState('');
+  const q = useQuery({ queryKey: [...attendanceKeys.all, 'imports'], queryFn: () => listBatches(20), retry: false, meta: { persist: false } });
+  const made = (Array.isArray(q.data) ? q.data : []).filter((b) => ['APPLIED', 'PARTIALLY_APPLIED', 'UNDONE'].includes(b.status));
+  if (!made.length) return null;
+  const undo = async (id: string, fileName: string, days: number) => {
+    if (!(await confirm({ title: 'Undo this import?', message: `${days} days from ${fileName} go back to what they were. Days corrected after the import keep that correction.`, confirmLabel: 'Undo import', tone: 'danger' }))) return;
+    setBusy(id);
+    onFail('');
+    try {
+      const out = await sheetApi.undo(id);
+      await client.invalidateQueries({ queryKey: attendanceKeys.all });
+      onUndone(`${out.undone} days put back${out.keptLater ? ` · ${out.keptLater} kept a later correction` : ''}`);
+    } catch (e) {
+      onFail(failText(e, 'The import could not be undone. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+  const again = async (id: string) => {
+    setBusy(id);
+    onFail('');
+    try {
+      const out = await saveMissed(id);
+      const left = out.stale + out.failed;
+      const text = `${dayCount(out.applied)} saved${left ? ` · ${left} still not saved` : ''}`;
+      if (left) onFail(text);
+      else onUndone(text);
+    } catch (e) {
+      onFail(failText(e, 'The missed days could not be saved. Try again.'));
+    } finally {
+      await client.invalidateQueries({ queryKey: attendanceKeys.all });
+      setBusy('');
+    }
+  };
+  return (
+    <Section title="Earlier imports" count={made.length}>
+      {dialog}
+      <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+        {made.map((b) => (
+          <li key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line)', padding: '6px 0' }}>
+            <span><b>{b.fileName}</b><small style={{ display: 'block', color: 'var(--muted)' }}>{[`${b.appliedRows} days`, b.status === 'PARTIALLY_APPLIED' && b.failedRows ? `${b.failedRows} not saved` : null, b.periodFrom && b.periodTo ? `${fullDate(b.periodFrom.slice(0, 10))} to ${fullDate(b.periodTo.slice(0, 10))}` : null, b.uploadedBy?.name, BATCH_STATUS[b.status as BatchStatus]?.label].filter(Boolean).join(' · ')}</small></span>
+            {b.status === 'PARTIALLY_APPLIED' && b.failedRows > 0 && <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => void again(b.id)}>{busy === b.id ? 'Working…' : 'Save missed days'}</button>}
+            {b.status !== 'UNDONE' && <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => void undo(b.id, b.fileName, b.appliedRows)}>{busy === b.id ? 'Undoing…' : 'Undo'}</button>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
 
 export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const client = useQueryClient();
@@ -109,9 +174,11 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const [file, setFile] = useState<File | null>(null);
   const [reading, setReading] = useState<SheetReading | null>(null);
   const [people, setPeople] = useState<Record<string, string | null>>({});
-  const [busy, setBusy] = useState<'' | 'read' | 'check' | 'import' | 'cancel'>('');
+  const [days, setDays] = useState<Record<string, DayChoice>>({});
+  const [busy, setBusy] = useState<'' | 'read' | 'check' | 'choose' | 'import' | 'cancel'>('');
   const [err, setErr] = useState('');
-  const [batch, setBatch] = useState<{ id: string; rows: Row[]; setup: SheetSetup } | null>(null);
+  const [done, setDone] = useState(0);
+  const [batch, setBatch] = useState<{ id: string; rows: Row[]; setup: SheetSetup; chosen?: boolean } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && void close();
@@ -135,6 +202,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setFile(picked ?? null);
     setReading(null);
     setPeople({});
+    setDays({});
     setBatch(null);
     if (picked) void read(picked);
   };
@@ -142,6 +210,8 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   /** Change one thing and read again (columns change which codes there are). */
   const change = (over: Partial<SheetSetup>) => {
     if (!file || !reading) return;
+    // Row numbers belong to one sheet.
+    if (over.sheet) setDays({});
     void read(file, { ...setupOf(reading, people), ...over });
   };
 
@@ -150,7 +220,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setBusy('check');
     setErr('');
     try {
-      const setup = setupOf(reading, people);
+      const setup = setupOf(reading, people, days);
       const made = await sheetApi.upload(file, setup);
       const rows = (await getRows(made.id)) as Row[];
       setBatch({ id: made.id, rows, setup });
@@ -161,19 +231,52 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     }
   };
 
+  /** The days with two answers are settled before the preview shows what will be imported. */
+  const applyChoices = async (choices: Record<string, DataChoice>) => {
+    if (!batch) return;
+    setBusy('choose');
+    setErr('');
+    try {
+      await sheetApi.chooseData(batch.id, choices);
+      setBatch({ ...batch, rows: (await getRows(batch.id)) as Row[], chosen: true });
+    } catch (e) {
+      setErr(failText(e, 'The choices could not be saved. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  };
+  /** Back to the sheet: the checked batch is cancelled, and Check rows makes a new one. */
+  const back = async () => {
+    if (!batch) return;
+    setBusy('cancel');
+    await sheetApi.cancel(batch.id).catch(() => {});
+    setBatch(null);
+    setErr('');
+    setBusy('');
+  };
+
   const go = async () => {
     if (!batch) return;
     setBusy('import');
     setErr('');
+    setDone(0);
+    // A whole year takes minutes: the server says how many days are in.
+    const watch = window.setInterval(() => void getBatch(batch.id).then((b) => setDone(b.appliedRows ?? 0)).catch(() => {}), 5_000);
     try {
       await approveBatch(batch.id);
       const result = await applyBatch(batch.id);
       await client.invalidateQueries({ queryKey: attendanceKeys.all });
-      const skipped = result.stale + result.failed;
-      onDone(`Imported ${result.applied} ${result.applied === 1 ? 'day' : 'days'}${skipped ? ` · ${skipped} not applied` : ''}`);
+      const missed = result.stale + result.failed;
+      if (!missed) return onDone(`Imported ${dayCount(result.applied)}`);
+      // Stays open: a passing message was easy to miss, and the days looked imported.
+      choose();
+      setErr(result.applied
+        ? `Imported ${dayCount(result.applied)}. ${dayCount(missed)} could not be saved. Press "Save missed days" under Earlier imports.`
+        : 'No day could be saved. Choose the file and import it again.');
     } catch (e) {
       setErr(failText(e, 'The import did not finish. Try again.'));
     } finally {
+      window.clearInterval(watch);
       setBusy('');
     }
   };
@@ -196,6 +299,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
   const same = by('MATCH');
   const kept = by('KEPT');
   const problems = rows.filter((r) => r.classification === 'INVALID' || r.classification === 'CONFLICT');
+  const differ = batch && !batch.chosen ? rows.filter((r) => r.twoAnswers) : [];
   const applying = toAdd.length + toChange.length;
 
   const toCheck = reading?.people.filter((p) => p.how === 'ambiguous' || p.how === 'none') ?? [];
@@ -206,6 +310,16 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
     setPeople((now) => ({ ...now, [key]: userId || null }));
     setReading((now) => now && { ...now, people: now.people.map((p) => (p.key === key ? { ...p, userId: userId || null, how: userId ? 'picked' : 'none' } : p)) });
   };
+
+  const toDecide = reading?.daysToDecide ?? [];
+  const decide = (rows: number[], choice: DayChoice | null) => setDays((now) => {
+    const next = { ...now };
+    for (const row of rows) {
+      if (choice) next[String(row)] = choice;
+      else delete next[String(row)];
+    }
+    return next;
+  });
 
   return (
     <div className={cx('mdl')} role="dialog" aria-modal="true" aria-labelledby="att-import-title">
@@ -224,9 +338,10 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
             </label>
           )}
 
+          {!file && <EarlierImports onFail={setErr} onUndone={onDone} />}
           {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
           {busy === 'check' && <Box tone="busy">Checking every row against Apex…</Box>}
-          {err && <Box tone="bad"><b>{err}</b></Box>}
+          {err && !differ.length && <Box tone="bad"><b>{err}</b></Box>}
 
           {reading && !batch && (
             <>
@@ -264,7 +379,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               {reading.remembered && <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' }}>Matched the way you set up this layout last time.</p>}
               {reading.layout === 'SUMMARY' && <Box tone="busy">Totals only: rows are kept and shown, but no day can be changed from them.</Box>}
 
-              <Section title="Columns" count={reading.columns.filter((c) => c.day === undefined).length} open>
+              <Section picks title="Columns" count={reading.columns.filter((c) => c.day === undefined).length} open>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <tbody>
                     {reading.columns.filter((c) => c.day === undefined).map((c) => (
@@ -284,7 +399,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
               </Section>
 
               {reading.codes.length > 0 && (
-                <Section title="Codes" count={reading.codes.length} open>
+                <Section picks title="Codes" count={reading.codes.length} open>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {reading.codes.map((c) => (
@@ -303,8 +418,14 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                 </Section>
               )}
 
+              {toDecide.length > 0 && (
+                <Section picks title="Days to decide" count={toDecide.length} open alert>
+                  <DaysToDecide days={toDecide} chosen={days} onChoose={decide} />
+                </Section>
+              )}
+
               {toCheck.length > 0 && (
-                <Section title="People to check" count={toCheck.length} open alert>
+                <Section picks title="People to check" count={toCheck.length} open alert>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {toCheck.map((person) => (
@@ -312,7 +433,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'ambiguous' ? 'More than one match' : 'No match'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {(person.candidates.length ? person.candidates : reading.directory).map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>
@@ -324,7 +445,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                 </Section>
               )}
               {matched.length > 0 && (
-                <Section title="People matched" count={matched.length}>
+                <Section picks title="People matched" count={matched.length}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <tbody>
                       {matched.map((person) => (
@@ -332,7 +453,7 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
                           <td style={cell}><b>{person.sheetName || person.sheetId}</b>{person.sheetName && person.sheetId ? ` · ${person.sheetId}` : ''}</td>
                           <td style={{ ...cell, color: 'var(--muted)' }}>{person.how === 'id' ? 'By Employee ID' : person.how === 'name' ? 'By name' : 'Picked'} · {person.rows} rows</td>
                           <td style={{ ...cell, width: 280 }}>
-                            <SearchableSelect aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
+                            <SearchableSelect align="right" aria-label={`Who is ${person.sheetName || person.sheetId}`} searchPlaceholder="Type a name…" value={person.userId ?? ''} onChange={(e) => pick(person.key, e.target.value)}>
                               <option value="">Not in Apex (rows kept, not applied)</option>
                               {reading.directory.map((u) => <option key={u.id} value={u.id}>{u.name}{u.employeeId ? ` · ${u.employeeId}` : ''}</option>)}
                             </SearchableSelect>
@@ -415,11 +536,12 @@ export function AttendanceImportDialog({ onClose, onDone }: { onClose: () => voi
             {!batch ? (
               <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading} onClick={() => void check()}>{busy === 'check' ? 'Checking…' : 'Check rows'}</button>
             ) : (
-              <button type="button" className={cx('btn', 'p')} disabled={!!busy || applying === 0} onClick={() => void go()}>{busy === 'import' ? 'Importing…' : `Import ${applying} ${applying === 1 ? 'day' : 'days'}`}</button>
+              <button type="button" className={cx('btn', 'p')} disabled={!!busy || applying === 0} onClick={() => void go()}>{busy === 'import' ? (done > 0 ? `Importing… ${done} of ${applying}` : 'Importing…') : `Import ${applying} ${applying === 1 ? 'day' : 'days'}`}</button>
             )}
           </span>
         </div>
       </div>
+      {differ.length > 0 && <TwoAnswers key={batch!.id} rows={differ} busy={!!busy} error={err} onApply={(choices) => void applyChoices(choices)} onBack={() => void back()} />}
     </div>
   );
 }

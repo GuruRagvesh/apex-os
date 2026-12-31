@@ -32,7 +32,7 @@ const IMPORTANT_NOT_URGENT_EVENTS = new Set([
   'assetForm', 'profileChangeConfirmation', 'profileChangeResult', 'transferConfirmed',
   'transferScheduled', 'workflowRerouted', 'retentionProposalPending', 'retentionProposalDecided',
   'exitSeparated', 'clearanceAssigned', 'fnfReady', 'fnfReleased', 'fnfAdjustmentDecided',
-  'legalHoldDecided', 'setupIssues',
+  'legalHoldDecided', 'setupIssues', 'ticketRequest', 'ticketRequestDecided',
 ]);
 
 const NOT_IMPORTANT_URGENT_EVENTS = new Set(['workdayStart', 'workdayEnd', 'breakOverrun']);

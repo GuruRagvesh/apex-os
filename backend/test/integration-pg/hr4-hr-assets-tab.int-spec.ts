@@ -29,6 +29,11 @@ import { AssetsService } from '../../src/modules/operations/assets/assets.servic
 import { AssetTicketsService } from '../../src/modules/operations/assets/asset-tickets.service';
 import { FeatureFlagsService } from '../../src/modules/platform/feature-flags/feature-flags.service';
 import { assertIsolatedDatabase, assertServerIdentity } from './db-guard';
+import { MANAGER_STEP } from '../../src/modules/operations/assets/asset-ticket-rules';
+
+// The manager step is switched off in the app (owner, 29 Dec 2026); this suite also covers it, so it turns it on.
+beforeAll(() => { MANAGER_STEP.on = true; });
+afterAll(() => { MANAGER_STEP.on = false; });
 
 const TODAY = '2026-12-05';
 const DA = 'd-hr4-alpha';
@@ -210,14 +215,14 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     }
   });
 
-  it('register fields: read from the new columns, older rows fall back, unknown values read as not recorded', async () => {
+  it('register fields: read from the new columns, older rows fall back, an unknown condition reads as not recorded', async () => {
     const r = await svc.register(viewer(P('hr')), { view: 'asset' });
     const byCode = new Map(r.assets.map((a) => [a.code, a]));
     expect(byCode.get('L-1')).toMatchObject({
       hasSpecs: true, brand: 'Acme', model: 'Book 14', serial: 'SN-HR4-1', specs: { cpu: 'Core X5', ramGb: '16' },
       warrantyEndsOn: '2027-03-31', condition: 'GOOD', entityName: 'Company',
     });
-    expect(byCode.get('L-2')).toMatchObject({ serial: 'MN-HR4-2', brand: null, model: null, specs: null, warrantyEndsOn: null, condition: null, entityName: null });
+    expect(byCode.get('L-2')).toMatchObject({ serial: 'MN-HR4-2', brand: null, model: null, specs: null, warrantyEndsOn: null, condition: null, entityName: 'Some Other Co' }); // any rental company's name is kept
     expect(byCode.get('M-1')).toMatchObject({ hasSpecs: false });
     expect(r.types.find((t) => t.id === 't-hr4-l')?.hasSpecs).toBe(true);
     const s = await svc.story(viewer(P('adm')), 'a-hr4-l1');
@@ -239,7 +244,11 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
       specs: { cpu: 'Core X5', ramGb: '16', storageGb: '512' }, warrantyEndsOn: '2028-03-31', condition: 'GOOD', entityName: 'VRN',
     });
     await inventory.updateAsset(hr, made.id, { condition: 'DAMAGED', model: 'Book 16', entityName: 'Dot & Dash' });
-    await expect(inventory.updateAsset(hr, made.id, { entityName: 'Some Other Co' })).rejects.toThrow('entityName must be one of');
+    // A rental company outside the usual list can be typed in; only its length is limited.
+    await expect(inventory.updateAsset(hr, made.id, { entityName: 'x'.repeat(61) })).rejects.toThrow('at most 60');
+    await inventory.updateAsset(hr, made.id, { entityName: 'Rentex Ltd' });
+    expect((await prisma.companyAsset.findUniqueOrThrow({ where: { id: made.id } })).entityName).toBe('Rentex Ltd');
+    await inventory.updateAsset(hr, made.id, { entityName: 'dot & dash' });
 
     const stored = await prisma.companyAsset.findUniqueOrThrow({ where: { id: made.id } });
     expect(stored).toMatchObject({
@@ -324,7 +333,8 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     const e1 = { id: P('e1'), name: 'Person One', role: { name: 'EMPLOYEE' } };
     const hr = { id: P('hr'), name: 'Person Hr', role: { name: 'EMPLOYEE' }, isHR: true };
 
-    // Give L-1 to Person Mgr: approved, ready, handed over.
+    // Give L-1 to Person Mgr. It now moves with two signed forms (asset-transfer.spec.ts), so Ready is refused;
+    // a request marked ready before that change still finishes with Handed over, which is what moves it here.
     await tix.create(e1, { kind: 'TRANSFER', title: 'Give laptop', description: 'Why: Changing teams', items: [{ assetId: 'a-hr4-l1' }], transferToUserId: P('mgr') });
     const transfer = await prisma.assetRequest.findUniqueOrThrow({ where: { ticketId: 'tk-hr4-3a-1' } });
     expect(transfer).toMatchObject({ requestType: 'GIVE_TO_COLLEAGUE', transferToUserId: P('mgr'), linkedAssetId: 'a-hr4-l1' });
@@ -332,7 +342,8 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     await tix.decide(hr, transfer.id, { decision: 'ACCEPTED' });
     await expect(tix.handedOver(hr, transfer.id)).rejects.toBeInstanceOf(ConflictException); // not ready yet
     await expect(tix.ready(e1, transfer.id)).rejects.toBeInstanceOf(ForbiddenException);
-    await tix.ready(hr, transfer.id);
+    await expect(tix.ready(hr, transfer.id)).rejects.toThrow('Send the two forms');
+    await prisma.assetRequest.update({ where: { id: transfer.id }, data: { readyAt: new Date(), readyById: P('hr') } });
     await tix.handedOver(hr, transfer.id);
     await expect(tix.handedOver(hr, transfer.id)).rejects.toBeInstanceOf(ConflictException); // a second click moves nothing
 
@@ -366,7 +377,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     expect((await prisma.assetRequest.findUniqueOrThrow({ where: { id: lostReq.id } })).status).toBe('COMPLETED');
 
     // Cancel: only the person who raised it, only while waiting.
-    await tix.create(e1, { kind: 'NEW', title: 'Second screen', items: [{ assetType: 'Monitor' }] });
+    await tix.create(e1, { kind: 'NEW', title: 'Second screen', items: [{ assetType: 'Monitor' }], neededBy: '2099-01-15' });
     const waiting = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'ASSET_REQUEST', employeeId: P('e1'), decision: null, cancelledAt: null, ticketId: { startsWith: 'tk-hr4-3a-' } } });
     await expect(tix.cancel(hr, waiting.id, { reason: 'Not mine' })).rejects.toBeInstanceOf(ForbiddenException);
     await tix.cancel(e1, waiting.id, { reason: 'Got one from my team' });
@@ -378,7 +389,7 @@ describe('HR Management Assets tab (real PostgreSQL)', () => {
     // Block 7 item 8: a New item request goes to Person One's manager first, then HR.
     managerOfE1 = { id: P('mgr'), name: 'Person Mgr' };
     const mgr = { id: P('mgr'), name: 'Person Mgr', role: { name: 'MANAGER' } };
-    await tix.create(e1, { kind: 'NEW', title: 'Monitor', items: [{ assetType: 'Monitor' }] });
+    await tix.create(e1, { kind: 'NEW', title: 'Monitor', items: [{ assetType: 'Monitor' }], neededBy: '2099-01-15' });
     const managed = await prisma.assetRequest.findFirstOrThrow({ where: { requestType: 'ASSET_REQUEST', managerId: P('mgr'), cancelledAt: null } });
     expect(managed).toMatchObject({ managerName: 'Person Mgr', managerDecision: null, status: 'SUBMITTED' });
     expect((await svc.requests(viewer(P('adm')))).requests.find((r) => r.id === managed.id)).toMatchObject({ next: null, waitingForManager: 'Person Mgr' });

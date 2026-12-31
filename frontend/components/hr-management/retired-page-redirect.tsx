@@ -1,8 +1,8 @@
 'use client';
 
 // Mounted once in the dashboard layout. With analytics.hrManagement on, the URL
-// of a retired page (My Team, Analytics, Attendance Console, Inventory
-// Management, Insights) opens the matching HR Management tab or view instead.
+// of a retired page (My Team, Analytics, Attendance Console,
+// Insights) opens the matching HR Management tab or view instead.
 // Off, unknown or failed: nothing happens and the old page shows as before.
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';

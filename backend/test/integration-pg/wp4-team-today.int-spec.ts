@@ -20,7 +20,7 @@
  *   attendance today: E1 in 09:30 · E2 late 09:50 · E3 on leave · HR in · TST in (left out)
  *   workday now:      E1 working · TST working (left out)
  *   tickets:          T1 E1 open, due 18 Nov (overdue) · T2 E1 in progress, due 31 Dec · T3 E2 waiting for review since 16 Nov, due 31 Dec
- *                     (T3 is also overdue: Tickets' review-stage time limit has passed)
+ *                     (T3 is not overdue: a ticket in review never is)
  *                     T4 TST open, due 18 Nov (left out)
  *   leave:            E3 approved 20-21 Nov · E1 approved 25-26 Nov · E2 pending 27 Nov (not shown)
  */
@@ -202,8 +202,8 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     expect(ids).not.toContain(SYS);
     expect(data.kpis.inToday).toEqual({ present: 3, late: 1, expected: 3 });
     expect(data.kpis.activeWorkdays.total).toBe(1);
-    expect(data.kpis.overdue).toEqual({ total: 2, people: 2 });
-    expect(data.attention.map((a) => `${a.kind} ${a.number}`)).toEqual(['review WP4-T3', 'overdue WP4-T3', 'overdue WP4-T1']);
+    expect(data.kpis.overdue).toEqual({ total: 1, people: 1 });
+    expect(data.attention.map((a) => `${a.kind} ${a.number}`)).toEqual(['review WP4-T3', 'overdue WP4-T1']);
   });
 
   it('lines up each person from the owning services (hand-written expectations)', async () => {
@@ -212,7 +212,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     expect(data.attendanceOn).toBe(true);
     const row = (id: string) => data.rows.find((r) => r.userId === id)!;
     expect(row(E1)).toMatchObject({ attendance: 'in', firstIn: '09:30', workdayNow: 'WORKING', open: 2, overdue: 1, waitingForReview: 0, reviewOverTwoDays: 0, nextLeave: { from: '2026-11-25', to: '2026-11-26' }, reasons: [] });
-    expect(row(E2)).toMatchObject({ attendance: 'lt', firstIn: '09:50', open: 1, overdue: 1, waitingForReview: 1, reviewOverTwoDays: 1, nextLeave: null, reasons: ['noWorkday', 'reviewOverTwoDays'] });
+    expect(row(E2)).toMatchObject({ attendance: 'lt', firstIn: '09:50', open: 1, overdue: 0, waitingForReview: 1, reviewOverTwoDays: 1, nextLeave: null, reasons: ['noWorkday', 'reviewOverTwoDays'] });
     expect(row(E3)).toMatchObject({ attendance: 'lv', nextLeave: { from: '2026-11-20', to: '2026-11-21' }, reasons: [] });
     // No attendance record is "Attendance not recorded" (grey), never Not in yet (owner, 15 Dec).
     expect(row(MGR)).toMatchObject({ attendance: null, reasons: [] });
@@ -221,8 +221,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     expect(data.kpis.myTicketDecisions).toBeNull();
     expect(data.kpis.myOtherApprovals).toBeNull();
     expect(data.attention[0]).toMatchObject({ kind: 'review', person: 'Gray Sample', days: 4, reviewer: null });
-    expect(data.attention[1]).toMatchObject({ kind: 'overdue', person: 'Gray Sample', days: 3 });
-    expect(data.attention[2]).toMatchObject({ kind: 'overdue', person: 'Finley Sample', days: 1 });
+    expect(data.attention[1]).toMatchObject({ kind: 'overdue', person: 'Finley Sample', days: 1 });
     expect(data.rows.map((r) => r.name)).toEqual([...data.rows.map((r) => r.name)].sort((a, b) => a.localeCompare(b)));
   });
 
@@ -299,7 +298,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
     const data = await today(MGR);
     expect(data.kpis.members).toEqual({ total: 2, departments: 1, department: 'WP4 Alpha' });
     expect(data.kpis.onLeave).toEqual({ total: 0, names: [] });
-    expect(data.attention.map((a) => `${a.kind} ${a.number}`)).toEqual(['review WP4-T3', 'overdue WP4-T3', 'overdue WP4-T1']);
+    expect(data.attention.map((a) => `${a.kind} ${a.number}`)).toEqual(['review WP4-T3', 'overdue WP4-T1']);
     const tl = await today(TL);
     expect(tl.attention).toEqual([]);
     expect(tl.kpis.overdue.total).toBe(0);
@@ -319,7 +318,7 @@ describe('WP4 Team -> Today (real PostgreSQL)', () => {
       expect(data.kpis.inToday).toBeNull();
       expect(data.kpis.onLeave).toBeNull();
       expect(data.rows.every((r) => r.attendance === null && !r.reasons.includes('notInYet') && !r.reasons.includes('noWorkday'))).toBe(true);
-      expect(data.kpis.overdue.total).toBe(2);
+      expect(data.kpis.overdue.total).toBe(1);
     } finally {
       await setFlags(ALL_ON);
     }

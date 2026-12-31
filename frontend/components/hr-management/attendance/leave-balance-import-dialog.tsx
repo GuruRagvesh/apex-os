@@ -1,35 +1,51 @@
 'use client';
 
-// Import balance sheet: HR's leave balance sheet, any layout. Picking a file
-// reads it (nothing saved) and shows, per person, the balance before and after.
+// Import leave balance sheet: HR's sheet, any layout. Picking a file reads it
+// (nothing saved) and shows, per person, the balance before and after. Where
+// Apex already has a different balance for a person, HR picks the system or the
+// sheet data in a pop-up before anything can be imported, as for attendance.
 // HR fixes a column, the year, the counted-on day or a person, and Import saves
 // every row that can be saved at once. Rows that cannot be saved are listed
 // with why; none is dropped silently.
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { cx, fullDate } from './attendance-ui';
 import { ImportFormats } from '../../ui/import-formats';
-import { companyDay, daysText, failText, leaveBalanceKeys, leaveBalancesApi, setupOf, type BalanceField, type BalanceImportResult, type BalanceSetup, type BalanceSheetLine, type BalanceSheetReading } from './leave-balances-api';
+import type { DataChoice } from './attendance-sheet-api';
+import { ChooseSide } from './choose-side';
+import { EarlierBalanceImports } from './leave-balance-history';
+import { companyDay, daysText, failText, fyLabel, leaveBalanceKeys, leaveBalancesApi, setupOf, type BalanceField, type BalanceImportResult, type BalanceSetup, type BalanceSheetLine, type BalanceSheetReading } from './leave-balances-api';
 
 const FIELD_LABEL: Record<BalanceField, string> = {
   employeeId: 'Employee ID',
   employeeName: 'Employee name',
   month: 'Month (one row per month)',
-  allowed: 'Days allowed for the year',
-  left: 'Days left (balance)',
-  used: 'Days taken (shown only)',
+  date: 'Balance date',
+  allowed: 'Leave given for the year',
+  left: 'Leave left (balance)',
+  used: 'Leave used',
+  note: 'Note',
   ignore: 'Not used',
 };
 const LEAVE_OUT = '__out__';
-const fyLabel = (y: number) => `FY ${String(y % 100).padStart(2, '0')}–${String((y + 1) % 100).padStart(2, '0')}`;
 
-function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
+/** Where the balance already in Apex came from: "Sheet import, 08 Dec 2026, by Asha". */
+const fromText = (l: BalanceSheetLine) => {
+  const f = l.beforeFrom;
+  if (!f) return 'In Apex now';
+  return [f.source === 'SHEET' ? 'Sheet import' : 'Edited', f.at && fullDate(companyDay(f.at)), f.by && `by ${f.by}`].filter(Boolean).join(', ');
+};
+
+/** The sheet rows that keep the balance already in Apex. */
+const keepOf = (sides: Record<string, DataChoice>) => Object.keys(sides).filter((row) => sides[row] === 'SYSTEM').map(Number);
+
+export function Box({ tone, children }: { tone: 'ok' | 'bad' | 'busy'; children: ReactNode }) {
   const colour = tone === 'bad' ? 'var(--alert)' : 'var(--accent)';
   return <div role={tone === 'bad' ? 'alert' : 'status'} style={{ border: `1px solid ${colour}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, fontSize: 13 }}>{children}</div>;
 }
 
-function Tiles({ tiles }: { tiles: Array<{ label: string; n: number; alert?: boolean }> }) {
+export function Tiles({ tiles }: { tiles: Array<{ label: string; n: number; alert?: boolean }> }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))`, gap: 8, marginTop: 12 }}>
       {tiles.map((t) => (
@@ -61,7 +77,7 @@ function ChangeRow({ l }: { l: BalanceSheetLine }) {
 }
 
 /** What the AI that filled the template was unsure about: listed, never imported. */
-function Doubts({ issues, count }: { issues: Array<{ sheet: string; row: string; problem: string }>; count: number }) {
+export function Doubts({ issues, count }: { issues: Array<{ sheet: string; row: string; problem: string }>; count: number }) {
   if (!count) return null;
   return (
     <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
@@ -94,14 +110,19 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
   const [busy, setBusy] = useState<'' | 'read' | 'import'>('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<BalanceImportResult | null>(null);
+  /** Which side HR chose, per sheet row, for people whose balance in Apex differs. */
+  const [sides, setSides] = useState<Record<string, DataChoice>>({});
+  const [choosing, setChoosing] = useState(false);
 
   const read = async (f: File, setup?: BalanceSetup) => {
     setBusy('read');
     setError('');
     try {
       setReading(await leaveBalancesApi.read(f, setup));
+      return true;
     } catch (e) {
       setError(failText(e, 'The sheet could not be read. Try again.'));
+      return false;
     } finally {
       setBusy('');
     }
@@ -110,22 +131,39 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
     setFile(picked ?? null);
     setReading(null);
     setPicks({});
+    setSides({});
+    setChoosing(false);
     if (picked) void read(picked);
   };
   /** Any change HR makes: read again with it, nothing saved. */
-  const change = (patch: Partial<BalanceSetup>, nextPicks = picks) => {
+  const change = (patch: Partial<BalanceSetup>, nextPicks = picks, nextSides: Record<string, DataChoice> = {}) => {
     if (!file || !reading) return;
     setPicks(nextPicks);
-    void read(file, setupOf(reading, nextPicks, patch));
+    // Another column, year, month or day is another balance: the choices are asked again.
+    setSides(nextSides);
+    void read(file, setupOf(reading, nextPicks, { keep: keepOf(nextSides), ...patch }));
   };
-  const pick = (l: BalanceSheetLine, value: string) => change({}, { ...picks, [String(l.row)]: value === LEAVE_OUT || value === '' ? null : value });
+  /** A person picked for one row: only that row's choice is asked again. */
+  const pick = (l: BalanceSheetLine, value: string) => {
+    const { [String(l.row)]: _gone, ...others } = sides;
+    change({}, { ...picks, [String(l.row)]: value === LEAVE_OUT || value === '' ? null : value }, others);
+  };
+  const twoAnswers = reading && reading.missing.length === 0 ? reading.lines.filter((l) => l.twoAnswers) : [];
+  const toChoose = twoAnswers.filter((l) => !sides[String(l.row)]).length;
+  /** The choices are read back with the sheet, so the lists show what will really be saved. */
+  const applySides = async (chosen: Record<string, DataChoice>) => {
+    if (!file || !reading) return;
+    if (!(await read(file, setupOf(reading, picks, { keep: keepOf(chosen) })))) return;
+    setSides(chosen);
+    setChoosing(false);
+  };
 
   const go = async () => {
-    if (!file || !reading) return;
+    if (!file || !reading || toChoose || noDate) return;
     setBusy('import');
     setError('');
     try {
-      const res = await leaveBalancesApi.apply(file, setupOf(reading, picks));
+      const res = await leaveBalancesApi.apply(file, setupOf(reading, picks, { keep: keepOf(sides) }));
       await client.invalidateQueries({ queryKey: leaveBalanceKeys.all });
       setResult(res);
     } catch (e) {
@@ -137,6 +175,19 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
 
   const doneText = (r: BalanceImportResult) => (r.alreadyImported ? 'This sheet was already imported. Nothing changed.' : `Leave balances updated for ${r.changed} ${r.changed === 1 ? 'person' : 'people'}`);
   const finish = () => (result ? onDone(doneText(result)) : onClose());
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || busy) return;
+      if (choosing) setChoosing(false);
+      else finish();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+  /** The sheet gives no counted-on day: HR picks it before anything can be imported. */
+  const noDate = reading?.saves === 'LEFT_ON_DATE' && reading.dateFound === false;
+  /** Rows carry a balance date (2026-11-30), not only a month (2026-11). */
+  const byDay = reading?.ledger?.month.length === 10;
   const of = (s: BalanceSheetLine['status'], src = result?.lines ?? reading?.lines ?? []) => src.filter((l) => l.status === s);
 
   return (
@@ -157,9 +208,10 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               ) : (
                 <Box tone="ok"><b>Balances updated for {result.changed} {result.changed === 1 ? 'person' : 'people'}.</b> Every page that shows leave balance uses them now.</Box>
               )}
-              <Tiles tiles={[{ label: 'Updated', n: result.alreadyImported ? 0 : result.changed }, { label: 'Already the same', n: result.same }, { label: 'Not saved', n: result.problems, alert: true }]} />
+              <Tiles tiles={[{ label: 'Updated', n: result.alreadyImported ? 0 : result.changed }, { label: 'Already the same', n: result.same }, ...(result.kept ? [{ label: 'Kept the system data', n: result.kept }] : []), { label: 'Not saved', n: result.problems, alert: true }]} />
               <Group title="Not saved" lines={of('PROBLEM')} open alert>{(l) => <ProblemText l={l} />}</Group>
               {!result.alreadyImported && <Group title="Updated" lines={of('CHANGE')} open />}
+              <Group title="Kept the system data" lines={of('KEPT')} />
               <Group title="Already the same" lines={of('SAME')} />
             </>
           ) : (
@@ -168,14 +220,15 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               <label style={{ display: 'flex', alignItems: 'center', gap: 12, border: '2px dashed var(--line)', borderRadius: 12, padding: 16, cursor: 'pointer' }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file ? file.name : 'Choose a file'}</b>
-                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · any layout'}</small>
+                  <small style={{ color: 'var(--muted)' }}>{file ? 'Click to pick another' : 'Excel, CSV or JSON · any layout · up to 5 MB'}</small>
                 </span>
-                <span className={cx('btn')}>Browse</span>
+                <span className={cx('btn')} style={{ display: 'inline-flex', alignItems: 'center' }}>Browse</span>
                 <input ref={input} type="file" accept=".xlsx,.csv,.json" className="sr-only" aria-label="Leave balance file" disabled={!!busy} onChange={(e) => choose(e.target.files?.[0])} />
               </label>
 
+              {!file && <EarlierBalanceImports onUndone={onDone} />}
               {busy === 'read' && <Box tone="busy">Reading the sheet…</Box>}
-              {error && <Box tone="bad"><b>{error}</b></Box>}
+              {error && !choosing && <Box tone="bad"><b>{error}</b></Box>}
 
               {reading && (
                 <>
@@ -196,8 +249,8 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                     </label>
                     {reading.ledger && reading.ledger.months.length > 1 && (
                       <label style={{ fontSize: 12.5 }}>
-                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Month</span>
-                        <Select aria-label="Month" value={reading.ledger.month} onChange={(e) => change({ month: e.target.value, year: undefined, asOfDate: undefined })}>
+                        <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>{byDay ? 'Balance date' : 'Month'}</span>
+                        <Select aria-label={byDay ? 'Balance date' : 'Month'} value={reading.ledger.month} onChange={(e) => change({ month: e.target.value, year: undefined, asOfDate: undefined })}>
                           {reading.ledger.months.map((m, i) => <option key={m.month} value={m.month}>{m.label}{i === 0 ? ' (latest)' : ''}</option>)}
                         </Select>
                       </label>
@@ -205,20 +258,23 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                     {reading.saves === 'LEFT_ON_DATE' && (
                       <label style={{ fontSize: 12.5 }}>
                         <span style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}>Balance counted on</span>
-                        <input type="date" aria-label="Balance counted on" className={cx('btn')} style={{ fontWeight: 400 }} min={reading.from} max={reading.to} value={reading.asOfDate} onChange={(e) => e.target.value && change({ asOfDate: e.target.value })} />
+                        <input type="date" aria-label="Balance counted on" className={cx('btn')} style={{ fontWeight: 400 }} min={reading.from} max={reading.to} value={noDate ? '' : reading.asOfDate} onChange={(e) => e.target.value && change({ asOfDate: e.target.value })} />
                       </label>
                     )}
                   </div>
                   {reading.ledger && reading.ledger.months.length > 1 && (
                     <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                      One row per person per month: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} months are not used.
+                      {byDay ? 'The sheet has several balance dates' : 'One row per person per month'}: Apex uses {reading.ledger.label}. The {reading.ledger.otherRows} rows of the other {reading.ledger.months.length - 1} {byDay ? 'dates' : 'months'} are not used.
                     </p>
                   )}
-                  <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  {noDate && (
+                    <Box tone="bad"><b>The sheet does not say which day the balance was counted on.</b> Pick it under &quot;Balance counted on&quot; before you import.</Box>
+                  )}
+                  {!noDate && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
                     {reading.saves === 'LEFT_ON_DATE'
                       ? `Apex saves the days left on ${fullDate(reading.asOfDate)}; leave after that day counts against them.`
                       : 'Apex saves the days allowed for the whole year; leave in Apex counts against them.'}
-                  </p>
+                  </p>}
 
                   <details style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }} open={reading.missing.length > 0}>
                     <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>Columns ({reading.columns.filter((c) => c.field !== 'ignore').length} used of {reading.columns.length})</summary>
@@ -253,7 +309,13 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                       {reading.counts.change === 0 && reading.counts.problems === 0 && reading.counts.same > 0 && (
                         <Box tone="ok"><b>Nothing to import: every balance for {reading.ledger?.label ?? 'this sheet'} is already in Apex.</b></Box>
                       )}
-                      <Tiles tiles={[{ label: 'Will change', n: reading.counts.change }, { label: 'Already the same', n: reading.counts.same }, { label: 'Need you', n: reading.counts.problems, alert: true }]} />
+                      {twoAnswers.length > 0 && (
+                        <div role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, border: `1px solid ${toChoose ? 'var(--alert)' : 'var(--line)'}`, borderRadius: 10, padding: '8px 12px', marginTop: 12, fontSize: 13 }}>
+                          <span><b>{twoAnswers.length} {twoAnswers.length === 1 ? 'person has' : 'people have'} a different balance in the system.</b>{toChoose ? ' Choose the correct one before you import.' : ` ${twoAnswers.length - of('KEPT').length} from the sheet, ${of('KEPT').length} from the system.`}</span>
+                          <button type="button" className={cx('btn')} disabled={!!busy} onClick={() => setChoosing(true)}>{toChoose ? 'Choose' : 'Change'}</button>
+                        </div>
+                      )}
+                      <Tiles tiles={[{ label: 'Will change', n: reading.counts.change }, { label: 'Already the same', n: reading.counts.same }, ...(reading.counts.kept ? [{ label: 'Kept the system data', n: reading.counts.kept }] : []), { label: 'Need you', n: reading.counts.problems, alert: true }]} />
                       <Group title="Need you" lines={of('PROBLEM')} open alert>
                         {(l) => (
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 240px', gap: 10, alignItems: 'center', fontSize: 13 }}>
@@ -274,6 +336,7 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
                         )}
                       </Group>
                       <Group title="Will change" lines={of('CHANGE')} open={reading.counts.change <= 40} />
+                      <Group title="Kept the system data" lines={of('KEPT')} />
                       <Group title="Already the same" lines={of('SAME')} />
                     </>
                   )}
@@ -294,14 +357,33 @@ export function LeaveBalanceImportDialog({ years, onClose, onDone }: { years: nu
               <span />
               <span style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className={cx('btn')} disabled={busy === 'import'} onClick={onClose}>Cancel</button>
-                <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0} onClick={() => void go()}>
+                {toChoose > 0 ? <button type="button" className={cx('btn', 'p')} disabled={!!busy} onClick={() => setChoosing(true)}>Choose for {toChoose} {toChoose === 1 ? 'person' : 'people'}</button> : <button type="button" className={cx('btn', 'p')} disabled={!!busy || !reading || reading.missing.length > 0 || reading.counts.change === 0 || noDate} onClick={() => void go()}>
                   {busy === 'import' ? 'Saving…' : reading && reading.counts.change ? `Import ${reading.counts.change} ${reading.counts.change === 1 ? 'balance' : 'balances'}` : reading && reading.missing.length === 0 && reading.counts.problems === 0 && reading.counts.same > 0 ? 'Nothing to import' : 'Import'}
-                </button>
+                </button>}
               </span>
             </>
           )}
         </div>
       </div>
+      {choosing && reading && (
+        <ChooseSide
+          title={`${twoAnswers.length === 1 ? '1 person has' : `${twoAnswers.length} people have`} a different balance in the system and the sheet`}
+          hint="Click the correct one for each person. The other one is not used."
+          allChosen="Every person is chosen"
+          rows={twoAnswers.map((l) => ({
+            id: String(l.row),
+            name: l.name ?? l.sheetName,
+            detail: l.employeeId ?? `Row ${l.row}`,
+            system: { title: l.before, note: fromText(l) },
+            sheet: { title: l.after ?? '', note: `Row ${l.row} of ${reading.sheet}` },
+            chosenBefore: sides[String(l.row)],
+          }))}
+          busy={!!busy}
+          error={error}
+          onApply={(chosen) => void applySides(chosen)}
+          onBack={() => { setChoosing(false); setError(''); }}
+        />
+      )}
     </div>
   );
 }

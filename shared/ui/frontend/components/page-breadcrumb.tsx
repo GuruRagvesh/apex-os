@@ -27,14 +27,12 @@ const ROUTES: Array<[RegExp, BreadcrumbItem[]]> = [
   [/^\/users\/transfers/, [{ label: 'Users & Roles', href: '/users' }, { label: 'Transfers' }]],
   [/^\/users/, [{ label: 'Users & roles' }]],
   [/^\/departments/, [{ label: 'Departments' }]],
-  [/^\/assets/, [{ label: 'Inventory management' }]],
   [/^\/asset-forms/, [{ label: 'Asset forms' }]],
   [/^\/admin\/activity/, [{ label: 'Activity log' }]],
   [/^\/admin\/approvals/, [{ label: 'Home', href: '/dashboard' }, { label: 'Approvals' }]],
   [/^\/settings/, [{ label: 'Settings' }]],
   [/^\/profile\/resignation/, [{ label: 'Profile', href: '/profile' }, { label: 'Resignation' }]],
   [/^\/profile/, [{ label: 'Profile' }]],
-  [/^\/workday-notes/, [{ label: 'Workday notes' }]],
 ];
 
 const CrumbContext = createContext<{ set: (items: BreadcrumbItem[] | null) => void } | null>(null);

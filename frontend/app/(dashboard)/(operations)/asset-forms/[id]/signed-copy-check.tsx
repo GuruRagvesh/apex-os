@@ -20,7 +20,7 @@ export function SignedCopyCheck({ held, recipientName, remark, onRemark, busy, o
         </p>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">Open the copy under “Signed copies” and check both signatures. Completing the form records you as the checker; nothing moves in Inventory.</p>
+          <p className="text-sm text-[var(--text-secondary)]">Open the copy under “Signed copies” and check both signatures. Completing the form records you as the checker; nothing moves in Assets.</p>
           <label className="grid gap-1.5">
             <span className="apex-label">Admin remark <span className="font-normal text-[var(--text-tertiary)]">(optional)</span></span>
             <textarea value={remark} maxLength={500} rows={2} onChange={(event) => onRemark(event.target.value)} className="apex-input rounded-control px-3 py-2 text-sm" />

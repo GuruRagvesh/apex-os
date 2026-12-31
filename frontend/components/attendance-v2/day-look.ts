@@ -1,4 +1,5 @@
 import type { MyAttendanceDayV2 } from './my-attendance-v2-api';
+import { showsRegularized } from './status-presentation';
 
 /**
  * My Attendance calendar look (canvas page 21, board 1): the Home calendar's day colours,
@@ -21,7 +22,7 @@ export const DAY_FILTERS = [
 export type DayFilter = typeof DAY_FILTERS[number]['label'];
 
 const COLOR = Object.fromEntries(DAY_FILTERS.map(item => [item.label, item.color])) as Record<DayFilter, string>;
-export const WORKING_COLOR = '#18468B';
+export const WORKING_COLOR = 'var(--nm-link, #18468B)';
 
 const LATE_OR_SHORT = ['LATE', 'LATE_EXEMPTED', 'INSUFFICIENT_PRESENCE', 'INSUFFICIENT_EFFECTIVE_WORK'];
 
@@ -47,7 +48,7 @@ function lateOrShort(day: MyAttendanceDayV2): boolean {
 export function dayLook(day: MyAttendanceDayV2): DayLook | null {
   const review = isReviewDay(day);
   if (day.isInProgress) return { label: 'Working', color: WORKING_COLOR, review: false, planned: null };
-  if (day.modifiers.includes('REGULARIZED')) return { label: 'Regularized', color: COLOR.Regularized, review, planned: null };
+  if (showsRegularized(day)) return { label: 'Regularized', color: COLOR.Regularized, review, planned: null };
   // Review and day type are separate facts (as on Home): a late / short day awaiting
   // review stays orange; grey is only for days whose type is still unknown.
   const outcome = day.outcome === 'UNRESOLVED' && lateOrShort(day)

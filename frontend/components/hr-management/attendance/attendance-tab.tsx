@@ -1,6 +1,6 @@
 'use client';
 
-// HR Management -> Attendance. Four views behind the design's view cards:
+// HR Management -> Attendance. Four views behind one row of small buttons:
 // Attendance analytics, Daily register, Requests and Monthly register. Every
 // read goes through the HR endpoints (/hr-analytics/attendance*), which apply
 // the PR 1 scope rule on the server. Decisions, "Transfer to…", Other
@@ -8,7 +8,7 @@
 // are the Attendance Console's own, unchanged. The filter row and the KPI
 // cards sit in the green header, as on People.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { SearchableSelect, Select } from '@apex/shared-ui';
 import { useAuthStore } from '@apex/core-identity';
@@ -35,7 +35,13 @@ import { RegisterEmployeeDaysDrawer } from '../../attendance/RegisterEmployeeDay
 import a from './attendance.module.css';
 import { addDays, cx } from './attendance-ui';
 import { AttendanceImportDialog } from './attendance-import-dialog';
+import { ExportDialog } from './export-dialog';
+import { ImportChoice, type ImportKind } from './import-choice';
+import { HolidayImportDialog } from './holiday-import-dialog';
+import { LeaveBalanceImportDialog } from './leave-balance-import-dialog';
 import { LeaveBalances } from './leave-balances';
+import { registerEditApi } from './register-edit-api';
+import { LeaveNumberDialog, RegisterEditDialog, type EditTarget } from './register-edit';
 
 const IMPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 17v3h16v-3" /></svg>;
 
@@ -45,6 +51,8 @@ function isAdminRole(user: unknown): boolean {
   const name = typeof role === 'string' ? role : (role as { name?: string } | undefined)?.name;
   return name === 'ADMIN' || name === 'SUPER_ADMIN';
 }
+
+const EXPORT_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5" /><path d="M4 17v3h16v-3" /></svg>;
 
 const EMPTY: AttendanceFilters = { from: '', to: '', departmentId: '', type: '', search: '' };
 const VIEWS = ['analytics', 'daily', 'requests', 'monthly', 'balances'] as const;
@@ -59,42 +67,37 @@ export interface AttendanceFixture {
   requests: RequestsData;
 }
 
-const VIEW_CARDS: Array<{ key: View; title: string; text: string; icon: React.ReactNode }> = [
+const VIEW_CARDS: Array<{ key: View; title: string; icon: React.ReactNode }> = [
   {
     key: 'analytics',
     title: 'Attendance analytics',
-    text: 'Trends, patterns and business insights',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>,
   },
   {
     key: 'daily',
     title: 'Daily register',
-    text: 'Who is in today, every session · download for management',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
   },
   {
     key: 'requests',
     title: 'Requests',
-    text: 'Approve or reject leave and corrections',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 4h16v12H8l-4 4z" /><path d="M8 9h8M8 12h5" /></svg>,
   },
   {
     key: 'monthly',
     title: 'Monthly register',
-    text: "The month's final data, used for salary",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>,
   },
   {
     key: 'balances',
     title: 'Leave balances',
-    text: "Days left per person, from HR's sheet",
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 20h16" /><path d="M7 16V9M12 16V5M17 16v-4" /></svg>,
   },
 ];
 
 function viewFromHash(): View {
   const h = window.location.hash.slice(1);
-  // #import (the sidebar's Import sheet link) shows the daily register with the import dialog over it.
+  // #import (the sidebar's Import sheet link) shows the daily register with the import choice over it.
   if (h === 'import') return 'daily';
   return (VIEWS as readonly string[]).includes(h) ? (h as View) : 'analytics';
 }
@@ -125,6 +128,7 @@ function DayPanel({ rows, id, date, isHr, onPick, onReviews }: { rows: DailyRegi
         onPrev={at > 0 ? () => onPick(rows[at - 1].personId) : undefined}
         onNext={at < rows.length - 1 ? () => onPick(rows[at + 1].personId) : undefined}
         onOpenReviews={onReviews}
+        loadDay={attendanceApi.personDay}
       />
     </div>
   );
@@ -144,12 +148,22 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
   const [corrections, setCorrections] = useState(false);
-  const [busy, setBusy] = useState<'' | 'daily' | 'monthly'>('');
+  const [exporting, setExporting] = useState(false);
+  /** The registers show only the people who have left. */
+  const [left, setLeft] = useState(false);
   const [dayPerson, setDayPerson] = useState<string | null>(null);
   const [monthPerson, setMonthPerson] = useState<{ userId: string; name: string } | null>(null);
-  const [note, setNote] = useState('');
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<'' | 'choose' | ImportKind>('');
+  /** A number, a day or a row of the registers, open to edit or delete. */
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [leaveOf, setLeaveOf] = useState<{ userId: string; name: string } | null>(null);
   const [toast, setToast] = useState('');
+  const client = useQueryClient();
+  /** A change typed in a register: every page that is open reads the days again. */
+  const saved = async (msg: string) => {
+    setToast(msg);
+    await client.invalidateQueries();
+  };
   const { user } = useAuthStore();
   const canImport = isAdminRole(user);
   useEffect(() => {
@@ -175,11 +189,11 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const base = { retry: false, staleTime: 60_000, placeholderData: keepPreviousData, meta: { persist: false } } as const;
   const analytics = useQuery({ ...base, queryKey: attendanceKeys.analytics(filters), queryFn: () => attendanceApi.analytics(filters), enabled: !fixture });
   const data = fixture?.analytics ?? analytics.data;
-  // The sidebar's Import sheet link (#import): open the dialog for those allowed, then settle on the daily register.
+  // The sidebar's Import sheet link (#import): ask which sheet, for those allowed, then settle on the daily register.
   const importScope = data?.scope;
   useEffect(() => {
     if (window.location.hash !== '#import' || !importScope) return;
-    if (importScope === 'COMPANY' && canImport && !fixture) setImporting(true); // eslint-disable-line react-hooks/set-state-in-effect
+    if (importScope === 'COMPANY' && canImport && !fixture) setImporting('choose'); // eslint-disable-line react-hooks/set-state-in-effect
     window.history.replaceState(null, '', '#daily');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [importScope, canImport, fixture, view]);
@@ -190,23 +204,13 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const today = data?.range.today ?? '';
   const date = day || today;
   const mon = month || today.slice(0, 7);
-  const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date), queryFn: () => attendanceApi.daily(filters, date), enabled: !fixture && !!date && view === 'daily' });
-  const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon), queryFn: () => attendanceApi.monthly(filters, mon), enabled: !fixture && !!mon && view === 'monthly' });
+  // The financial year today falls in: the leave balance import offers it, the next one and the two before.
+  const fyNow = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
+  /** The financial year of the shown month: its paid leave left. */
+  const leaveYear = Number(mon.slice(0, 4)) - (Number(mon.slice(5, 7)) < (data?.range.fyStartMonth ?? 4) ? 1 : 0);
+  const daily = useQuery({ ...base, queryKey: attendanceKeys.daily(filters, date, left), queryFn: () => attendanceApi.daily(filters, date, left), enabled: !fixture && !!date && view === 'daily' });
+  const monthly = useQuery({ ...base, queryKey: attendanceKeys.monthly(filters, mon, left), queryFn: () => attendanceApi.monthly(filters, mon, left), enabled: !fixture && !!mon && view === 'monthly' });
   // "Other approvals" come from the review queue; the HR request summary still reads every type.
-
-  const download = async (which: 'daily' | 'monthly', format: 'xlsx' | 'zip' = 'xlsx') => {
-    if (fixture) return;
-    setBusy(which);
-    setNote('');
-    try {
-      if (which === 'daily') await attendanceApi.downloadDaily(filters, date);
-      else await attendanceApi.downloadMonthlyReport(filters, mon, format);
-    } catch {
-      setNote('The download did not work. Try again.');
-    } finally {
-      setBusy('');
-    }
-  };
 
   if (analytics.isError && !data) return <section className={p.card}><p className={p.sub}>{failText(analytics.error, 'Attendance')}</p></section>;
   if (!data) return <section className={p.card}><p className={p.sub}>Loading Attendance…</p></section>;
@@ -217,6 +221,8 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
   const filtered = !!(filters.departmentId || filters.type || filters.search);
   // HR and admins decide requests on HR approvals (owner, 14 Dec 2026); managers keep them here for their team.
   const onApprovals = data.scope === 'COMPANY' && !fixture;
+  // HR and admins change attendance from the registers; the server checks again.
+  const canEdit = data.scope === 'COMPANY' && !fixture;
   const openCorrections = () => {
     if (onApprovals) router.push(hrApprovalsHref('attendance', true));
     else {
@@ -268,11 +274,10 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
         <section className={cx('card')}><p className={p.empty}>No one reports to you yet, so there is nothing to show.</p></section>
       ) : (
         <div aria-busy={analytics.isFetching}>
-          {inWorkforce && <nav className={cx('vsw', data.scope === 'COMPANY' && 'imp')} aria-label="Attendance views">
+          {inWorkforce && <nav className={cx('views')} aria-label="Attendance views">
             {VIEW_CARDS.filter((v) => v.key !== 'analytics' && (v.key !== 'balances' || (data.scope === 'COMPANY' && !fixture)) && (v.key !== 'requests' || !onApprovals)).map((v) => (
               <button key={v.key} type="button" data-v={v.key} className={cx(view === v.key && 'on')} aria-pressed={view === v.key} onClick={() => show(v.key)}>
-                <i>{v.icon}</i>
-                <span><b>{v.title}</b><small>{v.text}</small></span>
+                {v.icon}{v.title}
               </button>
             ))}
             {data.scope === 'COMPANY' && (
@@ -282,12 +287,14 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
                 className={cx('act')}
                 disabled={!canImport || !!fixture}
                 title={canImport ? undefined : 'Admin or Super Admin only'}
-                onClick={() => setImporting(true)}
+                onClick={() => setImporting('choose')}
               >
-                <i>{IMPORT_ICON}</i>
-                <span><b>Import sheet</b><small>HR's attendance Excel, any layout</small></span>
+                {IMPORT_ICON}Import sheet
               </button>
             )}
+            <button type="button" data-v="export" className={cx('act')} disabled={!!fixture} onClick={() => setExporting(true)}>
+              {EXPORT_ICON}Export sheet
+            </button>
           </nav>}
 
           {view === 'analytics' && <AttendanceAnalytics data={data} />}
@@ -296,12 +303,14 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
             (dailyData ? (
               <AttendanceDaily
                 data={dailyData}
+                left={left}
+                onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setDayPerson(r.personId)}
+                onEdit={canEdit ? setEditing : undefined}
+                onSaved={saved}
                 filtered={filtered}
                 onPrev={() => setDay(addDays(date, -1))}
                 onNext={() => date < today && setDay(addDays(date, 1))}
-                onDownload={() => download('daily')}
-                downloading={busy === 'daily'}
                 onCorrections={() => {
                   openCorrections();
                 }}
@@ -314,24 +323,45 @@ export function AttendanceTab({ fixture }: { fixture?: AttendanceFixture } = {})
             (monthlyData ? (
               <AttendanceMonthly
                 data={monthlyData}
+                left={left}
+                onLeft={setLeft}
                 onPick={fixture ? undefined : (r) => setMonthPerson({ userId: r.personId, name: r.name })}
+                onEdit={canEdit ? setEditing : undefined}
+                onLeave={canEdit ? (r) => setLeaveOf({ userId: r.personId, name: r.name }) : undefined}
+                onSaveLeave={canEdit ? async (r, value) => {
+                  await registerEditApi.setLeaveNumbers(r.personId, { year: leaveYear, left: value });
+                  await saved(`${r.name}: Paid leave left saved`);
+                } : undefined}
                 filtered={filtered}
                 target={data.assumptions.targetPct.value}
                 canPrev={mon > addMonths(today.slice(0, 7), -MONTHS_BACK)}
                 onPrev={() => setMonth(addMonths(mon, -1))}
                 onNext={() => mon < today.slice(0, 7) && setMonth(addMonths(mon, 1))}
-                onDownload={(format) => download('monthly', format)}
-                downloading={busy === 'monthly'}
               />
             ) : monthly.isError ? failed(monthly.error, 'the monthly register') : loading('the monthly register'))}
 
           {view === 'balances' && data.scope === 'COMPANY' && !fixture && <LeaveBalances onToast={setToast} />}
 
-          {note && <p className={p.sub} role="alert" style={{ color: 'var(--alert)' }}>{note}</p>}
         </div>
       )}
+      {editing && <RegisterEditDialog target={editing} onClose={() => setEditing(null)} />}
+      {leaveOf && <LeaveNumberDialog userId={leaveOf.userId} name={leaveOf.name} year={leaveYear} onClose={() => setLeaveOf(null)} />}
       {dayPerson && dailyData && <DayPanel rows={dailyData.rows} id={dayPerson} date={date} isHr={data.scope === 'COMPANY'} onPick={setDayPerson} onReviews={() => { setDayPerson(null); openCorrections(); }} />}
-      {importing && <AttendanceImportDialog onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setToast(m); }} />}
+      {exporting && (
+        <ExportDialog
+          today={today}
+          month={view === 'monthly' ? mon : today.slice(0, 7)}
+          departments={data.filters.departments}
+          types={data.filters.types}
+          company={data.scope === 'COMPANY'}
+          onClose={() => setExporting(false)}
+          onDone={(m) => { setExporting(false); setToast(m); }}
+        />
+      )}
+      {importing === 'choose' && <ImportChoice onPick={setImporting} onClose={() => setImporting('')} />}
+      {importing === 'attendance' && <AttendanceImportDialog onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); }} />}
+      {importing === 'balances' && <LeaveBalanceImportDialog years={[1, 0, -1, -2].map((n) => fyNow + n)} onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); show('balances'); }} />}
+      {importing === 'holidays' && <HolidayImportDialog onClose={() => setImporting('')} onDone={(m) => { setImporting(''); setToast(m); }} />}
       {toast && <div className={cx('toast')} role="status">{toast}</div>}
       <RegisterEmployeeDaysDrawer employee={monthPerson} from={`${mon}-01`} to={monthEndOf(mon)} onClose={() => setMonthPerson(null)} />
     </TipProvider>

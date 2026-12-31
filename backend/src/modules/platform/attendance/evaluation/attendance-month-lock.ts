@@ -81,3 +81,8 @@ export async function lockAttendanceMonth(tx: any, month: string): Promise<void>
 }
 
 export const MONTH_LOCK_NAMESPACE_FOR_TEST = ATTENDANCE_MONTH_LOCK_NAMESPACE;
+
+/** Held while an attendance import is claimed, so two sheets started in the same moment cannot both run. */
+export async function lockAttendanceImportRun(tx: any): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('attendance-import-apply'))`;
+}

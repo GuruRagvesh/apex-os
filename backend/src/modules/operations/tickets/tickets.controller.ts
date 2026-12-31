@@ -8,6 +8,7 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { AttachmentStorage, TicketsService } from './tickets.service';
 import { formatOf, type ImportFormat } from '../../platform/attendance/import/template-upload';
 import { ticketImportPrompt } from './ticket-import-formats';
+import { ATTACHMENT_UPLOAD } from '../../platform/uploads/attachment-upload';
 import { UploadsService } from '../../platform/uploads/uploads.service';
 import { JwtAuthGuard } from '../../../shared/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
@@ -15,28 +16,6 @@ import { CurrentUser } from '../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../shared/decorators/roles.decorator';
 import { ROLES } from '../../../shared/constants/roles';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
-
-/** Ticket attachments: 5 MB; images, PDFs, common office documents, text and ZIP. */
-const TICKET_ATTACHMENT_UPLOAD = {
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
-    const ALLOWED_MIME = [
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'text/plain', 'text/csv',
-      'application/zip',
-    ];
-    if (ALLOWED_MIME.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new BadRequestException(`File type "${file.mimetype}" is not allowed`), false);
-    }
-  },
-};
 
 /** The ticket import template in one format, as a download. */
 async function sendImportTemplate(tickets: TicketsService, format: ImportFormat, res: Response) {
@@ -156,6 +135,30 @@ export class TicketsController {
     return this.ticketsService.getTaskCreationAssignees(user);
   }
 
+  // The people the ticket page's Change assignee list offers this caller.
+  // Static route: must stay above @Get(':id').
+  @Get('assignable-people')
+  @Header('Cache-Control', 'no-store')
+  getAssignablePeople(@CurrentUser() user: any) {
+    return this.ticketsService.getAssignablePeople(user);
+  }
+
+  // "Select all" on the Tickets page: the ids of every ticket the same filters list.
+  // Static route: must stay above @Get(':id').
+  @Get('select-ids')
+  @Header('Cache-Control', 'no-store')
+  selectAllIds(@Query() query: any, @CurrentUser() user: any) {
+    return this.ticketsService.selectAllIds(query, user);
+  }
+
+  // The projects the Tickets page's "Move to" pop-up offers this caller.
+  // Static route: must stay above @Get(':id').
+  @Get('move-projects')
+  @Header('Cache-Control', 'no-store')
+  getMoveProjects(@CurrentUser() user: any) {
+    return this.ticketsService.getMoveProjects(user);
+  }
+
   // The caller's own running clock (employee work or review) and its ticket.
   // Static route: must stay above @Get(':id').
   @Get('active-timer')
@@ -200,6 +203,25 @@ export class TicketsController {
     return this.ticketsService.createBulk(body?.tickets ?? [], user.id, user);
   }
 
+  // Move several tickets into one project. Every role may call it; the service
+  // checks each ticket and the project against the caller's own access.
+  @Post('move-to-project')
+  moveToProject(@Body() body: { ticketIds?: unknown; projectId?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.moveToProject(body?.ticketIds, body?.projectId, user);
+  }
+
+  // Move several tickets to In progress, Under review or Done. The first route
+  // only checks the selection; the second re-checks every ticket and moves it.
+  @Post('move-to-status/check')
+  checkStatusMove(@Body() body: { ticketIds?: unknown; status?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.checkStatusMove(body?.ticketIds, body?.status, user);
+  }
+
+  @Post('move-to-status')
+  moveToStatus(@Body() body: { ticketIds?: unknown; status?: unknown; note?: unknown }, @CurrentUser() user: any) {
+    return this.ticketsService.moveToStatus(body?.ticketIds, body?.status, body?.note, user);
+  }
+
   // Parse + validate an uploaded .xlsx and return a per-row preview. Creates nothing —
   // the client reviews the preview, then submits the valid rows to POST /tickets/bulk.
   @Post('import-preview')
@@ -220,7 +242,7 @@ export class TicketsController {
   // the file is for (purpose, or the legacy isPoc flag). Ownership, locking
   // and the review cycle are decided by the service.
   @Post(':id/attachments')
-  @UseInterceptors(FileInterceptor('file', TICKET_ATTACHMENT_UPLOAD))
+  @UseInterceptors(FileInterceptor('file', ATTACHMENT_UPLOAD))
   uploadAttachment(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
@@ -243,7 +265,7 @@ export class TicketsController {
   // Submit for review with optional proof of completion, in one transaction.
   // No file is the plain submission ("Skip for now").
   @Post(':id/submit-review')
-  @UseInterceptors(FileInterceptor('file', TICKET_ATTACHMENT_UPLOAD))
+  @UseInterceptors(FileInterceptor('file', ATTACHMENT_UPLOAD))
   submitForReview(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File | undefined,

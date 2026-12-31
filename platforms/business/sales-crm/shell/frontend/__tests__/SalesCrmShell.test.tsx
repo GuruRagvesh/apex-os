@@ -238,7 +238,7 @@ describe("embedded in the main Apex screen (the default, owner 14 Dec 2026)", ()
   });
 
   it.each([
-    ["/sales-crm", "Sales Dashboard"], ["/sales-crm/dashboard", "Sales Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/deals", "Deals"],
+    ["/sales-crm", "Sales Dashboard"], ["/sales-crm/dashboard", "Sales Dashboard"], ["/sales-crm/leads", "Leads"], ["/sales-crm/journey", "Client journey"], ["/sales-crm/deals", "Deals"],
     ["/sales-crm/clients", "Clients"], ["/sales-crm/trainers", "Trainers"], ["/sales-crm/database", "Database"], ["/sales-crm/settings", "Settings"],
   ])("%s has no bar, search, theme button or Quick Add of its own; its name stays for screen readers (owner, 17 Dec 2026)", (path, name) => {
     mockPath = path;

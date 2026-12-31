@@ -9,6 +9,8 @@ Visual reference: the design canvas, page 10 "Design decisions" (boards *Pick by
 
 ## 0. Ground rules
 
+0. **Colours follow the theme (owner, 2026-12-29).** The blues below are for the Blue theme. In the Green theme the same parts are green: see [DESIGN-GREEN.md](DESIGN-GREEN.md). Build with the theme variables (`var(--accent)`...), never a fixed blue or green, and check both themes.
+
 1. **Restyling never removes logic.** If a control is removed or merged, its job moves to the control that stays (filters, pickers, steps such as months → days → day record).
 2. **Minimal words.** No helper or explanation lines under titles. Details go in a hover tooltip. Labels name the thing ("Leave Analysis", not "Click here").
 3. **Same fix everywhere.** A UI rule applies to every role (Employee, TL, Manager, HR, Admin, Super Admin) and every theme that shows that element.
@@ -194,6 +196,7 @@ Text 14px semibold, side padding 12–16px, radius 12px.
   3. **Content:** KPIs, then the chart, calendar or list.
 - A single control may sit at the right of the title row when a second row would only waste space:
   - **Close (×):** pop-ups and inline boxes (My ticket defaults).
+  - **Attendance (Home):** title on the left; person, month, Colours and Leave Analysis on the right, all on one line; they wrap only when there is no room (owner, 29 Dec 2026).
   - **One action:** the Review box keeps Pause review beside its title; Default tickets keeps its chips, View all and Customize on one line.
   - **A toggle with its buttons:** a ticket card puts Task / Query / Help on the same row as Duplicate and Remove.
 - Fixed cases:
@@ -219,6 +222,8 @@ Three themes:
 3. **Green** — white base with green and black as the main colours, a little grey.
 
 Dark and Green values get their own sections once their palettes are picked.
+
+Green theme: day colours are in `DESIGN-GREEN.md`, night (black) colours in `DESIGN-GREEN-NIGHT.md`.
 
 ---
 

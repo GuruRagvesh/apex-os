@@ -52,13 +52,3 @@ describe('Attendance tab decisions use the Console review-queue endpoint', () =>
     expect(sent()[0]).toEqual(['/review-queue/SALES_CRM_ACCESS_REQUEST/s-1/decision', { decision: 'REJECT', reason: 'Not needed' }]);
   });
 });
-
-describe("Monthly report download: the HR register's own people, the Console's file", () => {
-  it.each(['xlsx', 'zip'] as const)('%s: HR endpoint with the month, format and the register filters', async (format) => {
-    await attendanceApi.downloadMonthlyReport({ departmentId: 'd1', type: undefined, search: ' Asha ' } as never, '2026-11', format);
-    expect(get).toHaveBeenCalledTimes(1);
-    expect(get.mock.calls[0][0]).toBe('/hr-analytics/attendance/monthly/export');
-    expect(get.mock.calls[0][1]).toEqual({ params: { month: '2026-11', format, departmentId: 'd1', search: 'Asha' }, responseType: 'blob' });
-    expect(String(get.mock.calls[0][0])).not.toContain('/attendance/console/');
-  });
-});

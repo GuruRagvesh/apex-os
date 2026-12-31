@@ -33,7 +33,7 @@ function formsSetup(form: any = {}) {
     assetFormDocument: { findFirst: jest.fn().mockResolvedValue({ createdAt: new Date('2026-12-07T09:00:00Z') }) },
     assetAllocation: { create: jest.fn().mockResolvedValue({ id: 'alloc-1' }), update: jest.fn(), findFirst: jest.fn() },
     assetAuditEvent: { create: jest.fn() },
-    assetSignature: { create: jest.fn() },
+    assetSignature: { create: jest.fn(), findFirst: jest.fn().mockResolvedValue({ id: 'photo-1' }) },
   };
   const prisma: any = {
     user: { findUnique: jest.fn().mockResolvedValue(HR), findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
@@ -122,7 +122,7 @@ describe('POST /asset-forms/:id/printed (markPrinted)', () => {
 });
 
 describe('online submit, cancel and resend with the new statuses', () => {
-  const submitBody = { acknowledged: true, details: DETAILS, issuedById: 'hr-1', items: [entry] };
+  const submitBody = { acknowledged: true, signature: { method: 'PHOTO', photoId: 'photo-1' }, details: DETAILS, issuedById: 'hr-1', items: [entry] };
 
   it.each(['PRINTED', 'SIGNED_COPY_RECEIVED'])('the employee can still submit a %s form online; the claim uses that status', async (status) => {
     const { tx, service } = formsSetup({ status });

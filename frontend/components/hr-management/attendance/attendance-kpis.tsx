@@ -58,7 +58,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
   const lt = leaveDays(a) || 1;
   const ns = ok && a.expected ? (a.noShow / a.expected) * 100 : null;
   const ur = a.missingIn + a.missingOut;
-  const urp = ok && inD ? (ur / inD) * 100 : null;
+  const urp = ok && a.cameIn ? (ur / a.cameIn) * 100 : null;
   const um = Math.max(a.missingIn, a.missingOut, 1);
   const dw = k.decisions;
   const old = dw.oldestDays ?? 0;
@@ -135,7 +135,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
       <Group title="Process" d={2}>
         <Card
           label="Unresolved attendance"
-          tip={tipOf('Unresolved attendance', 'Days where someone forgot to punch in or out.')}
+          tip={tipOf('Unresolved attendance', 'Share of days people came in where a punch in or out is missing.')}
           value={<Count value={urp} format={PC} />}
           viz={
             <div className={cx('mb2')}>
@@ -143,7 +143,7 @@ export function AttendanceKpis({ data }: { data: AttendanceTabData }) {
               <i style={{ height: ok ? Math.max(2, (a.missingOut / um) * 24) : 2 }} />
             </div>
           }
-          sub={ok ? <><b>{IN(ur)}</b> days · in <b>{a.missingIn}</b> · out <b>{a.missingOut}</b></> : none}
+          sub={ok ? <><b>{IN(ur)}</b> of <b>{IN(a.cameIn)}</b> days · in <b>{a.missingIn}</b> · out <b>{a.missingOut}</b></> : none}
         />
         <Card
           label="Decisions waiting"

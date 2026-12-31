@@ -198,14 +198,14 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
           </button>
         ))}
         {(!announcementsOnly || items.length > 0) && <section aria-label={announcementsOnly ? 'Breaking news' : 'Announcements and reminders ticker'}
-          className="apex-news-ticker relative flex min-h-[64px] w-full items-center overflow-hidden rounded-[20px] border border-[var(--apex-line,#E3E7EE)] bg-white/90 shadow-[inset_0_1px_0_#fff,0_1px_2px_rgba(0,11,43,0.04),0_8px_24px_rgba(0,11,43,0.05)] dark:border-slate-700 dark:bg-slate-900"
+          className="apex-news-ticker relative flex min-h-[64px] w-full items-center overflow-hidden rounded-[20px] border border-[var(--apex-line,#E3E7EE)] bg-white/90 shadow-[inset_0_1px_0_var(--nm-box,#fff),0_1px_2px_rgba(0,11,43,0.04),0_8px_24px_rgba(0,11,43,0.05)] dark:border-slate-700 dark:bg-slate-900"
         >
           <div className="relative z-10 flex h-[64px] shrink-0 items-center gap-3 bg-white px-3 dark:bg-slate-900 sm:px-4">
             <span className="flex shrink-0 items-center justify-center text-[var(--apex-brand,#18468B)] dark:text-blue-300">
               <Megaphone size={20} strokeWidth={1.8} aria-hidden="true" />
             </span>
             <span className="hidden sm:block">
-              <span className="block text-xs font-bold uppercase tracking-[0.06em] text-[#646C7C] dark:text-blue-300">APEX OS</span>
+              <span className="block text-xs font-bold uppercase tracking-[0.06em] text-[var(--nm-grey,#646C7C)] dark:text-blue-300">APEX OS</span>
               <span className="block text-sm font-bold text-[var(--apex-ink,#0A1B42)] dark:text-slate-100">{announcementsOnly ? 'Breaking news' : 'Live updates'}</span>
             </span>
           </div>
@@ -227,7 +227,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
                           <Icon size={14} className="shrink-0 text-[var(--apex-brand,#18468B)] dark:text-blue-300" aria-hidden="true" />
                           <span className="text-xs font-bold text-[var(--apex-brand,#18468B)] dark:text-blue-300">{item.category}</span>
                           <span className="max-w-[280px] truncate text-sm font-bold text-[var(--apex-ink,#0A1B42)] group-hover:text-[var(--apex-brand,#18468B)] dark:text-slate-100">{item.title}</span>
-                          <span className="max-w-[260px] truncate text-sm text-[#646C7C] dark:text-slate-400">{item.summary}</span>
+                          <span className="max-w-[260px] truncate text-sm text-[var(--nm-grey,#646C7C)] dark:text-slate-400">{item.summary}</span>
                         </button>
 
                       </div>;
@@ -241,7 +241,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
           </div>
 
           <div className="relative z-10 flex h-[64px] shrink-0 items-center gap-2 bg-white px-2 dark:bg-slate-900 sm:px-3">
-            {error && onRetry && <button type="button" onClick={onRetry} className="mr-1 text-xs font-medium text-blue-600 underline">Retry</button>}
+            {error && onRetry && <button type="button" onClick={onRetry} className="mr-1 text-xs font-medium text-[var(--apex-brand,#2563eb)] underline">Retry</button>}
             {canManageAnnouncements && <>
               <button type="button" onClick={() => openEditor(null)} aria-label="Create announcement" title="New announcement"
                 className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--apex-line,#E3E7EE)] bg-white text-[var(--apex-brand,#18468B)] transition-colors hover:bg-[var(--apex-wash,#F0F7FF)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-slate-800">
@@ -269,7 +269,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
           <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[85vh] w-[min(92vw,540px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl focus:outline-none dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-medium text-blue-600">{selectedCritical ? 'Critical announcement' : selectedItem?.category ?? 'APEX OS live updates'}</p>
+                <p className="text-xs font-medium text-[var(--apex-brand,#2563eb)]">{selectedCritical ? 'Critical announcement' : selectedItem?.category ?? 'APEX OS live updates'}</p>
                 <Dialog.Title className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">{selectedCritical?.title ?? selectedItem?.title ?? 'Announcements'}</Dialog.Title>
               </div>
               <Dialog.Close className="rounded-md p-1 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-slate-800" aria-label="Close details"><X size={18} /></Dialog.Close>
@@ -282,7 +282,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
             {!selectedCritical && !selectedItem && <div className="mt-4 space-y-2">
               {items.map((item) => <button key={item.key} type="button" onClick={() => setSelectedKey(item.key)}
                 className="block w-full rounded-lg bg-blue-50 px-3 py-2 text-left text-sm hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:bg-slate-800 dark:hover:bg-slate-700">
-                <span className="block text-[11px] font-medium text-blue-600 dark:text-blue-300">{item.category}</span>
+                <span className="block text-[11px] font-medium text-[var(--apex-brand,#2563eb)] dark:text-blue-300">{item.category}</span>
                 <span className="font-medium text-slate-800 dark:text-slate-100">{item.title}</span>
                 <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{item.summary}</span>
               </button>)}
@@ -302,7 +302,7 @@ export function SmartAnnouncementsCarousel({ data, announcementsOnly = false, lo
           <Dialog.Overlay className="fixed inset-0 z-[130] bg-slate-950/30 backdrop-blur-[3px]" />
           <Dialog.Content className="fixed left-1/2 top-1/2 z-[131] w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-blue-100 bg-white p-6 shadow-2xl focus:outline-none dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-start justify-between gap-3">
-              <div><p className="text-xs font-semibold uppercase tracking-wider text-blue-600">APEX OS live updates</p>
+              <div><p className="text-xs font-semibold uppercase tracking-wider text-[var(--apex-brand,#2563eb)]">APEX OS live updates</p>
                 <Dialog.Title className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{editing ? 'Edit today’s announcement' : 'New announcement'}</Dialog.Title></div>
               <Dialog.Close className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close"><X size={18} /></Dialog.Close>
             </div>

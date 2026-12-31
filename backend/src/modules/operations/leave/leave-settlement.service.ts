@@ -140,7 +140,7 @@ export class LeaveSettlementService {
       if (leave.isHalfDay) throw new ForbiddenException('Comp Off requests must cover whole working days');
       if (requestedDays < 1) throw new ForbiddenException('Comp Off requests must cover at least one working day');
       if (!this.compOff) throw new ForbiddenException('Comp Off settlement is unavailable');
-      const consumed = await this.compOff.consumeForDays(tx, leave.userId, leave.id, requestedDays);
+      const consumed = await this.compOff.consumeForDays(tx, leave.userId, leave.id, requestedDays, leave.startDate);
       if (!consumed) {
         throw new ForbiddenException(
           `This request needs ${requestedDays} unexpired Comp Off credit(s), ` +
@@ -153,6 +153,11 @@ export class LeaveSettlementService {
     const bucket = bucketOf(leave);
     // Unpaid leave is unpaid by request; nothing is drawn from a bucket.
     if (!bucket) return this.split(requestedDays, 0);
+
+    // Under the attendance and leave rules the ledger is the answer. This split is
+    // what is expected today; the days themselves settle it.
+    const available = await this.balance.ruledAvailable(leave.userId, leave.startDate, leave.id);
+    if (available !== null) return this.split(requestedDays, available);
 
     const year = this.tva.financialYear(leave.startDate).startYear;
     let allocation: number;

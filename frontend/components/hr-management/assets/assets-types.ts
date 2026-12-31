@@ -249,7 +249,7 @@ export interface RegisterAssetRow {
   serial: string | null;
   warrantyEndsOn: string | null;
   condition: AssetCondition | null;
-  /** The company / entity that owns or rents it: Company, VRN or Dot & Dash. */
+  /** The company / entity that owns or rents it: Company, VRN, Dot & Dash or a rental company typed by hand. */
   entityName: string | null;
   ownership: string;
   vendor: string | null;
@@ -308,12 +308,14 @@ export interface AssetRequestRow {
   decision: string | null;
   /** 'ticket' = decide through /asset-tickets/:id/decide; 'legacy' = PATCH /assets/requests/:id (admins). */
   via: 'ticket' | 'legacy';
+  /** The ticket behind the request: a click on the row opens it. */
+  ticketId?: string | null;
   /** Waiting for a decision. */
   open: boolean;
   // Block 7 item 3a (optional: the dev fixture predates them).
   /** The kind in words ("Give to a colleague"); show this, not the raw request type. */
   kindLabel?: string;
-  /** HR's next button: decide (Approve / Reject), ready (Mark ready), handover (Handed over); null when nothing is left. */
+  /** HR's next button: decide (Approve / Reject), ready (Ready to collect), handover (Handed over); null when nothing is left. */
   next?: 'decide' | 'ready' | 'handover' | null;
   /** Give to a colleague: who it goes to; null when not recorded. */
   transferTo?: string | null;
@@ -324,6 +326,8 @@ export interface AssetRequestRow {
   handedOverOn?: string | null;
   cancelledOn?: string | null;
   cancelReason?: string | null;
+  /** Its asset is on an earlier open ticket: why it waits, in words. */
+  onHold?: string | null;
   /** How many photos the request has; a "Photo" tag shows when any. */
   photos?: number;
   /** Block 7 item 8: waiting for this manager before HR ("Not recorded" when unnamed); null otherwise. */
@@ -335,7 +339,8 @@ export interface AssetRequestRow {
 export type FormPurpose = 'ASSIGN' | 'HANDOVER';
 export type RequestForm =
   | { kind: 'open'; id: string; code: string; status: string }
-  | { kind: 'send'; purposes: FormPurpose[] }
+  /** together: Give to a colleague, sent at once (one form to each person). */
+  | { kind: 'send'; purposes: FormPurpose[]; together?: boolean }
   | { kind: 'none'; why: string };
 
 export interface AssetsRequestsData {

@@ -415,11 +415,13 @@ export class AssetsService {
     const unretire = statusChanged && hasLeftCompany(before.status) && before.retiredAt ? { retiredAt: null, retiredById: null, retiredReason: null } : {};
     const fields = readRegisterFields(body);
     if (fields.specs) await this.assertTypeHasSpecs(body.assetTypeId !== undefined ? clean(body.assetTypeId) as string | null : before.assetTypeId);
+    // "+ New type": the typed name is added as a type (or found, if Apex has it).
+    const newTypeId = String(body.assetTypeName ?? '').trim() ? await this.resolveAssetType(this.prisma, user, body, '') : undefined;
     const row = await this.prisma.companyAsset.update({ where: { id }, data: {
       ...this.registerFieldData(before, body, fields),
       ...(body.assetCode !== undefined && { assetCode: String(body.assetCode).trim().toUpperCase() }),
       ...(body.brandModel !== undefined && { brandModel: String(body.brandModel).trim() }),
-      ...(body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
+      ...(newTypeId ? { assetTypeId: newTypeId } : body.assetTypeId !== undefined && { assetTypeId: clean(body.assetTypeId) as string | null }),
       ...(body.specification !== undefined && { specification: clean(body.specification) as string | null }),
       ...(body.modelNumber !== undefined && { modelNumber: clean(body.modelNumber) as string | null }),
       ...(body.ownership !== undefined && { ownership: String(body.ownership).toUpperCase() }),

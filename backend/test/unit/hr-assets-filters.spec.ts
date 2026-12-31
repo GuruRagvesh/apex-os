@@ -212,7 +212,7 @@ describe('filter validation (the same pipe options as main.ts)', () => {
     await expect(run(AssetsRegisterQueryDto, { entity: 'none', category: 'none', model: 'none', age: '4' })).resolves.toBeDefined();
   });
   it('rejects values outside the lists', async () => {
-    await bad(AssetsQueryDto, { entity: 'Someone Else' });
+    await bad(AssetsQueryDto, { entity: 'x'.repeat(61) });
     await bad(AssetsQueryDto, { status: 'LEFT' });
     await bad(AssetsQueryDto, { ownership: 'LEASED' });
     await bad(AssetsQueryDto, { year: '2025' });

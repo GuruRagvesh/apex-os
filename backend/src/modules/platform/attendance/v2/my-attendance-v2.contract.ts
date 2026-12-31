@@ -539,8 +539,8 @@ export function mapDay(input: MapDayInput): MyAttendanceDayV2 {
   }
 
   if (input.anySessionAutoClosed) modifiers.add('AUTO_CLOSED');
-  if (input.hasWorkEvidence && outcome === 'HOLIDAY') modifiers.add('WORKED_ON_HOLIDAY');
-  if (input.hasWorkEvidence && outcome === 'WEEKLY_OFF') modifiers.add('WORKED_ON_WEEKLY_OFF');
+  if (result.calculationReason === 'WORKED_ON_HOLIDAY' || (input.hasWorkEvidence && outcome === 'HOLIDAY')) modifiers.add('WORKED_ON_HOLIDAY');
+  if (result.calculationReason === 'WORKED_ON_WEEKLY_OFF' || (input.hasWorkEvidence && outcome === 'WEEKLY_OFF')) modifiers.add('WORKED_ON_WEEKLY_OFF');
 
   // Classification precedence: short hours is a PRESENT-day outcome detail,
   // never a second bucket for leave, half day or absence. A regularized day is
@@ -762,6 +762,8 @@ const EXPLANATION: Record<string, string> = {
   COMPANY_CLOSURE: 'The company was closed on this date.',
   HOLIDAY: 'This was a company holiday.',
   WEEKLY_OFF: 'This was your weekly off.',
+  WORKED_ON_HOLIDAY: 'This was a company holiday and you worked.',
+  WORKED_ON_WEEKLY_OFF: 'This was your weekly off and you worked.',
   SPECIAL_WORKING_DAY_WORKED: 'This was a special working day and you worked it.',
   APPROVED_PAID_LEAVE: 'You were on approved paid leave.',
   APPROVED_UNPAID_LEAVE: 'You were on approved unpaid leave.',

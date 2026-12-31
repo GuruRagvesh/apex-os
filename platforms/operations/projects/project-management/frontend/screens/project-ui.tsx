@@ -26,7 +26,7 @@ export const FIELD_LABEL = 'mb-1.5 block text-[12px] font-bold leading-4 text-[v
 export const INPUT = 'apex-input !h-10 !rounded-[12px] !text-[14px] w-full';
 export const SELECT = 'apex-select !h-10 !rounded-[12px] !text-[14px] w-full';
 export const TEXTAREA = 'apex-input !rounded-[12px] !text-[14px] resize-none w-full';
-export const OVERDUE_RED = '#C25555';
+export const OVERDUE_RED = 'var(--nm-red, #C25555)';
 
 /** Tinted badge: dot + word, light border (same style as ticket stage badges). */
 export function ToneBadge({ tone, size = 'sm', title }: { tone: HeroTone; size?: 'sm' | 'md'; title?: string }) {
@@ -117,7 +117,7 @@ export function FilterSelect({ className = '', children, searchable = false, ...
 export function ProgressBar({ value, height = 6 }: { value: number; height?: number }) {
   return (
     <div className="w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]" style={{ height }} role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full bg-[var(--apex-brand,#18468B)] transition-all" style={{ width: `${value}%` }} />
+      <div className="h-full rounded-full bg-[var(--nm-fill,var(--apex-brand,#18468B))] transition-all" style={{ width: `${value}%` }} />
     </div>
   );
 }
@@ -182,7 +182,7 @@ export function DetailsGrid({ cells }: { cells: DetailCell[] }) {
           {c.key !== '__filler' && (
             <>
               <dt className="text-[12px] leading-4 text-[var(--text-secondary)]">{c.label}</dt>
-              <dd className={cn('m-0 mt-0.5 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]', c.danger ? 'text-[#C25555]' : 'text-[var(--text-primary)]')}>
+              <dd className={cn('m-0 mt-0.5 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]', c.danger ? 'text-[var(--nm-red,#C25555)]' : 'text-[var(--text-primary)]')}>
                 {c.value}
               </dd>
             </>

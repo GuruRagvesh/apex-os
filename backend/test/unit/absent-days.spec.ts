@@ -12,7 +12,7 @@ const HR = { id: 'h1', name: 'Test HR', role: 'EMPLOYEE', isHR: true };
 const ADMIN = { id: 'a1', name: 'Test Admin', role: 'SUPER_ADMIN' };
 const LEAD = { id: 'l1', name: 'Test Lead', role: 'EMPLOYEE' };
 
-function rig(opts: { days?: any[]; balances?: any[]; imports?: any[]; answers?: any[]; monthClose?: any; reviseFails?: boolean } = {}) {
+function rig(opts: { days?: any[]; balances?: any[]; imports?: any[]; answers?: any[]; monthClose?: any; reviseFails?: boolean; reviews?: any[] } = {}) {
   const answers: any[] = [...(opts.answers ?? [])];
   const leaves: any[] = [];
   const days = opts.days ?? [];
@@ -41,7 +41,9 @@ function rig(opts: { days?: any[]; balances?: any[]; imports?: any[]; answers?: 
       findMany: jest.fn(() => Promise.resolve(opts.monthClose ? [opts.monthClose] : [])),
       findUnique: jest.fn(() => Promise.resolve(opts.monthClose ?? null)),
     },
+    operationalEvent: { findMany: jest.fn(() => Promise.resolve(opts.reviews ?? [])) },
     leaveRequest: {
+      findMany: jest.fn(() => Promise.resolve([{ id: 'late1' }])),
       count: jest.fn(() => Promise.resolve(0)),
       create: jest.fn(({ data }: any) => { const l = { id: `lv${leaves.length + 1}`, ...data }; leaves.push(l); return Promise.resolve(l); }),
       update: jest.fn(({ where, data }: any) => { Object.assign(leaves.find((l) => l.id === where.id), data); return Promise.resolve(); }),
@@ -100,6 +102,24 @@ describe('which days are listed', () => {
     expect(out.startsAfter).toBe('2026-11-30');
     expect(prisma.employeeLeaveBalance.findMany.mock.calls[0][0].where.userId).toBeUndefined();
     expect(prisma.attendanceImportRow.groupBy.mock.calls[0][0].where.userId).toEqual({ not: null });
+  });
+
+  it('HR to review: a day put aside in a closed month is listed before any import, until HR keeps it as recorded', async () => {
+    const day = { id: 'd1', ...absent('u1', '2026-07-03') };
+    const reviews = [{ entityId: 'd1', timestamp: new Date('2026-12-10T06:00:00Z'), metadata: { leaveRequestId: 'late1', reason: 'MONTH_CLOSED' } }];
+    // Answered as absent before the leave was approved: still to review.
+    const { service, answers, prisma } = rig({ days: [day], reviews, answers: [{ id: 'c0', userId: 'u1', businessDate: D('2026-07-03'), decision: 'ABSENT', actorName: 'Test HR', decidedAt: new Date('2026-12-01T06:00:00Z') }] });
+    prisma.absentDayCheck.update = jest.fn(({ data }: any) => { Object.assign(answers[0], data); return Promise.resolve(); });
+    const out = await service.list(HR);
+    expect(out.open).toEqual([expect.objectContaining({ userId: 'u1', date: '2026-07-03', review: true, blocked: 'The month was already closed for payroll, so nothing was changed.' })]);
+    const kept = await service.decide(HR, { items: [{ userId: 'u1', date: '2026-07-03' }], decision: 'ABSENT' });
+    expect(kept.results[0]).toMatchObject({ ok: true, message: 'Kept as recorded.' });
+    expect((await service.list(HR)).open).toEqual([]);
+  });
+
+  it('a review whose leave was cancelled since is no longer listed', async () => {
+    const { service } = rig({ days: [{ id: 'd1', ...absent('u1', '2026-07-03') }], reviews: [{ entityId: 'd1', timestamp: new Date(), metadata: { leaveRequestId: 'gone', reason: 'MONTH_CLOSED' } }] });
+    expect((await service.list(HR)).open).toEqual([]);
   });
 
   it('a team lead sees the days but cannot answer', async () => {

@@ -16,6 +16,8 @@ describe('safe CSV', () => {
     expect(safeCsvCell(null)).toBe('');
     expect(safeCsvCell(undefined)).toBe('');
     expect(safeCsvCell(12.5)).toBe('12.5');
+    expect(safeCsvCell(-6.5)).toBe('-6.5');
+    expect(safeCsvCell('-6.5')).toBe("'-6.5");
   });
 
   it('builds a BOM-prefixed CRLF file', () => {

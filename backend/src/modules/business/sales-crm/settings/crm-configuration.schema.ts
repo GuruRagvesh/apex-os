@@ -147,6 +147,7 @@ const VALIDATORS: Record<EditableConfigKey, Validator> = {
   sla_follow_up: slaHours,
   sla_payment_follow_up: slaHours,
   sla_sourcing: slaHours,
+  journey_stuck_days: record({ follow_up: integer(1, 365), proposal: integer(1, 365) }),
   sla_rules: ruleList(
     {
       id: ruleId,

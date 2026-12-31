@@ -69,6 +69,7 @@ function rig(over: any = {}) {
     // void-returning lock asked for as a query is rejected here too.
     ...makeRawSqlDouble((sql, args) => { locks.push([sql, ...args]); return []; }),
     attendanceImportBatch: {
+      findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => {
         // Simulates another worker claiming the batch mid-run.
         if (over.stealAfterRows !== undefined && created.length >= over.stealAfterRows) {
@@ -103,6 +104,7 @@ function rig(over: any = {}) {
             (r) => r.userId === where.userId && ['NEW', 'CHANGE'].includes(r.classification),
           ).length;
         }
+        if (where.applyState) return rows.filter((r) => r.applyState === where.applyState).length;
         const cls = where.classification;
         const override = {
           INVALID: over.invalidRows,
@@ -130,6 +132,7 @@ function rig(over: any = {}) {
             (state === undefined || r.applyState === state),
         );
       }),
+      findUnique: jest.fn(async ({ where }: any) => rows.find((r) => r.id === where.id) ?? null),
       update: jest.fn(async ({ where, data }: any) => {
         rowUpdates.push({ id: where.id, ...data });
         const row = rows.find((r) => r.id === where.id);
@@ -329,7 +332,7 @@ describe('apply executes against the present, not the preview', () => {
     await service.apply(HR, 'batch-1');
 
     // BULK_IMPORT is what makes the settlement gate refuse a closed period.
-    expect(revised[0].opts).toEqual({ authority: 'BULK_IMPORT' });
+    expect(revised[0].opts).toEqual({ authority: 'BULK_IMPORT', skipLedger: true });
   });
 
   it('14. it takes the shared month lock before reading anything', async () => {
@@ -391,6 +394,50 @@ describe('apply executes against the present, not the preview', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════
+describe('a busy database does not lose a day', () => {
+  const approved = (over: any = {}) => rig({ status: 'APPROVED', approvedById: 'hr-2', ...over });
+  const expired = () => Object.assign(new Error('Transaction already closed'), { code: 'P2028' });
+  /** The claim is the first transaction; the day's own come after it. */
+  const failDayTimes = (prisma: any, client: any, times: number, error: () => Error, saveFirst = false) => {
+    let calls = 0;
+    prisma.$transaction.mockImplementation(async (fn: any) => {
+      calls += 1;
+      if (calls === 1 || calls > times + 1) return fn(client);
+      if (saveFirst) await fn(client);
+      throw error();
+    });
+  };
+
+  it('tries the day again, and gives each day long enough to wait', async () => {
+    const { service, prisma, client, created } = approved();
+    failDayTimes(prisma, client, 1, expired);
+    expect(await service.apply(HR, 'batch-1')).toMatchObject({ status: 'APPLIED', applied: 1, failed: 0 });
+    expect(created).toHaveLength(1);
+    expect(prisma.$transaction.mock.calls.at(-1)[1]).toEqual({ maxWait: 15_000, timeout: 45_000 });
+  });
+
+  it('does not write the day twice when only the answer was lost', async () => {
+    const { service, prisma, client, created } = approved();
+    failDayTimes(prisma, client, 1, () => Object.assign(new Error('closed'), { code: 'P1017' }), true);
+    expect(await service.apply(HR, 'batch-1')).toMatchObject({ applied: 1, stale: 0, failed: 0 });
+    expect(created).toHaveLength(1);
+  });
+
+  it('says why when every try fails', async () => {
+    const { service, prisma, client, rows } = approved();
+    failDayTimes(prisma, client, 9, expired);
+    expect(await service.apply(HR, 'batch-1')).toMatchObject({ applied: 0, failed: 1 });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+    expect(rows[0]).toMatchObject({ applyState: 'FAILED', failureReason: 'Transaction already closed' });
+  });
+
+  it('does not repeat a day that fails for its own reason', async () => {
+    const { service, prisma } = approved({ reviseThrows: new Error('no official result') });
+    expect(await service.apply(HR, 'batch-1')).toMatchObject({ failed: 1 });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('a row whose world moved is skipped, never forced', () => {
   const approved = (over: any = {}) => rig({ status: 'APPROVED', approvedById: 'hr-2', ...over });
 
@@ -559,7 +606,7 @@ describe('nothing here writes attendance directly', () => {
     // A template batch revises as BULK_IMPORT; HR's own sheet, imported by an
     // Admin or Super Admin, as APPROVED_SHEET_IMPORT (owner decision, 9 Dec 2026).
     expect(src).toContain("const authority = sheet ? 'APPROVED_SHEET_IMPORT' : 'BULK_IMPORT';");
-    expect(src).toContain('{ authority },');
+    expect(src).toContain('{ authority, skipLedger: true },');
   });
 
   it('33. the month lock is the shared helper, not a reimplementation', () => {
@@ -570,8 +617,8 @@ describe('nothing here writes attendance directly', () => {
   it('34. the controller exposes approve and apply, and still deletes nothing', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
     expect(surface).toEqual([
-      'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
+      'applyBatch', 'approve', 'cancel', 'chooseData', 'constructor', 'errors', 'findOne', 'list',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'undo', 'upload', 'uploadSheet',
     ]);
 
     const controller = readFileSync(
@@ -726,7 +773,8 @@ describe('the apply lease', () => {
     // Scoped, so a zombie worker cannot make a live run look dead -- or keep a
     // lease alive that somebody else now owns.
     expect(beat.where.applyAttemptId).toBeTruthy();
-    expect(beat.data).toEqual({ applyHeartbeatAt: expect.any(Date) });
+    // How many days are in so far goes with it, for the page's progress.
+    expect(beat.data).toEqual({ applyHeartbeatAt: expect.any(Date), appliedRows: 1 });
   });
 
   it('42b. losing the batch mid-run stops the worker rather than writing on', async () => {

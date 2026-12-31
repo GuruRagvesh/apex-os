@@ -12,8 +12,8 @@ export const ASSET_TICKET_HANDLERS_KEY = 'assets.ticketHandlers';
  * Summary emails for asset tickets and asset forms. One email per event, never one
  * per item, and a failed email never undoes the action that caused it.
  *  - HR (ticket handlers): a ticket is raised; a handover form is submitted.
- *  - The person's team lead and department manager: a ticket is raised; an asset
- *    form is completed (assets actually issued or handed back).
+ *  - The person's team lead and department manager: a ticket is raised; it is finished, with
+ *    the result; an asset form HR sent without a ticket is completed.
  */
 @Injectable()
 export class AssetMailService {
@@ -119,6 +119,14 @@ export class AssetMailService {
     });
   }
 
+  /** The ticket is finished (done, rejected or cancelled): the team lead and manager are told the result. */
+  async ticketFinished(input: { requesterId: string; requesterName: string; ticketCode: string; kindLabel: string; result: string; lines: string[] }) {
+    const [hr, leads] = await Promise.all([this.handlers(), this.teamLeadAndManager(input.requesterId)]);
+    await this.send(leads.filter((person) => !hr.some((handler) => handler.id === person.id)), `Asset ticket ${input.ticketCode} from ${input.requesterName} is finished`, {
+      heading: input.result, intro: `For your information: ${input.requesterName}'s request to HR (${input.kindLabel}) is finished.`, lines: input.lines,
+    });
+  }
+
   /** True when an email provider is configured. */
   get canSend() {
     return this.email.canSend;
@@ -132,7 +140,7 @@ export class AssetMailService {
         heading: 'Asset tickets waiting for you',
         intro: `${count === 1 ? 'This asset ticket is' : 'These asset tickets are'} still waiting to be approved or rejected.`,
         lines: tickets.map((ticket) => ticket.line),
-        button: { text: 'Open Inventory requests', url: this.url('/assets') },
+        button: { text: 'Open asset requests', url: this.url('/hrms?section=hr-approvals&view=assets') },
       });
     } catch (error: any) {
       this.logger.warn(`Asset ticket reminder to ${to} failed: ${error?.message}`);
@@ -151,10 +159,11 @@ export class AssetMailService {
     });
   }
 
-  /** A form is complete: the person's team lead and manager are told what was issued or returned. */
+  /** A form sent without a ticket is complete: the person's team lead and manager are told what was issued or returned. */
   async formCompleted(formId: string) {
     const form = await this.prisma.assetForm.findUnique({ where: { id: formId }, include: { items: { orderBy: { position: 'asc' } } } });
-    if (!form || form.status !== 'COMPLETED') return;
+    // A form from a ticket: they get one message with the result when the ticket finishes (ticketFinished).
+    if (!form || form.status !== 'COMPLETED' || form.assetRequestId) return;
     const isAssign = form.purpose === 'ASSIGN';
     const done = form.items.filter((item) => isAssign ? item.outcome === 'ASSIGNED' : ['RETURNED', 'SENT_TO_REPAIR'].includes(item.outcome ?? ''));
     if (!done.length) return;

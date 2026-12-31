@@ -17,7 +17,7 @@ const BAR: CSSProperties = {
 const BUTTON: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, height: 32,
   fontSize: 14, fontWeight: 600, padding: '0 12px', borderRadius: 12, whiteSpace: 'nowrap',
-  border: '1px solid #FFFFFF', backgroundColor: '#FFFFFF', color: 'var(--apex-brand, #18468B)', cursor: 'pointer',
+  border: '1px solid #FFFFFF', backgroundColor: '#FFFFFF', color: 'var(--nm-on-white, var(--apex-brand, #18468B))', cursor: 'pointer',
 };
 const GHOST: CSSProperties = {
   ...BUTTON, backgroundColor: 'transparent', color: '#FFFFFF', border: '1px solid rgba(255,255,255,.5)',

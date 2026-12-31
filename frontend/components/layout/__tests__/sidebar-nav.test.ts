@@ -17,7 +17,7 @@ const LEAD_OR_ABOVE = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD']);
 
 const all = (input: SidebarNavInput) => {
   const nav = sidebarNav(input);
-  return [...nav.main, ...nav.analytics, ...nav.selfService, ...nav.admin, ...nav.hr, ...nav.settings].map((i) => i.href);
+  return [...nav.main, ...nav.analytics, ...nav.selfService, ...nav.admin, ...nav.settings].map((i) => i.href);
 };
 
 describe('sidebar with the HR Management switches off', () => {
@@ -36,9 +36,9 @@ describe('sidebar with the HR Management switches off', () => {
     expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF, insightsItem: null })).not.toContain('/insights');
   });
 
-  it('no HR Management, no My assets; admins and HR keep Inventory Management', () => {
-    expect(all({ role: 'ADMIN', isHR: false, hrAccess: OFF })).toEqual(expect.arrayContaining(['/users', '/departments', '/assets']));
-    expect(all({ role: 'EMPLOYEE', isHR: true, hrAccess: OFF })).toContain('/assets');
+  it('no HR Management, no My assets; the old Inventory Management is in no menu', () => {
+    expect(all({ role: 'ADMIN', isHR: false, hrAccess: OFF })).toEqual(expect.arrayContaining(['/users', '/departments']));
+    for (const isHR of [true, false]) for (const role of ROLES) expect(all({ role, isHR, hrAccess: OFF })).not.toContain('/assets');
     for (const role of ROLES) {
       const hrefs = all({ role, isHR: false, hrAccess: OFF });
       expect(hrefs).not.toContain('/analytics/hr');
@@ -47,8 +47,8 @@ describe('sidebar with the HR Management switches off', () => {
   });
 
   it('exact menu for an employee and a team lead', () => {
-    expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/settings']);
-    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/team', '/analytics', '/attendance/admin', '/settings']);
+    expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/my-work', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/settings']);
+    expect(all({ role: 'TEAM_LEAD', isHR: false, hrAccess: OFF })).toEqual(['/dashboard', '/my-work', '/tickets', '/kanban', '/projects', '/attendance', '/leave', '/team', '/analytics', '/attendance/admin', '/settings']);
   });
 
   // Owner, 9 Dec 2026: My Team comes back while HR Management is off, and retires with the other old pages.
@@ -70,11 +70,11 @@ describe('sidebar with the HR Management switches on', () => {
     expect(hrefs).toContain('/my-assets');
   });
 
-  it('HR Management for people who may see it; Inventory Management leaves once Assets is on', () => {
+  it('HR Management for people who may see it; never Inventory Management', () => {
     expect(all({ role: 'ADMIN', isHR: false, hrAccess: ON })).toContain('/analytics/hr');
     expect(all({ role: 'ADMIN', isHR: false, hrAccess: ON })).not.toContain('/assets');
     expect(all({ role: 'EMPLOYEE', isHR: true, hrAccess: ON })).not.toContain('/assets');
-    expect(all({ role: 'ADMIN', isHR: false, hrAccess: { ...ON, retireInventory: false } })).toContain('/assets');
+    expect(all({ role: 'ADMIN', isHR: false, hrAccess: { ...ON, retireInventory: false } })).not.toContain('/assets');
     expect(all({ role: 'EMPLOYEE', isHR: false, hrAccess: ON_EMPLOYEE })).not.toContain('/analytics/hr');
   });
 });

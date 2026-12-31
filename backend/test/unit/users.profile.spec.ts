@@ -118,6 +118,31 @@ describe('UsersService — Profile Update Scoping', () => {
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
   });
 
+  it('HR records or clears a last working day, never before the joining date', async () => {
+    const hr = { id: 'hr1', isHR: true, role: { name: 'EMPLOYEE' } };
+    const target = { id: 'user1', name: 'User 1', joiningDate: new Date('2026-06-01T00:00:00.000Z') };
+    mockPrisma.user.update.mockResolvedValue({ id: 'user1' });
+    mockPrisma.user.findUnique.mockResolvedValueOnce(hr).mockResolvedValueOnce(target);
+    await service.updateProfile('hr1', 'user1', { lastWorkingDate: '2026-11-16' });
+    expect(mockPrisma.user.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: { lastWorkingDate: new Date('2026-11-16T00:00:00.000Z') } }));
+    mockPrisma.user.findUnique.mockResolvedValueOnce(hr).mockResolvedValueOnce(target);
+    await service.updateProfile('hr1', 'user1', { lastWorkingDate: '' });
+    expect(mockPrisma.user.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: { lastWorkingDate: null } }));
+    mockPrisma.user.findUnique.mockResolvedValueOnce(hr).mockResolvedValueOnce(target);
+    await expect(service.updateProfile('hr1', 'user1', { lastWorkingDate: '2026-05-31' })).rejects.toThrow(/before the joining date/);
+  });
+
+  it('HR records the internship joining date, never after the joining date', async () => {
+    const hr = { id: 'hr1', isHR: true, role: { name: 'EMPLOYEE' } };
+    const target = { id: 'user1', name: 'User 1', joiningDate: new Date('2026-11-01T00:00:00.000Z') };
+    mockPrisma.user.update.mockResolvedValue({ id: 'user1' });
+    mockPrisma.user.findUnique.mockResolvedValueOnce(hr).mockResolvedValueOnce(target);
+    await service.updateProfile('hr1', 'user1', { internshipStartedOn: '2026-04-13' });
+    expect(mockPrisma.user.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: { internshipStartedOn: new Date('2026-04-13T00:00:00.000Z') } }));
+    mockPrisma.user.findUnique.mockResolvedValueOnce(hr).mockResolvedValueOnce(target);
+    await expect(service.updateProfile('hr1', 'user1', { internshipStartedOn: '2026-11-02' })).rejects.toThrow(/Internship start date/);
+  });
+
   it('accepts an end date after the joining date', async () => {
     mockPrisma.user.findUnique
       .mockResolvedValueOnce({ id: 'admin1', role: { name: 'ADMIN' } })

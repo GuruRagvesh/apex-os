@@ -7,8 +7,10 @@ import { EventsGateway } from '../../platform/gateway/events.gateway';
 import { NotificationEventService } from '../notifications/notification-event.service';
 import { EventLoggerService, OperationalAction } from '../../../common/services/event-logger.service';
 import { LeaveAccessService } from '../../../common/services/leave-access.service';
+import { createdFilterRanges } from '../../../common/services/ticket-access.service';
 import { LeaveBalanceService, LeavePolicyUnresolvedError } from './leave-balance.service';
 import { LeaveSettlementService } from './leave-settlement.service';
+import { LeaveDayUpdateService } from './leave-day-update.service';
 import {
   ATTENDANCE_V2_DEFAULTS,
   ATTENDANCE_V2_SETTING_KEY,
@@ -102,6 +104,7 @@ export class LeaveService {
     @Optional() private workingDays?: LeaveWorkingDayService,
     @Optional() private evidenceStorage?: LeaveEvidenceStorage,
     @Optional() private setupIssues?: UserSetupIssuesService,
+    @Optional() private dayUpdate?: LeaveDayUpdateService,
   ) {}
 
   private get frontendUrl() {
@@ -199,8 +202,10 @@ export class LeaveService {
     };
   }
 
-  async findAll(query: { userId?: string; status?: LeaveStatus; departmentId?: string; page?: number; limit?: number; actionable?: string }, user?: any) {
-    const where = await this.leaveAccess.buildLeaveWhereForUser(query, user);
+  async findAll(query: { userId?: string; status?: LeaveStatus; departmentId?: string; page?: number; limit?: number; actionable?: string; /** Calendar: leave touching these days ('yyyy-MM-dd..yyyy-MM-dd'). */ calendarRange?: string }, user?: any) {
+    const allowed = await this.leaveAccess.buildLeaveWhereForUser(query, user);
+    const days = createdFilterRanges(query.calendarRange);
+    const where = days.length ? { AND: [allowed, { OR: days.map(({ gte, lte }) => ({ startDate: { lte }, endDate: { gte } })) }] } : allowed;
 
     const page  = Math.max(1, Number(query.page)  || 1);
     const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
@@ -310,16 +315,23 @@ export class LeaveService {
       // the request type while old rows remain readable.
     }
 
-    // Comp off needs a full day (540 min) of unexpired overtime credit.
+    // Comp off needs a full day (540 min) of credit that is still valid today and on
+    // the day asked for, and was earned before that day.
     if (leaveType === LeaveType.COMP_OFF) {
       const today = this.tva.companyDateOnly(this.tva.now());
+      const day = this.tva.companyDateOnly(start);
       const credit = await this.prisma.compOffCredit.aggregate({
-        where: { employeeId: userId, status: 'AVAILABLE', expiresAt: { gte: today } },
+        where: {
+          employeeId: userId,
+          status: 'AVAILABLE',
+          earnedFromBusinessDate: { lt: day },
+          expiresAt: { gte: day > today ? day : today },
+        },
         _sum: { remainingMinutes: true },
       });
       if ((credit._sum.remainingMinutes ?? 0) < 540) {
         throw new BadRequestException({
-          message: 'Comp off is available once your overtime adds up to one full day (9 hours).',
+          message: 'No comp-off is available for this day. Work on a weekly off or holiday gives one comp-off day, from the next day until the end of that month.',
           code: 'COMP_OFF_NOT_EARNED',
         });
       }
@@ -562,6 +574,7 @@ export class LeaveService {
       if (chain && raw.approvalStage === 'HR_REVIEW') {
         await this.assertHrStep(raw, approverId, user);
         const { leave: updated, settlement } = await this.leaveSettlement.settleAndApprove({ leaveId: id, hrApproverId: approverId });
+        await this.dayUpdate?.afterApproval(id, approverId);
         this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_APPROVED, fromState: 'HR_REVIEW', toState: settlement ? 'APPROVED' : 'APPROVED (settlement pending setup)' }).catch(() => {});
         this.gateway.emitLeaveStatusChanged(id, 'APPROVED', raw.userId);
         await this.notifyDecision(raw, 'APPROVED', settlement);
@@ -590,6 +603,7 @@ export class LeaveService {
         approverId,
         routed: true,
       });
+      await this.dayUpdate?.afterApproval(id, approverId);
       this.eventLogger.log({
         actorId: approverId,
         entityType: 'LeaveRequest',
@@ -617,8 +631,10 @@ export class LeaveService {
 
     const updated = await this.prisma.leaveRequest.update({
       where: { id },
-      data: { status: LeaveStatus.APPROVED, approvedBy: approverId, approvedAt: this.tva.now() },
+      // COMPLETE: attendance believes only leave whose approval chain has finished.
+      data: { status: LeaveStatus.APPROVED, approvalStage: 'COMPLETE', approvedBy: approverId, approvedAt: this.tva.now() },
     });
+    await this.dayUpdate?.afterApproval(id, approverId);
     this.eventLogger.log({ actorId: approverId, entityType: 'LeaveRequest', entityId: id, action: OperationalAction.LEAVE_APPROVED, fromState: 'PENDING', toState: 'APPROVED' }).catch(() => {});
     this.gateway.emitLeaveStatusChanged(id, 'APPROVED', leave.userId);
     await this.notifyDecision(leave, 'APPROVED', null);
@@ -812,6 +828,7 @@ export class LeaveService {
         leaveId: leave.id,
         hrApproverId: approverId,
       });
+      await this.dayUpdate?.afterApproval(leave.id, approverId);
       this.eventLogger.log({
         actorId: approverId,
         entityType: 'LeaveRequest',

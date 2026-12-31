@@ -12,7 +12,7 @@ import { ModalPortal } from '@/components/ui/ModalPortal';
  */
 
 const BTN = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] border text-[14px] font-semibold leading-5 transition-colors disabled:cursor-not-allowed disabled:opacity-50';
-/** Heights: 40px default, 32px for actions in a box header. */
+/** Heights: 32px for every button on the page itself, 40px in pop-ups (owner, 29 Dec 2026). */
 export const BTN_MD = 'h-10 px-4';
 export const BTN_SM = 'h-8 px-3';
 export const BTN_PRIMARY = `${BTN} border-transparent bg-[var(--accent)] text-white hover:bg-[var(--accent-hover,#000B2B)]`;
@@ -105,8 +105,8 @@ export function Banner({ tone, icon, children, action }: { tone: 'danger' | 'war
       className={cn(
         'flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-[14px] border px-3.5 py-3 text-[14px] leading-5',
         tone === 'danger'
-          ? 'border-[#F8DCDC] bg-[#FEF6F6] text-[#8F2F2F] dark:border-[var(--border-primary)] dark:bg-[var(--danger-bg)] dark:text-[var(--danger-text)]'
-          : 'border-[#F3E6B3] bg-[#FFFCEB] text-[#7A5A12] dark:border-[var(--border-primary)] dark:bg-[var(--warning-bg)] dark:text-[var(--warning-text)]',
+          ? 'border-[var(--nm-red-line,#F8DCDC)] bg-[var(--nm-red-bg,#FEF6F6)] text-[var(--nm-red,#8F2F2F)] dark:border-[var(--border-primary)] dark:bg-[var(--danger-bg)] dark:text-[var(--danger-text)]'
+          : 'border-[var(--nm-yellow-line,#F3E6B3)] bg-[var(--nm-yellow-bg,#FFFCEB)] text-[var(--nm-yellow,#7A5A12)] dark:border-[var(--border-primary)] dark:bg-[var(--warning-bg)] dark:text-[var(--warning-text)]',
       )}
     >
       {icon && <span className="flex-none self-start pt-0.5" aria-hidden="true">{icon}</span>}
@@ -157,7 +157,7 @@ export function ProgressStepper({ steps }: { steps: StepView[] }) {
             <span
               className={cn(
                 'text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]',
-                s.state === 'current' ? 'text-[var(--accent)]' : s.state === 'rejected' ? 'text-[#B91C1C]' : s.state === 'todo' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]',
+                s.state === 'current' ? 'text-[var(--accent)]' : s.state === 'rejected' ? 'text-[var(--nm-red,#B91C1C)]' : s.state === 'todo' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]',
                 s.clickable && 'underline-offset-2 group-hover:underline',
               )}
             >
@@ -203,7 +203,7 @@ export function DetailsGrid({ cells }: { cells: DetailCell[] }) {
             <>
               <dt className="text-[12px] leading-4 text-[var(--text-secondary)]">{c.label}</dt>
               <dd
-                className={cn('m-0 mt-0.5 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]', c.danger ? 'text-[#C25555]' : c.active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]')}
+                className={cn('m-0 mt-0.5 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]', c.danger ? 'text-[var(--nm-red,#C25555)]' : c.active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]')}
                 title={c.title}
               >
                 {c.value}

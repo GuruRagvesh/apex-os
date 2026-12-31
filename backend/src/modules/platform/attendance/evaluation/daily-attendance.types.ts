@@ -1,4 +1,5 @@
 import type { DailyAttendanceStatus, HalfDaySession, LeaveType } from '@prisma/client';
+import type { CutLine } from '../rules/attendance-rules';
 
 /**
  * Daily attendance evaluation contract (AE-1).
@@ -92,6 +93,8 @@ export type AttendanceExceptionFlag =
   // AR-1. Informational, NOT a reason to review: an approved correction is a
   // decision that has already been made, not an open question.
   | 'CORRECTED_BY_REGULARIZATION'
+  // HR set this day in the registers and excused the late arrival or short hours.
+  | 'EXCUSED_BY_HR'
   // Phase 3
   | 'EMERGENCY_LEAVE_PROVISIONAL'
   | 'UNREPORTED_ABSENCE_3_DAYS'
@@ -107,6 +110,7 @@ export type AttendanceExceptionFlag =
  */
 export const NON_REVIEW_FLAGS: AttendanceExceptionFlag[] = [
   'CORRECTED_BY_REGULARIZATION',
+  'EXCUSED_BY_HR',
   // No punch on a working day is a decided ABSENT (or the three-day LWP), not
   // an open question; a correction can still change it.
   'NO_ATTENDANCE_EVIDENCE',
@@ -123,6 +127,8 @@ export type AttendanceCalculationReason =
   | 'COMPANY_CLOSURE'
   | 'HOLIDAY'
   | 'WEEKLY_OFF'
+  | 'WORKED_ON_HOLIDAY'
+  | 'WORKED_ON_WEEKLY_OFF'
   | 'SPECIAL_WORKING_DAY_WORKED'
   | 'APPROVED_PAID_LEAVE'
   | 'APPROVED_UNPAID_LEAVE'
@@ -168,6 +174,18 @@ export interface EvaluationProvenance {
   punchInEvidenceId: string | null;
   punchOutEvidenceId: string | null;
   workSessionIds: string[];
+}
+
+/** What the attendance and leave rules made of a day. */
+export interface DayRuleResult {
+  units: number;
+  /** May be taken from leave; false goes straight to salary. */
+  leaveEligible: boolean;
+  detail: CutLine[];
+  ruleVersionId: string;
+  decidedBy: 'CORRECTION' | 'IMPORT' | 'LEAVE' | 'LIVE' | 'AUTO';
+  leaveType: LeaveType | null;
+  halfDaySession: HalfDaySession | null;
 }
 
 /**
@@ -233,6 +251,13 @@ export interface DailyAttendanceResult {
    */
   leaveDeducted: number;
   lwpDeducted: number;
+
+  /**
+   * The day's cut under the attendance and leave rules, in 1/3600 of a day.
+   * Absent when no rule version governs the date. leaveDeducted / lwpDeducted
+   * above are then provisional: the leave ledger decides how the cut is paid.
+   */
+  cut?: DayRuleResult;
 
   requiresReview: boolean;
   /**

@@ -192,10 +192,10 @@ describe('People: upcoming, make-up, movement and lists', () => {
     expect(data.upcoming.notRecorded).toEqual({ probationEnds: 1, contractEnds: 2 });
   });
 
-  it('make-up: departments split by type; gender hidden for departments under 5', () => {
+  it('make-up: departments split by type; gender hidden when the groups are under 5', () => {
     expect(data.makeup.byDepartment.map((r) => [r.id, r.total])).toEqual([['d1', 3], ['d2', 2], ['d3', 1]]);
     expect(data.makeup.genderByDepartment.every((r) => r.hidden && r.split === null)).toBe(true);
-    expect(data.makeup.ageGroups.groups.map((g) => g.count)).toEqual([1, 1, 2, 1]);
+    expect(data.makeup.ageGroups.groups!.map((g) => g.count)).toEqual([1, 1, 2, 1]);
   });
 
   it('movement by month; months after today are empty', () => {
@@ -235,12 +235,12 @@ describe('People: upcoming, make-up, movement and lists', () => {
 });
 
 describe('People: gender shown when the group is 5 or more', () => {
-  it('five women visible, one man hidden', () => {
+  it('company card: five women visible, one man hidden; the department split is hidden', () => {
     const people = [1, 2, 3, 4, 5].map((n) => person(`W${n}`, { gender: 'Female', start: '2024-01-01' })).concat(person('M1', { gender: 'male', start: '2024-01-01' }));
     const data = computePeopleTab(input({ people, exits: [] }));
     expect(data.kpis.genderMix.women).toEqual({ count: 5, share: 5 / 6, hidden: false });
     expect(data.kpis.genderMix.men.hidden).toBe(true);
-    expect(data.makeup.genderByDepartment[0]).toMatchObject({ total: 6, hidden: false, split: { women: 5, men: 1 } });
+    expect(data.makeup.genderByDepartment[0]).toMatchObject({ total: 6, hidden: true, split: null });
   });
 });
 
@@ -259,5 +259,92 @@ describe('People: small helpers', () => {
     const csv = peopleCsv([{ id: '1', name: '=HYPERLINK("x")', department: 'A, B', type: 'Full time', joined: '2026-01-01', lastDay: null, status: 'Active', tenure: '1 years' }]);
     expect(csv.split('\r\n')[0]).toBe('Name,Department,Type,Joined,Last day,Status,Tenure');
     expect(csv.split('\r\n')[1]).toBe(`"'=HYPERLINK(""x"")","A, B",Full time,2026-01-01,,Active,1 years`);
+  });
+});
+
+describe('People: the under-5 rule for personal facts (gender, tenure, age)', () => {
+  const D4 = { id: 'd4', name: 'Dept Four' };
+  /** n people in a department; every one has a date of birth. */
+  const team = (dept: typeof D1, n: number, gender = 'Female', over: Partial<PersonInput> = {}) =>
+    Array.from({ length: n }, (_, i) => person(`${dept.id}-${gender}-${i}`, { gender, dateOfBirth: d('1990-01-01'), start: '2024-01-01', department: dept, ...over }));
+  const run = (people: PersonInput[], over: Partial<PeopleComputeInput> = {}) => computePeopleTab(input({ people, exits: [], ...over }));
+  const tenure = (t: ReturnType<typeof run>) => t.makeup.tenureAgeByDepartment.rows.map((r) => [r.label, r.people, r.hidden, r.averageTenureYears !== null, r.averageAgeYears !== null]);
+  const gender = (t: ReturnType<typeof run>) => t.makeup.genderByDepartment.map((r) => [r.label, r.total, r.hidden, r.split !== null]);
+
+  it('employment type, attrition and new joiner figures are not personal facts: they show for any size', () => {
+    const t = run([...team(D1, 5), ...team(D2, 2)], { departmentId: 'd2' });
+    expect(t.kpis.employmentMix.FULL_TIME).toBe(2);
+    expect(t.kpis.attrition.rate).toBe(0);
+    expect(t.kpis.newJoiners.share).toBe(0);
+    expect(t.makeup.byDepartment[0].split.FULL_TIME).toBe(2);
+    // Personal facts stay hidden.
+    expect(t.kpis.tenure).toEqual({ averageYears: null, medianYears: null, longestYears: null });
+    expect(t.kpis.age).toMatchObject({ averageYears: null, largestGroup: null });
+    expect(t.kpis.genderTooFew).toBe(true);
+    expect(t.kpis.genderMix.women).toEqual({ count: null, share: null, hidden: true });
+    expect(t.makeup.ageGroups.groups).toBeNull();
+  });
+
+  it('small departments that reach 5 together become one row, last', () => {
+    const t = run([...team(D1, 9), ...team(D2, 3), ...team(D3, 2)]);
+    expect(tenure(t)).toEqual([['Dept One', 9, false, true, true], ['Other small departments', 5, false, true, true]]);
+    expect(t.makeup.tenureAgeByDepartment.rows[1].includes).toEqual(['Dept Two (3)', 'Dept Three (2)']);
+    // The headcount chart still names every department.
+    expect(t.makeup.byDepartment.map((r) => r.total)).toEqual([9, 3, 2]);
+  });
+
+  it('small departments that do not reach 5 take the next-smallest with them', () => {
+    const t = run([...team(D1, 9), ...team(D2, 6), ...team(D3, 2)]);
+    expect(tenure(t)).toEqual([['Dept One', 9, false, true, true], ['Dept Two', 6, true, false, false], ['Dept Three', 2, true, false, false]]);
+  });
+
+  it('picking the department that was hidden for that reason does not show its figures', () => {
+    const people = [...team(D1, 9), ...team(D2, 6), ...team(D3, 2)];
+    expect(run(people, { departmentId: 'd2' }).kpis).toMatchObject({ headcount: 6, tenure: { averageYears: null }, age: { averageYears: null } });
+    expect(run(people, { departmentId: 'd1' }).kpis.tenure.averageYears).not.toBeNull();
+  });
+
+  it('the same holds for an employment type', () => {
+    const people = [...team(D1, 9), ...team(D2, 6, 'Female', { employmentType: 'Contract' }), ...team(D3, 2, 'Female', { role: 'INTERN' })];
+    expect(run(people, { type: 'OTHER' }).kpis.tenure.averageYears).toBeNull();
+    expect(run(people, { type: 'FULL_TIME' }).kpis.tenure.averageYears).not.toBeNull();
+  });
+
+  it('ages: 1 to 4 known dates of birth in one department also hide the next-smallest age, not its tenure', () => {
+    const few = team(D2, 6).map((p, i) => (i < 2 ? p : { ...p, dateOfBirth: null }));
+    const t = run([...team(D1, 9), ...few, ...team(D3, 7)]);
+    expect(tenure(t)).toEqual([['Dept One', 9, false, true, true], ['Dept Three', 7, false, true, false], ['Dept Two', 6, false, true, false]]);
+  });
+
+  it('gender by department: shown only when every gender group there has 5 or more', () => {
+    const t = run([...team(D1, 6), ...team(D1, 5, 'Male'), ...team(D2, 8), ...team(D2, 2, 'Male'), ...team(D3, 7), ...team(D3, 3, 'Male')]);
+    // Two and Three together: 15 women and 5 men, so they become one row.
+    expect(gender(t)).toEqual([['Dept One', 11, false, true], ['Other departments', 20, false, true]]);
+    expect(t.makeup.genderByDepartment[1].split).toMatchObject({ women: 15, men: 5 });
+  });
+
+  it('gender: when the hidden departments still hold 1 to 4 of a gender, the next-smallest is hidden too', () => {
+    const t = run([...team(D1, 9), ...team(D1, 9, 'Male'), ...team(D2, 6), ...team(D2, 6, 'Male'), ...team(D3, 8), ...team(D3, 2, 'Male'), ...team(D4, 20)]);
+    expect(gender(t)).toEqual([['Dept Four', 20, false, true], ['Dept One', 18, false, true], ['Dept Two', 12, true, false], ['Dept Three', 10, true, false]]);
+    // The company split stays.
+    expect(t.kpis.genderTooFew).toBe(false);
+    expect(t.kpis.genderMix).toMatchObject({ women: { count: 43 }, men: { count: 17 } });
+  });
+
+  it('gender: a gender the company card already hides does not hide every department', () => {
+    const t = run([...team(D1, 9), ...team(D2, 8), ...team(D2, 1, 'Non-binary')]);
+    expect(gender(t)).toEqual([['Dept One', 9, false, true], ['Dept Two', 9, true, false]]);
+  });
+
+  it('gender: a missing gender is missing data, not a group', () => {
+    const t = run([...team(D1, 6), ...team(D1, 1, '')]);
+    expect(gender(t)).toEqual([['Dept One', 7, false, true]]);
+  });
+
+  it('gender: picking one department follows the department rule on the card', () => {
+    const people = [...team(D1, 9), ...team(D1, 3, 'Male'), ...team(D2, 10, 'Male'), ...team(D2, 6)];
+    const one = run(people, { departmentId: 'd1' }).kpis;
+    expect(one.genderTooFew).toBe(true);
+    expect([one.genderMix.women.count, one.genderMix.men.count]).toEqual([null, null]); // 9 of 12 would give the 3 away
   });
 });

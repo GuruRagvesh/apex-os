@@ -96,6 +96,7 @@ const ACTION_OPTIONS: Array<{ value: string; label: string; category: string }> 
   { value: 'BREAK_ENDED', label: 'Break ended', category: 'attendance' },
   { value: 'REGULARIZATION_REQUESTED', label: 'Regularization requested', category: 'attendance' },
   { value: 'ATTENDANCE_OFFICIAL_REVISED', label: 'Attendance revised', category: 'attendance' },
+  { value: 'ATTENDANCE_LEAVE_HR_REVIEW', label: 'Approved leave for HR to review', category: 'attendance' },
   { value: 'LEAVE_REQUESTED', label: 'Leave requested', category: 'leave' },
   { value: 'LEAVE_APPROVED', label: 'Leave approved', category: 'leave' },
   { value: 'LEAVE_REJECTED', label: 'Leave rejected', category: 'leave' },

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { ConfigService } from '@nestjs/config';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { TVAService } from '../../src/common/services/tva.service';
 import { AttendanceImportService } from '../../src/modules/platform/attendance/import/attendance-import.service';
 import { AttendanceImportController } from '../../src/modules/platform/attendance/import/attendance-import.controller';
@@ -160,6 +160,20 @@ describe('a batch remembers what was uploaded', () => {
     expect(batches[0].failureReason).toContain('R2 unreachable');
     expect(batches[0].vaultObjectKey).toBeUndefined();
     expect(rows).toEqual([]);
+  });
+
+  it('5b. without the backup storage it says so about the sheet, not about a user account', async () => {
+    const { service, vault, batches } = rig();
+    vault.archiveToVault.mockRejectedValueOnce(
+      new ServiceUnavailableException('Backup vault is not configured, so this account cannot be archived. Set the R2 credentials before retiring any user.'),
+    );
+
+    await expect(
+      service.upload(HR, { buffer: csv(ROW), fileName: 'a.csv', mode: 'CURRENT_CORRECTION' }),
+    ).rejects.toThrow(/^The backup storage \(R2\) is not set up on this server\./);
+    expect(batches[0].status).toBe('FAILED');
+    expect(batches[0].failureReason).toMatch(/no attendance was changed/);
+    expect(batches[0].failureReason).not.toMatch(/account/);
   });
 
   it('6. a repeated file is reported, never refused', async () => {
@@ -379,7 +393,7 @@ describe('PHASE 4 STILL WRITES NO ATTENDANCE', () => {
     const writes = [...src.matchAll(/prisma\.(\w+)\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/g)]
       .map((m) => m[1]);
 
-    expect([...new Set(writes)].sort()).toEqual(['attendanceImportBatch', 'attendanceImportRow']);
+    expect([...new Set(writes)].sort()).toEqual(['attendanceCodeMap', 'attendanceImportBatch', 'attendanceImportRow', 'importLayout', 'personAlias']);
   });
 
   it('24. approve and apply exist, and neither writes attendance from here', () => {
@@ -390,8 +404,8 @@ describe('PHASE 4 STILL WRITES NO ATTENDANCE', () => {
     const surface = Object.getOwnPropertyNames(AttendanceImportController.prototype).sort();
 
     expect(surface).toEqual([
-      'applyBatch', 'approve', 'cancel', 'constructor', 'errors', 'findOne', 'list',
-      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'upload', 'uploadSheet',
+      'applyBatch', 'approve', 'cancel', 'chooseData', 'constructor', 'errors', 'findOne', 'list',
+      'preview', 'rePreview', 'readSheet', 'resume', 'sheetCsv', 'sheetJson', 'sheetPrompts', 'sheetXlsx', 'template', 'undo', 'upload', 'uploadSheet',
     ]);
     expect(controller).toContain('this.apply.approve(user, id)');
     expect(controller).toContain('this.apply.apply(user, id)');

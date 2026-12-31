@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { ReactNode, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap as r } from '@apex/shared-auth';
+import { rememberAssetFormOrigin } from '@/lib/asset-form-back';
 import toast from 'react-hot-toast';
-import { RotateCcw, X, XCircle } from 'lucide-react';
+import { FileText, RotateCcw, X, XCircle } from 'lucide-react';
 import { useConfirmDialog } from '@apex/shared-ui';
 import { AssetForm, AssetFormStatusBadge, formatMoment, isAwaitingEmployee } from './asset-form-shared';
 
@@ -14,8 +15,8 @@ const titleOf = (form: AssetForm) =>
   `${form.purpose === 'ASSIGN' ? 'Asset issuance form' : 'Asset handover form'} (${form.scope === 'SINGLE' ? 'single asset' : 'multiple assets'})`;
 
 /**
- * A form the employee has not filled in yet has nothing to show, so HR sees a short pop-up
- * (who it went to, the email, the reminders) with Cancel form and Send again. A filled form
+ * A form still waiting for the employee opens a short pop-up for HR (who it went to, the
+ * email, the reminders) with View form, Cancel form and Send again. A filled form
  * opens on its own page with everything the employee entered.
  */
 export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose: () => void }) {
@@ -79,6 +80,7 @@ export function WaitingFormDialog({ formId, onClose }: { formId: string; onClose
 
         {form && isAwaitingEmployee(form.status) && (
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--border-subtle)] px-6 py-4 sm:flex-row sm:justify-end">
+            <Link href={`/asset-forms/${form.id}`} onClick={() => rememberAssetFormOrigin(form.id)} className="apex-btn apex-btn-secondary inline-flex items-center justify-center gap-2 rounded-control sm:mr-auto"><FileText size={14} /> View form</Link>
             {/* Cancel form asks first (owner, 2026-11-26: cancelling a form asks everywhere). */}
             <button type="button" disabled={cancel.isPending} onClick={async () => { if (await confirm({ title: 'Cancel this form?', confirmLabel: 'Cancel form', cancelLabel: 'Keep form' })) cancel.mutate(); }} className="apex-btn inline-flex items-center justify-center gap-2 rounded-control bg-[#B91C1C] text-white hover:bg-[#991818] disabled:opacity-50"><XCircle size={14} /> {cancel.isPending ? 'Cancelling…' : 'Cancel form'}</button>
             <button type="button" disabled={resend.isPending} onClick={() => resend.mutate()} className="apex-btn apex-btn-primary inline-flex items-center justify-center gap-2 rounded-control disabled:opacity-50"><RotateCcw size={14} /> {resend.isPending ? 'Sending…' : 'Send again'}</button>
@@ -100,7 +102,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  */
 export function OpenAssetForm({ form, className, children, manage = true }: { form: { id: string; status: string }; className?: string; children: ReactNode; /** false: the employee's own form opens its page, to fill it in. */ manage?: boolean }) {
   const [open, setOpen] = useState(false);
-  if (!manage || !isAwaitingEmployee(form.status)) return <Link href={`/asset-forms/${form.id}`} className={className}>{children}</Link>;
+  if (!manage || !isAwaitingEmployee(form.status)) return <Link href={`/asset-forms/${form.id}`} onClick={() => rememberAssetFormOrigin(form.id)} className={className}>{children}</Link>;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>{children}</button>

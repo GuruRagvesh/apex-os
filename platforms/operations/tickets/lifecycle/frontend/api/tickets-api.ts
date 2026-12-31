@@ -33,6 +33,15 @@ export const ticketsApi = {
   getOne: (id: string) => r(api.get(`/tickets/${id}`)),
   create: (data: any) => r(api.post('/tickets', data)),
   update: (id: string, data: any) => r(api.put(`/tickets/${id}`, data)),
+  /** The projects the caller may move tickets into. */
+  getMoveProjects: () => r(api.get('/tickets/move-projects')),
+  /** Moves several tickets into one project; answers what moved and what did not, with the reason. */
+  moveToProject: (ticketIds: string[], projectId: string) => r(api.post('/tickets/move-to-project', { ticketIds, projectId })),
+  /** Every ticket the same filters list, on all pages: ids and projects only. */
+  getSelectIds: (params?: any) => r(api.get('/tickets/select-ids', { params })),
+  /** Which of these tickets can move to a status, whose they are, and why the others cannot. Changes nothing. */
+  checkStatusMove: (ticketIds: string[], status: string) => r(api.post('/tickets/move-to-status/check', { ticketIds, status })),
+  moveToStatus: (ticketIds: string[], status: string, note?: string) => r(api.post('/tickets/move-to-status', { ticketIds, status, note })),
   updateStatus: (id: string, status: string) => r(api.patch(`/tickets/${id}/status`, { status })),
   assign: (id: string, assignedToId: string) => r(api.patch(`/tickets/${id}/assign`, { assignedToId })),
   approve: (id: string, ratings?: any) => r(api.patch(`/tickets/${id}/approve`, ratings)),
@@ -127,6 +136,9 @@ export const ticketsApi = {
     r(api.get('/tickets/routing-departments', { params: { type, _ts: Date.now() } })),
   getCreationAssignees: () =>
     r(api.get('/tickets/creation-assignees', { params: { _ts: Date.now() } })),
+  /** Everyone the ticket page's Change assignee may offer: active people in the caller's scope, no page limit. */
+  getAssignablePeople: () =>
+    r(api.get('/tickets/assignable-people', { params: { _ts: Date.now() } })),
   getKanban: (params?: any) => r(api.get('/tickets/kanban', { params })),
   blockTicket: (id: string, reason: string) => r(api.post(`/tickets/${id}/block`, { reason })),
   unblockTicket: (id: string) => r(api.post(`/tickets/${id}/unblock`)),
@@ -173,6 +185,69 @@ export const ticketsApi = {
     a.click();
     URL.revokeObjectURL(url);
   },
+};
+
+/** What an assignee can ask the team lead: hand over, cancel, or move a late date. */
+export type TicketRequestKind = 'REASSIGN' | 'CANCEL' | 'DUE_DATE';
+export interface TicketRequestToDecide {
+  id: string; kind: TicketRequestKind; reason: string; createdAt: string;
+  /** yyyy-MM-dd, for DUE_DATE. */
+  proposedDay: string | null;
+  requestedBy: { id: string; name: string };
+  ticket: { id: string; ticketId: string; title: string; priority: string; dueDay: string | null };
+}
+export type MyWorkBox = 'DO_NOW' | 'PLAN' | 'HAND_OVER' | 'DROP' | 'WAITING';
+export interface MyWorkDue {
+  state: 'NOT_APPLICABLE' | 'NO_DUE_DATE' | 'ON_TIME' | 'LATE' | 'STALE';
+  blocked: boolean;
+  /** yyyy-MM-dd in company time. */
+  dueDay: string | null;
+}
+export interface MyWorkTicket {
+  id: string; ticketId: string; title: string; status: string; priority: string; reworkCount: number;
+  project: { id: string; projectId: string; name: string } | null;
+  due: MyWorkDue;
+  canDrop: boolean;
+  /** What the caller has asked for and is still waiting on. */
+  requests: Array<{ id: string; kind: TicketRequestKind }>;
+}
+export interface MyWork {
+  today: string;
+  boxes: Record<MyWorkBox, MyWorkTicket[]>;
+  counts: { late: number; stale: number; noDueDate: number; dueThisWeek: number };
+}
+export interface CompanyStale {
+  count: number;
+  limitDays: number;
+  tickets: Array<Omit<MyWorkTicket, 'status' | 'reworkCount' | 'canDrop' | 'requests'> & { waitingDays: number; assignee: { id: string; name: string } | null }>;
+}
+
+/** My work: the caller's own open tickets in four boxes, and the admins' one company figure. */
+export const myWorkApi = {
+  mine: () => r<MyWork>(api.get('/my-work')),
+  companyStale: () => r<CompanyStale>(api.get('/my-work/company-stale')),
+  planDate: (id: string, dueDate: string) => r(api.patch(`/tickets/${id}/plan-date`, { dueDate })),
+  drop: (id: string, reason: string) => r(api.post(`/tickets/${id}/drop`, { reason })),
+  ask: (id: string, body: { kind: TicketRequestKind; reason: string; dueDate?: string }) => r(api.post(`/tickets/${id}/requests`, body)),
+  withdraw: (requestId: string) => r(api.post(`/ticket-requests/${requestId}/withdraw`)),
+  toDecide: () => r<{ requests: TicketRequestToDecide[] }>(api.get('/ticket-requests')),
+  decide: (requestId: string, body: { approve: boolean; note?: string; assigneeId?: string }) => r(api.post(`/ticket-requests/${requestId}/decide`, body)),
+};
+
+/** A person's own to-do, in the My work box its date and their own mark give it. */
+export interface MyTodo {
+  id: string; title: string; notes: string | null; important: boolean;
+  box: Exclude<MyWorkBox, 'WAITING'>;
+  due: MyWorkDue;
+}
+export interface TodoInput { title: string; notes: string | null; dueDate: string | null; important: boolean }
+
+/** Personal to-dos. Only their owner can read or change them. */
+export const todosApi = {
+  mine: () => r<{ todos: MyTodo[] }>(api.get('/todos')),
+  create: (body: TodoInput) => r<{ id: string }>(api.post('/todos', body)),
+  update: (id: string, body: Partial<TodoInput> & { status?: 'OPEN' | 'DONE' | 'CANCELLED' }) => r<{ id: string }>(api.patch(`/todos/${id}`, body)),
+  toTicket: (id: string) => r<{ id: string; ticketId: string }>(api.post(`/todos/${id}/to-ticket`)),
 };
 
 /** Personal reusable Create Ticket presets. Ownership always comes from JWT. */
